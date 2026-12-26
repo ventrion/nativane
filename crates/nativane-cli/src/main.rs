@@ -4,9 +4,11 @@
 //! Results go to stdout, everything else to stderr. The command never prompts,
 //! because agents run it without a terminal.
 
-// Without a transport the arguments are parsed, but nothing reads them.
-#![cfg_attr(not(unix), allow(dead_code))]
+// Without a transport much of what is shared is not used.
+#![cfg_attr(not(all(unix, feature = "mcp")), allow(dead_code))]
 
+#[cfg(feature = "mcp")]
+mod mcp;
 #[cfg(unix)]
 mod run;
 mod text;
@@ -49,6 +51,13 @@ Examples:
   nativane screenshot -o window.png          the only window
   nativane screenshot submit -o submit.png   the node `submit`";
 
+#[cfg(feature = "mcp")]
+const MCP_HELP: &str = "\
+The server is for an agent, which starts it: it reads requests from stdin and
+ends when that closes. It offers the tools apps, tree, node, issues, screenshot
+and action. In the configuration of the agent:
+  {\"mcpServers\": {\"nativane\": {\"command\": \"nativane\", \"args\": [\"mcp\"]}}}";
+
 /// Look at and operate a running Nativane application.
 #[derive(Debug, Parser)]
 #[command(name = "nativane", version, after_help = HELP)]
@@ -59,6 +68,9 @@ struct Cli {
     /// Print the result of the protocol as JSON on one line
     #[arg(long, global = true)]
     json: bool,
+    /// Who the messages are written for.
+    #[arg(skip)]
+    front: Front,
     #[command(subcommand)]
     command: Command,
 }
@@ -101,6 +113,29 @@ enum Command {
         #[arg(long, requires = "output")]
         force: bool,
     },
+    #[cfg(feature = "mcp")]
+    /// Serve the inspection as tools of the Model Context Protocol, over stdio
+    #[command(after_help = MCP_HELP)]
+    Mcp,
+}
+
+/// Who reads what is said: a person or an agent at a shell, or a model that
+/// has the tools of the server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Front {
+    #[default]
+    Command,
+    Tools,
+}
+
+impl Front {
+    /// How to name the subcommand or the tool of this name.
+    fn name_of(self, name: &str) -> String {
+        match self {
+            Front::Command => format!("`nativane {name}`"),
+            Front::Tools => format!("the `{name}` tool"),
+        }
+    }
 }
 
 /// A command that has done its work.
@@ -147,12 +182,20 @@ impl Failure {
 
 #[cfg(not(unix))]
 mod run {
-    use super::{Cli, Done, Failure};
+    use super::{Cli, Done, Failure, Front};
 
     pub(super) fn run(_: &Cli) -> Result<Done, Failure> {
-        Err(Failure::failed(
+        Err(no_transport())
+    }
+
+    pub(super) fn applications(_: Front) -> Result<Done, Failure> {
+        Err(no_transport())
+    }
+
+    fn no_transport() -> Failure {
+        Failure::failed(
             "applications cannot be inspected from this system yet: there is no transport for it",
-        ))
+        )
     }
 }
 
@@ -172,7 +215,16 @@ fn main() -> ExitCode {
             return ExitCode::from(code);
         }
     };
-    match run::run(&cli) {
+    let result = match cli.command {
+        #[cfg(feature = "mcp")]
+        Command::Mcp if cli.pid.is_some() || cli.json => Err(Failure::usage(
+            "`mcp` takes no --pid and no --json: the tools have the argument `pid`",
+        )),
+        #[cfg(feature = "mcp")]
+        Command::Mcp => mcp::serve().map(|()| Done::default()),
+        _ => run::run(&cli),
+    };
+    match result {
         Ok(done) => {
             if let Err(error) = write(&done.output) {
                 say(&format!("cannot write the result: {error}"));

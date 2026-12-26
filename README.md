@@ -52,6 +52,12 @@ cargo run -p nativane-cli -- issues    # clipped text, controls without a name, 
 cargo run -p nativane-cli -- --help
 ```
 
+For a coding agent that speaks the Model Context Protocol, `nativane mcp` offers the same as tools. With the command on the `PATH` (`cargo install --path crates/nativane-cli`), add it to the agent's configuration:
+
+```json
+{ "mcpServers": { "nativane": { "command": "nativane", "args": ["mcp"] } } }
+```
+
 Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a container (rootless podman) on a virtual display, and `scripts/run-example.sh web form` as a page in a headless Chromium. Both print the command that reaches it.
 
 ## Read on

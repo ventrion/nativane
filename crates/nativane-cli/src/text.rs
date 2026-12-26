@@ -9,6 +9,8 @@ use std::sync::LazyLock;
 use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue, Tree};
 use regex_syntax::hir::{Class, ClassUnicode, Hir, HirKind};
 
+use crate::Front;
+
 /// Whether a character is written as an escape, because it has no visible shape
 /// of its own or steers what is around it. Unicode's properties decide: the
 /// categories C (controls, format characters, unassigned, private use) and Z
@@ -92,13 +94,51 @@ pub(crate) fn argument(target: &str) -> String {
     out
 }
 
-/// A path as an argument. One that starts like an option gets the slash that
-/// marks a path.
-pub(crate) fn path_argument(path: &str) -> String {
-    if path.starts_with('-') {
+/// A target as the argument of a tool takes it: as it is, or as a JSON string
+/// if a line could not tell where it ends or what is in it.
+fn tool_argument(target: &str) -> String {
+    let is_plain = |c: char| !matches!(c, ' ' | '"' | '\\') && !is_unsafe(c);
+    if !target.is_empty() && target.chars().all(is_plain) {
+        return target.into();
+    }
+    let mut out = String::from("\"");
+    for c in target.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if is_unsafe(c) => json_escape(&mut out, c),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The `\u` escape of JSON, which writes a character beyond the first plane as
+/// two halves.
+fn json_escape(out: &mut String, c: char) {
+    for unit in c.encode_utf16(&mut [0; 2]) {
+        let _ = write!(out, "\\u{unit:04x}");
+    }
+}
+
+/// A target as the one who reads it gives it back.
+pub(crate) fn target_argument(front: Front, target: &str) -> String {
+    match front {
+        Front::Command => argument(target),
+        Front::Tools => tool_argument(target),
+    }
+}
+
+/// A path as an argument. For the command one that starts like an option gets
+/// the slash that marks a path.
+pub(crate) fn path_argument(front: Front, path: &str) -> String {
+    if front == Front::Command && path.starts_with('-') {
         argument(&format!("/{path}"))
     } else {
-        argument(path)
+        target_argument(front, path)
     }
 }
 
@@ -111,12 +151,7 @@ pub(crate) fn json_line(json: &str) -> String {
         match c {
             // Only between the values, where a string cannot have them.
             '\t' | '\r' | '\n' => out.push(' '),
-            // JSON writes one beyond the first plane as two halves.
-            c if is_unsafe(c) => {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    let _ = write!(out, "\\u{unit:04x}");
-                }
-            }
+            c if is_unsafe(c) => json_escape(&mut out, c),
             c => out.push(c),
         }
     }
@@ -133,10 +168,20 @@ pub(crate) struct Targets {
     /// Whether the platform shows one window inside something else, such as a
     /// page, which decides the size of a Window.
     is_embedded: bool,
+    /// Who the targets are printed for.
+    front: Front,
 }
 
 impl Targets {
-    pub(crate) fn new(tree: &Tree) -> Targets {
+    /// Without a tree, every node is named by its path.
+    pub(crate) fn unknown(front: Front) -> Targets {
+        Targets {
+            front,
+            ..Targets::default()
+        }
+    }
+
+    pub(crate) fn new(tree: &Tree, front: Front) -> Targets {
         let mut nodes = Vec::new();
         let mut left: Vec<&Node> = tree.roots.iter().collect();
         while let Some(node) = left.pop() {
@@ -157,7 +202,8 @@ impl Targets {
             let is_path = id != node.path && paths.contains(id);
             !id.is_empty()
                 && uses[id] == 1
-                && !id.starts_with(['-', '/'])
+                && !id.starts_with('/')
+                && !(front == Front::Command && id.starts_with('-'))
                 && !id.chars().any(is_unsafe)
                 && !is_path
         });
@@ -166,14 +212,15 @@ impl Targets {
         Targets {
             ids: ids.collect(),
             is_embedded: !capabilities.any(|capability| capability == "multiple_windows"),
+            front,
         }
     }
 
     /// The target to print for a node.
     pub(crate) fn of(&self, id: &str, path: &str) -> String {
         match self.ids.get(path) {
-            Some(own) if own == id => argument(id),
-            _ => path_argument(path),
+            Some(own) if own == id => target_argument(self.front, id),
+            _ => path_argument(self.front, path),
         }
     }
 }

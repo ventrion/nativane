@@ -22,10 +22,28 @@ doc = false
 name = "cli_sign_up"
 path = "../nativane-inspect/examples/sign_up.rs"
 
+[features]
+default = ["mcp"]
+# `nativane mcp`. It more than doubles the size of the command.
+mcp = ["dep:base64", "dep:rmcp", "dep:serde_json", "dep:tokio"]
+
 [dependencies]
+# The picture of a screenshot, for the tools.
+base64 = { version = "0.23", optional = true }
 clap = { version = "4.6", features = ["derive"] }
 # The client only, without the core.
 nativane-inspect = { path = "../nativane-inspect", default-features = false }
+# The official SDK of the Model Context Protocol, for `nativane mcp`, with the
+# runtime that it needs: one thread, and stdio only.
+rmcp = { version = "3.17", default-features = false, features = [
+    "server",
+    "transport-io",
+], optional = true }
+serde.workspace = true
+serde_json = { version = "1.0.157", optional = true }
+tokio = { version = "1", default-features = false, features = [
+    "rt",
+], optional = true }
 # Unicode's properties of characters, to tell what has to be escaped.
 regex-syntax = { version = "0.8", default-features = false, features = [
     "std",
@@ -39,6 +57,11 @@ tempfile.workspace = true
 
 [dev-dependencies]
 serde_json = "1.0.157"
+# A client of the SDK, to test the server with.
+rmcp = { version = "3.17", default-features = false, features = [
+    "client",
+    "transport-child-process",
+] }
 # For the example.
 nativane-core.workspace = true
 nativane-headless = { path = "../nativane-headless" }
@@ -46,3 +69,4 @@ nativane-inspect = { path = "../nativane-inspect" }
 
 [target.'cfg(unix)'.dev-dependencies]
 rustix = { version = "1.1.7", features = ["fs", "process", "pty"] }
+tokio = { version = "1", features = ["process", "rt", "time"] }

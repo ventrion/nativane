@@ -386,7 +386,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 
 ### The command
 
-`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close` and `screenshot [target] [--output <file>]`. It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
+`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close` and `screenshot [target] [--output <file>]`; `mcp` serves [the same as tools](#the-tools). It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
 
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
@@ -406,6 +406,29 @@ The transport has a thread for each connection, which hands requests to the UI t
 | 3 | failed: no application, no such node, a refused action, a `turn_error` or any other error |
 
 On Windows there is no transport yet; the command says so.
+
+### The tools
+
+`nativane mcp` is a server of the [Model Context Protocol](https://modelcontextprotocol.io/) on stdin and stdout, so that a coding agent uses the inspection without a shell. It is built with the official Rust SDK and the cargo feature `mcp` of `nativane-cli`, which is on by default; without it the command is less than half as big. Nothing but the protocol is written to stdout, and the server ends when stdin closes. Starting and stopping an application is not part of it.
+
+| Tool | Arguments | As the command |
+|---|---|---|
+| `apps` | | the list of the running applications: process id, program, titles |
+| `tree` | `pid?` | `tree` |
+| `node` | `target`, `pid?` | `node` |
+| `issues` | `pid?` | `issues` |
+| `screenshot` | `target?`, `pid?` | the picture, as an image |
+| `action` | `target`, `action`, `value?`, `pid?` | `click`, `set-value`, `toggle`, `submit`, `focus`, `close` |
+
+All but `action` are annotated as read-only. The actions are one tool with the names of the protocol, because six tools would repeat the same arguments in every conversation; the list of the tools is kept below 3000 bytes.
+
+- A tool answers with one text: what the command prints to stdout and then what it says on stderr, with the same escapes, such as the note about an `outdated` answer. `issues` that finds some is no error. There is no structured content.
+- What makes the command fail with exit code 2 or 3 is a result marked as an error (`isError`), with the same message and advice, which name tools and arguments instead of subcommands and options. Arguments that do not fit are answered as the SDK does, and so is an unknown tool, with a protocol error.
+- A target is not read by a shell, so it is printed as it is, such as `main/column[0]`. One with a space, a quote, a backslash or a character that is written as an escape is printed as a JSON string, which can be copied into the arguments as it is.
+- `value` is a string; `true`, `false` and numbers are taken as their text.
+- Every call looks for the application anew, since an agent restarts it after each change. `pid` chooses among several, by the same rule as `--pid`.
+- The server has to find the sockets where the application puts them. Some agents give a server only a few environment variables; then `XDG_RUNTIME_DIR`, or `TMPDIR`, has to be in the server's configuration.
+- On Windows the server runs, and every tool says that there is no transport yet.
 
 ## 8. C ABI
 
