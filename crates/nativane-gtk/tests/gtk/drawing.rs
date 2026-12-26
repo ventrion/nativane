@@ -5,8 +5,9 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use gtk4::prelude::*;
-use nativane_core::{Moment, NodeId, PropertyId, Rect, WidgetKind};
+use nativane_core::{Action, Moment, NodeId, PropertyId, Rect, WidgetKind};
 
+use crate::appearance::decode;
 use crate::support::{Ui, gtk_test, px, text, wait_until};
 use crate::x11::User;
 
@@ -223,5 +224,142 @@ fn a_window_is_not_current_before_it_has_grown_to_its_minimum() {
         let [label, window] = [label, window].map(|node| ui.app.observe(node).unwrap().unwrap());
         assert!(label.frame.height <= window.frame.height + 1.0);
         assert!(window.frame.height > 100.0);
+    });
+}
+
+/// The pixels of a picture, as blue, green, red and alpha.
+fn pixels(ui: &Ui, node: NodeId) -> Vec<[u8; 4]> {
+    let (_, _, bytes) = decode(&ui.app.capture(node).unwrap().png);
+    bytes.as_chunks().0.to_vec()
+}
+
+fn is_red([blue, green, red, _]: &[u8; 4]) -> bool {
+    *red > 200 && *green < 50 && *blue < 50
+}
+
+fn paint_red(area: &gtk4::DrawingArea) {
+    area.set_draw_func(|_, cairo, _, _| {
+        cairo.set_source_rgb(1.0, 0.0, 0.0);
+        cairo.paint().unwrap();
+    });
+}
+
+/// GTK moves the focus after it has drawn, and then drops what it has drawn.
+#[test]
+fn a_window_is_not_current_while_gtk_moves_the_focus() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(200.0, 150.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let host = ui.add(column, WidgetKind::NativeHost, &[]);
+        let input = ui.add(column, WidgetKind::TextInput, &[]);
+        let area = gtk4::DrawingArea::new();
+        area.set_content_width(40);
+        area.set_content_height(40);
+        area.set_focusable(true);
+        paint_red(&area);
+        nativane_gtk::attach(&ui.app, host, &area).unwrap();
+        ui.settle();
+        assert!(area.grab_focus());
+        ui.settle();
+        assert!(pixels(&ui, window).iter().any(is_red));
+
+        // The first picture that the window is said to be current with.
+        let first = Rc::new(RefCell::new(None));
+        let taken = Rc::clone(&first);
+        ui.app.watch(move |app, moment| {
+            if moment == Moment::Drawn && taken.borrow().is_none() {
+                *taken.borrow_mut() = Some(app.capture(window).unwrap());
+            }
+            ControlFlow::Continue(())
+        });
+        area.set_visible(false);
+        ui.app.request_drawing(window).unwrap();
+        wait_until("a picture", || first.borrow().is_some());
+        assert!(ui.app.observe(input).unwrap().unwrap().focused);
+        let (_, _, bytes) = decode(&first.take().unwrap().png);
+        let shown = bytes.as_chunks().0;
+        assert!(!shown.iter().any(is_red), "the hidden widget");
+    });
+}
+
+/// GTK also draws on its own account, as for the cursor that blinks.
+#[test]
+fn a_node_that_gtk_draws_again_has_its_last_picture() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(200.0, 100.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let input = ui.add(
+            column,
+            WidgetKind::TextInput,
+            &[(PropertyId::Value, text("Ada"))],
+        );
+        ui.settle();
+        ui.app.perform(input, &Action::Focus).unwrap();
+        ui.app.request_drawing(window).unwrap();
+        wait_until("a picture", || is_current(&ui, window));
+        let before = pixels(&ui, input);
+        assert!(before.iter().any(|pixel| *pixel != before[0]));
+
+        ui.widget::<gtk4::Widget>(input).queue_draw();
+        assert!(is_current(&ui, window));
+        let after = pixels(&ui, input);
+        assert!(after.iter().any(|pixel| pixel[3] != 0), "transparent");
+        assert!(after == before);
+    });
+}
+
+#[test]
+fn a_window_without_anything_to_draw_becomes_current() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(200.0, 100.0);
+        ui.add(window, WidgetKind::Column, &[]);
+        ui.settle();
+        assert!(pixels(&ui, window).iter().all(|pixel| pixel[3] == 255));
+        let provider = gtk4::CssProvider::new();
+        provider.load_from_string("* { background: none; box-shadow: none; }");
+        let display = gtk4::gdk::Display::default().unwrap();
+        gtk4::style_context_add_provider_for_display(&display, &provider, 900);
+        ui.set(window, PropertyId::Width, px(210.0));
+        ui.app.run_turn().unwrap();
+        ui.app.request_drawing(window).unwrap();
+        wait_until("a picture", || is_current(&ui, window));
+        assert!(pixels(&ui, window).iter().all(|pixel| *pixel == [0; 4]));
+        gtk4::style_context_remove_provider_for_display(&display, &provider);
+    });
+}
+
+/// So GTK never keeps what it has drawn.
+#[test]
+fn a_widget_that_changes_after_every_picture_does_not_keep_a_window_outdated() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(200.0, 100.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let host = ui.add(column, WidgetKind::NativeHost, &[]);
+        let area = gtk4::DrawingArea::new();
+        area.set_content_width(40);
+        area.set_content_height(40);
+        nativane_gtk::attach(&ui.app, host, &area).unwrap();
+        ui.settle();
+        let is_on = Rc::new(Cell::new(true));
+        let (is_changing, changed) = (Rc::clone(&is_on), area.clone());
+        let clock = area.frame_clock().unwrap();
+        clock.connect_after_paint(move |_| {
+            if is_changing.get() {
+                changed.queue_draw();
+            }
+        });
+        paint_red(&area);
+        ui.app.request_drawing(window).unwrap();
+        assert!(!is_current(&ui, window));
+        wait_until("a picture", || is_current(&ui, window));
+        for node in [window, host] {
+            assert!(pixels(&ui, node).iter().any(is_red));
+        }
+        is_on.set(false);
+        ui.settle();
     });
 }

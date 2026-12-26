@@ -33,16 +33,16 @@ Taken on 2026-12-26, one run per platform, each by a new session of a small lang
 
 `nativane issues` named both defects at the first try, and the texts were enough for the repair. The agent on GTK4 also took "Welcome, Ada!" for a defect because it stays when the name is cleared after the sign-up, and cleared it. That was not planned, and one may see it either way. It found this by operating the form, not through `issues`.
 
-The example that they repaired had been started once before they saw it, and `run-example.sh` waited for the first picture of GTK4. Without that wait `issues` would have reported a dozen defects that do not exist (ticket swg6qq). One run per platform shows that it can be done, not how often it succeeds.
+The example that they repaired had been started once before they saw it, and `run-example.sh` waited for the first picture of GTK4. At that time an answer from before that picture had a dozen defects that do not exist; since swg6qq an answer waits for the picture itself. One run per platform shows that it can be done, not how often it succeeds.
 
 What they stumbled over:
 
 | Stumble | What came of it |
 |---|---|
-| `nativane screenshot shot.png` takes the path for the target and says that no node has this id | The message names `-o`: swg6qq |
-| "The text needs 64 x 35 but the Label is 280 x 20": 64 is the longest word, not what is missing | The message names the height at the width that the Label has: swg6qq |
-| `nativane screenshot` on the web is refused with "This control or backend cannot do that; `nativane tree` shows the kind of each node", which does not help when it is the backend | The message says so and names what works: swg6qq |
-| The Window asks for a width of 320 and the page gives it 1280: the agent could not tell whether this is a defect | The answer tells it: swg6qq |
+| `nativane screenshot shot.png` takes the path for the target and says that no node has this id | Done in swg6qq: the message names `--output`, and the help has examples |
+| "The text needs 64 x 35 but the Label is 280 x 20": 64 is the longest word, not what is missing | Done in swg6qq: the message names the height at the width that the Label has |
+| `nativane screenshot` on the web is refused with "This control or backend cannot do that; `nativane tree` shows the kind of each node", which does not help when it is the backend | Done in swg6qq: the message says so and names what works |
+| The Window asks for a width of 320 and the page gives it 1280: the agent could not tell whether this is a defect | Done in swg6qq: `tree` and `node` mark the Window as `sized-by-platform` |
 | `terms` fitted two nodes | Nothing: the refusal lists the paths, and both went on with one |
 | `nativane submit` without a target, because `submit` is also the id of the Button | Nothing: the error shows the usage, and the next call was right |
 
@@ -76,7 +76,7 @@ The baseline is a GTK4 application in Rust with the same GTK crates that opens a
 
 The binaries link GTK4 dynamically, so the sizes are of Nativane, the Rust code of the GTK crates and the application alone.
 
-- **Startup:** median of 10 runs (minimum–maximum), after one run that is not counted. For the counter, from the start of the process to the first answer of `tree` in which the content of the window has a size, asked through the socket every 0.5 ms (before its first picture GTK shows every node as 0 x 0). The baseline has no inspection: its time ends when it has printed a line after painting its first frame (`GdkFrameClock::after-paint`). The two ends are not the same event, so a difference of a few milliseconds says nothing.
+- **Startup:** median of 10 runs (minimum–maximum), after one run that is not counted. For the counter, from the start of the process to the first answer of `tree` in which the content of the window has a size, asked through the socket every 0.5 ms. The numbers are from before swg6qq, when an answer did not wait for the first picture; now the first answer has the size, and the script asks once. The baseline has no inspection: its time ends when it has printed a line after painting its first frame (`GdkFrameClock::after-paint`). The two ends are not the same event, so a difference of a few milliseconds says nothing.
 - **Memory:** `Pss` and `Private_Clean + Private_Dirty` of `/proc/<pid>/smaps_rollup`, 2 s after that, median of the same runs. The counter has three controls in its window, the baseline none.
 
 ### Web
@@ -89,7 +89,7 @@ The binaries link GTK4 dynamically, so the sizes are of Nativane, the Rust code 
 | small, with inspection | 404,242 | 166,401 | 37,247 | 7,078 | 73 (69–75) | 1.29 | 1.13 |
 
 - The files are those of `wasm-bindgen --target web`. `wasm-opt` was not run, and the JavaScript is not minified.
-- **Startup:** median of 10 runs, each in a new browser context with an empty cache, after one run that is not counted. From the start of the navigation (`performance.now()`) to the first answer of `tree` in which the content of the window has a size. The files come from a server on the same machine, so no network is in it.
+- **Startup:** median of 10 runs, each in a new browser context with an empty cache, after one run that is not counted. From the start of the navigation (`performance.now()`) to the first answer of `tree` in which the content of the window has a size, which on the web is the first one. The numbers are from before swg6qq; the script now asks once. The files come from a server on the same machine, so no network is in it.
 - **Memory:** the used JavaScript heap after a garbage collection (`Runtime.getHeapUsage`) and the size of the application's `WebAssembly.Memory`. What the browser itself takes for the page is not in either.
 
 ## A browser view in a NativeHost

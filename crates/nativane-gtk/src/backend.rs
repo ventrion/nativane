@@ -11,7 +11,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gtk4::prelude::*;
-use gtk4::{gdk, glib, graphene, gsk};
+use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
     Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
@@ -1117,37 +1117,23 @@ impl Shared {
             return Err(failed("the node is not shown"));
         }
         let window = self.top(node).ok_or(CaptureError::StaleNode(node))?;
-        let (drawing, area) = if node != window && self.is_drawn(window) {
-            let (width, height) = (widget.width(), widget.height());
-            let snapshot = gtk4::Snapshot::new();
-            let last = gtk4::WidgetPaintable::new(Some(&widget));
-            last.snapshot(&snapshot, width.into(), height.into());
-            let area = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-            // Nothing drawn at all is a transparent picture.
-            let drawing = snapshot.to_node().unwrap_or_else(|| {
-                gsk::ColorNode::new(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0), &area).upcast()
-            });
-            (drawing, area)
+        // The part of the last picture of the window, because GTK drops that of
+        // a widget as soon as it has to draw it again, if only for the cursor.
+        let last = self.last_picture(window);
+        let (picture, (width, height)) = last.ok_or(CaptureError::NotReady)?;
+        let area = if node == window {
+            graphene::Rect::new(0.0, 0.0, width as f32, height as f32)
         } else {
-            // GTK has dropped the picture of what has changed, so this is the
-            // part of the last picture of the window.
-            let last = self.last_picture(window);
-            let (picture, (width, height)) = last.ok_or(CaptureError::NotReady)?;
-            let area = if node == window {
-                graphene::Rect::new(0.0, 0.0, width as f32, height as f32)
-            } else {
-                let content = self.host(window).ok_or(CaptureError::NotReady)?;
-                let bounds = widget.compute_bounds(&content);
-                bounds.ok_or(CaptureError::NotReady)?.round_extents()
-            };
-            (picture, area)
+            let content = self.host(window).ok_or(CaptureError::NotReady)?;
+            let bounds = widget.compute_bounds(&content);
+            bounds.ok_or(CaptureError::NotReady)?.round_extents()
         };
         if area.width() < 1.0 || area.height() < 1.0 {
             return Err(failed("the node has no size"));
         }
         let renderer = widget.native().and_then(|native| native.renderer());
         let renderer = renderer.ok_or_else(|| failed("there is no renderer"))?;
-        let texture = renderer.render_texture(&drawing, Some(&area));
+        let texture = renderer.render_texture(&picture, Some(&area));
         Ok(Image {
             png: texture.save_to_png_bytes().to_vec(),
         })

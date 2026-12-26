@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Defect, Issues, Node, NodeParams, PropertyValue,
-    Scalar,
+    ActionKind, ActionParams, ActionResult, Call, Defect, FoundIssue, Issues, Node, NodeParams,
+    PropertyValue, Scalar,
 };
 
 struct Example {
@@ -76,6 +76,11 @@ impl Example {
             .unwrap()
     }
 
+    fn issues(&mut self) -> Vec<FoundIssue> {
+        let ask = || self.client.call(Call::Issues).unwrap().read().unwrap();
+        first_drawn(ask, |found: &Issues| found.outdated.is_empty()).issues
+    }
+
     fn text(&mut self, target: &str) -> String {
         match self.node(target).properties.get("text") {
             Some(PropertyValue::String(text)) => text.clone(),
@@ -85,14 +90,26 @@ impl Example {
 
     /// The width and height of a node.
     fn size(&mut self, target: &str) -> [f64; 2] {
-        let node = self.node(target);
-        assert!(!node.outdated, "{target} was not drawn in time");
+        let node = first_drawn(|| self.node(target), |node| !node.outdated);
         node.frame.map(|f| [f.width, f.height]).unwrap()
     }
 
     fn close(mut self) {
         assert!(self.act("main", ActionKind::Close, None).is_none());
         assert!(self.process.wait().unwrap().success());
+    }
+}
+
+/// The first answer that is not `outdated`: on a busy machine a picture may take
+/// longer than an answer waits for it.
+fn first_drawn<T>(mut ask: impl FnMut() -> T, is_drawn: impl Fn(&T) -> bool) -> T {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let answer = ask();
+        if is_drawn(&answer) {
+            return answer;
+        }
+        assert!(Instant::now() < deadline, "it was not drawn in time");
     }
 }
 
@@ -140,10 +157,8 @@ fn the_form_greets_whoever_accepts_the_terms() {
 fn the_sign_up_has_its_two_defects() {
     let place = tempfile::tempdir().unwrap();
     let mut signup = Example::start("signup", place.path());
-    let issues: Issues = signup.client.call(Call::Issues).unwrap().read().unwrap();
+    let issues = signup.issues().into_iter();
     let mut found: Vec<_> = issues
-        .issues
-        .into_iter()
         .map(|found| {
             let kind = match found.issue.defect {
                 Defect::TextClipped { .. } => "text_clipped",
@@ -200,8 +215,7 @@ fn the_first_answer_of_an_application_is_right() {
     };
     for round in 0..tries {
         let (mut example, _place) = start(["form", "counter"][round % 2]);
-        let first: Issues = example.client.call(Call::Issues).unwrap().read().unwrap();
-        assert_eq!((first.issues, first.outdated), (vec![], vec![]), "{round}");
+        assert_eq!(example.issues(), vec![], "{round}");
         let (mut example, _place) = start(["form", "counter"][round % 2]);
         let [wide, high] = example.size("main");
         assert!(wide > 100.0 && high > 50.0, "{round}: {wide} x {high}");

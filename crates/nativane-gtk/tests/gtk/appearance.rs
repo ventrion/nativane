@@ -166,7 +166,7 @@ fn a_description_alone_leaves_the_text_of_the_application_as_the_name() {
 }
 
 /// The pixels of a PNG: width, height and four bytes each.
-fn decode(png: &[u8]) -> (i32, i32, Vec<u8>) {
+pub fn decode(png: &[u8]) -> (i32, i32, Vec<u8>) {
     let texture = gdk::Texture::from_bytes(&glib::Bytes::from(png)).unwrap();
     let (width, height) = (texture.width(), texture.height());
     let stride = 4 * usize::try_from(width).unwrap();

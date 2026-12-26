@@ -181,7 +181,8 @@ pub trait Backend {
     /// A picture of a node with its subtree, as the platform has drawn it last;
     /// see [`is_current`](Self::is_current). It does not wait for the next one:
     /// if there is none yet, that is [`CaptureError::NotReady`]. For a Window
-    /// it is the content area. Returns [`CaptureError::Unsupported`] without
+    /// it is the content area, for another node the part of that at its frame,
+    /// with what is behind the node. Returns [`CaptureError::Unsupported`] without
     /// the capability `screenshot`.
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
 }

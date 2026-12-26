@@ -3,11 +3,12 @@
 //! window gives the time.
 //!
 //! The signal `after-paint` of that clock ends a picture, and nothing here
-//! waits for it. While the clock stands still, because the window is minimized
+//! waits for it. GTK draws at `paint`, and may change something before the end,
+//! such as the focus, which needs one more picture. While the clock stands still, because the window is minimized
 //! or a new size is on its way from the X server, the signal does not come.
 
 use gtk4::prelude::*;
-use gtk4::{gdk, gsk};
+use gtk4::{gdk, graphene, gsk};
 use nativane_core::NodeId;
 
 use crate::backend::{Shared, find};
@@ -17,6 +18,10 @@ use crate::host::Host;
 /// How many pictures a window may take to get the size it was asked for. After
 /// that the size it has is the one the platform wants.
 const MAX_CONFIRMATIONS: u8 = 2;
+
+/// How many pictures may end with nothing left of what GTK has drawn. After
+/// that there is nothing to draw, or a widget changes with every picture.
+const MAX_REPETITIONS: u8 = 2;
 
 /// What is known about the pictures of a window.
 #[derive(Default)]
@@ -31,6 +36,10 @@ pub(crate) struct Drawing {
     confirmations: u8,
     /// How many calls of [`Shared::resize_later`] are still to be carried out.
     resizing: u32,
+    /// How many pictures in a row have ended with nothing left.
+    repetitions: u8,
+    /// Whether GTK had nothing at all when it had drawn last.
+    is_blank: bool,
     /// The last picture of the content area, and its size. GTK drops its own as
     /// soon as something changes.
     picture: Option<(gsk::RenderNode, (i32, i32))>,
@@ -166,8 +175,15 @@ impl Shared {
             return;
         };
         let id = self.id;
-        // After GTK's own handlers, which may still move the focus. GDK removes
-        // the handler with the surface of the window.
+        // Each after GTK's own handlers, which draw at `paint` and may still
+        // move the focus at `after-paint`. GDK removes them with the surface of
+        // the window.
+        clock.connect_local("paint", true, move |_| {
+            if let Some(shared) = find(id) {
+                shared.keep_picture(window);
+            }
+            None
+        });
         clock.connect_local("after-paint", true, move |_| {
             if let Some(shared) = find(id) {
                 shared.painted(window);
@@ -181,28 +197,44 @@ impl Shared {
         self.with_drawing(window, |drawing| drawing.picture.clone())?
     }
 
-    /// GTK has ended a picture of a window.
-    fn painted(&self, window: NodeId) {
+    /// What GTK has drawn of the content area of a window, unless something has
+    /// changed since, and its size. `None` if the window is not on the screen.
+    fn drawn_content(&self, window: NodeId) -> Option<(Option<gsk::RenderNode>, (i32, i32))> {
         let (widget, content) = {
             let nodes = self.nodes.borrow();
-            let Some(entry) = nodes.get(&window) else {
-                return;
-            };
-            (entry.widget.clone(), entry.host.clone())
+            let entry = nodes.get(&window)?;
+            (entry.widget.clone(), entry.host.clone()?)
         };
         // Without a surface on the screen, GTK has skipped the layout.
-        let surface = widget.native().and_then(|native| native.surface());
-        let (Some(content), true) = (content, surface.is_some_and(|s| s.is_mapped())) else {
-            return;
-        };
+        let surface = widget.native()?.surface()?;
+        if !surface.is_mapped() {
+            return None;
+        }
         let size = (content.width(), content.height());
         let snapshot = gtk4::Snapshot::new();
         let last = gtk4::WidgetPaintable::new(Some(&content));
         last.snapshot(&snapshot, size.0.into(), size.1.into());
-        // It has a background, so there is something unless GTK has not drawn.
-        if let Some(picture) = snapshot.to_node() {
-            self.with_drawing(window, |drawing| drawing.picture = Some((picture, size)));
-        }
+        Some((snapshot.to_node(), size))
+    }
+
+    /// GTK has drawn a window.
+    fn keep_picture(&self, window: NodeId) {
+        let Some((node, size)) = self.drawn_content(window) else {
+            return;
+        };
+        self.with_drawing(window, |drawing| {
+            drawing.is_blank = node.is_none();
+            if let Some(node) = node {
+                drawing.picture = Some((node, size));
+            }
+        });
+    }
+
+    /// GTK has ended a picture of a window.
+    fn painted(&self, window: NodeId) {
+        let Some((node, size)) = self.drawn_content(window) else {
+            return;
+        };
         if self.has_unsettled(window) {
             // `settle` asks for another one.
             return;
@@ -219,6 +251,15 @@ impl Shared {
                 drawing.confirmations += u8::from(drawing.is_wanted);
                 return Some(false);
             }
+            if node.is_some() {
+                drawing.repetitions = 0;
+            } else if drawing.repetitions < MAX_REPETITIONS {
+                // Something has changed since GTK has drawn.
+                drawing.repetitions += u8::from(drawing.is_wanted);
+                return Some(false);
+            } else if drawing.is_blank {
+                drawing.picture = Some((transparent(size), size));
+            }
             drawing.asked = None;
             drawing.is_current = true;
             std::mem::take(&mut drawing.is_wanted).then_some(true)
@@ -229,4 +270,10 @@ impl Shared {
             None => {}
         }
     }
+}
+
+/// The picture of what has neither a background nor anything in it.
+fn transparent((width, height): (i32, i32)) -> gsk::RenderNode {
+    let area = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    gsk::ColorNode::new(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0), &area).upcast()
 }
