@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// How many rounds the work that arises during a turn may take. One round
-/// handles one piece of work.
+/// handles one piece of work and settles the signals once.
 pub(crate) const MAX_ROUNDS: usize = 100;
 
 /// Something a turn has to handle.
@@ -32,7 +32,9 @@ impl Application {
     /// It is an error inside a handler, a callback or a method of the backend.
     ///
     /// Work that arises during the turn may take 100 rounds, in addition to
-    /// one for everything that was waiting at the start. After that the turn
+    /// one for everything that was waiting at the start. Each round also
+    /// settles the signals that are affected when it gets there; what bindings
+    /// change then waits for the next round. After that the turn
     /// ends with [`TurnError::Unsettled`] instead of hanging. [`TurnError`]
     /// says what state each error leaves.
     pub fn run_turn(&self) -> Result<(), TurnError> {
@@ -48,7 +50,10 @@ impl Application {
             self.run_rounds()
         };
         inner.repeat_refused_turn();
-        let is_left = || !inner.queue.borrow().is_empty() || inner.tree.borrow().has_unsent();
+        let is_left = || {
+            let is_queued = !inner.queue.borrow().is_empty();
+            is_queued || inner.tree.borrow().has_unsent() || inner.signals.borrow().is_pending()
+        };
         if matches!(result, Err(TurnError::Input(_) | TurnError::Apply(_))) && is_left() {
             inner.shared.request_turn();
         }
@@ -69,11 +74,16 @@ impl Application {
                 self.handle(work)?;
             }
             self.settle_signals();
-            self.send_ops()?;
-            self.update_layout();
+            // A binding created while settling runs in the next round, and
+            // its node should not be sent without its value.
+            if rounds_left == 1 || !inner.signals.borrow().has_new_bindings() {
+                self.send_ops()?;
+                self.update_layout();
+            }
 
             rounds_left -= 1;
-            if inner.queue.borrow().is_empty() && !inner.tree.borrow().has_unsent() {
+            let is_settled = !inner.signals.borrow().is_pending();
+            if is_settled && inner.queue.borrow().is_empty() && !inner.tree.borrow().has_unsent() {
                 return Ok(());
             }
             if rounds_left == 0 {
@@ -95,11 +105,6 @@ impl Application {
         }
         Ok(())
     }
-
-    /// Step 2 of a round: recompute derived signals and run the affected
-    /// bindings, whose changes step 3 sends (section 4 of the architecture
-    /// document). There are no signals yet.
-    fn settle_signals(&self) {}
 
     /// Step 3 of a round.
     fn send_ops(&self) -> Result<(), TurnError> {

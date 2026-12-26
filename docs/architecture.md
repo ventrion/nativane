@@ -162,7 +162,26 @@ No internal borrow is held while application code runs, so a handler may call an
 
 ## 4. Signals
 
-The core orders updates, the host language holds the values (ADR 0005). The core knows three things: sources, derived signals and bindings, each with explicit dependencies. When sources change, it recomputes each affected derived signal once, in dependency order, then runs the affected bindings. A derived signal whose recomputation reports "unchanged" stops the propagation. Changes made while settling are handled in the next round of the same turn. Destroying a node removes its bindings.
+The core orders updates, the host language holds the values (ADR 0005).
+
+The core knows **sources**, **derived signals** and **bindings**, each with its dependencies named at creation. A dependency exists before what depends on it, so there are no cycles. Signals and bindings have handles like nodes: a stale one is an error.
+
+| `Application` | |
+|---|---|
+| `create_source()` | The host stores the value. |
+| `source_changed(source)` | The value is a new one. |
+| `create_derived(deps, recompute)` | `recompute` returns whether the value changed. It runs at once, and again when a dependency has changed. |
+| `bind(node, deps, run)` | `run` runs in the next settle step, and in each one after a dependency has changed. It ends with the node, or by `release_binding`. |
+| `refresh(signal)` | Brings a derived signal up to date before the host reads it. |
+| `release_signal(signal)` | Gives the handle up. The signal lives on while a derived signal or a binding depends on it. |
+
+A **settle step** (step 2 of a turn) recomputes each affected derived signal once, in dependency order, then runs the affected bindings, in the order of their creation. "Unchanged" stops the propagation. A signal that `refresh` has brought up to date is not computed again.
+
+**Callbacks** may do whatever a handler may. What they change is settled in the next round, so a round is one settle step: the derived signals and bindings affected when it starts. A chain of bindings that each change the source of the next takes a round per link, and an endless one ends with the turn's error. A binding never sees old and new state at once: one whose dependencies a callback has made stale again waits for the next round. A binding created while settling runs in the next round, and no ops are sent until then, except in the last round of a turn that does not settle.
+
+A change outside a turn requests one if anything depends on it, and `perform` is refused until it has run.
+
+**Rust.** `veyra` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`, `bind`. Setting an equal value does nothing, and `get` is always current. A signal lives as long as a handle or anything that depends on it, and a handle does not keep the application alive.
 
 ## 5. Layout
 

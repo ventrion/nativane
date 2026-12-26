@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::event::Handler;
 use crate::post::Shared;
+use crate::signals::Graph;
 use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
@@ -42,6 +43,7 @@ pub struct Application {
 /// that calls the application.
 pub(crate) struct Inner {
     pub tree: RefCell<Tree>,
+    pub signals: RefCell<Graph>,
     pub queue: RefCell<VecDeque<Work>>,
     backend: RefCell<Box<dyn Backend>>,
     info: BackendInfo,
@@ -73,6 +75,7 @@ impl Application {
         let requester = backend.turn_requester();
         let inner = Rc::new(Inner {
             tree: RefCell::new(Tree::new()),
+            signals: RefCell::new(Graph::new()),
             queue: RefCell::default(),
             backend: RefCell::new(Box::new(backend)),
             info,
@@ -133,11 +136,15 @@ impl Application {
     }
 
     /// Destroys a node with its subtree. Their handles go stale, their
-    /// handlers are dropped, and no event is emitted, not even `closed` for a
+    /// handlers and bindings are dropped, and no event is emitted, not even `closed` for a
     /// Window; see [`close`](Self::close) for that.
     pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
         // Dropped here, after the tree has been released.
-        let _removed = self.change(|tree| tree.destroy(node))?;
+        let removed = self.change(|tree| tree.destroy(node))?;
+        let bindings = removed
+            .iter()
+            .flat_map(|node| node.bindings.iter().copied());
+        let _bindings = self.inner.signals.borrow_mut().remove_bindings(bindings);
         Ok(())
     }
 
@@ -250,7 +257,9 @@ impl Application {
             match tree.obstacle(node) {
                 Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
                 Some(Obstacle::Disabled) => return Err(ActionError::Disabled),
-                None if tree.has_unsent() => return Err(ActionError::NotReady),
+                None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
+                    return Err(ActionError::NotReady);
+                }
                 None => {}
             }
         }
@@ -295,7 +304,7 @@ impl Inner {
     }
 
     /// A turn under way continues until nothing is left, so it needs no other.
-    fn request_turn(&self) {
+    pub fn request_turn(&self) {
         if !self.in_turn.get() {
             self.shared.request_turn();
         }

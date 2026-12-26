@@ -22,6 +22,7 @@ const RESERVED: &[&str] = &[
     "Backend",
     "BackendError",
     "BackendInfo",
+    "BindingId",
     "Capability",
     "CaptureError",
     "Children",
@@ -49,6 +50,7 @@ const RESERVED: &[&str] = &[
     "PropertyId",
     "Rect",
     "Self",
+    "SignalId",
     "Size",
     "Some",
     "String",
@@ -57,6 +59,7 @@ const RESERVED: &[&str] = &[
     "Value",
     "ValueType",
     "Vec",
+    "WeakApplication",
     "WidgetKind",
 ];
 

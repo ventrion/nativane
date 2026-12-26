@@ -1,6 +1,9 @@
 //! What can go wrong when the core is used, or misused.
 
-use crate::{BackendError, EventKind, InputEvent, InvalidValue, NodeId, PropertyId, WidgetKind};
+use crate::{
+    BackendError, BindingId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId, SignalId,
+    WidgetKind,
+};
 
 /// A call the application may not make. It changed nothing.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -58,6 +61,24 @@ pub enum UsageError {
     /// Handles are 32-bit slots, and all of them are taken.
     #[error("there are too many nodes")]
     TooManyNodes,
+    /// The handle's signal was released, or never existed.
+    #[error("signal {0:?} does not exist (any more)")]
+    StaleSignal(SignalId),
+    /// The handle's binding was released, or never existed.
+    #[error("binding {0:?} does not exist (any more)")]
+    StaleBinding(BindingId),
+    /// Only a source can be changed; a derived signal is computed.
+    #[error("signal {0:?} is derived, so it cannot be changed")]
+    NotASource(SignalId),
+    /// Handles are 32-bit slots, and all of them are taken.
+    #[error("there are too many signals")]
+    TooManySignals,
+    /// Handles are 32-bit slots, and all of them are taken.
+    #[error("there are too many bindings")]
+    TooManyBindings,
+    /// Something that does not keep the application alive was used after it.
+    #[error("the application no longer exists")]
+    ApplicationGone,
 }
 
 /// Why a turn ended early.
@@ -72,9 +93,11 @@ pub enum TurnError {
     /// happened, and the turn under way continues.
     #[error("a turn cannot run inside a turn or inside a call to the backend")]
     Reentrant,
-    /// Handlers kept causing new events. The backend is up to date with the
+    /// Handlers kept causing new events, or bindings new changes of signals.
+    /// The backend is up to date with the
     /// tree, except for properties with a user edit among the remaining
-    /// events: their changes are held back until it is handled. The next turn continues with the remaining events, but the core
+    /// events: their changes are held back until it is handled. The next turn
+    /// continues with what is left, but the core
     /// does not request it, because that would only repeat this error.
     #[error("the turn did not settle within {} rounds", crate::turn::MAX_ROUNDS)]
     Unsettled,

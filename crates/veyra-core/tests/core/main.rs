@@ -6,5 +6,6 @@ mod drops;
 mod mirror;
 mod recording;
 mod rules;
+mod signals;
 mod tree;
 mod turn;

@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use crate::arena::Arena;
 use crate::event::Handler;
-use crate::{Children, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
+use crate::{BindingId, Children, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
 
 pub(crate) struct Tree {
     pub(crate) nodes: Arena<Node>,
@@ -29,6 +29,8 @@ pub(crate) struct Node {
     /// Only values that differ from the default.
     properties: Vec<(PropertyId, Value)>,
     handlers: Vec<(EventKind, Handler)>,
+    /// The bindings that end with the node.
+    pub(crate) bindings: Vec<BindingId>,
     /// `close` was called, `closed` has not been handled yet.
     closing: bool,
     pub(crate) sent: Sent,
@@ -78,6 +80,18 @@ impl Tree {
         self.nodes.get_mut(id).ok_or(UsageError::StaleNode(id))
     }
 
+    pub fn add_binding(&mut self, node: NodeId, binding: BindingId) {
+        if let Some(node) = self.nodes.get_mut(node) {
+            node.bindings.push(binding);
+        }
+    }
+
+    pub fn remove_binding(&mut self, node: NodeId, binding: BindingId) {
+        if let Some(node) = self.nodes.get_mut(node) {
+            node.bindings.retain(|other| *other != binding);
+        }
+    }
+
     pub fn roots(&self) -> &[NodeId] {
         &self.roots
     }
@@ -97,6 +111,7 @@ impl Tree {
             children: Vec::new(),
             properties: Vec::new(),
             handlers: Vec::new(),
+            bindings: Vec::new(),
             closing: false,
             sent: Sent {
                 queued: false,
