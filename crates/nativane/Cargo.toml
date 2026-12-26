@@ -1,0 +1,17 @@
+[package]
+name = "nativane"
+description = "Nativane for applications written in Rust"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nativane-core = { path = "../nativane-core" }
+
+[dev-dependencies]
+proptest.workspace = true

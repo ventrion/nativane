@@ -1,0 +1,43 @@
+---
+source: crates/nativane-inspect/tests/inspect/format.rs
+expression: "json(&ui, \"node\", r#\"{\"target\":\"submit\"}\"#)"
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "id": "submit",
+    "path": "main/column[0]/button[0]",
+    "kind": "Button",
+    "visible": true,
+    "enabled": true,
+    "focused": false,
+    "frame": [
+      8,
+      36.5,
+      120,
+      24
+    ],
+    "window_frame": [
+      8,
+      36.5,
+      120,
+      24
+    ],
+    "properties": {
+      "text": "Submit application",
+      "width": 120
+    },
+    "issues": [
+      {
+        "type": "text_clipped",
+        "required_width": 160,
+        "required_height": 24,
+        "actual_width": 120,
+        "actual_height": 24,
+        "message": "The text needs 160 x 24 but the Button is 120 x 24: make it at least 160 wide or shorten the text."
+      }
+    ],
+    "children": []
+  }
+}

@@ -58,14 +58,14 @@ jobs:
       # The script builds the container image; Rust comes from the image.
       - run: scripts/check.sh gtk
         env:
-          VEYRA_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
+          NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
 
   web:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      VEYRA_PLAYWRIGHT_WITH_DEPS: "1"
+      NATIVANE_PLAYWRIGHT_WITH_DEPS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

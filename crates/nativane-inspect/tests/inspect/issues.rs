@@ -1,0 +1,222 @@
+//! Each rule just inside and just outside its limit, and that a defect is
+//! reported once.
+
+use nativane_core::{NodeId, Observed, PropertyId, Rect, Size, WidgetKind};
+use serde_json::{Value as Json, json};
+
+use crate::support::Ui;
+
+fn rect([x, y, width, height]: [f64; 4]) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+/// Has the platform show a node with this frame and need for space.
+fn show(ui: &Ui, node: NodeId, frame: [f64; 4], [width, height]: [f64; 2]) {
+    let observed = Observed {
+        frame: rect(frame),
+        window_frame: rect(frame),
+        content_size: Size { width, height },
+        focused: false,
+    };
+    ui.tamper.shows.borrow_mut().insert(node, observed);
+}
+
+fn types(issues: &[(String, Json)]) -> Vec<&str> {
+    let types = issues.iter().map(|(_, issue)| issue["type"].as_str());
+    types.map(Option::unwrap).collect()
+}
+
+/// A 200 x 100 column and in it one node, which the layout puts at the top
+/// left with its natural size.
+fn one(kind: WidgetKind, text: &str) -> (Ui, NodeId, NodeId) {
+    let ui = Ui::new();
+    let (window, column) = ui.window("main");
+    for (property, pixels) in [(PropertyId::Width, 200.0), (PropertyId::Height, 100.0)] {
+        ui.set(window, property, nativane_core::Length::px(pixels).unwrap());
+    }
+    let node = ui.add(column, kind, "", text);
+    ui.headless.run().unwrap();
+    (ui, column, node)
+}
+
+#[test]
+fn text_clipped() {
+    for (content, expected) in [
+        ([56.0, 24.0], None),
+        ([57.0, 25.0], None),
+        ([57.1, 24.0], Some([57.1, 24.0])),
+        ([56.0, 25.1], Some([56.0, 25.1])),
+        ([80.0, 40.0], Some([80.0, 40.0])),
+    ] {
+        let (ui, _, button) = one(WidgetKind::Button, "Hello");
+        show(&ui, button, [0.0, 0.0, 56.0, 24.0], content);
+        let issue = expected.map(|[width, height]| {
+            let issue = json!({
+                "type": "text_clipped", "required_width": width, "required_height": height,
+                "actual_width": 56, "actual_height": 24
+            });
+            ("main/column[0]/button[0]".to_string(), normal(issue))
+        });
+        assert_eq!(ui.issues(), Vec::from_iter(issue), "{content:?}");
+    }
+}
+
+/// Numbers as the protocol writes them: 80 and not 80.0.
+fn normal(mut json: Json) -> Json {
+    for value in json.as_object_mut().unwrap().values_mut() {
+        if let Some(number) = value.as_f64().filter(|number| number.fract() == 0.0) {
+            *value = json!(number as i64);
+        }
+    }
+    json
+}
+
+#[test]
+fn overflow() {
+    for (frame, side, amount) in [
+        ([-1.0, -1.0, 40.0, 16.0], "", 0.0),
+        ([161.0, 85.0, 40.0, 16.0], "", 0.0),
+        ([-1.5, 0.0, 40.0, 16.0], "left", 1.5),
+        ([0.0, -20.0, 40.0, 16.0], "top", 20.0),
+        ([162.0, 0.0, 40.0, 16.0], "right", 2.0),
+        ([0.0, 85.25, 40.0, 16.0], "bottom", 1.25),
+    ] {
+        let (ui, _, label) = one(WidgetKind::Label, "Hello");
+        show(&ui, label, frame, [40.0, 16.0]);
+        let mut issues = ui.issues();
+        issues.retain(|(_, issue)| issue["type"] != "frame_mismatch");
+        let expected = (!side.is_empty()).then(|| {
+            let issue =
+                json!({ "type": "overflow", "side": side, "amount": amount, "children": 1 });
+            ("main/column[0]/label[0]".to_string(), normal(issue))
+        });
+        assert_eq!(issues, Vec::from_iter(expected), "{frame:?}");
+    }
+}
+
+#[test]
+fn zero_size() {
+    for (kind, text, size, is_issue) in [
+        (WidgetKind::Label, "a", [1.0, 1.0], false),
+        (WidgetKind::Label, "a", [0.9, 16.0], true),
+        (WidgetKind::Label, "a", [8.0, 0.0], true),
+        (WidgetKind::Label, "  ", [0.0, 0.0], false),
+        (WidgetKind::Button, "a", [0.0, 24.0], true),
+        (WidgetKind::NativeHost, "", [0.0, 32.0], true),
+        (WidgetKind::Column, "", [0.0, 0.0], false),
+    ] {
+        let (ui, _, node) = one(kind, text);
+        show(&ui, node, [0.0, 0.0, size[0], size[1]], [8.0, 16.0]);
+        let issues = ui.issues();
+        let types = types(&issues);
+        assert_eq!(types.contains(&"zero_size"), is_issue, "{kind:?} {size:?}");
+        // Not the same defect twice.
+        assert!(!is_issue || !types.contains(&"text_clipped"));
+    }
+}
+
+#[test]
+fn missing_accessible_name() {
+    for (kind, property, text, is_issue) in [
+        (WidgetKind::Button, PropertyId::Text, "Save", false),
+        (WidgetKind::Button, PropertyId::Text, " ", true),
+        (
+            WidgetKind::Button,
+            PropertyId::AccessibleLabel,
+            "Save",
+            false,
+        ),
+        (WidgetKind::Checkbox, PropertyId::Text, "", true),
+        (WidgetKind::TextInput, PropertyId::Placeholder, "Name", true),
+        (WidgetKind::TextInput, PropertyId::Value, "Ada", true),
+        (
+            WidgetKind::TextInput,
+            PropertyId::AccessibleLabel,
+            "Name",
+            false,
+        ),
+        (WidgetKind::Label, PropertyId::Text, "", false),
+        (WidgetKind::Column, PropertyId::AccessibleLabel, "", false),
+    ] {
+        let (ui, _, node) = one(kind, "");
+        ui.set(node, property, text);
+        let issues = ui.issues();
+        let expected: &[_] = if is_issue {
+            &["missing_accessible_name"]
+        } else {
+            &[]
+        };
+        assert_eq!(types(&issues), expected, "{kind:?} {property:?}");
+    }
+}
+
+#[test]
+fn frame_mismatch() {
+    for (frame, is_issue) in [
+        ([1.0, 1.0, 41.0, 15.0], false),
+        ([1.1, 0.0, 40.0, 16.0], true),
+        ([0.0, 1.1, 40.0, 16.0], true),
+        ([0.0, 0.0, 41.1, 16.0], true),
+        ([0.0, 0.0, 40.0, 17.1], true),
+    ] {
+        let (ui, _, label) = one(WidgetKind::Label, "Hello");
+        show(&ui, label, frame, [40.0, 16.0]);
+        let expected = is_issue.then(|| {
+            let actual = frame.map(|number| normal(json!({ "": number }))[""].clone());
+            let issue =
+                json!({ "type": "frame_mismatch", "expected": [0, 0, 40, 16], "actual": actual });
+            ("main/column[0]/label[0]".to_string(), issue)
+        });
+        assert_eq!(ui.issues(), Vec::from_iter(expected), "{frame:?}");
+    }
+}
+
+#[test]
+fn duplicate_id() {
+    let (ui, column, _) = one(WidgetKind::Label, "Hello");
+    let hidden = ui.add(column, WidgetKind::Label, "twin", "a");
+    assert_eq!(ui.issues(), []);
+    ui.set(hidden, PropertyId::Visible, false);
+    let shown = ui.add(column, WidgetKind::Label, "twin", "b");
+    let paths = ["main/column[0]/label[1]", "main/column[0]/label[2]"];
+    // Once, at the first node that is shown.
+    let issue = json!({ "type": "duplicate_id", "paths": paths });
+    assert_eq!(ui.issues(), [(paths[1].to_string(), issue)]);
+    ui.set(shown, PropertyId::Visible, false);
+    assert_eq!(ui.issues(), []);
+}
+
+#[test]
+fn a_real_layout_reports_a_defect_once_and_nothing_that_is_hidden() {
+    // Five buttons of 24 in a column of 60, which is wrapped in another one.
+    let (ui, column, _) = one(WidgetKind::Label, "");
+    let outer = ui.add(column, WidgetKind::Column, "", "");
+    let inner = ui.add(outer, WidgetKind::Column, "", "");
+    ui.set(
+        inner,
+        PropertyId::Height,
+        nativane_core::Length::px(60.0).unwrap(),
+    );
+    for text in ["a", "b", "c", "d", "e"] {
+        ui.add(inner, WidgetKind::Button, "", text);
+    }
+    let last = "main/column[0]/column[0]/column[0]/button[4]";
+    let issue = json!({ "type": "overflow", "side": "bottom", "amount": 60, "children": 3 });
+    assert_eq!(ui.issues(), [(last.to_string(), issue)]);
+
+    // One that is worth many: too low, clipped, nameless.
+    let bad = ui.add(inner, WidgetKind::Checkbox, "", "");
+    ui.set(
+        bad,
+        PropertyId::Height,
+        nativane_core::Length::px(2.0).unwrap(),
+    );
+    assert_eq!(ui.issues().len(), 3);
+    ui.set(outer, PropertyId::Visible, false);
+    assert_eq!(ui.issues(), []);
+}

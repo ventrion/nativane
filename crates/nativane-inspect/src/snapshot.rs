@@ -1,0 +1,286 @@
+//! The tree at one moment: nodes in the order of the tree, with their paths
+//! and issues.
+
+use std::collections::{BTreeMap, HashMap};
+
+use nativane_core::{Application, NodeId, Observed, PropertyId, Rect, Value, WidgetKind};
+
+use crate::issues;
+use crate::protocol::{
+    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, codes,
+};
+
+pub(crate) struct Snapshot {
+    /// A node comes before its children.
+    pub entries: Vec<Entry>,
+    pub roots: Vec<usize>,
+    /// The nodes with each id, apart from the empty one, in the order of the
+    /// tree.
+    ids: BTreeMap<String, Vec<usize>>,
+}
+
+pub(crate) struct Entry {
+    pub node: NodeId,
+    pub kind: WidgetKind,
+    pub children: Vec<usize>,
+    pub id: String,
+    /// See [`Snapshot::path`].
+    path: String,
+    pub visible: bool,
+    pub enabled: bool,
+    /// `None` if the platform does not show the node.
+    pub observed: Option<Observed>,
+    pub issues: Vec<Issue>,
+    properties: BTreeMap<String, PropertyValue>,
+}
+
+/// What a node gets from above.
+struct Above {
+    /// The node's own path.
+    path: String,
+    visible: bool,
+    enabled: bool,
+}
+
+impl Snapshot {
+    pub fn take(app: &Application) -> Snapshot {
+        let mut snapshot = Snapshot {
+            entries: Vec::new(),
+            roots: Vec::new(),
+            ids: BTreeMap::new(),
+        };
+        let roots = app.roots();
+        let paths = root_paths(app, &roots);
+        for (root, path) in roots.into_iter().zip(paths) {
+            let above = Above {
+                path,
+                visible: true,
+                enabled: true,
+            };
+            let root = snapshot.add(app, root, above);
+            snapshot.roots.extend(root);
+        }
+        issues::find(app, &mut snapshot);
+        snapshot
+    }
+
+    /// Adds a node with its subtree. A tree has at most
+    /// [`nativane_core::MAX_DEPTH`] levels, so recursion is safe.
+    fn add(&mut self, app: &Application, node: NodeId, above: Above) -> Option<usize> {
+        let kind = app.kind(node).ok()?;
+        let is_on = |property| app.property(node, property) != Ok(Value::Bool(false));
+        let id = text(app, node, PropertyId::Id);
+        let visible = above.visible && is_on(PropertyId::Visible);
+        let enabled = above.enabled && is_on(PropertyId::Enabled);
+        let index = self.entries.len();
+        if !id.is_empty() {
+            self.ids.entry(id.clone()).or_default().push(index);
+        }
+        self.entries.push(Entry {
+            node,
+            kind,
+            children: Vec::new(),
+            id,
+            path: above.path.clone(),
+            visible,
+            enabled,
+            observed: app.observe(node).ok().flatten().filter(|_| visible),
+            issues: Vec::new(),
+            properties: properties(app, node, kind),
+        });
+        let children = app.children(node).unwrap_or_default();
+        let segments = segments(app, &children);
+        for (child, segment) in children.into_iter().zip(segments) {
+            let below = Above {
+                path: format!("{}/{segment}", above.path),
+                visible,
+                enabled,
+            };
+            let child = self.add(app, child, below);
+            self.entries[index].children.extend(child);
+        }
+        Some(index)
+    }
+
+    /// The path of a node, which [`find`](Self::find) resolves to this node and
+    /// no other. If it is also the id of another node, it starts with a slash,
+    /// which marks a target that can only be a path.
+    pub fn path(&self, index: usize) -> String {
+        let path = &self.entries[index].path;
+        let mut same_id = self.ids.get(path).into_iter().flatten();
+        if same_id.any(|other| *other != index) {
+            format!("/{path}")
+        } else {
+            path.clone()
+        }
+    }
+
+    /// The ids that several nodes have.
+    pub fn duplicates(&self) -> impl Iterator<Item = (&str, &[usize])> {
+        let ids = self.ids.iter().filter(|(_, nodes)| nodes.len() > 1);
+        ids.map(|(id, nodes)| (id.as_str(), nodes.as_slice()))
+    }
+
+    /// The node with this id or path.
+    pub fn find(&self, target: &str) -> Result<usize, Error> {
+        let (path, by_id) = match target.strip_prefix('/') {
+            Some(path) => (path, None),
+            None => (target, self.ids.get(target)),
+        };
+        let mut found = by_id.cloned().unwrap_or_default();
+        let by_path = self.entries.iter().position(|entry| entry.path == path);
+        if let Some(index) = by_path.filter(|index| !found.contains(index)) {
+            found.push(index);
+        }
+        match found[..] {
+            [index] => Ok(index),
+            [] => Err(Error::new(
+                codes::TARGET_NOT_FOUND,
+                format!("no node has the id or path {target:?}; \"tree\" lists all nodes"),
+            )),
+            _ => Err(self.ambiguous(&format!("the target {target:?} fits"), &found)),
+        }
+    }
+
+    pub fn ambiguous(&self, subject: &str, nodes: &[usize]) -> Error {
+        let paths: Vec<_> = nodes.iter().map(|index| self.path(*index)).collect();
+        Error {
+            code: codes::TARGET_AMBIGUOUS,
+            message: format!(
+                "{subject} {} nodes, use the path of one: {}",
+                paths.len(),
+                paths.join(", ")
+            ),
+            data: Some(ErrorData {
+                reason: None,
+                paths,
+            }),
+        }
+    }
+
+    /// The node with its subtree, for a message.
+    pub fn report(&self, index: usize) -> Node {
+        let entry = &self.entries[index];
+        let observed = entry.observed.as_ref();
+        Node {
+            id: entry.id.clone(),
+            path: self.path(index),
+            kind: entry.kind.name().into(),
+            visible: entry.visible,
+            enabled: entry.enabled,
+            focused: observed.is_some_and(|observed| observed.focused),
+            frame: observed.map(|observed| frame(observed.frame)),
+            window_frame: observed.map(|observed| frame(observed.window_frame)),
+            properties: entry.properties.clone(),
+            issues: entry.issues.clone(),
+            children: entry.children.iter().map(|c| self.report(*c)).collect(),
+        }
+    }
+
+    pub fn report_issues(&self) -> Issues {
+        let entries = self.entries.iter().enumerate();
+        let issues = entries.flat_map(|(index, entry)| {
+            entry.issues.iter().map(move |issue| FoundIssue {
+                id: entry.id.clone(),
+                path: self.path(index),
+                kind: entry.kind.name().into(),
+                issue: issue.clone(),
+            })
+        });
+        Issues {
+            issues: issues.collect(),
+        }
+    }
+}
+
+/// The path of a root is its id. It gets a segment like any other node if it
+/// has none, if another root has the same, or if the id could be confused with
+/// a longer path or is not one printable word.
+fn root_paths(app: &Application, roots: &[NodeId]) -> Vec<String> {
+    let ids: Vec<_> = roots
+        .iter()
+        .map(|root| text(app, *root, PropertyId::Id))
+        .collect();
+    let is_usable = |id: &&String| {
+        let is_plain = |c: char| !c.is_whitespace() && !c.is_control() && !"/[]\"".contains(c);
+        !id.is_empty()
+            && id.chars().all(is_plain)
+            && ids.iter().filter(|other| other == id).count() == 1
+    };
+    let segments = segments(app, roots).into_iter();
+    segments
+        .zip(&ids)
+        .map(|(segment, id)| Some(id).filter(is_usable).cloned().unwrap_or(segment))
+        .collect()
+}
+
+/// `kind[n]` for each of these siblings, where n counts those of its kind.
+fn segments(app: &Application, siblings: &[NodeId]) -> Vec<String> {
+    let mut counts = HashMap::new();
+    let kinds = siblings.iter().filter_map(|node| app.kind(*node).ok());
+    let segments = kinds.map(|kind| {
+        let count = counts.entry(kind).or_insert(0_usize);
+        let mut segment = String::new();
+        for (index, letter) in kind.name().chars().enumerate() {
+            if letter.is_uppercase() && index > 0 {
+                segment.push('_');
+            }
+            segment.extend(letter.to_lowercase());
+        }
+        segment.push_str(&format!("[{count}]"));
+        *count += 1;
+        segment
+    });
+    segments.collect()
+}
+
+/// The value of a string property; empty if the kind does not have it.
+pub(crate) fn text(app: &Application, node: NodeId, property: PropertyId) -> String {
+    match app.property(node, property) {
+        Ok(Value::String(text)) => text,
+        _ => String::new(),
+    }
+}
+
+fn properties(
+    app: &Application,
+    node: NodeId,
+    kind: WidgetKind,
+) -> BTreeMap<String, PropertyValue> {
+    let is_edited = |property| {
+        let mut events = kind.events().iter();
+        events.any(|event| event.property == Some(property))
+    };
+    let own = kind.properties().iter().filter(|p| **p != PropertyId::Id);
+    own.filter_map(|property| {
+        let value = app.property(node, *property).ok()?;
+        let is_told = value != property.default_value() || is_edited(*property);
+        is_told.then(|| (property.name().into(), property_value(value)))
+    })
+    .collect()
+}
+
+fn property_value(value: Value) -> PropertyValue {
+    match value {
+        Value::Bool(value) => PropertyValue::Bool(value),
+        Value::F64(value) => PropertyValue::Number(value),
+        Value::String(value) => PropertyValue::String(value),
+        Value::Length(length) => length.as_px().map_or_else(
+            || PropertyValue::String("auto".into()),
+            PropertyValue::Number,
+        ),
+        Value::Insets(sides) => PropertyValue::Insets(
+            [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
+        ),
+        Value::Enum(value) => PropertyValue::String(value.name().into()),
+    }
+}
+
+pub(crate) fn frame(rect: Rect) -> Frame {
+    Frame {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+    }
+}

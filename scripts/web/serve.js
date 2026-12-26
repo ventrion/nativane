@@ -1,16 +1,16 @@
-// Playwright global setup: serves the browser tests of veyra-web on a free port.
+// Playwright global setup: serves the browser tests of nativane-web on a free port.
 //
 //   /pkg/...  the wasm-bindgen output
 //   /...      files next to the tests; "/" is index.html or an empty page
 const http = require('node:http');
 const sirv = require('sirv');
 
-const emptyPage = '<!doctype html><meta charset="utf-8"><title>veyra</title><body></body>';
+const emptyPage = '<!doctype html><meta charset="utf-8"><title>nativane</title><body></body>';
 
 module.exports = async () => {
   // dev: read the files on every request instead of indexing them once.
-  const pkg = sirv(process.env.VEYRA_WEB_PKG, { dev: true });
-  const tests = sirv(process.env.VEYRA_WEB_TESTS, { dev: true });
+  const pkg = sirv(process.env.NATIVANE_WEB_PKG, { dev: true });
+  const tests = sirv(process.env.NATIVANE_WEB_TESTS, { dev: true });
 
   const server = http.createServer((request, response) => {
     if (request.url.startsWith('/pkg/')) {
@@ -25,7 +25,7 @@ module.exports = async () => {
   });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  process.env.VEYRA_WEB_URL = `http://127.0.0.1:${server.address().port}`;
+  process.env.NATIVANE_WEB_URL = `http://127.0.0.1:${server.address().port}`;
 
   return () =>
     new Promise((resolve) => {

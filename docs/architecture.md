@@ -10,7 +10,7 @@ application (Rust, Python, Go, C++, C#, TypeScript)
       ▼
   C ABI / wasm interface
       ▼
-  veyra-core      tree · properties · turn loop · signals · layout · issues
+  nativane-core      tree · properties · turn loop · signals · layout · issues
       │  Backend trait: ops down, input events up
       ▼
   headless │ GTK4 │ web │ AppKit │ Win32
@@ -20,20 +20,20 @@ The objective is the same behaviour on every platform, not the same pixels.
 
 | Crate | Holds | May depend on |
 |---|---|---|
-| `veyra-bindgen` | API spec model, validation, code generators | nothing of ours |
-| `veyra-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
-| `veyra-headless` | deterministic reference backend | core |
-| `veyra-gtk`, `veyra-web` | one platform each | core, that platform's crates |
-| `veyra-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
-| `veyra` | the Rust binding, picks the backend for the target | core, backends, inspect |
-| `veyra-conformance` | scenarios, run against each backend | `veyra`, inspect |
-| `veyra-cli` | the `veyra` command | inspect (protocol client) |
+| `nativane-bindgen` | API spec model, validation, code generators | nothing of ours |
+| `nativane-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
+| `nativane-headless` | deterministic reference backend | core |
+| `nativane-gtk`, `nativane-web` | one platform each | core, that platform's crates |
+| `nativane-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
+| `nativane` | the Rust binding, picks the backend for the target | core, backends, inspect |
+| `nativane-conformance` | scenarios, run against each backend | `nativane`, inspect |
+| `nativane-cli` | the `nativane` command | inspect (protocol client) |
 
-`veyra-core` and `veyra-inspect` must build for `wasm32-unknown-unknown`.
+`nativane-core` and `nativane-inspect` must build for `wasm32-unknown-unknown`.
 
 ## 2. API spec
 
-`spec/veyra.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
+`spec/nativane.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
 
 Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), and an event that reports a user edit names the property it updates, whose new value it carries.
 
@@ -90,7 +90,7 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with five functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, and for core layout `resize(root, size)` and `invalidate_measurements()` (section 5). The documentation of these types in `veyra-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with five functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, and for core layout `resize(root, size)` and `invalidate_measurements()` (section 5). The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -126,7 +126,7 @@ An input event whose value the property does not allow, or that does not fit the
 
 A Window is a root from its creation and never a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
 
-A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `veyra-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
+A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `nativane-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
 
 Inserting a node that has a parent moves it. Destroying a node destroys its subtree and emits nothing. A node has at most one handler per event.
 
@@ -189,7 +189,7 @@ A **settle step** (step 2 of a turn) recomputes the affected derived signals in 
 
 A change outside a turn requests one if anything depends on it, and `perform` is refused until it has run.
 
-**Rust.** `veyra` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`, `effect`. Setting an equal value does nothing, `get` is always current, and `combine` refuses a signal of another application. A signal lives as long as a handle or anything that depends on it, and a handle does not keep the application alive.
+**Rust.** `nativane` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`, `effect`. Setting an equal value does nothing, `get` is always current, and `combine` refuses a signal of another application. A signal lives as long as a handle or anything that depends on it, and a handle does not keep the application alive.
 
 ## 5. Layout
 
@@ -203,13 +203,13 @@ Layout follows CSS flexbox with `box-sizing: border-box` (ADR 0003). Backends st
 Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto).
 `align`: start, center, end, stretch. `align_self`: auto (follow the container's `align`) or one of those. `justify`: start, center, end, space_between.
 
-Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
+Defaults are Nativane's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
 
 A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
 
 ### As CSS
 
-| Veyra | CSS |
+| Nativane | CSS |
 |---|---|
 | every node | `box-sizing: border-box; margin: 0; border: 0; overflow: visible; position: static` |
 | Column, Row | `display: flex; flex-direction: column` or `row; flex-wrap: nowrap` |
@@ -251,21 +251,21 @@ The `width` and `height` of a Window are the initial content size; `auto` means 
 
 ## 6. Native hosting
 
-A NativeHost is a leaf in the layout and contains at most one platform widget. Attaching is backend-specific API (`veyra-gtk` takes a `gtk::Widget`, `veyra-web` a DOM `Element`), so the core never sees a platform type.
+A NativeHost is a leaf in the layout and contains at most one platform widget. Attaching is backend-specific API (`nativane-gtk` takes a `gtk::Widget`, `nativane-web` a DOM `Element`), so the core never sees a platform type.
 
 - **Ownership:** the host holds its own strong reference from attach until detach or destruction. The application may keep one too.
 - **Replacing:** attaching while occupied detaches the previous widget first. A widget that already has a parent is refused.
 - **Size:** the widget's own natural size, unless item properties say otherwise. It receives its frame like any other node.
 - **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions.
-- **Events:** events inside the hosted widget belong to the application, not to Veyra.
+- **Events:** events inside the hosted widget belong to the application, not to Nativane.
 - **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
 - **Inspection:** the host appears in the tree with the platform type name of its content. An extension may add its own details.
 
-The other direction, a Veyra tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window.
+The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window.
 
 ## 7. Inspection
 
-Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `veyra_inspect::protocol`, and a test keeps it up to date.
+Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `nativane_inspect::protocol`, and a test keeps it up to date.
 
 | Method | Result |
 |---|---|
@@ -317,19 +317,19 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
 
-**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `VEYRA_INSPECT` is `1` when the application starts it. On the web it is `window.__veyra__`, present only in builds with the feature. There is no TCP listener. Elsewhere the transport is the Unix socket `<pid>.sock`:
+**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. On the web it is `window.__nativane__`, present only in builds with the feature. There is no TCP listener. Elsewhere the transport is the Unix socket `<pid>.sock`:
 
-- It is in `$XDG_RUNTIME_DIR/veyra`, or in `veyra-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
+- It is in `$XDG_RUNTIME_DIR/nativane`, or in `nativane-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
 - Applications and clients refuse a directory whose path is not absolute, as an empty or relative `TMPDIR` gives, that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
 - It is removed when the server is dropped. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
 
-The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `veyra_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
+The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
 
 ## 8. C ABI
 
 To be implemented after the first milestone, but the core must not prevent it (ADR 0006):
 
-- One typed function per property and event, generated, prefix `vey_`.
+- One typed function per property and event, generated, prefix `nva_`.
 - Handles are 64-bit generational numbers. Zero is never valid.
 - Every call returns a status code. Details are available from a last-error call. Panics never cross the boundary.
 - Strings are UTF-8 pointer and length, copied by the callee.
@@ -337,4 +337,4 @@ To be implemented after the first milestone, but the core must not prevent it (A
 
 ## 9. Conformance
 
-A scenario builds a UI with the `veyra` crate, drives it only through inspection and checks only what inspection reports. The same scenarios run on every backend. A backend may not skip a scenario except through a missing capability. Geometry checks compare relations (order, containment, equal widths, gaps), or exact numbers only where all sizes are set explicitly, with a tolerance of one pixel.
+A scenario builds a UI with the `nativane` crate, drives it only through inspection and checks only what inspection reports. The same scenarios run on every backend. A backend may not skip a scenario except through a missing capability. Geometry checks compare relations (order, containment, equal widths, gaps), or exact numbers only where all sizes are set explicitly, with a tolerance of one pixel.

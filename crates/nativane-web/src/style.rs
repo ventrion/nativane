@@ -1,0 +1,167 @@
+//! The CSS of section 5 of the architecture document.
+
+use std::collections::HashMap;
+use std::fmt::Write;
+
+use nativane_core::{PropertyId, Value, WidgetKind};
+
+/// The longest length, in pixels. Larger ones count as this (section 5).
+const MAX_LENGTH: f64 = 33_554_432.0;
+
+/// The rules that hold for every node whatever its properties, adopted by the
+/// shadow root. What depends on a property is written on the element itself.
+///
+/// The margins of the browser's style sheet go; the borders and paddings of
+/// controls stay, as they are the decoration that is part of their size. The
+/// `:host` rules keep pseudo-elements that the page puts on every element off
+/// the host.
+pub(crate) const STYLE_SHEET: &str = "
+:host::before, :host::after { content: none !important; }
+* { box-sizing: border-box; margin: 0; position: static; overflow: visible; }
+[hidden] { display: none !important; }
+div { border: 0; padding: 0; }
+label { display: block; border: 0; padding: 0; }
+.vy-window { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+    justify-content: flex-start; width: 100%; height: 100%; }
+.vy-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
+.vy-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
+.vy-label { overflow-wrap: normal; }
+button, input { font: inherit; letter-spacing: inherit; }
+button { white-space: pre; }
+.vy-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
+.vy-checkbox > input { flex: none; }
+";
+
+/// The inline style of a node, with every property of section 5 written out.
+/// `fills_root` is whether it is the child of a Window.
+pub(crate) fn inline_style(
+    kind: WidgetKind,
+    properties: &HashMap<PropertyId, Value>,
+    fills_root: bool,
+) -> String {
+    let mut css = String::new();
+    // A Window has no item properties: it fills the element it is mounted in.
+    if kind == WidgetKind::Window {
+        return css;
+    }
+    let value = |property: PropertyId| {
+        properties
+            .get(&property)
+            .cloned()
+            .unwrap_or_else(|| property.default_value())
+    };
+    let length = |property, auto: &str| match value(property) {
+        Value::Length(length) => length.as_px().map_or_else(|| auto.to_owned(), pixels),
+        _ => auto.to_owned(),
+    };
+    let number = |property| match value(property) {
+        Value::F64(number) => number.min(MAX_LENGTH),
+        _ => 0.0,
+    };
+    let name = |property| match value(property) {
+        Value::Enum(value) => value.name(),
+        _ => "",
+    };
+
+    for (css_name, property, auto) in [
+        ("width", PropertyId::Width, "auto"),
+        ("height", PropertyId::Height, "auto"),
+        ("min-width", PropertyId::MinWidth, "auto"),
+        ("min-height", PropertyId::MinHeight, "auto"),
+        ("max-width", PropertyId::MaxWidth, "none"),
+        ("max-height", PropertyId::MaxHeight, "none"),
+    ] {
+        let _ = write!(css, "{css_name}:{};", length(property, auto));
+    }
+
+    let (grow, shrink, align_self) = if fills_root {
+        let auto_height = length(PropertyId::Height, "auto") == "auto";
+        let factor = if auto_height { 1.0 } else { 0.0 };
+        (factor, factor, "auto")
+    } else {
+        let align_self = css_keyword(name(PropertyId::AlignSelf));
+        (
+            number(PropertyId::Grow),
+            number(PropertyId::Shrink),
+            align_self,
+        )
+    };
+    let _ = write!(
+        css,
+        "flex-grow:{grow};flex-shrink:{shrink};flex-basis:auto;align-self:{align_self};"
+    );
+
+    match kind {
+        WidgetKind::Column | WidgetKind::Row => {
+            let padding = match value(PropertyId::Padding) {
+                Value::Insets(insets) => {
+                    [insets.top(), insets.right(), insets.bottom(), insets.left()]
+                }
+                _ => [0.0; 4],
+            };
+            let [top, right, bottom, left] = padding.map(pixels);
+            let _ = write!(
+                css,
+                "gap:{};padding:{top} {right} {bottom} {left};align-items:{};justify-content:{};",
+                pixels(number(PropertyId::Gap)),
+                css_keyword(name(PropertyId::Align)),
+                css_keyword(name(PropertyId::Justify)),
+            );
+        }
+        WidgetKind::Label => {
+            let wrap = value(PropertyId::Wrap) == Value::Bool(true);
+            let white_space = if wrap { "pre-wrap" } else { "pre" };
+            let _ = write!(css, "white-space:{white_space};");
+        }
+        WidgetKind::Window
+        | WidgetKind::Button
+        | WidgetKind::TextInput
+        | WidgetKind::Checkbox
+        | WidgetKind::NativeHost => {}
+    }
+    css
+}
+
+fn pixels(length: f64) -> String {
+    format!("{}px", length.min(MAX_LENGTH))
+}
+
+/// The CSS keyword for a value of `align`, `align_self` or `justify`.
+fn css_keyword(name: &str) -> &str {
+    match name {
+        "start" => "flex-start",
+        "end" => "flex-end",
+        "space_between" => "space-between",
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nativane_core::Length;
+
+    use super::*;
+
+    #[test]
+    fn a_length_the_browser_could_not_hold_counts_as_the_largest() {
+        let length = Length::px(1e300).map(Value::Length);
+        let properties = length
+            .map(|length| HashMap::from([(PropertyId::Width, length)]))
+            .unwrap_or_default();
+        let css = inline_style(WidgetKind::Label, &properties, false);
+        assert!(css.starts_with("width:33554432px;height:auto;"), "{css}");
+    }
+
+    #[test]
+    fn the_child_of_a_window_grows_only_without_a_height() {
+        let auto = inline_style(WidgetKind::Column, &HashMap::new(), true);
+        assert!(auto.contains("flex-grow:1;flex-shrink:1;"), "{auto}");
+
+        let height = Length::px(10.0).map(Value::Length);
+        let properties = height
+            .map(|height| HashMap::from([(PropertyId::Height, height)]))
+            .unwrap_or_default();
+        let fixed = inline_style(WidgetKind::Column, &properties, true);
+        assert!(fixed.contains("flex-grow:0;flex-shrink:0;"), "{fixed}");
+    }
+}

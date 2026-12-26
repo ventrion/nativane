@@ -5,10 +5,10 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use veyra_bindgen::{Spec, rust_core};
+use nativane_bindgen::{Spec, rust_core};
 
-const SPEC: &str = "spec/veyra.toml";
-const CORE: &str = "crates/veyra-core/src/generated.rs";
+const SPEC: &str = "spec/nativane.toml";
+const CORE: &str = "crates/nativane-core/src/generated.rs";
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Returns the paths that were out of date.

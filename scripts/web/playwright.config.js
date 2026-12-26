@@ -1,9 +1,9 @@
-// Run through scripts/check.sh web, which sets the VEYRA_WEB_* variables.
+// Run through scripts/check.sh web, which sets the NATIVANE_WEB_* variables.
 const { defineConfig, devices } = require('@playwright/test');
 
 module.exports = defineConfig({
-  testDir: process.env.VEYRA_WEB_TESTS,
-  outputDir: process.env.VEYRA_WEB_OUTPUT,
+  testDir: process.env.NATIVANE_WEB_TESTS,
+  outputDir: process.env.NATIVANE_WEB_OUTPUT,
   globalSetup: require.resolve('./serve.js'),
   globalTimeout: 300_000,
   timeout: 30_000,
@@ -11,6 +11,6 @@ module.exports = defineConfig({
   // A forgotten test.only would pass without running the other tests.
   forbidOnly: true,
   workers: 2,
-  reporter: [['line'], ['json', { outputFile: process.env.VEYRA_WEB_REPORT }]],
-  use: { ...devices['Desktop Chrome'], baseURL: process.env.VEYRA_WEB_URL },
+  reporter: [['line'], ['json', { outputFile: process.env.NATIVANE_WEB_REPORT }]],
+  use: { ...devices['Desktop Chrome'], baseURL: process.env.NATIVANE_WEB_URL },
 });

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Message",
-  "description": "A message of the Veyra inspection protocol. The transport carries one\nmessage per line.",
+  "description": "A message of the Nativane inspection protocol. The transport carries one\nmessage per line.",
   "anyOf": [
     {
       "$ref": "#/$defs/Request"

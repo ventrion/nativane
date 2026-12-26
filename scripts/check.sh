@@ -5,10 +5,10 @@
 #   scripts/check.sh core|gtk|web     one part
 #
 # Environment:
-#   VEYRA_CHECK_TIMEOUT   hard limit for each part in seconds (default 900)
-#   VEYRA_GTK_CACHE_DIR   keep the container's cargo caches in this directory
+#   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 900)
+#   NATIVANE_GTK_CACHE_DIR   keep the container's cargo caches in this directory
 #                         instead of named volumes (used by CI)
-#   VEYRA_PLAYWRIGHT_WITH_DEPS
+#   NATIVANE_PLAYWRIGHT_WITH_DEPS
 #                         also install the browser's system packages; needs
 #                         root or passwordless sudo, so only CI sets it
 set -euo pipefail
@@ -17,7 +17,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script=$root/scripts/check.sh
 logs=$root/target/check
 parts=(core gtk web)
-limit=${VEYRA_CHECK_TIMEOUT:-900}
+limit=${NATIVANE_CHECK_TIMEOUT:-900}
 cd "$root"
 
 usage() {
@@ -78,7 +78,7 @@ all_tests_built() {
 }
 
 gtk_tests_ran() {
-    some_tests_ran "$1" && all_tests_built "$1" crates/veyra-gtk
+    some_tests_ran "$1" && all_tests_built "$1" crates/nativane-gtk
 }
 
 skip_without_crate() {
@@ -89,27 +89,27 @@ skip_without_crate() {
 }
 
 steps_core() {
-    skip_without_crate veyra-core
-    local others=(--workspace --exclude veyra-gtk --exclude veyra-web)
+    skip_without_crate nativane-core
+    local others=(--workspace --exclude nativane-gtk --exclude nativane-web)
     step lock-file check_lock_file
     step format cargo fmt --all --check
     step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
     step test cargo test --locked "${others[@]}"
     step tests-ran some_tests_ran "$logs/core/test.log"
-    step wasm-build cargo build --locked -p veyra-core -p veyra-inspect \
+    step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
     # The command line tool must not depend on the core.
-    step inspect-client cargo check --locked -p veyra-inspect --no-default-features
+    step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     step generated cargo --locked xtask gen --check
 }
 
 # Runs on the host: builds the image if needed and starts the container.
 steps_gtk() {
-    skip_without_crate veyra-gtk
+    skip_without_crate nativane-gtk
 
     local hash image checkout
     hash=$(sha256sum containers/gtk/Containerfile | cut -c1-16)
-    image=localhost/veyra-gtk-check:$hash
+    image=localhost/nativane-gtk-check:$hash
     # Build output is per checkout: cargo compares file times, so two
     # worktrees sharing one target directory could reuse each other's builds.
     checkout=$(printf '%s' "$root" | sha256sum | cut -c1-8)
@@ -120,12 +120,12 @@ steps_gtk() {
     fi
 
     # One cargo home for all checkouts, so that they also share cargo's lock.
-    local home=veyra-cargo-home
-    local build=veyra-gtk-target-$checkout
-    if [[ -n ${VEYRA_GTK_CACHE_DIR:-} ]]; then
+    local home=nativane-cargo-home
+    local build=nativane-gtk-target-$checkout
+    if [[ -n ${NATIVANE_GTK_CACHE_DIR:-} ]]; then
         local cache
-        mkdir -p "$VEYRA_GTK_CACHE_DIR"/{home,target}
-        cache=$(cd "$VEYRA_GTK_CACHE_DIR" && pwd)
+        mkdir -p "$NATIVANE_GTK_CACHE_DIR"/{home,target}
+        cache=$(cd "$NATIVANE_GTK_CACHE_DIR" && pwd)
         home=$cache/home build=$cache/target
     fi
 
@@ -135,7 +135,7 @@ steps_gtk() {
     echo container > "$logs/$part/current"
     local status=0
     podman run --rm --init \
-        --name "${VEYRA_GTK_CONTAINER:?}" \
+        --name "${NATIVANE_GTK_CONTAINER:?}" \
         --timeout "$limit" \
         --security-opt label=disable \
         --volume "$root:/work" \
@@ -156,11 +156,11 @@ steps_gtk() {
 # Runs in the container, under the virtual display.
 steps_gtk_inside() {
     step lock-file check_lock_file
-    step format cargo fmt -p veyra-gtk --check
-    step clippy cargo clippy --locked -p veyra-gtk --all-targets -- -D warnings
-    step test-build cargo test --locked -p veyra-gtk --no-run
+    step format cargo fmt -p nativane-gtk --check
+    step clippy cargo clippy --locked -p nativane-gtk --all-targets -- -D warnings
+    step test-build cargo test --locked -p nativane-gtk --no-run
     # A window that never closes ends here, long before the part's limit.
-    step test timeout --kill-after=10 300 cargo test --locked -p veyra-gtk
+    step test timeout --kill-after=10 300 cargo test --locked -p nativane-gtk
     step tests-ran gtk_tests_ran "$logs/gtk/test.log"
 }
 
@@ -179,17 +179,17 @@ install_wasm_bindgen() {
 }
 
 build_wasm() {
-    cargo build --locked -p veyra-web --target wasm32-unknown-unknown --lib --examples \
+    cargo build --locked -p nativane-web --target wasm32-unknown-unknown --lib --examples \
         --message-format=json-render-diagnostics > "$logs/web/artifacts.json"
 }
 
-# JavaScript bindings for every cdylib of veyra-web (library and examples).
+# JavaScript bindings for every cdylib of nativane-web (library and examples).
 bind_wasm() {
     local bindgen=$1 out=$2 artifacts wasm
     artifacts=$(node scripts/web/wasm-artifacts.js \
-        "$root/crates/veyra-web/Cargo.toml" < "$logs/web/artifacts.json") || return
+        "$root/crates/nativane-web/Cargo.toml" < "$logs/web/artifacts.json") || return
     if [[ -z $artifacts ]]; then
-        echo "veyra-web built no .wasm file: it needs a cdylib library or example" >&2
+        echo "nativane-web built no .wasm file: it needs a cdylib library or example" >&2
         return 1
     fi
     rm -rf "$out"
@@ -199,7 +199,7 @@ bind_wasm() {
 }
 
 install_node_modules() {
-    local stamp=scripts/web/node_modules/.veyra-lock-hash hash
+    local stamp=scripts/web/node_modules/.nativane-lock-hash hash
     hash=$(cat scripts/web/package.json scripts/web/package-lock.json | sha256sum | cut -d' ' -f1)
     [[ -f $stamp && $(< "$stamp") == "$hash" ]] && return
     (cd scripts/web && npm ci --no-audit --no-fund) || return
@@ -210,7 +210,7 @@ install_node_modules() {
 # Browsers of other projects in that cache are left alone.
 install_browser() {
     (cd scripts/web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx --no-install playwright install \
-        ${VEYRA_PLAYWRIGHT_WITH_DEPS:+--with-deps} --only-shell chromium)
+        ${NATIVANE_PLAYWRIGHT_WITH_DEPS:+--with-deps} --only-shell chromium)
 }
 
 browser_tests() {
@@ -218,10 +218,10 @@ browser_tests() {
     rm -f "$report"
     (cd scripts/web \
         && NODE_PATH=$PWD/node_modules \
-            VEYRA_WEB_TESTS=$root/crates/veyra-web/tests/browser \
-            VEYRA_WEB_PKG=$1/pkg \
-            VEYRA_WEB_OUTPUT=$1/test-results \
-            VEYRA_WEB_REPORT=$report \
+            NATIVANE_WEB_TESTS=$root/crates/nativane-web/tests/browser \
+            NATIVANE_WEB_PKG=$1/pkg \
+            NATIVANE_WEB_OUTPUT=$1/test-results \
+            NATIVANE_WEB_REPORT=$report \
             npx --no-install playwright test) || return
     # Playwright succeeds when every test is skipped.
     node -e '
@@ -233,7 +233,7 @@ browser_tests() {
 }
 
 steps_web() {
-    skip_without_crate veyra-web
+    skip_without_crate nativane-web
     # An own target directory, so that this part does not wait for the build
     # lock of the core part when both run at the same time.
     local out=${CARGO_TARGET_DIR:-$root/target}
@@ -242,10 +242,10 @@ steps_web() {
     export CARGO_TARGET_DIR=$out
 
     step lock-file check_lock_file
-    step clippy cargo clippy --locked -p veyra-web --target wasm32-unknown-unknown \
+    step clippy cargo clippy --locked -p nativane-web --target wasm32-unknown-unknown \
         --all-targets -- -D warnings
-    step test cargo test --locked -p veyra-web
-    step tests-built all_tests_built "$logs/web/test.log" crates/veyra-web
+    step test cargo test --locked -p nativane-web
+    step tests-built all_tests_built "$logs/web/test.log" crates/nativane-web
     step wasm-build build_wasm
 
     local version bindgen
@@ -279,14 +279,14 @@ report_failure() {
 
 # Runs one part under its hard time limit and records the outcome.
 run_part() {
-    local part=$1 start=$SECONDS status=0 container=veyra-gtk-check-$$
+    local part=$1 start=$SECONDS status=0 container=nativane-gtk-check-$$
     rm -rf "${logs:?}/$part"
     mkdir -p "$logs/$part"
 
     # timeout puts the part in its own process group, so a signal to this
     # script has to be passed on. The container is removed by name because it
     # is not a child of this shell.
-    VEYRA_GTK_CONTAINER=$container \
+    NATIVANE_GTK_CONTAINER=$container \
         timeout --kill-after=15 "$limit" "$script" __steps "$part" \
         > >(tee "$logs/$part/output.log") 2>&1 &
     local child=$!

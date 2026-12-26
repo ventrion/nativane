@@ -1,0 +1,722 @@
+//! The transport with real sockets and directories. The clients run in
+//! threads, the application on the thread of the test.
+
+use std::fs::{self, Permissions};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use rustix::fs::FlockOperation;
+use rustix::process::geteuid;
+
+use nativane_core::{Application, EventKind, MAX_DEPTH, NodeId, PropertyId, WidgetKind};
+use nativane_headless::Headless;
+use serde_json::Value as Json;
+use tempfile::TempDir;
+
+use super::{Connection, Sending, Server, Shared, StartError};
+use crate::handle;
+use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
+use crate::protocol::{Outcome, Request, Response};
+use crate::socket::client::{self, Client, ClientError};
+use crate::socket::directory::{Directory, DirectoryError, Socket, is_trusted};
+use crate::socket::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
+use crate::socket::{Line, Lines, is_same_user};
+
+const PATIENCE: Duration = Duration::from_secs(20);
+
+struct Ui {
+    app: Application,
+    headless: Headless,
+    column: NodeId,
+    parent: TempDir,
+    server: Option<Server>,
+}
+
+impl Ui {
+    /// A window "main" that is served in a directory of its own.
+    fn new() -> Ui {
+        let (app, headless) = nativane_headless::application().unwrap();
+        let window = app.create(WidgetKind::Window).unwrap();
+        app.set(window, PropertyId::Id, "main").unwrap();
+        app.set(window, PropertyId::Title, "Main").unwrap();
+        let column = app.create(WidgetKind::Column).unwrap();
+        app.append(window, column).unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let server = Server::open(&app, &parent.path().join("nativane")).unwrap();
+        Ui {
+            app,
+            headless,
+            column,
+            parent,
+            server: Some(server),
+        }
+    }
+
+    fn directory(&self) -> PathBuf {
+        self.parent.path().join("nativane")
+    }
+
+    fn shared(&self) -> Arc<Shared> {
+        Arc::clone(&self.server.as_ref().unwrap().shared)
+    }
+
+    /// Adds the button "button", which counts its clicks.
+    fn button(&self) -> Rc<std::cell::Cell<usize>> {
+        let button = self.app.create(WidgetKind::Button).unwrap();
+        self.app.set(button, PropertyId::Id, "button").unwrap();
+        self.app.append(self.column, button).unwrap();
+        let clicked = Rc::new(std::cell::Cell::new(0));
+        let count = Rc::clone(&clicked);
+        let handler = move |_: &_| count.set(count.get() + 1);
+        self.app
+            .set_handler(button, EventKind::Click, handler)
+            .unwrap();
+        self.headless.run().unwrap();
+        clicked
+    }
+
+    /// A client asks to click the button.
+    fn click(&self, patience: Duration) -> JoinHandle<Response> {
+        let shared = self.shared();
+        let request = Request {
+            jsonrpc: Version::V2,
+            id: Id::String("a".into()),
+            call: act("button", ActionKind::Click),
+        };
+        let work = move |app: &_| handle(app, request);
+        std::thread::spawn(move || shared.ask(Id::String("a".into()), work, patience).0)
+    }
+
+    /// Runs the application until `client` is done and has closed it.
+    fn run(&mut self, client: impl FnOnce(PathBuf) + Send + 'static) {
+        let directory = self.directory();
+        let poster = self.app.poster();
+        let window = self.app.roots()[0];
+        let client = std::thread::spawn(move || {
+            // Also if the client panics.
+            let _close = CloseLater(poster, window);
+            client(directory);
+        });
+        self.headless.run_until_finished().unwrap();
+        self.server = None;
+        client.join().unwrap();
+    }
+}
+
+struct CloseLater(nativane_core::Poster, NodeId);
+
+impl Drop for CloseLater {
+    fn drop(&mut self) {
+        let window = self.1;
+        let _ = self.0.post(move |app| {
+            let _ = app.close(window);
+        });
+    }
+}
+
+fn act(target: &str, action: ActionKind) -> Call {
+    Call::Action(ActionParams {
+        target: target.into(),
+        action,
+        value: None,
+    })
+}
+
+fn connect(directory: &Path) -> Client {
+    client::connect(directory, None).unwrap()
+}
+
+/// The stream of a client that does not keep to the protocol.
+fn raw(directory: &Path) -> Lines {
+    let path = directory.join(format!("{}.sock", std::process::id()));
+    Lines::new(UnixStream::connect(path).unwrap())
+}
+
+fn response(lines: &mut Lines) -> Json {
+    let Line::Message(line) = lines.read(usize::MAX, Instant::now() + PATIENCE).unwrap() else {
+        panic!("no response");
+    };
+    serde_json::from_slice(&line).unwrap()
+}
+
+/// The code of the error, if it is one.
+fn code(response: &Response) -> Option<i32> {
+    match &response.outcome {
+        Outcome::Error(error) => Some(error.code),
+        Outcome::Result(_) => None,
+    }
+}
+
+fn wait_until(mut is_met: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !is_met() {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+}
+
+const TREE: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tree\"}\n";
+
+#[test]
+fn a_client_gets_the_answer_to_the_action_that_ends_the_application() {
+    let mut ui = Ui::new();
+    let directory = ui.directory();
+    let socket = ui.server.as_ref().unwrap().path();
+    let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+    assert_eq!(mode(&directory), 0o700);
+    assert_eq!(mode(&socket), 0o600);
+    // The same process cannot take its own place.
+    let again = Server::open(&ui.app, &directory);
+    let in_use = |error| matches!(error, StartError::Socket(DirectoryError::InUse(_)));
+    assert!(again.is_err_and(in_use));
+    assert!(socket.exists());
+
+    ui.run(|directory| {
+        let mut client = connect(&directory);
+        assert_eq!(client.pid(), std::process::id());
+        let tree: Tree = client.call(Call::Tree).unwrap().read().unwrap();
+        assert_eq!(tree.roots[0].id, "main");
+        let refused = client.call(act("nothing", ActionKind::Click)).unwrap_err();
+        let code = |error| match error {
+            ClientError::Refused(error) => error.code,
+            other => panic!("{other}"),
+        };
+        assert_eq!(code(refused), codes::TARGET_NOT_FOUND);
+        let closed = client.call(act("main", ActionKind::Close)).unwrap();
+        assert_eq!(closed.json(), r#"{"node":null}"#);
+        let closed: ActionResult = closed.read().unwrap();
+        assert!(closed.node.is_none());
+    });
+    assert!(!socket.exists());
+    let gone = client::connect(&directory, None);
+    assert!(matches!(gone, Err(ClientError::NoApplication { .. })));
+}
+
+#[test]
+fn the_deepest_tree_reaches_the_client() {
+    let mut ui = Ui::new();
+    let mut parent = ui.column;
+    for _ in 2..MAX_DEPTH {
+        let child = ui.app.create(WidgetKind::Column).unwrap();
+        ui.app.append(parent, child).unwrap();
+        parent = child;
+    }
+    ui.app
+        .set(
+            parent,
+            PropertyId::Padding,
+            nativane_core::Insets::uniform(1.0).unwrap(),
+        )
+        .unwrap();
+    ui.run(|directory| {
+        let tree: Tree = connect(&directory)
+            .call(Call::Tree)
+            .unwrap()
+            .read()
+            .unwrap();
+        let first = |node: &crate::protocol::Node| node.children.first().cloned();
+        let levels = std::iter::successors(first(&tree.roots[0]), first).count() + 1;
+        assert_eq!(levels, MAX_DEPTH);
+    });
+}
+
+#[test]
+fn a_bad_message_gets_an_error_and_the_connection_goes_on() {
+    let mut ui = Ui::new();
+    ui.run(|directory| {
+        let too_long = vec![b'x'; MAX_REQUEST_BYTES + 1];
+        let deep = vec![b'['; MAX_REQUEST_BYTES];
+        // Close enough to the limit to be read, and refused as no JSON.
+        let long = vec![b'x'; MAX_REQUEST_BYTES];
+        let mut lines = raw(&directory);
+        for (message, code) in [
+            (&b"hello"[..], codes::PARSE_ERROR),
+            (b"\xff\x00\xfe", codes::PARSE_ERROR),
+            (b"{\"jsonrpc\":\"2.0\",\"id\":7,", codes::PARSE_ERROR),
+            (b"[1, 2]", codes::INVALID_REQUEST),
+            (&deep, codes::PARSE_ERROR),
+            (&long, codes::PARSE_ERROR),
+            (&too_long, codes::MESSAGE_TOO_LONG),
+            (
+                &[&too_long[..], &too_long, &too_long].concat(),
+                codes::MESSAGE_TOO_LONG,
+            ),
+        ] {
+            lines.stream.write_all(message).unwrap();
+            lines.stream.write_all(b"\n\r\n\n").unwrap();
+            assert_eq!(response(&mut lines)["error"]["code"], code);
+            lines.stream.write_all(TREE).unwrap();
+            let answer = response(&mut lines);
+            assert_eq!((&answer["id"], &answer["error"]), (&7.into(), &Json::Null));
+        }
+        // Two at once, and half of a third before the end.
+        lines
+            .stream
+            .write_all(&[TREE, TREE, &TREE[..9]].concat())
+            .unwrap();
+        lines.stream.shutdown(std::net::Shutdown::Write).unwrap();
+        assert_eq!(response(&mut lines)["id"], 7);
+        assert_eq!(response(&mut lines)["id"], 7);
+        assert_eq!(response(&mut lines)["error"]["code"], codes::PARSE_ERROR);
+        let end = lines.read(100, Instant::now() + PATIENCE);
+        assert!(matches!(end, Ok(Line::End)));
+    });
+}
+
+#[test]
+fn clients_that_do_not_send_or_read_do_not_hold_up_others() {
+    let mut ui = Ui::new();
+    // So that a few answers fill the buffer of a socket.
+    let text = "x".repeat(100_000);
+    let label = ui.app.create(WidgetKind::Label).unwrap();
+    ui.app.set(label, PropertyId::Text, text).unwrap();
+    ui.app.append(ui.column, label).unwrap();
+    ui.run(|directory| {
+        let mut deaf = raw(&directory);
+        for _ in 0..100 {
+            deaf.stream.write_all(TREE).unwrap();
+        }
+        // One place is for the client that works.
+        let mut silent: Vec<Lines> = (2..MAX_CONNECTIONS).map(|_| raw(&directory)).collect();
+        for lines in &mut silent {
+            lines.stream.write_all(b"{\"jsonrpc\"").unwrap();
+        }
+        let mut client = connect(&directory);
+        for _ in 0..20 {
+            client.call(act("main", ActionKind::Focus)).unwrap_err();
+            client.call(Call::Issues).unwrap();
+        }
+
+        let mut late = raw(&directory);
+        let code = &response(&mut late)["error"]["code"];
+        assert_eq!(*code, codes::TOO_MANY_CONNECTIONS);
+        let refused = connect(&directory).call(Call::Tree).unwrap_err();
+        assert!(matches!(refused, ClientError::Refused(error)
+            if error.code == codes::TOO_MANY_CONNECTIONS));
+        // Whoever leaves makes room, as soon as its thread has noticed.
+        drop(silent);
+        let deadline = Instant::now() + PATIENCE;
+        while connect(&directory).call(Call::Issues).is_err() {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    });
+}
+
+#[test]
+fn a_connection_ends_at_its_deadline_however_busy_it_is() {
+    let soon = || Instant::now() + Duration::from_millis(50);
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    let writer = std::thread::spawn(move || while theirs.write_all(b"x").is_ok() {});
+    let mut lines = Lines::new(ours);
+    let read = lines.read(usize::MAX, soon());
+    let is_late = |error: &std::io::Error| {
+        matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+    };
+    assert!(read.is_err_and(|error| is_late(&error)));
+    drop(lines);
+    writer.join().unwrap();
+
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    let reader = std::thread::spawn(move || while theirs.read(&mut [0; 1]).is_ok_and(|n| n > 0) {});
+    let mut lines = Lines::new(ours);
+    let written = lines.write(&"x".repeat(50_000_000), soon());
+    assert!(is_late(&written.unwrap_err()));
+    drop(lines);
+    reader.join().unwrap();
+}
+
+#[test]
+fn a_request_that_timed_out_is_not_carried_out_later() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    // Nobody runs the turns of the application in the meantime.
+    let response = ui.click(Duration::from_millis(1)).join().unwrap();
+    assert_eq!(code(&response), Some(codes::TIMED_OUT));
+    ui.headless.run().unwrap();
+    assert_eq!(clicked.get(), 0);
+
+    let answer = ui.click(PATIENCE);
+    while !answer.is_finished() {
+        ui.headless.run().unwrap();
+        std::thread::yield_now();
+    }
+    assert_eq!(code(&answer.join().unwrap()), None);
+    assert_eq!(clicked.get(), 1);
+}
+
+/// While the UI thread is blocked, a client may send one after the other.
+#[test]
+fn a_request_that_timed_out_is_freed_at_once() {
+    let ui = Ui::new();
+    let content = Arc::new(());
+    let held = Arc::clone(&content);
+    let work = move |_: &Application| panic!("carried out {held:?}");
+    let patience = Duration::from_millis(1);
+    let (response, _) = ui.shared().ask(Id::Number(1.into()), work, patience);
+    assert_eq!(code(&response), Some(codes::TIMED_OUT));
+    assert_eq!(Arc::strong_count(&content), 1);
+    ui.headless.run().unwrap();
+}
+
+#[test]
+fn a_request_that_waits_at_the_end_is_not_carried_out() {
+    let mut ui = Ui::new();
+    let clicked = ui.button();
+    let answer = ui.click(PATIENCE);
+    wait_until(|| ui.app.is_turn_requested());
+    ui.server = None;
+    ui.headless.run().unwrap();
+    assert_eq!(clicked.get(), 0);
+    let response = answer.join().unwrap();
+    assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+}
+
+#[test]
+fn the_end_waits_for_the_answers_that_are_given() {
+    let mut ui = Ui::new();
+    let shared = ui.shared();
+    let sending = Sending::new(ui.shared());
+    let (sender, has_ended) = channel();
+    let writer = std::thread::spawn(move || {
+        wait_until(|| shared.ended.load(Ordering::SeqCst));
+        // Much less than the application would wait.
+        let ended = has_ended.recv_timeout(Duration::from_millis(50));
+        drop(sending);
+        ended
+    });
+    ui.server = None;
+    // Fails if the other side is gone already, as it should be.
+    let _ = sender.send(());
+    assert_eq!(writer.join().unwrap(), Err(RecvTimeoutError::Timeout));
+}
+
+#[test]
+fn a_client_that_takes_too_long_to_send_is_disconnected() {
+    let ui = Ui::new();
+    let shared = ui.shared();
+    shared.connections.fetch_add(1, Ordering::SeqCst);
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(&TREE[..9]).unwrap();
+    let connection = Connection(shared);
+    let serve = move || connection.serve(ours, Duration::from_millis(1));
+    let server = std::thread::spawn(serve);
+    let end = Lines::new(theirs).read(100, Instant::now() + PATIENCE);
+    assert!(matches!(end, Ok(Line::End)));
+    server.join().unwrap();
+}
+
+#[test]
+fn the_end_does_not_need_the_socket_file() {
+    let mut ui = Ui::new();
+    let shared: Weak<Shared> = Arc::downgrade(&ui.shared());
+    fs::remove_dir_all(ui.directory()).unwrap();
+    ui.server = None;
+    // The thread that accepts connections has it, and the listener.
+    wait_until(|| shared.strong_count() == 0);
+}
+
+/// A fork has a copy of the server, but another process number. Here the
+/// server gets another number instead, because a fork needs unsafe code.
+#[test]
+fn the_end_of_a_fork_leaves_the_application_alone() {
+    let mut ui = Ui::new();
+    let mut server = ui.server.take().unwrap();
+    // The application still has its own.
+    let end = server.end.try_clone().unwrap();
+    let path = server.path();
+    server.socket.pid = dead_process();
+    fs::rename(path, server.path()).unwrap();
+    let path = server.path();
+    drop(server);
+    let mut lines = Lines::new(UnixStream::connect(&path).unwrap());
+    lines.stream.write_all(b"hello\n").unwrap();
+    assert_eq!(response(&mut lines)["error"]["code"], codes::PARSE_ERROR);
+    drop(end);
+}
+
+/// Only another user could show that these are asked.
+#[test]
+fn only_the_own_user_and_root_are_trusted() {
+    let own = geteuid().as_raw();
+    assert!(is_same_user(own) && is_trusted(own) && is_trusted(0));
+    for other in [own + 1, own + 1000, u32::MAX] {
+        assert!(!is_same_user(other) && !is_trusted(other));
+    }
+}
+
+#[test]
+fn a_directory_that_others_could_use_is_refused() {
+    let parent = tempfile::tempdir().unwrap();
+    let at = |name: &str| parent.path().join(name);
+    let set_mode = |path: &Path, mode| {
+        fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+    };
+    let relative = Directory::open(Path::new("nativane"));
+    assert!(matches!(relative, Err(DirectoryError::Relative(_))));
+    assert!(Directory::open(&at("missing")).unwrap().is_none());
+    assert!(Directory::open(&at("missing/nativane")).unwrap().is_none());
+
+    for (mode, is_safe) in [
+        (0o700, true),
+        (0o710, false),
+        (0o701, false),
+        (0o720, false),
+        (0o704, false),
+        (0o755, false),
+        (0o777, false),
+    ] {
+        let path = at("mode");
+        let _ = fs::create_dir(&path);
+        set_mode(&path, mode);
+        match Directory::open(&path) {
+            Ok(directory) => assert!(is_safe && directory.is_some()),
+            Err(DirectoryError::Accessible { mode: found, .. }) => {
+                assert!(!is_safe);
+                assert_eq!(found, mode);
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    fs::create_dir(at("real")).unwrap();
+    set_mode(&at("real"), 0o700);
+    symlink(at("real"), at("link")).unwrap();
+    symlink(at("nowhere"), at("dangling")).unwrap();
+    fs::write(at("file"), "").unwrap();
+    let ui = Ui::new();
+    for name in ["link", "dangling", "file"] {
+        let opened = Directory::open(&at(name));
+        assert!(matches!(opened, Err(DirectoryError::NoDirectory(_))));
+        // An application refuses it as well, and repairs nothing.
+        assert!(Server::open(&ui.app, &at(name)).is_err());
+    }
+    assert!(!at("nowhere").exists());
+    assert_eq!(fs::read_dir(at("real")).unwrap().count(), 0);
+
+    // One of root's, unless the tests run as root.
+    if !rustix::process::geteuid().is_root() {
+        let opened = Directory::open(Path::new("/usr"));
+        assert!(matches!(
+            opened,
+            Err(DirectoryError::ForeignOwner { owner: 0, .. })
+        ));
+    }
+
+    // Where others can rename a directory, only the sticky bit helps.
+    fs::create_dir(at("shared")).unwrap();
+    let path = at("shared/nativane");
+    for (mode, is_safe) in [
+        (0o777, false),
+        (0o770, false),
+        (0o1777, true),
+        (0o755, true),
+    ] {
+        set_mode(&at("shared"), mode);
+        match Server::open(&ui.app, &path) {
+            Ok(server) => {
+                assert!(is_safe);
+                drop(server);
+                fs::remove_dir(&path).unwrap();
+            }
+            Err(StartError::Socket(DirectoryError::UnsafeParent(_))) => {
+                assert!(!is_safe);
+                assert!(!path.exists());
+            }
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+}
+
+/// The number of a process that has ended.
+fn dead_process() -> u32 {
+    let mut child = Command::new("true").spawn().unwrap();
+    child.wait().unwrap();
+    child.id()
+}
+
+/// Leaves a socket at which nobody listens.
+fn leave(path: &Path) {
+    drop(UnixListener::bind(path).unwrap());
+    // A process that another test is just starting may still have a copy.
+    wait_until(|| UnixStream::connect(path).is_err());
+}
+
+#[test]
+fn only_sockets_of_dead_processes_are_removed() {
+    let parent = tempfile::tempdir().unwrap();
+    let directory = parent.path().join("nativane");
+    fs::create_dir(&directory).unwrap();
+    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+    let path = |pid: u32| directory.join(format!("{pid}.sock"));
+    let [dead, answering] = [dead_process(), dead_process()];
+    // Such as a process in another container, whose number means nothing here.
+    let listener = UnixListener::bind(path(answering)).unwrap();
+    // The number is in use again, by a process that is no application, and by
+    // the one that starts.
+    leave(&path(std::os::unix::process::parent_id()));
+    leave(&path(std::process::id()));
+    let own = fs::metadata(path(std::process::id())).unwrap().ino();
+    let others = [directory.join("007.sock"), directory.join("notes.sock")];
+    others.iter().for_each(|path| leave(path));
+    fs::write(path(dead_process()), "no socket").unwrap();
+
+    leave(&path(dead));
+    let client = client::connect(&directory, None).unwrap();
+    assert!(!path(dead).exists());
+    assert_eq!(client.pid(), answering);
+
+    leave(&path(dead));
+    let (app, _headless) = nativane_headless::application().unwrap();
+    let server = Server::open(&app, &directory).unwrap();
+    assert!(!path(dead).exists());
+    assert!(path(answering).exists());
+    assert!(others.iter().all(|path| path.exists()));
+    assert_ne!(fs::metadata(server.path()).unwrap().ino(), own);
+    drop(listener);
+
+    // The end removes only the own socket, not one in its place.
+    fs::remove_file(server.path()).unwrap();
+    leave(&server.path());
+    let replaced = server.path();
+    drop(server);
+    assert!(replaced.exists());
+}
+
+#[test]
+fn nobody_changes_the_directory_while_another_has_the_lock() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("nativane");
+    fs::create_dir(&path).unwrap();
+    fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+    let dead = path.join(format!("{}.sock", dead_process()));
+    leave(&dead);
+    let listen = |patience| {
+        let directory = Directory::open(&path).unwrap().unwrap();
+        Socket::listen_in(directory, patience)
+    };
+
+    let other = fs::File::open(&path).unwrap();
+    rustix::fs::flock(&other, FlockOperation::LockExclusive).unwrap();
+    let client = client::connect(&path, None);
+    assert!(matches!(client, Err(ClientError::NoApplication { .. })));
+    let is_locked = |error| {
+        matches!(error, DirectoryError::Io { source, .. }
+            if source.kind() == ErrorKind::WouldBlock)
+    };
+    assert!(listen(Duration::ZERO).is_err_and(is_locked));
+    assert!(dead.exists());
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+
+    rustix::fs::flock(&other, FlockOperation::Unlock).unwrap();
+    let socket = listen(Duration::ZERO).unwrap();
+    assert!(!dead.exists());
+    // Nor does the application keep it.
+    assert!(listen(Duration::ZERO).is_err_and(|error| matches!(error, DirectoryError::InUse(_))));
+    drop(socket);
+}
+
+#[test]
+fn a_directory_that_was_exchanged_after_the_check_is_not_used() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("nativane");
+    let create = || {
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+    };
+    create();
+    let directory = Directory::open(&path).unwrap().unwrap();
+    fs::rename(&path, parent.path().join("moved")).unwrap();
+    create();
+    assert!(Socket::listen_in(directory, PATIENCE).is_err());
+    let socket = path.join(format!("{}.sock", std::process::id()));
+    let refused = UnixStream::connect(&socket).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::ConnectionRefused);
+    // Nothing was changed there, so it has the permissions of any new socket.
+    let new = parent.path().join("new.sock");
+    let _listener = UnixListener::bind(&new).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().mode();
+    assert_eq!(mode(&socket), mode(&new));
+}
+
+#[test]
+fn with_several_applications_the_client_has_to_choose() {
+    let mut ui = Ui::new();
+    let path = ui.directory().join(format!("{}.sock", dead_process()));
+    let other = UnixListener::bind(&path).unwrap();
+    // Answers nobody, but does not let them wait either.
+    std::thread::spawn(move || while other.accept().is_ok() {});
+    ui.run(|directory| {
+        let Err(ClientError::Several(apps)) = client::connect(&directory, None) else {
+            panic!("chose one");
+        };
+        assert_eq!(apps.len(), 2);
+        let own = apps.iter().find(|app| app.answers).unwrap();
+        assert_eq!(own.pid, std::process::id());
+        assert_eq!(own.titles, ["Main"]);
+        assert!(own.name.as_ref().unwrap().starts_with("nativane_inspect"));
+        assert!(client::connect(&directory, Some(own.pid)).is_ok());
+        let missing = client::connect(&directory, Some(1));
+        assert!(matches!(
+            missing,
+            Err(ClientError::NoApplication { pid: Some(1), .. })
+        ));
+    });
+}
+
+#[test]
+fn a_broken_application_cannot_break_the_client() {
+    let parent = tempfile::tempdir().unwrap();
+    let directory = parent.path().join("nativane");
+    fs::create_dir(&directory).unwrap();
+    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+    let path = directory.join(format!("{}.sock", dead_process()));
+    let listener = UnixListener::bind(&path).unwrap();
+    let deep = format!(
+        r#"{{"id":1,"result":{}{}}}"#,
+        "[".repeat(1_000_000),
+        "]".repeat(1_000_000)
+    );
+    let answers = [
+        "nonsense".to_string(),
+        r#"{"id":2,"result":{}}"#.into(),
+        r#"{"id":1}"#.into(),
+        r#"{"id":1,"result":{"node":5}}"#.into(),
+        deep,
+        String::new(),
+    ];
+    let count = answers.len();
+    let server = std::thread::spawn(move || {
+        for answer in answers {
+            // A client first looks whether anyone listens.
+            let mut lines = loop {
+                let mut lines = Lines::new(listener.accept().unwrap().0);
+                let request = lines.read(1000, Instant::now() + PATIENCE);
+                if matches!(request, Ok(Line::Message(_))) {
+                    break lines;
+                }
+            };
+            if !answer.is_empty() {
+                let _ = lines.write(&answer, Instant::now() + PATIENCE);
+            }
+        }
+    });
+    for _ in 0..count {
+        let reply = connect(&directory).call(Call::Tree);
+        let result = reply.and_then(|reply| reply.read::<ActionResult>());
+        assert!(matches!(
+            result,
+            Err(ClientError::Response(_) | ClientError::Connection(_))
+        ));
+    }
+    server.join().unwrap();
+}

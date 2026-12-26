@@ -536,6 +536,79 @@ dependencies = [
 ]
 
 [[package]]
+name = "nativane"
+version = "0.0.0"
+dependencies = [
+ "nativane-core",
+ "proptest",
+]
+
+[[package]]
+name = "nativane-bindgen"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "syn",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "nativane-core"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "taffy",
+ "thiserror",
+]
+
+[[package]]
+name = "nativane-gtk"
+version = "0.0.0"
+dependencies = [
+ "gtk4",
+ "nativane-core",
+ "thiserror",
+ "x11rb",
+]
+
+[[package]]
+name = "nativane-headless"
+version = "0.0.0"
+dependencies = [
+ "nativane-core",
+ "proptest",
+]
+
+[[package]]
+name = "nativane-inspect"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "insta",
+ "nativane-core",
+ "nativane-headless",
+ "proptest",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "nativane-web"
+version = "0.0.0"
+dependencies = [
+ "js-sys",
+ "nativane-core",
+ "thiserror",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -977,79 +1050,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "veyra"
-version = "0.0.0"
-dependencies = [
- "proptest",
- "veyra-core",
-]
-
-[[package]]
-name = "veyra-bindgen"
-version = "0.0.0"
-dependencies = [
- "serde",
- "syn",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "veyra-core"
-version = "0.0.0"
-dependencies = [
- "proptest",
- "taffy",
- "thiserror",
-]
-
-[[package]]
-name = "veyra-gtk"
-version = "0.0.0"
-dependencies = [
- "gtk4",
- "thiserror",
- "veyra-core",
- "x11rb",
-]
-
-[[package]]
-name = "veyra-headless"
-version = "0.0.0"
-dependencies = [
- "proptest",
- "veyra-core",
-]
-
-[[package]]
-name = "veyra-inspect"
-version = "0.0.0"
-dependencies = [
- "base64",
- "insta",
- "proptest",
- "rustix",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "veyra-core",
- "veyra-headless",
-]
-
-[[package]]
-name = "veyra-web"
-version = "0.0.0"
-dependencies = [
- "js-sys",
- "thiserror",
- "veyra-core",
- "wasm-bindgen",
- "web-sys",
-]
-
-[[package]]
 name = "wasm-bindgen"
 version = "0.2.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1163,8 +1163,8 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "nativane-bindgen",
  "tempfile",
- "veyra-bindgen",
 ]
 
 [[package]]

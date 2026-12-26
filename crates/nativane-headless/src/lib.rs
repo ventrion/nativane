@@ -1,0 +1,632 @@
+//! The reference backend of Nativane: controls in memory, fixed text metrics and
+//! no platform. It shows how a backend behaves, and what it computes can be
+//! calculated by hand.
+//!
+//! ```
+//! use nativane_core::{PropertyId, WidgetKind};
+//!
+//! let (app, headless) = nativane_headless::application()?;
+//! let window = app.create(WidgetKind::Window)?;
+//! let label = app.create(WidgetKind::Label)?;
+//! app.set(label, PropertyId::Text, "Hello")?;
+//! app.append(window, label)?;
+//! headless.run()?;
+//! let frame = headless.control(window).map(|window| window.frame);
+//! assert_eq!(frame.map(|frame| (frame.width, frame.height)), Some((40.0, 16.0)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # Metrics
+//!
+//! All sizes are in logical pixels.
+//!
+//! | What | Size |
+//! |---|---|
+//! | A character (a `char`, spaces included) | 8 wide |
+//! | A line of text | 16 high |
+//! | Label | its text; an empty text is one empty line, 0 x 16 |
+//! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
+//! | TextInput | 160 x 24, whatever its content and placeholder |
+//! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
+//! | NativeHost, empty | 32 x 32 |
+//!
+//! A Label with `wrap` breaks its text after spaces so that no line is wider
+//! than the width it is given; the spaces at a break count for neither line.
+//! A word that is wider than that gets its own line and overflows. `\n` starts
+//! a new line with and without `wrap`. The smallest width of a wrapping Label
+//! is that of its longest word.
+//!
+//! # Behaviour
+//!
+//! A control holds its own state, as a platform's does: `perform` changes the
+//! control and reports what happened as input, the way a user's action would.
+//! A control also fires its change signal when `apply` changes it, which the
+//! backend filters; see [`Headless::send_echoes`]. Visibility and enabled state
+//! are inherited. The focus moves only through the action `focus`, and is lost
+//! when its control is destroyed or can no longer be operated. A window cannot
+//! be made smaller than the minimum size of its content.
+//!
+//! `apply` returns an error for an op that breaks rule 1 of the architecture
+//! document or the documentation of [`Op`], such as one for an unknown node,
+//! and does not carry out the rest of its batch. A backend for a platform need
+//! not check this; it finds mistakes of the core in tests.
+//!
+//! The backend has the capability `multiple_windows`, but neither `screenshot`
+//! nor `native_host`. [`Headless::run`] runs the turns that were requested, and
+//! [`Headless::run_until_finished`] is a loop for an application that is
+//! operated from outside, through inspection for example.
+
+mod metrics;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, Thread};
+
+use nativane_core::{
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Children, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op,
+    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+};
+
+pub(crate) type Properties = HashMap<PropertyId, Value>;
+
+/// How many turns [`Headless::run`] runs before it gives up on an application
+/// that keeps posting to itself.
+const MAX_TURNS: usize = 100;
+
+/// Makes an application with a headless backend.
+pub fn application() -> Result<(Application, Headless), BackendError> {
+    let mut handle = None;
+    let app = Application::new(|sink| {
+        let (backend, headless) = HeadlessBackend::new(sink);
+        handle = Some(headless);
+        Ok(backend)
+    })?;
+    // `Application::new` has called the closure if it succeeded.
+    let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
+    Ok((app, handle))
+}
+
+/// The backend to give to [`Application::new`].
+pub struct HeadlessBackend(Headless);
+
+/// The handle to the headless platform: what the user of the application, or a
+/// test, sees and does. Clones refer to the same platform.
+#[derive(Clone)]
+pub struct Headless(Rc<Platform>);
+
+struct Platform {
+    sink: InputSink,
+    requested: Arc<AtomicBool>,
+    /// The UI thread, which waits for turns in `run_until_finished`.
+    thread: Thread,
+    /// Not borrowed while the sink is called.
+    controls: RefCell<HashMap<NodeId, Control>>,
+    focus: Cell<Option<NodeId>>,
+    /// Set while `apply` changes controls, to tell its signals from the
+    /// user's.
+    applying: Cell<bool>,
+    sends_echoes: Cell<bool>,
+}
+
+struct Control {
+    kind: WidgetKind,
+    parent: Option<NodeId>,
+    children: Vec<NodeId>,
+    properties: Properties,
+    frame: Rect,
+    /// Whether a `SetFrame` has arrived.
+    has_frame: bool,
+    min_size: Size,
+}
+
+/// The state of one control.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlState {
+    /// The kind of its node.
+    pub kind: WidgetKind,
+    /// The control it is in.
+    pub parent: Option<NodeId>,
+    /// The controls in it, in order.
+    pub children: Vec<NodeId>,
+    /// Where it was put, relative to its parent; for a root the content area.
+    pub frame: Rect,
+    /// The smallest content area of a root.
+    pub min_size: Size,
+    /// Whether it and all its ancestors are visible.
+    pub visible: bool,
+    /// Whether it and all its ancestors are enabled.
+    pub enabled: bool,
+    /// Whether it has the keyboard focus.
+    pub focused: bool,
+    properties: Properties,
+}
+
+impl ControlState {
+    /// The value the control holds, `None` if its kind lacks the property.
+    pub fn value(&self, property: PropertyId) -> Option<&Value> {
+        self.properties.get(&property)
+    }
+}
+
+impl HeadlessBackend {
+    /// The backend and the handle to its platform.
+    pub fn new(sink: InputSink) -> (HeadlessBackend, Headless) {
+        let headless = Headless(Rc::new(Platform {
+            sink,
+            requested: Arc::default(),
+            thread: thread::current(),
+            controls: RefCell::default(),
+            focus: Cell::new(None),
+            applying: Cell::new(false),
+            sends_echoes: Cell::new(false),
+        }));
+        (HeadlessBackend(headless.clone()), headless)
+    }
+}
+
+impl Headless {
+    /// Runs turns until none is requested. An error ends it, as it would be
+    /// handled by a platform's loop. After 100 turns that each asked for
+    /// another, the error is [`TurnError::Unsettled`], so that a test ends.
+    /// That may also be the work of other threads, such as clients of the
+    /// inspection; [`run_until_finished`](Self::run_until_finished) is the
+    /// loop for an application that has them.
+    pub fn run(&self) -> Result<(), TurnError> {
+        for _ in 0..MAX_TURNS {
+            if !self.0.requested.swap(false, Ordering::SeqCst) {
+                return Ok(());
+            }
+            self.0.sink.run_turn()?;
+        }
+        Err(TurnError::Unsettled)
+    }
+
+    /// Runs a turn whenever one is requested, however often that is, and waits
+    /// in between, until the last root is gone. An error ends it as well; call
+    /// it again to go on.
+    pub fn run_until_finished(&self) -> Result<(), TurnError> {
+        loop {
+            let is_requested = self.0.requested.swap(false, Ordering::SeqCst);
+            if is_requested {
+                self.0.sink.run_turn()?;
+            }
+            if self.0.sink.is_finished() {
+                return Ok(());
+            }
+            if !is_requested {
+                // Returns at once if a request has come in since.
+                thread::park();
+            }
+        }
+    }
+
+    /// The user resizes a window, or a foreign application resizes a root it
+    /// embeds. A window does not get smaller than its minimum size. Frames are
+    /// up to date on return unless the new size changes the minimum size or
+    /// this is called during a turn; [`run`](Self::run) does the rest. Does
+    /// nothing for a node that is not a control without a parent.
+    pub fn resize(&self, root: NodeId, size: Size) -> Result<(), TurnError> {
+        let size = {
+            let mut controls = self.0.controls.borrow_mut();
+            let Some(control) = controls.get_mut(&root).filter(|c| c.parent.is_none()) else {
+                return Ok(());
+            };
+            let size = match control.kind {
+                WidgetKind::Window => at_least(size, control.min_size),
+                _ => size,
+            };
+            control.frame.width = size.width;
+            control.frame.height = size.height;
+            size
+        };
+        self.0.sink.resize(root, size)
+    }
+
+    /// The control of a node, if the backend has one.
+    pub fn control(&self, node: NodeId) -> Option<ControlState> {
+        let controls = self.0.controls.borrow();
+        let control = controls.get(&node)?;
+        Some(ControlState {
+            kind: control.kind,
+            parent: control.parent,
+            children: control.children.clone(),
+            frame: control.frame,
+            min_size: control.min_size,
+            visible: !inherits_off(&controls, node, PropertyId::Visible),
+            enabled: !inherits_off(&controls, node, PropertyId::Enabled),
+            focused: self.0.focus.get() == Some(node),
+            properties: control.properties.clone(),
+        })
+    }
+
+    /// The platform's fonts or scale factor changed: every measurement is
+    /// taken again in the next turn.
+    pub fn change_fonts(&self) {
+        self.0.sink.invalidate_measurements();
+    }
+
+    /// Stops the backend from filtering the signals that its own changes make
+    /// the controls fire, as a careless backend would. The core then refuses
+    /// that input with [`InputError::Echo`](nativane_core::InputError::Echo).
+    pub fn send_echoes(&self, send: bool) {
+        self.0.sends_echoes.set(send);
+    }
+
+    /// A control gets a new value, from the user or from `apply`, and fires
+    /// its change signal if the value is the one the user can edit.
+    fn write(&self, node: NodeId, property: PropertyId, value: Value) {
+        let is_edit = {
+            let mut controls = self.0.controls.borrow_mut();
+            let Some(control) = controls.get_mut(&node) else {
+                return;
+            };
+            if control.properties.get(&property) == Some(&value) {
+                return;
+            }
+            control.properties.insert(property, value.clone());
+            let events = control.kind.events();
+            events.iter().any(|event| event.property == Some(property))
+        };
+        if is_edit && (!self.0.applying.get() || self.0.sends_echoes.get()) {
+            self.0.sink.push(InputEvent::Edit { node, value });
+        }
+    }
+
+    /// Carries out an op, or refuses it and changes nothing.
+    fn apply_op(&self, op: &Op) -> Result<(), BackendError> {
+        self.check(op).map_err(|reason| {
+            BackendError::new(format!("the op {op:?} is not possible: {reason}"))
+        })?;
+        if let Op::Set {
+            node,
+            property,
+            ref value,
+        } = *op
+        {
+            // Fires a signal, for which the controls must not be borrowed.
+            self.write(node, property, value.clone());
+            return Ok(());
+        }
+        let mut controls = self.0.controls.borrow_mut();
+        match *op {
+            Op::Create { node, kind } => {
+                let properties = kind.properties().iter();
+                let control = Control {
+                    kind,
+                    parent: None,
+                    children: Vec::new(),
+                    properties: properties.map(|p| (*p, p.default_value())).collect(),
+                    frame: Rect::default(),
+                    has_frame: false,
+                    min_size: Size::default(),
+                };
+                controls.insert(node, control);
+            }
+            Op::Set { .. } => {}
+            Op::Insert {
+                parent,
+                child,
+                index,
+            } => {
+                if let Some(above) = controls.get_mut(&parent) {
+                    above.children.insert(index, child);
+                }
+                if let Some(below) = controls.get_mut(&child) {
+                    below.parent = Some(parent);
+                }
+            }
+            Op::Remove { child, .. } => unlink(&mut controls, child),
+            Op::Destroy { node } => {
+                unlink(&mut controls, node);
+                controls.remove(&node);
+            }
+            Op::SetFrame { node, frame } => {
+                if let Some(control) = controls.get_mut(&node) {
+                    control.frame = frame;
+                    control.has_frame = true;
+                }
+            }
+            Op::SetMinSize { node, size } => {
+                if let Some(control) = controls.get_mut(&node) {
+                    control.min_size = size;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Why an op cannot follow the ones before it.
+    fn check(&self, op: &Op) -> Result<(), &'static str> {
+        let controls = self.0.controls.borrow();
+        let find = |node| controls.get(&node).ok_or("a node has no control");
+        let require = |is_met: bool, reason| if is_met { Ok(()) } else { Err(reason) };
+        let is_length = |number: f64| number.is_finite() && number >= 0.0;
+        match *op {
+            Op::Create { node, .. } => {
+                require(!controls.contains_key(&node), "the node has a control")
+            }
+            Op::Set {
+                node,
+                property,
+                ref value,
+            } => {
+                let has_property = find(node)?.kind.has_property(property);
+                require(has_property, "the kind does not have the property")?;
+                require(property.check(value).is_ok(), "the value is not allowed")
+            }
+            Op::Insert {
+                parent,
+                child,
+                index,
+            } => {
+                let (above, below) = (find(parent)?, find(child)?);
+                let has_place = match above.kind.children() {
+                    Children::None => false,
+                    Children::One => above.children.is_empty(),
+                    Children::Any => true,
+                };
+                require(has_place, "the parent takes no more children")?;
+                require(below.kind != WidgetKind::Window, "a Window has no parent")?;
+                require(below.parent.is_none(), "the child has a parent")?;
+                let mut path = path_to_top(&controls, parent);
+                let is_cycle = path.any(|above| std::ptr::eq(above, below));
+                require(!is_cycle, "the child contains the parent")?;
+                require(index <= above.children.len(), "there is no such index")
+            }
+            Op::Remove { parent, child } => {
+                let below = find(child)?;
+                find(parent)?;
+                require(below.parent == Some(parent), "it is not the child's parent")
+            }
+            Op::Destroy { node } => {
+                let is_empty = find(node)?.children.is_empty();
+                require(is_empty, "the node still has children")
+            }
+            Op::SetFrame { node, frame } => {
+                find(node)?;
+                let is_frame = frame.x.is_finite() && frame.y.is_finite();
+                let is_frame = is_frame && is_length(frame.width) && is_length(frame.height);
+                require(is_frame, "that is no frame")
+            }
+            Op::SetMinSize { node, size } => {
+                require(find(node)?.parent.is_none(), "the node is no root")?;
+                let is_size = is_length(size.width) && is_length(size.height);
+                require(is_size, "that is no size")
+            }
+        }
+    }
+
+    /// Grows the windows that a batch left smaller than their minimum, and
+    /// reports their sizes, as a platform does.
+    fn keep_minimum_sizes(&self) -> Result<(), BackendError> {
+        let grown: Vec<(NodeId, Size)> = {
+            let mut controls = self.0.controls.borrow_mut();
+            let windows = controls
+                .iter_mut()
+                .filter(|(_, c)| c.kind == WidgetKind::Window && c.has_frame);
+            windows
+                .filter_map(|(node, control)| {
+                    let size = Size {
+                        width: control.frame.width,
+                        height: control.frame.height,
+                    };
+                    let grown = at_least(size, control.min_size);
+                    control.frame.width = grown.width;
+                    control.frame.height = grown.height;
+                    (grown != size).then_some((*node, grown))
+                })
+                .collect()
+        };
+        for (node, size) in grown {
+            let reported = self.0.sink.resize(node, size);
+            reported.map_err(|error| BackendError::new(error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Takes the focus from a control that cannot have it any more.
+    fn check_focus(&self) {
+        let Some(node) = self.0.focus.get() else {
+            return;
+        };
+        let controls = self.0.controls.borrow();
+        if !is_shown(&controls, node) || inherits_off(&controls, node, PropertyId::Enabled) {
+            self.0.focus.set(None);
+        }
+    }
+}
+
+/// A size that is not a number stays one, for the core to report.
+fn at_least(size: Size, min: Size) -> Size {
+    let at_least = |length: f64, min: f64| if length < min { min } else { length };
+    Size {
+        width: at_least(size.width, min.width),
+        height: at_least(size.height, min.height),
+    }
+}
+
+fn unlink(controls: &mut HashMap<NodeId, Control>, child: NodeId) {
+    if let Some(parent) = controls.get_mut(&child).and_then(|c| c.parent.take())
+        && let Some(parent) = controls.get_mut(&parent)
+    {
+        parent.children.retain(|sibling| *sibling != child);
+    }
+}
+
+/// The node, its parent and so on.
+fn path_to_top(
+    controls: &HashMap<NodeId, Control>,
+    node: NodeId,
+) -> impl Iterator<Item = &Control> {
+    let parent = |control: &&Control| control.parent.and_then(|parent| controls.get(&parent));
+    std::iter::successors(controls.get(&node), parent)
+}
+
+fn inherits_off(controls: &HashMap<NodeId, Control>, node: NodeId, property: PropertyId) -> bool {
+    path_to_top(controls, node)
+        .any(|control| control.properties.get(&property) == Some(&Value::Bool(false)))
+}
+
+/// Whether the user sees the control: it is visible, and below a window or a
+/// root that was given a frame.
+fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
+    !inherits_off(controls, node, PropertyId::Visible)
+        && path_to_top(controls, node)
+            .last()
+            .is_some_and(|top| top.kind == WidgetKind::Window || top.has_frame)
+}
+
+/// The size that shows all of a control's content at its current width.
+fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size {
+    let frame = control.frame;
+    match control.kind {
+        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => {
+            let padding = match control.properties.get(&PropertyId::Padding) {
+                Some(Value::Insets(padding)) => *padding,
+                _ => Default::default(),
+            };
+            let mut size = Size {
+                width: padding.left() + padding.right(),
+                height: padding.top() + padding.bottom(),
+            };
+            let children = control.children.iter().filter_map(|c| controls.get(c));
+            let shown = children
+                .filter(|c| c.properties.get(&PropertyId::Visible) != Some(&Value::Bool(false)));
+            for child in shown {
+                let right = child.frame.x + child.frame.width + padding.right();
+                let bottom = child.frame.y + child.frame.height + padding.bottom();
+                size = at_least(
+                    size,
+                    Size {
+                        width: right,
+                        height: bottom,
+                    },
+                );
+            }
+            size
+        }
+        // Scrolls its content.
+        WidgetKind::TextInput => Size {
+            width: frame.width,
+            height: frame.height,
+        },
+        WidgetKind::Label | WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::NativeHost => {
+            metrics::natural(control.kind, &control.properties, Some(frame.width))
+        }
+    }
+}
+
+impl Backend for HeadlessBackend {
+    fn info(&self) -> BackendInfo {
+        BackendInfo {
+            name: "headless",
+            capabilities: &[Capability::MultipleWindows],
+            layout: LayoutMode::Core,
+        }
+    }
+
+    fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
+        let requested = Arc::clone(&self.0.0.requested);
+        let thread = self.0.0.thread.clone();
+        Box::new(move || {
+            requested.store(true, Ordering::SeqCst);
+            thread.unpark();
+        })
+    }
+
+    fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
+        let headless = &self.0;
+        headless.0.applying.set(true);
+        let result = ops.iter().try_for_each(|op| headless.apply_op(op));
+        headless.0.applying.set(false);
+        result?;
+        headless.check_focus();
+        headless.keep_minimum_sizes()
+    }
+
+    fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
+        let controls = self.0.0.controls.borrow();
+        controls.get(&node).map_or_else(Size::default, |control| {
+            metrics::measure(control.kind, &control.properties, request)
+        })
+    }
+
+    fn observe(&self, node: NodeId) -> Option<Observed> {
+        let controls = self.0.0.controls.borrow();
+        let control = controls.get(&node)?;
+        if !is_shown(&controls, node) {
+            return None;
+        }
+        let is_root = control.parent.is_none();
+        let at_origin = |frame: Rect| Rect {
+            x: 0.0,
+            y: 0.0,
+            ..frame
+        };
+        let frame = if is_root {
+            at_origin(control.frame)
+        } else {
+            control.frame
+        };
+        let mut window_frame = frame;
+        // The root is the origin, so its own position does not count.
+        let above = path_to_top(&controls, node).skip(1);
+        for ancestor in above.filter(|ancestor| ancestor.parent.is_some()) {
+            window_frame.x += ancestor.frame.x;
+            window_frame.y += ancestor.frame.y;
+        }
+        Some(Observed {
+            frame,
+            window_frame,
+            content_size: content_size(&controls, control),
+            focused: self.0.0.focus.get() == Some(node),
+        })
+    }
+
+    fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        let headless = &self.0;
+        let (kind, checked) = {
+            let controls = headless.0.controls.borrow();
+            let control = controls.get(&node).ok_or(ActionError::StaleNode(node))?;
+            if !is_shown(&controls, node) {
+                return Err(ActionError::Hidden);
+            }
+            if inherits_off(&controls, node, PropertyId::Enabled) {
+                return Err(ActionError::Disabled);
+            }
+            let checked = control.properties.get(&PropertyId::Checked);
+            (control.kind, checked == Some(&Value::Bool(true)))
+        };
+        let push = |event| headless.0.sink.push(event);
+        match (action, kind) {
+            (Action::Click, WidgetKind::Button) => push(InputEvent::Click { node }),
+            (Action::Click | Action::Toggle, WidgetKind::Checkbox) => {
+                headless.write(node, PropertyId::Checked, Value::Bool(!checked));
+            }
+            (Action::SetValue(value), WidgetKind::TextInput) => {
+                let checked = PropertyId::Value.check(value);
+                checked.map_err(|error| ActionError::Failed(error.to_string()))?;
+                headless.write(node, PropertyId::Value, value.clone());
+            }
+            (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
+            (
+                Action::Focus,
+                WidgetKind::Button
+                | WidgetKind::TextInput
+                | WidgetKind::Checkbox
+                | WidgetKind::NativeHost,
+            ) => headless.0.focus.set(Some(node)),
+            (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
+            _ => return Err(ActionError::Unsupported),
+        }
+        Ok(())
+    }
+
+    fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {
+        Err(CaptureError::Unsupported)
+    }
+}

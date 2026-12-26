@@ -1,6 +1,6 @@
-# Veyra
+# Nativane
 
-Veyra is a code-first UI toolkit that drives each platform's own controls from one language-independent API, and lets a coding agent inspect, operate and correct the running UI.
+Nativane is a code-first UI toolkit that drives each platform's own controls from one language-independent API, and lets a coding agent inspect, operate and correct the running UI.
 
 ## Language
 

@@ -1,0 +1,148 @@
+---
+source: crates/nativane-inspect/tests/inspect/format.rs
+expression: "json(&ui, \"tree\", \"{}\")"
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "backend": "headless",
+    "roots": [
+      {
+        "id": "main",
+        "path": "main",
+        "kind": "Window",
+        "visible": true,
+        "enabled": true,
+        "focused": false,
+        "frame": [
+          0,
+          0,
+          176,
+          68.5
+        ],
+        "window_frame": [
+          0,
+          0,
+          176,
+          68.5
+        ],
+        "properties": {
+          "title": "Sign up"
+        },
+        "issues": [],
+        "children": [
+          {
+            "id": "",
+            "path": "main/column[0]",
+            "kind": "Column",
+            "visible": true,
+            "enabled": true,
+            "focused": false,
+            "frame": [
+              0,
+              0,
+              176,
+              68.5
+            ],
+            "window_frame": [
+              0,
+              0,
+              176,
+              68.5
+            ],
+            "properties": {
+              "gap": 4.5,
+              "padding": [
+                8,
+                8,
+                8,
+                8
+              ]
+            },
+            "issues": [],
+            "children": [
+              {
+                "id": "name",
+                "path": "main/column[0]/text_input[0]",
+                "kind": "TextInput",
+                "visible": true,
+                "enabled": true,
+                "focused": false,
+                "frame": [
+                  8,
+                  8,
+                  160,
+                  24
+                ],
+                "window_frame": [
+                  8,
+                  8,
+                  160,
+                  24
+                ],
+                "properties": {
+                  "accessible_label": "Name",
+                  "value": ""
+                },
+                "issues": [],
+                "children": []
+              },
+              {
+                "id": "",
+                "path": "main/column[0]/label[0]",
+                "kind": "Label",
+                "visible": false,
+                "enabled": true,
+                "focused": false,
+                "frame": null,
+                "window_frame": null,
+                "properties": {
+                  "text": "Invalid name",
+                  "visible": false
+                },
+                "issues": [],
+                "children": []
+              },
+              {
+                "id": "submit",
+                "path": "main/column[0]/button[0]",
+                "kind": "Button",
+                "visible": true,
+                "enabled": true,
+                "focused": false,
+                "frame": [
+                  8,
+                  36.5,
+                  120,
+                  24
+                ],
+                "window_frame": [
+                  8,
+                  36.5,
+                  120,
+                  24
+                ],
+                "properties": {
+                  "text": "Submit application",
+                  "width": 120
+                },
+                "issues": [
+                  {
+                    "type": "text_clipped",
+                    "required_width": 160,
+                    "required_height": 24,
+                    "actual_width": 120,
+                    "actual_height": 24,
+                    "message": "The text needs 160 x 24 but the Button is 120 x 24: make it at least 160 wide or shorten the text."
+                  }
+                ],
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
