@@ -289,6 +289,10 @@ pub struct Tree {
     pub name: Option<String>,
     /// The backend, such as `gtk4`.
     pub backend: String,
+    /// What the backend can do that not every backend can, such as
+    /// `native_host`.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
     /// The windows, and other nodes without a parent that are shown.
     pub roots: Vec<Node>,
 }

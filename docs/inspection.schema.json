@@ -982,6 +982,14 @@
           "description": "The backend, such as `gtk4`.",
           "type": "string"
         },
+        "capabilities": {
+          "description": "What the backend can do that not every backend can, such as\n`native_host`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "name": {
           "description": "The name of the program, where the platform has one.",
           "type": [
@@ -999,6 +1007,7 @@
       },
       "required": [
         "backend",
+        "capabilities",
         "roots"
       ]
     },

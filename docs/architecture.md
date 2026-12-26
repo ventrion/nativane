@@ -307,7 +307,7 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 
 | Method | Result |
 |---|---|
-| `tree` | all roots with their nodes, the backend and the program's name |
+| `tree` | all roots with their nodes, the backend with its capabilities, and the program's name |
 | `node {target}` | one node with its subtree |
 | `issues` | all issues in the application, each with the `id`, `path` and `kind` of its node |
 | `action {target, action, value?}` | performs the action; `node` as it is afterwards, `null` if it is gone |

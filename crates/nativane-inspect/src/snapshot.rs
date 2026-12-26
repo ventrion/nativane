@@ -259,24 +259,27 @@ fn properties(
     own.filter_map(|property| {
         let value = app.property(node, *property).ok()?;
         let is_told = value != property.default_value() || is_edited(*property);
-        is_told.then(|| (property.name().into(), property_value(value)))
+        is_told.then(|| (property.name().into(), value.into()))
     })
     .collect()
 }
 
-fn property_value(value: Value) -> PropertyValue {
-    match value {
-        Value::Bool(value) => PropertyValue::Bool(value),
-        Value::F64(value) => PropertyValue::Number(value),
-        Value::String(value) => PropertyValue::String(value),
-        Value::Length(length) => length.as_px().map_or_else(
-            || PropertyValue::String("auto".into()),
-            PropertyValue::Number,
-        ),
-        Value::Insets(sides) => PropertyValue::Insets(
-            [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
-        ),
-        Value::Enum(value) => PropertyValue::String(value.name().into()),
+impl From<Value> for PropertyValue {
+    /// As a message shows the value.
+    fn from(value: Value) -> Self {
+        match value {
+            Value::Bool(value) => PropertyValue::Bool(value),
+            Value::F64(value) => PropertyValue::Number(value),
+            Value::String(value) => PropertyValue::String(value),
+            Value::Length(length) => length.as_px().map_or_else(
+                || PropertyValue::String("auto".into()),
+                PropertyValue::Number,
+            ),
+            Value::Insets(sides) => PropertyValue::Insets(
+                [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
+            ),
+            Value::Enum(value) => PropertyValue::String(value.name().into()),
+        }
     }
 }
 

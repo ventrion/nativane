@@ -136,9 +136,12 @@ fn tree(app: &Application) -> Tree {
     let snapshot = Snapshot::take(app);
     let program = std::env::current_exe().ok();
     let name = program.as_ref().and_then(|program| program.file_stem());
+    let info = app.backend_info();
+    let capabilities = info.capabilities.iter();
     Tree {
         name: name.map(|name| name.to_string_lossy().into_owned()),
-        backend: app.backend_info().name.into(),
+        backend: info.name.into(),
+        capabilities: capabilities.map(|c| c.name().into()).collect(),
         roots: snapshot.roots.iter().map(|i| snapshot.report(*i)).collect(),
     }
 }

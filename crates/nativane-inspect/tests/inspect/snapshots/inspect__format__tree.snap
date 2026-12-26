@@ -7,6 +7,9 @@ expression: "json(&ui, \"tree\", \"{}\")"
   "id": 1,
   "result": {
     "backend": "headless",
+    "capabilities": [
+      "multiple_windows"
+    ],
     "roots": [
       {
         "id": "main",
