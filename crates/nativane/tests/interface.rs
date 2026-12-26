@@ -345,6 +345,35 @@ fn later_errors_go_to_the_handler() {
     assert!(errors[0].starts_with("Label.text: node"), "{errors:?}");
 }
 
+/// Nobody may be reading what the application prints.
+#[test]
+fn a_late_error_survives_a_broken_stderr() {
+    const IS_CHILD: &str = "NATIVANE_TEST_IS_CHILD";
+    if std::env::var_os(IS_CHILD).is_some() {
+        let mut label = None;
+        let built = App::new("dev.nativane.Test").start_headless(|ui| {
+            label = Some(ui.label());
+            ui.window();
+            Ok(())
+        });
+        let (label, _app) = (label.unwrap(), built.unwrap());
+        label.destroy();
+        label.text("printed");
+        return;
+    }
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_late_error_survives_a_broken_stderr"])
+        .arg("--nocapture")
+        .env(IS_CHILD, "1")
+        .stderr(writer)
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&child.stdout);
+    assert!(output.contains("1 passed"), "{output}");
+}
+
 #[test]
 fn a_handler_lives_until_it_is_replaced_or_its_node_is_gone() {
     let marker = Rc::new(());

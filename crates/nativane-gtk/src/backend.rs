@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -323,7 +324,8 @@ impl Shared {
     }
 
     fn report(&self, error: TurnError) {
-        eprintln!("nativane-gtk: {error}");
+        // Not `eprintln!`, which panics if stderr is broken.
+        let _ = writeln!(std::io::stderr(), "nativane-gtk: {error}");
         let is_fatal = matches!(error, TurnError::Apply(_));
         self.errors.borrow_mut().push(error);
         if is_fatal {

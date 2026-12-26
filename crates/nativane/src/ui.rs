@@ -143,5 +143,9 @@ pub(crate) fn print(error: &dyn fmt::Display) {
     #[cfg(all(target_arch = "wasm32", feature = "web"))]
     web_sys::console::error_1(&format!("nativane: {error}").into());
     #[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-    eprintln!("nativane: {error}");
+    {
+        use std::io::Write as _;
+        // Not `eprintln!`, which panics if stderr is broken.
+        let _ = writeln!(std::io::stderr(), "nativane: {error}");
+    }
 }
