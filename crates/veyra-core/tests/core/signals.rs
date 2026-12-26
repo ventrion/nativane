@@ -140,7 +140,7 @@ fn an_endless_chain_of_new_effects_ends_too() {
 }
 
 #[test]
-fn an_effect_that_is_created_by_a_effect_runs_before_its_node_is_sent() {
+fn an_effect_that_is_created_by_an_effect_runs_before_its_node_is_sent() {
     let harness = Harness::new();
     let (app, (window, column)) = (&harness.app, harness.window());
     let source = app.create_source().unwrap();
