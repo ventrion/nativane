@@ -1,0 +1,93 @@
+# Veyra
+
+Veyra is a code-first UI toolkit that drives each platform's own controls from one language-independent API, and lets a coding agent inspect, operate and correct the running UI.
+
+## Language
+
+### Structure
+
+**Node**:
+One element of the UI tree, identified by a handle and owned by the core.
+_Avoid_: Element, component, view
+
+**Widget kind**:
+The type of a node (Button, Column, ...), defined in the API spec.
+_Avoid_: Class, control type
+
+**Property**:
+A typed, named value on a node, defined in the API spec. Its current value lives in the core.
+_Avoid_: Attribute, option
+
+**Root**:
+A node without a parent that a platform surface displays. A Window is a root.
+_Avoid_: Top-level, frame (a frame is a rectangle)
+
+**Id**:
+The application-chosen string that names a node for tests and agents. Not the handle.
+_Avoid_: Name, key, test id
+
+**Handle**:
+The opaque number that refers to a node across the API. It goes stale when the node is destroyed.
+_Avoid_: Pointer, reference
+
+### Execution
+
+**Backend**:
+The part that mirrors the core's tree onto one platform's controls (GTK4, web, headless, ...).
+_Avoid_: Renderer, driver, platform layer
+
+**Op**:
+One change the core asks a backend to make to its mirror.
+_Avoid_: Command, patch, mutation
+
+**Turn**:
+One pass of the core: handle input events, settle state, apply ops, lay out.
+_Avoid_: Tick, frame, render
+
+**Signal**:
+A changeable value that properties can be bound to. The value lives in the host language, the ordering in the core.
+_Avoid_: Store, observable, atom
+
+**Host language**:
+The language the application is written in.
+_Avoid_: Client language
+
+**Frame**:
+A node's rectangle in logical pixels, relative to its parent.
+_Avoid_: Bounds, geometry
+
+### Interoperability
+
+**API spec**:
+The data files in `spec/` that define every widget kind, property, event and enum.
+_Avoid_: Schema, IDL
+
+**Binding**:
+The generated, idiomatic API for one host language.
+_Avoid_: Wrapper, SDK
+
+**Native host**:
+A node whose content is a platform widget supplied by the application.
+_Avoid_: Embed, foreign view
+
+**Capability**:
+A named feature a backend may or may not have, queried at run time.
+_Avoid_: Feature flag
+
+### Agent tooling
+
+**Inspection**:
+Reading the running tree, frames and issues, and performing actions, through the inspection protocol.
+_Avoid_: Debugging, devtools
+
+**Action**:
+A simulated user operation on a node, carried out through the platform control.
+_Avoid_: Event (an event is what results)
+
+**Issue**:
+A defect the inspection finds by itself, such as clipped text or a duplicate id.
+_Avoid_: Warning, lint
+
+**Conformance suite**:
+The scenarios every backend must pass unchanged.
+_Avoid_: Integration tests

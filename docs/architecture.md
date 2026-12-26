@@ -1,0 +1,180 @@
+# Architecture
+
+This document is the contract between the core, the backends, the bindings and the tools. If code and this document disagree, one of them is a bug: fix it, do not work around it. Terms are defined in [CONTEXT.md](../CONTEXT.md); the reasons behind the decisions are in [adr/](adr/).
+
+## 1. Shape
+
+```
+application (Rust, Python, Go, C++, C#, TypeScript)
+      │  generated binding
+      ▼
+  C ABI / wasm interface
+      ▼
+  veyra-core      tree · properties · turn loop · signals · layout · issues
+      │  Backend trait: ops down, input events up
+      ▼
+  headless │ GTK4 │ web │ AppKit │ Win32
+```
+
+The objective is the same behaviour on every platform, not the same pixels.
+
+| Crate | Holds | May depend on |
+|---|---|---|
+| `veyra-bindgen` | API spec model, validation, code generators | nothing of ours |
+| `veyra-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
+| `veyra-headless` | deterministic reference backend | core |
+| `veyra-gtk`, `veyra-web` | one platform each | core, that platform's crates |
+| `veyra-inspect` | protocol types, request handling, transports | core |
+| `veyra` | the Rust binding, picks the backend for the target | core, backends, inspect |
+| `veyra-conformance` | scenarios, run against each backend | `veyra`, inspect |
+| `veyra-cli` | the `veyra` command | inspect (protocol client) |
+
+`veyra-core` must build for `wasm32-unknown-unknown`.
+
+## 2. API spec
+
+`spec/veyra.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
+
+Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or logical pixels), `insets` (four `f64`), and spec-defined enums. There are no string-typed enums and no free-form attributes.
+
+### First widget set
+
+Every kind has: `id`, `visible` (true), `accessible_label`, `accessible_description`. Every kind except Window also has `enabled` (true) and the item properties of section 5.
+
+| Kind | Children | Properties (default) | Events |
+|---|---|---|---|
+| Window | exactly one | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
+| Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
+| Label | none | `text` (""), `wrap` (true) | |
+| Button | none | `text` ("") | `click` |
+| TextInput | none | `value` (""), `placeholder` ("") | `change(value)`, `submit` |
+| Checkbox | none | `text` (""), `checked` (false) | `change(checked)` |
+| NativeHost | none (hosts one platform widget) | | |
+
+Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
+
+## 3. Core and backend
+
+The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event.
+
+```rust
+pub trait Backend {
+    fn info(&self) -> BackendInfo;                 // name, capabilities, layout mode
+    fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
+    fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
+    fn observe(&self, node: NodeId) -> Option<Observed>;
+    fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+    fn capture(&mut self, target: CaptureTarget) -> Result<Image, CaptureError>;
+}
+
+pub enum Op {
+    Create { node: NodeId, kind: WidgetKind },
+    Set { node: NodeId, property: PropertyId, value: Value },
+    Insert { parent: NodeId, child: NodeId, index: usize },
+    Remove { parent: NodeId, child: NodeId },
+    Destroy { node: NodeId },
+    SetFrame { node: NodeId, frame: Rect },
+}
+```
+
+Names and signatures may be refined while implementing `veyra-core`; the rules below may not.
+
+1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
+2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, and request a turn. They never call into application code directly.
+3. **User edits.** For a value the user changed, the core stores the value from the input event, does not send it back as an op, and then emits `change`.
+4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
+5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not.
+6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window or a cycle returns an error and changes nothing.
+7. **One UI thread.** Everything runs on the thread that created the application. The only call allowed from another thread is `post(callback)`.
+
+### Turn
+
+A turn runs these steps until nothing is pending:
+
+1. Take one input event, update the core's value, call its handlers.
+2. Settle signals (section 4).
+3. Send the collected ops as one batch.
+4. If layout is stale and the backend uses core layout: compute it and send the changed frames.
+
+No internal borrow is held while application code runs, so a handler may call any API, including destroying its own node. An event for a node destroyed earlier in the turn is dropped. A turn that does not settle within 100 rounds stops and reports an error instead of hanging.
+
+## 4. Signals
+
+The core orders updates, the host language holds the values (ADR 0005). The core knows three things: sources, derived signals and bindings, each with explicit dependencies. When sources change, it recomputes each affected derived signal once, in dependency order, then runs the affected bindings. A derived signal whose recomputation reports "unchanged" stops the propagation. Changes made while settling are handled in the next round of the same turn. Destroying a node removes its bindings.
+
+## 5. Layout
+
+Layout follows CSS flexbox with `box-sizing: border-box` (ADR 0003). Backends state their mode:
+
+- **Core layout** (headless, GTK4, AppKit, Win32): the core computes frames with Taffy and asks the backend to `measure` leaf nodes.
+- **Platform layout** (web): the browser lays out the equivalent CSS, and the backend reports frames through `observe`.
+
+Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto).
+`align` and `align_self`: start, center, end, stretch. `justify`: start, center, end, space_between.
+
+Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space. The root's child fills the content area of the window.
+
+Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
+
+## 6. Native hosting
+
+A NativeHost is a leaf in the layout and contains at most one platform widget. Attaching is backend-specific API (`veyra-gtk` takes a `gtk::Widget`, `veyra-web` a DOM `Element`), so the core never sees a platform type.
+
+- **Ownership:** the host holds its own strong reference from attach until detach or destruction. The application may keep one too.
+- **Replacing:** attaching while occupied detaches the previous widget first. A widget that already has a parent is refused.
+- **Size:** the widget's own natural size, unless item properties say otherwise. It receives its frame like any other node.
+- **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions.
+- **Events:** events inside the hosted widget belong to the application, not to Veyra.
+- **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
+- **Inspection:** the host appears in the tree with the platform type name of its content. An extension may add its own details.
+
+The other direction, a Veyra tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window.
+
+## 7. Inspection
+
+Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line.
+
+| Method | Result |
+|---|---|
+| `tree` | all roots with their nodes |
+| `node {target}` | one node |
+| `issues` | all issues in the application |
+| `action {target, action}` | performs the action, returns after the turn settles |
+| `screenshot {target?}` | PNG, if the backend has the capability |
+
+`target` is an id, or the path that `tree` reports for nodes without one (`main/column[0]/button[1]`).
+
+```json
+{
+  "id": "submit", "path": "main/column[0]/button[1]", "kind": "Button",
+  "visible": true, "enabled": true, "focused": false,
+  "frame": [20, 180, 120, 32], "window_frame": [20, 180, 120, 32],
+  "properties": { "text": "Submit application" },
+  "issues": [
+    { "type": "text_clipped", "required_width": 142, "actual_width": 120 }
+  ],
+  "children": []
+}
+```
+
+Frames in a report are those the platform really uses (`observe`), not those the core asked for; a difference of more than one pixel is itself an issue.
+
+Actions: `click`, `set_value`, `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. An action a user could not perform, on an invisible or disabled node for example, is an error.
+
+Issues: `text_clipped`, `overflow` (child outside its parent), `zero_size`, `duplicate_id`, `missing_accessible_name`, `frame_mismatch`.
+
+**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off until `VEYRA_INSPECT=1` is set. The transport is a Unix socket in a directory only the user can read; there is no TCP listener. On the web it is `window.__veyra__`, present only in builds with the feature.
+
+## 8. C ABI
+
+To be implemented after the first milestone, but the core must not prevent it (ADR 0006):
+
+- One typed function per property and event, generated, prefix `vey_`.
+- Handles are 64-bit generational numbers. Zero is never valid.
+- Every call returns a status code. Details are available from a last-error call. Panics never cross the boundary.
+- Strings are UTF-8 pointer and length, copied by the callee.
+- A callback is a function pointer, a user-data pointer and a release function, which is called exactly once.
+
+## 9. Conformance
+
+A scenario builds a UI with the `veyra` crate, drives it only through inspection and checks only what inspection reports. The same scenarios run on every backend. A backend may not skip a scenario except through a missing capability. Geometry checks compare relations (order, containment, equal widths, gaps), or exact numbers only where all sizes are set explicitly, with a tolerance of one pixel.
