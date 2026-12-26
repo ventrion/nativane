@@ -25,7 +25,7 @@ impl Backend for Tampered {
     fn info(&self) -> BackendInfo {
         let mut info = self.0.info();
         if self.1.picture.get().is_some() {
-            info.capabilities = &[Capability::Screenshot];
+            info.capabilities = &[Capability::MultipleWindows, Capability::Screenshot];
         }
         info
     }
