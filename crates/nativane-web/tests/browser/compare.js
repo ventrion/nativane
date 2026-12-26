@@ -465,27 +465,36 @@ function violation(tree) {
 }
 
 /**
- * Compares `count` trees of a seed. Returns how many differ, and the smallest
- * ones of the first `report`, described; and how many differ by rounding.
+ * Compares `count` trees of a seed. Returns how many differ, in all and by
+ * rounding only, and the smallest ones of the first `report` of each,
+ * described.
  */
 export function run(seed, count, report) {
   const differing = [];
-  let rounding = 0;
+  const rounding = [];
   for (let from = 0; from < count; from += 100) {
     const trees = [];
     for (let index = from; index < Math.min(from + 100, count); index++) trees.push(generate(seed, index));
     compare(trees).forEach((difference, i) => {
       if (!difference) return;
-      if (isRounding(trees[i], difference)) rounding++;
-      else differing.push(trees[i]);
+      (isRounding(trees[i], difference) ? rounding : differing).push(trees[i]);
     });
   }
-  const smallest = differing
-    .slice(0, report)
-    .map((tree) => shrink(tree))
-    .sort((a, b) => weight(a) - weight(b))
-    .map((tree) => describe(tree, violation(tree)));
-  return { differ: differing.length, rounding, smallest };
+  const smallest = (list, wanted) =>
+    list
+      .slice(0, report)
+      .map((tree) => shrink(tree, wanted))
+      .sort((a, b) => weight(a) - weight(b))
+      .map((tree) => describe(tree, compare([tree])[0]));
+  return {
+    differ: differing.length,
+    rounding: rounding.length,
+    smallest: smallest(differing, violation),
+    smallestRounding: smallest(rounding, (tree) => {
+      const [difference] = compare([tree]);
+      return isRounding(tree, difference);
+    }),
+  };
 }
 
 // ------------------------------------------------------- the web backend ----
@@ -535,7 +544,7 @@ export async function runWeb(seed, count) {
     const differs = difference.core.some((a, i) => !same(a, difference.chromium[i]));
     app.unmount();
     element.remove();
-    if (differs && !isRounding(tree, { core: difference.core })) {
+    if (differs) {
       failed ??= describe(tree, { core: [...difference.core, null], chromium: [...difference.chromium, null] });
     }
   }

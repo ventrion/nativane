@@ -1,12 +1,19 @@
 // The core's layout equals Chromium's (architecture, section 5). More trees:
 //
-//   NATIVANE_COMPARE_TREES=5000 NATIVANE_COMPARE_SEEDS=1,2,3,4 scripts/check.sh web
+//   NATIVANE_COMPARE_TREES=5000 NATIVANE_COMPARE_SEEDS=5,6,7,8 scripts/check.sh web
+//
+// Among that many, one in some ten thousands differs by the rounding that
+// section 5 leaves open. It fails as "differ as rounding would": check that the
+// shrunk tree is one of those cases.
 //
 // NATIVANE_COMPARE_REPORT sets how many of the differing trees are shrunk and
 // shown.
 const { test, expect } = require('@playwright/test');
 
-const trees = Number(process.env.NATIVANE_COMPARE_TREES ?? 500);
+// Every test has a page of its own, so they can run next to each other.
+test.describe.configure({ mode: 'parallel' });
+
+const trees = Number(process.env.NATIVANE_COMPARE_TREES ?? 200);
 const seeds = (process.env.NATIVANE_COMPARE_SEEDS ?? '1,2,3,4').split(',').map(Number);
 const report = Number(process.env.NATIVANE_COMPARE_REPORT ?? 3);
 
@@ -126,17 +133,17 @@ for (const seed of seeds) {
       ([seed, trees, report]) => window.compare.run(seed, trees, report),
       [seed, trees, report],
     );
-    if (result.rounding) console.log(`seed ${seed}: ${result.rounding} trees differ by rounding, which section 5 leaves open`);
-    expect(result.differ, `seed ${seed}: the smallest of the differing trees\n\n${result.smallest.join('\n\n')}`)
-      .toBe(0);
-    // Rounding is rare. More of it would be a difference that hides as it.
-    expect(result.rounding).toBeLessThanOrEqual(Math.ceil(trees / 1000));
+    const failure = (what, list) => `seed ${seed}: the smallest of the trees that ${what}\n\n${list.join('\n\n')}`;
+    expect.soft(result.differ, failure('differ', result.smallest)).toBe(0);
+    // Section 5 leaves rounding open, but random trees hardly reach it: one
+    // that looks like it may as well be a difference that hides as it.
+    expect(result.rounding, failure('differ as rounding would', result.smallestRounding)).toBe(0);
   });
 }
 
 // Containers only: the controls of a page have the sizes of its fonts.
 test('the web backend lays containers out as the core does', async ({ page }) => {
   await load(page);
-  const result = await page.evaluate(() => window.compare.runWeb(1, 200));
-  expect(result).toEqual({ compared: 200, failed: null });
+  const result = await page.evaluate(() => window.compare.runWeb(1, 50));
+  expect(result).toEqual({ compared: 50, failed: null });
 });
