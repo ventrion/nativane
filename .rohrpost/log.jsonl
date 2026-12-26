@@ -75,3 +75,4 @@
 {"id":"01MASGR0YP5AXF08DRR4MBCGDJ","ts":"2026-12-26T15:50:38.806Z","ticket":"hjpze5","op":"comment","actor":"runner/claude@m1","text":"Also check on GTK: the inspection right after a window is shown again, before GTK's next layout, may read old sizes."}
 {"id":"01MASGZVQWGYXJDW3E6E8BBSHM","ts":"2026-12-26T15:54:55.612Z","ticket":"x2p5bn","op":"set","actor":"runner/claude@m1","set":{"status":"done"},"reason":"landed on foundation as 66a5f91"}
 {"id":"01MASGZVR2N590TN2YMBZ8P37S","ts":"2026-12-26T15:54:55.618Z","ticket":"6g0ndz","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
+{"id":"01MASHA394B7TZQEDM5SHWTBBT","ts":"2026-12-26T16:00:31.012Z","ticket":"6g0ndz","op":"set","actor":"runner/claude@m1","set":{"status":"done"},"reason":"landed on foundation as e9ac900; GitHub repository renamed to ventrion/nativane"}
