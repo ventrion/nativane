@@ -6,6 +6,8 @@
 mod error;
 mod model;
 mod parse;
+mod rust;
+pub mod rust_binding;
 pub mod rust_core;
 
 pub use error::SpecError;

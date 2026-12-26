@@ -565,6 +565,20 @@ impl WidgetKind {
         }
     }
 
+    /// Whether the control of this kind can take the keyboard focus.
+    pub const fn is_focusable(self) -> bool {
+        match self {
+            WidgetKind::Window => false,
+            WidgetKind::Column => false,
+            WidgetKind::Row => false,
+            WidgetKind::Label => false,
+            WidgetKind::Button => true,
+            WidgetKind::TextInput => true,
+            WidgetKind::Checkbox => true,
+            WidgetKind::NativeHost => false,
+        }
+    }
+
     /// The properties a node of this kind has.
     pub const fn properties(self) -> &'static [PropertyId] {
         match self {

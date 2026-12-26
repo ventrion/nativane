@@ -62,6 +62,48 @@ const RESERVED: &[&str] = &[
     "WidgetKind",
 ];
 
+/// Names that the Rust binding exports, or that its generated code uses. No
+/// enum and no kind can have one of them.
+const RESERVED_IN_BINDING: &[&str] = &[
+    "App",
+    "Child",
+    "Error",
+    "EventKind",
+    "FnMut",
+    "Insets",
+    "IntoIterator",
+    "IntoProperty",
+    "IntoValue",
+    "InvalidValue",
+    "Length",
+    "Node",
+    "NodeId",
+    "None",
+    "Option",
+    "Outcome",
+    "PropertyId",
+    "RunError",
+    "Signal",
+    "Some",
+    "State",
+    "String",
+    "TurnError",
+    "Ui",
+    "UsageError",
+    "WidgetKind",
+];
+
+/// Refuses a name that would clash with one the generated code uses.
+fn check_free(entry: &str, name: &str, reserved: &[&[&str]]) -> Result<(), SpecError> {
+    if reserved.iter().any(|names| names.contains(&name)) {
+        return Err(SpecError::InvalidName {
+            entry: entry.to_owned(),
+            expected: "one the generated code does not use itself",
+        });
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSpec {
@@ -121,6 +163,8 @@ struct RawKind {
     name: String,
     doc: String,
     children: Children,
+    #[serde(default)]
+    focusable: bool,
     #[serde(default)]
     groups: Vec<String>,
     #[serde(default)]
@@ -241,12 +285,7 @@ fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
     raw.into_iter()
         .map(|e| {
             let entry = names.add(&e.name, &e.doc)?;
-            if RESERVED.contains(&e.name.as_str()) {
-                return Err(SpecError::InvalidName {
-                    entry,
-                    expected: "one the generated code does not use itself",
-                });
-            }
+            check_free(&entry, &e.name, &[RESERVED, RESERVED_IN_BINDING])?;
             if e.values.is_empty() {
                 return Err(SpecError::EmptyEnum { entry });
             }
@@ -279,6 +318,9 @@ fn kind(
     events: &[Event],
     enums: &[Enum],
 ) -> Result<Kind, SpecError> {
+    // Both become types of the binding.
+    let enum_names: Vec<_> = enums.iter().map(|e| e.name.as_str()).collect();
+    check_free(entry, &raw.name, &[RESERVED_IN_BINDING, &enum_names])?;
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;
     let property_names = properties.iter().map(|p| p.name.as_str()).collect();
@@ -341,6 +383,7 @@ fn kind(
         name: raw.name,
         doc: raw.doc,
         children: raw.children,
+        focusable: raw.focusable,
         groups: raw.groups,
         properties: raw.properties,
         events: kind_events,

@@ -129,6 +129,9 @@ pub trait Backend {
     ///
     /// The core has already checked that the node and its ancestors are
     /// visible and enabled, and that `apply` has received every change.
+    ///
+    /// The core also calls this itself, with [`Action::Focus`] at the end of a
+    /// turn, when the application has asked for the focus.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
 
     /// A picture of a node with its subtree. For a Window that is its content

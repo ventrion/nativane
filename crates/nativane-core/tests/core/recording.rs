@@ -36,6 +36,7 @@ pub struct Platform {
     /// Runs at the start of the next `apply` or `perform`.
     pub during_call: RefCell<Option<Box<dyn FnOnce()>>>,
     pub is_backend_dropped: Cell<bool>,
+    pub focus: Cell<Option<NodeId>>,
 }
 
 pub struct Control {
@@ -159,6 +160,7 @@ impl Platform {
             fails: Cell::new(false),
             during_call: RefCell::default(),
             is_backend_dropped: Cell::new(false),
+            focus: Cell::new(None),
         }
     }
 
@@ -399,6 +401,7 @@ impl Backend for RecordingBackend {
         match action {
             Action::Click => self.0.click(node),
             Action::SetValue(value) => self.0.edit(node, value.clone()),
+            Action::Focus => self.0.focus.set(Some(node)),
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())

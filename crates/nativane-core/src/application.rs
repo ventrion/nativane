@@ -55,6 +55,8 @@ pub(crate) struct Inner {
     /// How many recomputations of derived signals are under way, nested.
     pub recomputing: Cell<usize>,
     in_backend: Cell<Option<Caller>>,
+    /// The node that gets the keyboard focus at the end of the turn.
+    pub focus: Cell<Option<NodeId>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
 }
@@ -89,6 +91,7 @@ impl Application {
             in_turn: Cell::new(false),
             recomputing: Cell::new(0),
             in_backend: Cell::new(None),
+            focus: Cell::new(None),
             refused: Cell::new(false),
         });
         sink.connect(&inner);
@@ -112,7 +115,8 @@ impl Application {
         })
     }
 
-    /// Sets a property. This never emits an event.
+    /// Sets a property. This never emits an event, and ends the property's
+    /// [binding](Self::bind).
     ///
     /// If the user has edited the same property and the turn has not handled
     /// that input yet, the edit replaces the value set here, and `change` is
@@ -124,7 +128,12 @@ impl Application {
         value: impl Into<Value>,
     ) -> Result<(), UsageError> {
         let value = value.into();
-        self.change(|tree| tree.set(node, property, value))
+        let binding = self.change(|tree| {
+            tree.set(node, property, value)?;
+            Ok(tree.bind(node, property, None))
+        })?;
+        self.end_binding(binding);
+        Ok(())
     }
 
     /// Makes `child` a child of `parent`, so that it is at `index` afterwards.
@@ -170,6 +179,22 @@ impl Application {
         if self.change(|tree| tree.start_closing(window))? {
             self.inner.enqueue(Work::Closed(window));
         }
+        Ok(())
+    }
+
+    /// Gives a node the keyboard focus at the end of the current or next turn,
+    /// when its control shows all changes. So a node that was just created can
+    /// be focused at once. The last call before that counts.
+    ///
+    /// Without effect if the user could not focus the node either by then,
+    /// because it is gone, not shown or not enabled.
+    pub fn focus(&self, node: NodeId) -> Result<(), UsageError> {
+        let kind = self.kind(node)?;
+        if !kind.is_focusable() {
+            return Err(UsageError::NotFocusable(kind));
+        }
+        self.inner.focus.set(Some(node));
+        self.inner.request_turn();
         Ok(())
     }
 
@@ -315,7 +340,7 @@ impl Application {
     }
 
     /// Changes the tree and makes sure that a turn follows.
-    fn change<T>(
+    pub(crate) fn change<T>(
         &self,
         change: impl FnOnce(&mut Tree) -> Result<T, UsageError>,
     ) -> Result<T, UsageError> {

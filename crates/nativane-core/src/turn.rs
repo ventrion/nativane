@@ -6,7 +6,7 @@ use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
 use crate::post::Callback;
 use crate::{
-    Application, Event, EventKind, InputError, InputEvent, LayoutMode, NodeId, PropertyId,
+    Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, NodeId, PropertyId,
     TurnError, Value,
 };
 
@@ -31,6 +31,14 @@ impl Inner {
             || self.signals.borrow().is_pending()
             || self.tree.borrow().has_unsent()
             || self.has_stale_layout()
+    }
+
+    /// The last step of a turn that has settled: `focus` was called.
+    fn give_focus(&self, app: &Application) {
+        if let Some(node) = self.focus.take() {
+            // Fails if the user could not focus it, which is documented.
+            let _ = app.perform(node, &Action::Focus);
+        }
     }
 }
 
@@ -90,7 +98,7 @@ impl Application {
             result,
             Err(TurnError::Input(_) | TurnError::Apply(_) | TurnError::InvalidSize { .. })
         );
-        if failed && inner.has_work() {
+        if failed && (inner.has_work() || inner.focus.get().is_some()) {
             inner.shared.request_turn();
         }
         result
@@ -119,7 +127,11 @@ impl Application {
 
             rounds_left -= 1;
             if !inner.has_work() {
-                return Ok(());
+                inner.give_focus(self);
+                // The control that lost the focus may have reported an edit.
+                if !inner.has_work() {
+                    return Ok(());
+                }
             }
             if rounds_left == 0 {
                 return Err(TurnError::Unsettled);
@@ -210,6 +222,10 @@ impl Application {
                 drop(tree);
                 self.inner.layout.edited(node, property);
                 if let Some(value) = changed {
+                    let binding = self.inner.tree.borrow().binding(node, property);
+                    if let Some(effect) = binding {
+                        self.inner.signals.borrow_mut().repeat_effect(effect);
+                    }
                     self.emit(node, signature.kind, Some(value));
                 }
             }

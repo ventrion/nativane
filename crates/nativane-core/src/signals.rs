@@ -185,23 +185,36 @@ impl Graph {
         &mut self,
         node: NodeId,
         deps: &[SignalId],
+        seen: Option<Vec<u64>>,
         run: &Run,
     ) -> Result<EffectId, UsageError> {
         self.check_deps(deps)?;
+        let is_current = seen.as_ref() == Some(&self.versions(deps))
+            && !deps.iter().any(|&dep| self.is_stale(dep));
         self.created += 1;
         let order = self.created;
         let effect = Effect {
             order,
             node,
             deps: deps.to_vec(),
-            seen: None,
+            seen,
             run: Rc::clone(run),
         };
         let id = self.effects.insert(effect).map(EffectId);
         let id = id.ok_or(UsageError::TooManyEffects)?;
         self.connect(deps, order, Dependent::Effect(id));
-        self.pending.insert(order, id);
+        if !is_current {
+            self.pending.insert(order, id);
+        }
         Ok(id)
+    }
+
+    /// Runs an effect in the next settle step though no signal has changed.
+    pub fn repeat_effect(&mut self, id: EffectId) {
+        if let Some(effect) = self.effects.get_mut(id.0) {
+            effect.seen = None;
+            self.pending.insert(effect.order, id);
+        }
     }
 
     /// The value of a signal has changed.
@@ -334,10 +347,7 @@ impl Application {
     ) -> Result<SignalId, UsageError> {
         // Lives until the graph has been released, also if it is refused.
         let recompute: Recompute = Rc::new(RefCell::new(recompute));
-        self.inner.signals.borrow().check_deps(deps)?;
-        for &dep in deps {
-            self.bring_up_to_date(dep);
-        }
+        self.bring_up_to_date_all(deps)?;
         let id = {
             let mut graph = self.inner.signals.borrow_mut();
             graph.check_deps(deps)?;
@@ -377,6 +387,18 @@ impl Application {
         deps: &[SignalId],
         run: impl FnMut(&Application) + 'static,
     ) -> Result<EffectId, UsageError> {
+        self.add_effect(node, deps, None, run)
+    }
+
+    /// `seen` are the versions of `deps` that the caller has used already, so
+    /// that `run` waits for a change.
+    pub(crate) fn add_effect(
+        &self,
+        node: NodeId,
+        deps: &[SignalId],
+        seen: Option<Vec<u64>>,
+        run: impl FnMut(&Application) + 'static,
+    ) -> Result<EffectId, UsageError> {
         // Lives until both borrows have ended, also if it is refused.
         let run: Run = Rc::new(RefCell::new(run));
         let id = {
@@ -386,7 +408,7 @@ impl Application {
                 .inner
                 .signals
                 .borrow_mut()
-                .add_effect(node, deps, &run)?;
+                .add_effect(node, deps, seen, &run)?;
             tree.add_effect(node, id);
             id
         };
@@ -456,6 +478,13 @@ impl Application {
         if self.inner.signals.borrow().is_pending() {
             self.inner.request_turn();
         }
+    }
+
+    /// Makes signals current, and returns their versions.
+    pub(crate) fn bring_up_to_date_all(&self, ids: &[SignalId]) -> Result<Vec<u64>, UsageError> {
+        self.inner.signals.borrow().check_deps(ids)?;
+        ids.iter().for_each(|&id| self.bring_up_to_date(id));
+        Ok(self.inner.signals.borrow().versions(ids))
     }
 
     /// Recomputes the stale signals `root` depends on, dependencies first, and

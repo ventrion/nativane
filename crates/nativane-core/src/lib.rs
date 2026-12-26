@@ -8,6 +8,7 @@
 mod application;
 mod arena;
 mod backend;
+mod bind;
 mod diff;
 mod error;
 mod event;

@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod bind;
 mod drops;
 mod mirror;
 mod recording;

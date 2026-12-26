@@ -8,6 +8,7 @@
 # `affects_size = true` marks a property whose value changes the natural size of
 # a leaf, so that the layout measures it again.
 # An event that reports a user edit names the property it updates.
+# `focusable = true` marks a kind whose control can take the keyboard focus.
 
 [[capability]]
 name = "multiple_windows"
@@ -290,6 +291,7 @@ properties = ["text", "wrap"]
 name = "Button"
 doc = "A push button."
 children = "none"
+focusable = true
 groups = ["common", "control", "item"]
 properties = ["text"]
 events = [
@@ -300,6 +302,7 @@ events = [
 name = "TextInput"
 doc = "A single-line text field."
 children = "none"
+focusable = true
 groups = ["common", "control", "item"]
 properties = ["value", "placeholder"]
 events = [
@@ -311,6 +314,7 @@ events = [
 name = "Checkbox"
 doc = "A box the user can check, with a label."
 children = "none"
+focusable = true
 groups = ["common", "control", "item"]
 properties = ["text", "checked"]
 events = [

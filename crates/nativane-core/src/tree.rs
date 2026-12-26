@@ -38,6 +38,8 @@ pub(crate) struct Node {
     handlers: Vec<(EventKind, Handler)>,
     /// The effects that end with the node.
     pub(crate) effects: Vec<EffectId>,
+    /// The properties that follow signals, with the effect that sees to it.
+    bindings: Vec<(PropertyId, EffectId)>,
     /// `close` was called, `closed` has not been handled yet.
     closing: bool,
     pub(crate) sent: Sent,
@@ -99,6 +101,28 @@ impl Tree {
         }
     }
 
+    /// The effect of the binding of a property.
+    pub fn binding(&self, node: NodeId, property: PropertyId) -> Option<EffectId> {
+        let bindings = &self.nodes.get(node)?.bindings;
+        let binding = bindings.iter().find(|(bound, _)| *bound == property);
+        binding.map(|(_, effect)| *effect)
+    }
+
+    /// Replaces the binding of a property. Returns the previous one, whose
+    /// effect the caller has to release.
+    pub fn bind(
+        &mut self,
+        node: NodeId,
+        property: PropertyId,
+        effect: Option<EffectId>,
+    ) -> Option<EffectId> {
+        let bindings = &mut self.nodes.get_mut(node)?.bindings;
+        let old = bindings.iter().position(|(bound, _)| *bound == property);
+        let old = old.map(|index| bindings.swap_remove(index).1);
+        bindings.extend(effect.map(|effect| (property, effect)));
+        old
+    }
+
     pub fn roots(&self) -> &[NodeId] {
         &self.roots
     }
@@ -119,6 +143,7 @@ impl Tree {
             properties: Vec::new(),
             handlers: Vec::new(),
             effects: Vec::new(),
+            bindings: Vec::new(),
             closing: false,
             sent: Sent {
                 queued: false,

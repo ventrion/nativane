@@ -150,6 +150,8 @@ pub struct Kind {
     pub doc: String,
     /// How many children it takes.
     pub children: Children,
+    /// Whether its control can take the keyboard focus.
+    pub focusable: bool,
     /// Names of the property groups it has.
     pub groups: Vec<String>,
     /// Names of its properties outside those groups.

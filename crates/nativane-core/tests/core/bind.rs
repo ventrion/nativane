@@ -1,0 +1,278 @@
+//! Properties that follow signals, and the focus an application asks for.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use nativane_core::{
+    Application, EventKind, InputEvent, NodeId, PropertyId, SignalId, UsageError, Value, WidgetKind,
+};
+
+use crate::recording::Harness;
+
+/// A source with a text, as a host language keeps it.
+#[derive(Clone)]
+struct Text {
+    source: SignalId,
+    value: Rc<RefCell<String>>,
+}
+
+impl Text {
+    fn new(app: &Application, value: &str) -> Text {
+        Text {
+            source: app.create_source().unwrap(),
+            value: Rc::new(RefCell::new(value.into())),
+        }
+    }
+
+    fn set(&self, app: &Application, value: &str) {
+        app.source_changed(self.source).unwrap();
+        *self.value.borrow_mut() = value.into();
+    }
+
+    fn bind(&self, app: &Application, node: NodeId, property: PropertyId) {
+        let value = Rc::clone(&self.value);
+        let read = move |_: &Application| Some(value.borrow().as_str().into());
+        app.bind(node, property, &[self.source], read).unwrap();
+    }
+}
+
+fn form() -> (Harness, NodeId, NodeId) {
+    let harness = Harness::new();
+    let (_, column) = harness.window();
+    let input = harness.child(column, WidgetKind::TextInput);
+    let label = harness.child(column, WidgetKind::Label);
+    (harness, input, label)
+}
+
+#[test]
+fn a_bound_property_has_the_value_at_once_and_follows() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "one");
+    text.bind(app, label, PropertyId::Text);
+    assert_eq!(harness.value(label, PropertyId::Text), "one".into());
+    harness.turn();
+    assert!(!app.is_turn_requested());
+    text.set(app, "two");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "two".into());
+}
+
+#[test]
+fn the_first_value_is_computed_once() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let source = app.create_source().unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let count = Rc::clone(&runs);
+    let value = move |_: &Application| {
+        count.set(count.get() + 1);
+        Some("text".into())
+    };
+    app.bind(label, PropertyId::Text, &[source], value).unwrap();
+    harness.turn();
+    assert_eq!(runs.get(), 1);
+    app.source_changed(source).unwrap();
+    harness.turn();
+    assert_eq!(runs.get(), 2);
+}
+
+#[test]
+fn a_source_that_the_first_value_changes_counts() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "one");
+    let state = text.clone();
+    let value = move |app: &Application| {
+        let value = state.value.borrow().clone();
+        if value == "one" {
+            state.set(app, "two");
+        }
+        Some(value.into())
+    };
+    app.bind(label, PropertyId::Text, &[text.source], value)
+        .unwrap();
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "two".into());
+}
+
+#[test]
+fn set_and_another_bind_end_a_binding() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let [first, second] = ["first", "second"].map(|text| Text::new(app, text));
+    first.bind(app, label, PropertyId::Text);
+    second.bind(app, label, PropertyId::Text);
+    assert_eq!(Rc::strong_count(&first.value), 1, "the old one is dropped");
+    first.set(app, "late");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "second".into());
+
+    // A refused value changes nothing, so the binding stays.
+    app.set(label, PropertyId::Text, 1.0).unwrap_err();
+    second.set(app, "still bound");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "still bound".into());
+
+    app.set(label, PropertyId::Text, "fixed").unwrap();
+    assert_eq!(Rc::strong_count(&second.value), 1);
+    second.set(app, "late");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "fixed".into());
+}
+
+#[test]
+fn a_binding_may_end_itself() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "one");
+    let state = text.clone();
+    let value = move |app: &Application| {
+        let value = state.value.borrow().clone();
+        if value == "end" {
+            app.set(label, PropertyId::Text, "fixed").unwrap();
+        }
+        Some(value.into())
+    };
+    app.bind(label, PropertyId::Text, &[text.source], value)
+        .unwrap();
+    text.set(app, "end");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "fixed".into());
+    assert_eq!(Rc::strong_count(&text.value), 1);
+}
+
+#[test]
+fn a_binding_ends_with_its_node() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "one");
+    text.bind(app, label, PropertyId::Text);
+    app.destroy(label).unwrap();
+    assert_eq!(Rc::strong_count(&text.value), 1);
+    text.set(app, "two");
+    harness.turn();
+}
+
+#[test]
+fn an_edit_that_the_signal_does_not_take_over_is_undone() {
+    let (harness, input, _) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "12");
+    text.bind(app, input, PropertyId::Value);
+    harness.turn();
+    // Only digits are taken over.
+    let state = text.clone();
+    let weak = app.downgrade();
+    harness.on(input, EventKind::Change, move |event| {
+        if let Some(Value::String(new)) = &event.value {
+            let digits: String = new.chars().filter(char::is_ascii_digit).collect();
+            if digits != *state.value.borrow() {
+                state.set(&weak.upgrade().unwrap(), &digits);
+            }
+        }
+    });
+    harness.platform.edit(input, "123");
+    assert!(harness.turn().is_empty(), "the control shows it already");
+    harness.platform.edit(input, "123x");
+    assert_eq!(harness.turn().len(), 1);
+    assert_eq!(harness.value(input, PropertyId::Value), "123".into());
+
+    // Fast typing: the older edit does not undo the newer one.
+    harness.platform.edit(input, "123y");
+    harness.platform.edit(input, "1234");
+    assert!(harness.turn().is_empty());
+    assert_eq!(harness.value(input, PropertyId::Value), "1234".into());
+}
+
+#[test]
+fn what_cannot_be_bound_is_an_error() {
+    let (harness, input, label) = form();
+    let app = &harness.app;
+    let source = app.create_source().unwrap();
+    let bind = |node, property, value: Value| {
+        app.bind(node, property, &[source], move |_| Some(value.clone()))
+    };
+    assert_eq!(
+        bind(label, PropertyId::Value, "x".into()),
+        Err(UsageError::NoSuchProperty {
+            kind: WidgetKind::Label,
+            property: PropertyId::Value
+        })
+    );
+    assert!(matches!(
+        bind(label, PropertyId::Grow, (-1.0).into()),
+        Err(UsageError::InvalidValue(_))
+    ));
+    app.release_signal(source).unwrap();
+    assert_eq!(
+        bind(label, PropertyId::Text, "x".into()),
+        Err(UsageError::StaleSignal(source))
+    );
+    app.destroy(input).unwrap();
+    assert_eq!(
+        bind(input, PropertyId::Value, "x".into()),
+        Err(UsageError::StaleNode(input))
+    );
+}
+
+#[test]
+fn the_focus_is_given_when_the_control_is_there() {
+    let harness = Harness::new();
+    let app = &harness.app;
+    let window = harness.create(WidgetKind::Window);
+    let column = harness.child(window, WidgetKind::Column);
+    let [first, second, hidden] = [(); 3].map(|()| harness.child(column, WidgetKind::TextInput));
+    app.focus(first).unwrap();
+    app.focus(second).unwrap();
+    harness.turn();
+    assert_eq!(harness.platform.focus.take(), Some(second));
+
+    // A turn that has nothing else to do gives it, too.
+    app.focus(first).unwrap();
+    assert!(app.is_turn_requested());
+    assert!(harness.turn().is_empty());
+    assert_eq!(harness.platform.focus.take(), Some(first));
+
+    app.set(hidden, PropertyId::Visible, false).unwrap();
+    app.focus(hidden).unwrap();
+    harness.turn();
+    app.focus(first).unwrap();
+    app.destroy(first).unwrap();
+    harness.turn();
+    assert_eq!(harness.platform.focus.take(), None);
+
+    assert_eq!(app.focus(first), Err(UsageError::StaleNode(first)));
+    assert_eq!(
+        app.focus(column),
+        Err(UsageError::NotFocusable(WidgetKind::Column))
+    );
+}
+
+/// An input method may commit its text when its control loses the focus.
+#[test]
+fn an_edit_that_the_change_of_focus_causes_is_handled_in_the_turn() {
+    let (harness, input, _) = form();
+    harness.turn();
+    let events = harness.record(input, EventKind::Change);
+    let platform = Rc::clone(&harness.platform);
+    *harness.platform.during_call.borrow_mut() = Some(Box::new(move || {
+        let value = "committed".into();
+        platform.sink.push(InputEvent::Edit { node: input, value });
+    }));
+    harness.app.focus(input).unwrap();
+    harness.app.run_turn().unwrap();
+    assert_eq!(*events.borrow(), [Some("committed".into())]);
+}
+
+/// A turn that fails before its end leaves the focus to the next one.
+#[test]
+fn a_failed_turn_does_not_lose_the_focus() {
+    let (harness, input, _) = form();
+    harness.app.focus(input).unwrap();
+    harness.platform.fails.set(true);
+    harness.app.run_turn().unwrap_err();
+    assert!(harness.app.is_turn_requested());
+    harness.app.run_turn().unwrap();
+    assert_eq!(harness.platform.focus.take(), Some(input));
+}

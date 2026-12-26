@@ -61,6 +61,9 @@ pub enum UsageError {
     /// This kind is a root for as long as it exists.
     #[error("a {} is always a root", .0.name())]
     AlwaysRoot(WidgetKind),
+    /// The control of this kind never takes the keyboard focus.
+    #[error("a {} cannot take the keyboard focus", .0.name())]
+    NotFocusable(WidgetKind),
     /// The backend does not have the capability the call needs: a second
     /// Window without `multiple_windows`.
     #[error("the backend does not have the capability \"{}\"", .0.name())]
@@ -80,8 +83,8 @@ pub enum UsageError {
     /// A derived signal is being recomputed, which must not change a source.
     #[error("a source cannot be changed while a derived signal is recomputed")]
     Recomputing,
-    /// Signals of different applications cannot be combined.
-    #[error("the signals belong to different applications")]
+    /// Signals and nodes of different applications cannot be combined.
+    #[error("the signals or nodes belong to different applications")]
     OtherApplication,
     /// Handles are 32-bit slots, and all of them are taken.
     #[error("there are too many signals")]
