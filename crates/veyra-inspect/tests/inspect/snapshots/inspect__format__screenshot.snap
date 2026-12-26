@@ -1,0 +1,11 @@
+---
+source: crates/veyra-inspect/tests/inspect/format.rs
+expression: "json(&ui, \"screenshot\", \"{}\")"
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "png": "iVBORw=="
+  }
+}

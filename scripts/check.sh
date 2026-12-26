@@ -96,7 +96,10 @@ steps_core() {
     step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
     step test cargo test --locked "${others[@]}"
     step tests-ran some_tests_ran "$logs/core/test.log"
-    step wasm-build cargo build --locked -p veyra-core --target wasm32-unknown-unknown
+    step wasm-build cargo build --locked -p veyra-core -p veyra-inspect \
+        --target wasm32-unknown-unknown
+    # The command line tool must not depend on the core.
+    step inspect-client cargo check --locked -p veyra-inspect --no-default-features
     step generated cargo --locked xtask gen --check
 }
 

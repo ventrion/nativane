@@ -1,0 +1,213 @@
+//! The defects that the inspection finds by itself: section 7 of the
+//! architecture document.
+//!
+//! A node that is not shown reports nothing, and a defect is reported once, at
+//! the node where it can be corrected.
+
+use veyra_core::{Application, PropertyId, Rect, WidgetKind};
+
+use crate::protocol::{Defect, Issue, Pixels, Side};
+use crate::snapshot::{Entry, Snapshot, frame, text};
+
+/// How many pixels a frame may be off.
+const TOLERANCE: f64 = 1.0;
+
+/// What is less wide or high than this cannot be seen or hit.
+const SMALLEST: f64 = 1.0;
+
+pub(crate) fn find(app: &Application, snapshot: &mut Snapshot) {
+    let mut found: Vec<(usize, Issue)> = Vec::new();
+    for (index, entry) in snapshot.entries.iter().enumerate() {
+        if entry.observed.is_some() {
+            let own = [size(app, entry), name(app, entry), mismatch(app, entry)];
+            found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
+            overflows(snapshot, index, &mut found);
+        }
+    }
+    for (id, nodes) in snapshot.duplicates() {
+        let is_shown = |index: &&usize| snapshot.entries[**index].observed.is_some();
+        if let Some(&first) = nodes.iter().find(is_shown) {
+            let paths: Vec<_> = nodes.iter().map(|index| snapshot.path(*index)).collect();
+            let message = format!(
+                "The id {id:?} belongs to {} nodes: give each of them its own id ({}).",
+                paths.len(),
+                paths.join(", ")
+            );
+            found.push((first, issue(Defect::DuplicateId { paths }, message)));
+        }
+    }
+    for (index, issue) in found {
+        snapshot.entries[index].issues.push(issue);
+    }
+}
+
+fn issue(defect: Defect, message: String) -> Issue {
+    Issue { defect, message }
+}
+
+fn is_control(kind: WidgetKind) -> bool {
+    matches!(
+        kind,
+        WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox
+    )
+}
+
+fn has_area(rect: Rect) -> bool {
+    rect.width >= SMALLEST && rect.height >= SMALLEST
+}
+
+/// `zero_size`, or else `text_clipped`: a node without area clips everything.
+fn size(app: &Application, entry: &Entry) -> Option<Issue> {
+    let observed = entry.observed?;
+    let (actual, required) = (observed.frame, observed.content_size);
+    let has_content = match entry.kind {
+        WidgetKind::Label => !text(app, entry.node, PropertyId::Text).trim().is_empty(),
+        WidgetKind::NativeHost => required.width >= SMALLEST && required.height >= SMALLEST,
+        kind => is_control(kind),
+    };
+    if !has_content {
+        return None;
+    }
+    let (width, height) = (Pixels(actual.width), Pixels(actual.height));
+    if !has_area(actual) {
+        let message = format!(
+            "The {} is shown but only {width} x {height} in size: give it a larger width and \
+             height, or let its container leave it space.",
+            entry.kind.name()
+        );
+        return Some(issue(Defect::ZeroSize { width, height }, message));
+    }
+    if entry.kind == WidgetKind::NativeHost {
+        return None;
+    }
+    let too_narrow = required.width - actual.width > TOLERANCE;
+    let too_low = required.height - actual.height > TOLERANCE;
+    if !too_narrow && !too_low {
+        return None;
+    }
+    let (required_width, required_height) = (Pixels(required.width), Pixels(required.height));
+    let remedy = match (too_narrow, too_low) {
+        (true, true) => format!(
+            "make it at least {required_width} wide and {required_height} high, or shorten the text"
+        ),
+        (true, false) => format!("make it at least {required_width} wide or shorten the text"),
+        (false, _) => format!("make it at least {required_height} high or shorten the text"),
+    };
+    let message = format!(
+        "The text needs {required_width} x {required_height} but the {} is {width} x {height}: \
+         {remedy}.",
+        entry.kind.name()
+    );
+    let defect = Defect::TextClipped {
+        required_width,
+        required_height,
+        actual_width: width,
+        actual_height: height,
+    };
+    Some(issue(defect, message))
+}
+
+fn name(app: &Application, entry: &Entry) -> Option<Issue> {
+    let is_blank = |property| text(app, entry.node, property).trim().is_empty();
+    let is_nameless = is_control(entry.kind)
+        && is_blank(PropertyId::Text)
+        && is_blank(PropertyId::AccessibleLabel);
+    let advice = match entry.kind {
+        WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
+        _ => "set text or accessible_label",
+    };
+    is_nameless.then(|| {
+        let message = format!(
+            "The {} has no name for assistive technology: {advice}.",
+            entry.kind.name()
+        );
+        issue(Defect::MissingAccessibleName, message)
+    })
+}
+
+fn mismatch(app: &Application, entry: &Entry) -> Option<Issue> {
+    let actual = entry.observed?.frame;
+    let expected = app.computed_frame(entry.node).ok()??;
+    let is_off = |a: f64, b: f64| (a - b).abs() > TOLERANCE;
+    let differs = is_off(actual.x, expected.x)
+        || is_off(actual.y, expected.y)
+        || is_off(actual.width, expected.width)
+        || is_off(actual.height, expected.height);
+    differs.then(|| {
+        let show = |frame: Rect| {
+            let [x, y, width, height] = [frame.x, frame.y, frame.width, frame.height].map(Pixels);
+            format!("{width} x {height} at {x},{y}")
+        };
+        let message = format!(
+            "The platform shows the {} as {}, but the layout has computed {}: give it a size that \
+             the platform's control accepts, or report a bug in the backend.",
+            entry.kind.name(),
+            show(actual),
+            show(expected)
+        );
+        let defect = Defect::FrameMismatch {
+            expected: frame(expected),
+            actual: frame(actual),
+        };
+        issue(defect, message)
+    })
+}
+
+/// How far children stick out of a node, once for each side.
+fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>) {
+    let entry = &snapshot.entries[parent];
+    let Some(area) = entry.observed.map(|observed| observed.frame) else {
+        return;
+    };
+    let shown: Vec<(usize, Rect)> = entry
+        .children
+        .iter()
+        .filter_map(|child| Some((*child, snapshot.entries[*child].observed?.frame)))
+        .filter(|(_, frame)| has_area(*frame))
+        .collect();
+    for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+        let distance = |child: Rect| match side {
+            Side::Left => -child.x,
+            Side::Top => -child.y,
+            Side::Right => child.x + child.width - area.width,
+            Side::Bottom => child.y + child.height - area.height,
+        };
+        let outside: Vec<(usize, f64)> = shown
+            .iter()
+            .map(|(child, frame)| (*child, distance(*frame)))
+            .filter(|(_, amount)| *amount > TOLERANCE)
+            .collect();
+        // The first one of those that stick out furthest.
+        let furthest = outside
+            .iter()
+            .copied()
+            .reduce(|best, next| if next.1 > best.1 { next } else { best });
+        let Some((child, amount)) = furthest else {
+            continue;
+        };
+        let children = outside.len();
+        let others = match children {
+            1 => String::new(),
+            _ => format!(", the furthest of {children} children"),
+        };
+        let side_name = match side {
+            Side::Left => "left",
+            Side::Top => "top",
+            Side::Right => "right",
+            Side::Bottom => "bottom",
+        };
+        let amount = Pixels(amount);
+        let message = format!(
+            "The {} sticks out {amount} px at the {side_name} of its parent {}{others}: make the \
+             parent larger or its content smaller.",
+            snapshot.entries[child].kind.name(),
+            snapshot.path(parent)
+        );
+        let defect = Defect::Overflow {
+            side,
+            amount,
+            children,
+        };
+        found.push((child, issue(defect, message)));
+    }
+}

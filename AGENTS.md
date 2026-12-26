@@ -26,6 +26,8 @@ The browser tests of `veyra-web` are Playwright specs in `crates/veyra-web/tests
 
 CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.
 
+The format of the inspection protocol has snapshots and a published schema. After an intended change, run `INSTA_UPDATE=always UPDATE_SCHEMA=1 cargo test -p veyra-inspect` and read the difference.
+
 Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.
 
 ## Tickets and branches

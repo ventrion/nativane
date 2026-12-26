@@ -24,12 +24,12 @@ The objective is the same behaviour on every platform, not the same pixels.
 | `veyra-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
 | `veyra-headless` | deterministic reference backend | core |
 | `veyra-gtk`, `veyra-web` | one platform each | core, that platform's crates |
-| `veyra-inspect` | protocol types, request handling, transports | core |
+| `veyra-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
 | `veyra` | the Rust binding, picks the backend for the target | core, backends, inspect |
 | `veyra-conformance` | scenarios, run against each backend | `veyra`, inspect |
 | `veyra-cli` | the `veyra` command | inspect (protocol client) |
 
-`veyra-core` must build for `wasm32-unknown-unknown`.
+`veyra-core` and `veyra-inspect` must build for `wasm32-unknown-unknown`.
 
 ## 2. API spec
 
@@ -265,17 +265,15 @@ The other direction, a Veyra tree inside a foreign application, uses a root kind
 
 ## 7. Inspection
 
-Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line.
+Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `veyra_inspect::protocol`, and a test keeps it up to date.
 
 | Method | Result |
 |---|---|
-| `tree` | all roots with their nodes |
-| `node {target}` | one node |
-| `issues` | all issues in the application |
-| `action {target, action}` | performs the action, returns after the turn settles |
-| `screenshot {target?}` | PNG, if the backend has the capability |
-
-`target` is an id, or the path that `tree` reports for nodes without one (`main/column[0]/button[1]`).
+| `tree` | all roots with their nodes, the backend and the program's name |
+| `node {target}` | one node with its subtree |
+| `issues` | all issues in the application, each with the `id`, `path` and `kind` of its node |
+| `action {target, action, value?}` | performs the action; `node` as it is afterwards, `null` if it is gone |
+| `screenshot {target?}` | `png` in Base64, if the backend has the capability; without a target the only root |
 
 ```json
 {
@@ -284,19 +282,48 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
   "frame": [20, 180, 120, 32], "window_frame": [20, 180, 120, 32],
   "properties": { "text": "Submit application" },
   "issues": [
-    { "type": "text_clipped", "required_width": 142, "actual_width": 120 }
+    { "type": "text_clipped", "required_width": 142, "required_height": 32,
+      "actual_width": 120, "actual_height": 32, "message": "The text needs ..." }
   ],
   "children": []
 }
 ```
 
-Frames in a report are those the platform really uses (`observe`), not those the core asked for; a difference of more than one pixel is itself an issue.
+`visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
 
-Actions: `click`, `set_value`, `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. An action a user could not perform, on an invisible or disabled node for example, is an error.
+**Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
-Issues: `text_clipped`, `overflow` (child outside its parent), `zero_size`, `duplicate_id`, `missing_accessible_name`, `frame_mismatch`.
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. Every request first runs the turns that are pending. An action is then performed, and answered when no turn is requested any more, or after 100 turns. An error of those turns is in `turn_error` and also reaches the platform's loop; the action has been performed nevertheless.
 
-**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off until `VEYRA_INSPECT=1` is set. The transport is a Unix socket in a directory only the user can read; there is no TCP listener. On the web it is `window.__veyra__`, present only in builds with the feature.
+**Errors.** Besides those of JSON-RPC (-32700, -32600 to -32603):
+
+| Code | Meaning |
+|---|---|
+| -32001 | no node has the target |
+| -32002 | the target fits several nodes: `data.paths` |
+| -32003 | the application cannot do this: `data.reason` is `hidden`, `disabled`, `unsupported`, `not_ready` or `failed` |
+| -32004 | no answer in time; the message says whether the request may still take effect |
+| -32005 | the application is ending |
+| -32006, -32007 | message too long, too many clients |
+
+**Issues.** Only nodes that are shown have issues. A defect is reported once.
+
+| Type | When |
+|---|---|
+| `text_clipped` | the content of a Label, Button, TextInput or Checkbox is more than one pixel larger than its frame |
+| `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest |
+| `zero_size` | a control (Button, TextInput, Checkbox), a Label with a text or a NativeHost with content is less than one pixel wide or high; `text_clipped` is then left out |
+| `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
+| `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
+| `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
+
+**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `VEYRA_INSPECT` is `1` when the application starts it. On the web it is `window.__veyra__`, present only in builds with the feature. There is no TCP listener. Elsewhere the transport is the Unix socket `<pid>.sock`:
+
+- It is in `$XDG_RUNTIME_DIR/veyra`, or in `veyra-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
+- Applications and clients refuse a directory that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
+- It is removed when the server is dropped. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
+
+The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `veyra_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
 
 ## 8. C ABI
 
