@@ -1,2 +1,3 @@
 .rohrpost/log.jsonl          merge=union text eol=lf
 .rohrpost/archive/*.jsonl    merge=union text eol=lf
+crates/veyra-core/src/generated.rs  text eol=lf linguist-generated

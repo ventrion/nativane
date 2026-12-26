@@ -35,11 +35,15 @@ The objective is the same behaviour on every platform, not the same pixels.
 
 `spec/veyra.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
 
-Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or logical pixels), `insets` (four `f64`), and spec-defined enums. There are no string-typed enums and no free-form attributes.
+Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes.
+
+Capabilities: `multiple_windows`, `screenshot`, `native_host`.
+
+A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind.
 
 ### First widget set
 
-Every kind has: `id`, `visible` (true), `accessible_label`, `accessible_description`. Every kind except Window also has `enabled` (true) and the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window also has `enabled` (true) and the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
@@ -47,8 +51,8 @@ Every kind has: `id`, `visible` (true), `accessible_label`, `accessible_descript
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
 | Label | none | `text` (""), `wrap` (true) | |
 | Button | none | `text` ("") | `click` |
-| TextInput | none | `value` (""), `placeholder` ("") | `change(value)`, `submit` |
-| Checkbox | none | `text` (""), `checked` (false) | `change(checked)` |
+| TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
+| Checkbox | none | `text` (""), `checked` (false) | `change(checked: bool)` |
 | NativeHost | none (hosts one platform widget) | | |
 
 Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
@@ -110,7 +114,7 @@ Layout follows CSS flexbox with `box-sizing: border-box` (ADR 0003). Backends st
 - **Platform layout** (web): the browser lays out the equivalent CSS, and the backend reports frames through `observe`.
 
 Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto).
-`align` and `align_self`: start, center, end, stretch. `justify`: start, center, end, space_between.
+`align`: start, center, end, stretch. `align_self`: auto (follow the container's `align`) or one of those. `justify`: start, center, end, space_between.
 
 Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space. The root's child fills the content area of the window.
 

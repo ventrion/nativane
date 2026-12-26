@@ -1,0 +1,224 @@
+//! The spec model through its public interface.
+
+#![allow(clippy::unwrap_used)]
+
+use veyra_bindgen::{Default, Spec, SpecError, Type, rust_core};
+
+const VEYRA: &str = include_str!("../../../spec/veyra.toml");
+
+const SMALL: &str = r#"
+[[enum]]
+name = "Align"
+doc = "d"
+values = [{ name = "start", doc = "d" }]
+
+[[property]]
+name = "gap"
+type = "f64"
+default = 0
+doc = "d"
+
+[[property]]
+name = "padding"
+type = "insets"
+default = 0
+doc = "d"
+
+[[group]]
+name = "box"
+doc = "d"
+properties = ["gap"]
+
+[[event]]
+name = "click"
+doc = "d"
+
+[[kind]]
+name = "Button"
+doc = "d"
+children = "none"
+groups = ["box"]
+properties = ["padding"]
+events = [{ name = "click" }]
+"#;
+
+/// The error for `SMALL` with `from` replaced by `to`.
+fn error(from: &str, to: &str) -> String {
+    assert!(SMALL.contains(from), "{from}");
+    Spec::parse(&SMALL.replacen(from, to, 1))
+        .unwrap_err()
+        .to_string()
+}
+
+/// The default of a property of type `ty` written as `default`.
+fn default_of(ty: &str, default: &str) -> Result<Default, SpecError> {
+    let text = format!(
+        "[[enum]]\nname = \"Align\"\ndoc = \"d\"\nvalues = [{{ name = \"start\", doc = \"d\" }}]\n\
+         [[property]]\nname = \"p\"\ndoc = \"d\"\ntype = \"{ty}\"\ndefault = {default}\n"
+    );
+    Spec::parse(&text).map(|spec| spec.properties[0].default.clone())
+}
+
+#[test]
+fn a_valid_spec_parses() {
+    let spec = Spec::parse(SMALL).unwrap();
+    let kind = &spec.kinds[0];
+    assert_eq!(
+        spec.kind_properties(kind).collect::<Vec<_>>(),
+        ["gap", "padding"]
+    );
+    assert_eq!(spec.properties[0].ty, Type::F64);
+    assert_eq!(spec.properties[1].default, Default::Insets([0.0; 4]));
+}
+
+#[test]
+fn unknown_names_are_errors_that_name_the_entry() {
+    assert_eq!(
+        error("type = \"f64\"", "type = \"int\""),
+        "property \"gap\": unknown type \"int\""
+    );
+    assert_eq!(
+        error("groups = [\"box\"]", "groups = [\"row\"]"),
+        "kind \"Button\": unknown group \"row\""
+    );
+    assert_eq!(
+        error("properties = [\"gap\"]", "properties = [\"size\"]"),
+        "group \"box\": unknown property \"size\""
+    );
+    assert_eq!(
+        error("{ name = \"click\" }", "{ name = \"tap\" }"),
+        "kind \"Button\": unknown event \"tap\""
+    );
+    assert_eq!(
+        error(
+            "{ name = \"click\" }",
+            "{ name = \"click\", payload = { name = \"v\", doc = \"d\", type = \"Nope\" } }"
+        ),
+        "kind \"Button\", event \"click\", payload \"v\": unknown type \"Nope\""
+    );
+}
+
+#[test]
+fn duplicate_names_are_errors_that_name_the_entry() {
+    assert_eq!(
+        error("name = \"padding\"", "name = \"gap\""),
+        "property \"gap\": duplicate name"
+    );
+    assert_eq!(
+        error("properties = [\"padding\"]", "properties = [\"gap\"]"),
+        "kind \"Button\", property \"gap\": duplicate name"
+    );
+    assert_eq!(
+        error(
+            "[{ name = \"click\" }]",
+            "[{ name = \"click\" }, { name = \"click\" }]"
+        ),
+        "kind \"Button\", event \"click\": duplicate name"
+    );
+    assert_eq!(
+        error(
+            "values = [{ name = \"start\", doc = \"d\" }]",
+            "values = [{ name = \"start\", doc = \"d\" }, { name = \"start\", doc = \"d\" }]"
+        ),
+        "enum \"Align\", value \"start\": duplicate name"
+    );
+}
+
+#[test]
+fn names_and_docs_are_checked() {
+    assert!(error("name = \"gap\"", "name = \"Gap\"").starts_with("property \"Gap\":"));
+    assert!(error("name = \"gap\"", "name = \"a_1\"").starts_with("property \"a_1\":"));
+    assert!(error("name = \"Align\"", "name = \"Value\"").starts_with("enum \"Value\":"));
+    assert!(error("doc = \"d\"", "doc = \"\"").starts_with("enum \"Align\":"));
+}
+
+#[test]
+fn defaults_are_checked_against_the_type() {
+    for (ty, default) in [
+        ("bool", "1"),
+        ("f64", "\"1\""),
+        ("f64", "inf"),
+        ("f64", "nan"),
+        ("string", "false"),
+        ("length", "-1"),
+        ("length", "\"wide\""),
+        ("insets", "[1, 2, 3]"),
+        ("insets", "[1, 2, 3, inf]"),
+        ("Align", "0"),
+    ] {
+        let error = default_of(ty, default).unwrap_err();
+        assert!(
+            matches!(&error, SpecError::DefaultMismatch { entry, .. } if entry == "property \"p\""),
+            "{ty} = {default}: {error}"
+        );
+    }
+    assert_eq!(
+        default_of("length", "2").unwrap(),
+        Default::Length(Some(2.0))
+    );
+    assert_eq!(
+        default_of("insets", "[1, 2, 3, 4]").unwrap(),
+        Default::Insets([1.0, 2.0, 3.0, 4.0])
+    );
+    assert_eq!(
+        default_of("Align", "\"middle\"").unwrap_err().to_string(),
+        "property \"p\": enum \"Align\" has no value \"middle\""
+    );
+}
+
+/// The table of "First widget set" in the architecture document.
+#[test]
+fn the_spec_holds_the_first_widget_set() {
+    let spec = Spec::parse(VEYRA).unwrap();
+    let common = "id visible accessible_label accessible_description";
+    let widget = format!(
+        "{common} enabled width height min_width min_height max_width max_height \
+         grow shrink align_self"
+    );
+    let expected = [
+        (
+            "Window",
+            common,
+            "title width height",
+            "close_requested closed",
+        ),
+        ("Column", &widget, "gap padding align justify", ""),
+        ("Row", &widget, "gap padding align justify", ""),
+        ("Label", &widget, "text wrap", ""),
+        ("Button", &widget, "text", "click"),
+        ("TextInput", &widget, "value placeholder", "change submit"),
+        ("Checkbox", &widget, "text checked", "change"),
+        ("NativeHost", &widget, "", ""),
+    ];
+    assert_eq!(spec.kinds.len(), expected.len());
+    for (kind, (name, shared, own, events)) in spec.kinds.iter().zip(expected) {
+        assert_eq!(kind.name, name);
+        let properties: Vec<_> = shared
+            .split_whitespace()
+            .chain(own.split_whitespace())
+            .collect();
+        assert_eq!(
+            spec.kind_properties(kind).collect::<Vec<_>>(),
+            properties,
+            "{name}"
+        );
+        let actual: Vec<_> = kind.events.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(actual.join(" "), events, "{name}");
+    }
+    let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        capabilities,
+        ["multiple_windows", "screenshot", "native_host"]
+    );
+}
+
+#[test]
+fn generation_is_deterministic() {
+    let spec = Spec::parse(VEYRA).unwrap();
+    let first = rust_core::generate(&spec).unwrap();
+    assert!(first.starts_with("// @generated by veyra-bindgen"));
+    assert_eq!(
+        rust_core::generate(&Spec::parse(VEYRA).unwrap()).unwrap(),
+        first
+    );
+}

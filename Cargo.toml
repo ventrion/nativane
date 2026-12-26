@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.92"
+version = "0.0.0"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+toml = "1.2.3"
+veyra-bindgen = { path = "crates/veyra-bindgen" }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+expect_used = "warn"
+unwrap_used = "warn"
+
+[profile.dev]
+debug = "line-tables-only"

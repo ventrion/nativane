@@ -1,0 +1,490 @@
+//! Reading and validating the TOML form of the spec.
+
+use std::collections::HashSet;
+
+use serde::Deserialize;
+use toml::Value;
+
+use crate::{
+    Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent, Payload,
+    Property, Spec, SpecError, Type,
+};
+
+/// Enum names that would collide with a type of the generated code.
+const RESERVED: &[&str] = &[
+    "Capability",
+    "Children",
+    "EnumId",
+    "EnumValue",
+    "EventKind",
+    "EventSignature",
+    "Insets",
+    "Length",
+    "Option",
+    "PropertyId",
+    "Self",
+    "String",
+    "Value",
+    "ValueType",
+    "Vec",
+    "WidgetKind",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSpec {
+    #[serde(default, rename = "capability")]
+    capabilities: Vec<RawNamed>,
+    #[serde(default, rename = "enum")]
+    enums: Vec<RawEnum>,
+    #[serde(default, rename = "property")]
+    properties: Vec<RawProperty>,
+    #[serde(default, rename = "group")]
+    groups: Vec<RawGroup>,
+    #[serde(default, rename = "event")]
+    events: Vec<RawNamed>,
+    #[serde(default, rename = "kind")]
+    kinds: Vec<RawKind>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawNamed {
+    name: String,
+    doc: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEnum {
+    name: String,
+    doc: String,
+    values: Vec<RawNamed>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProperty {
+    name: String,
+    doc: String,
+    #[serde(rename = "type")]
+    ty: String,
+    default: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGroup {
+    name: String,
+    doc: String,
+    properties: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawKind {
+    name: String,
+    doc: String,
+    children: Children,
+    #[serde(default)]
+    groups: Vec<String>,
+    #[serde(default)]
+    properties: Vec<String>,
+    #[serde(default)]
+    events: Vec<RawKindEvent>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawKindEvent {
+    name: String,
+    payload: Option<RawPayload>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPayload {
+    name: String,
+    doc: String,
+    #[serde(rename = "type")]
+    ty: String,
+}
+
+impl Spec {
+    /// Parses and validates the TOML text of a spec.
+    pub fn parse(text: &str) -> Result<Spec, SpecError> {
+        let raw: RawSpec = toml::from_str(text)?;
+
+        let mut names = Names::new("capability", Case::Snake);
+        let capabilities = raw
+            .capabilities
+            .into_iter()
+            .map(|c| {
+                names.add(&c.name, &c.doc)?;
+                Ok(Capability {
+                    name: c.name,
+                    doc: c.doc,
+                })
+            })
+            .collect::<Result<_, SpecError>>()?;
+
+        let enums = enums(raw.enums)?;
+
+        let mut names = Names::new("property", Case::Snake);
+        let properties: Vec<Property> = raw
+            .properties
+            .into_iter()
+            .map(|p| {
+                let entry = names.add(&p.name, &p.doc)?;
+                let ty = value_type(&entry, &p.ty, &enums)?;
+                let default = default(&entry, &ty, &p.default, &enums)?;
+                Ok(Property {
+                    name: p.name,
+                    doc: p.doc,
+                    ty,
+                    default,
+                })
+            })
+            .collect::<Result<_, SpecError>>()?;
+        let property_names: HashSet<&str> = properties.iter().map(|p| p.name.as_str()).collect();
+
+        let mut names = Names::new("group", Case::Snake);
+        let groups: Vec<Group> = raw
+            .groups
+            .into_iter()
+            .map(|g| {
+                let entry = names.add(&g.name, &g.doc)?;
+                references(&entry, "property", &g.properties, &property_names)?;
+                Ok(Group {
+                    name: g.name,
+                    doc: g.doc,
+                    properties: g.properties,
+                })
+            })
+            .collect::<Result<_, SpecError>>()?;
+
+        let mut names = Names::new("event", Case::Snake);
+        let events: Vec<Event> = raw
+            .events
+            .into_iter()
+            .map(|e| {
+                names.add(&e.name, &e.doc)?;
+                Ok(Event {
+                    name: e.name,
+                    doc: e.doc,
+                })
+            })
+            .collect::<Result<_, SpecError>>()?;
+
+        let mut names = Names::new("kind", Case::Pascal);
+        let kinds = raw
+            .kinds
+            .into_iter()
+            .map(|k| {
+                let entry = names.add(&k.name, &k.doc)?;
+                kind(&entry, k, &property_names, &groups, &events, &enums)
+            })
+            .collect::<Result<_, SpecError>>()?;
+
+        Ok(Spec {
+            capabilities,
+            enums,
+            properties,
+            groups,
+            events,
+            kinds,
+        })
+    }
+}
+
+fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
+    let mut names = Names::new("enum", Case::Pascal);
+    raw.into_iter()
+        .map(|e| {
+            let entry = names.add(&e.name, &e.doc)?;
+            if RESERVED.contains(&e.name.as_str()) {
+                return Err(SpecError::InvalidName {
+                    entry,
+                    expected: "one the generated code does not use itself",
+                });
+            }
+            if e.values.is_empty() {
+                return Err(SpecError::EmptyEnum { entry });
+            }
+            let mut values = Names::new("value", Case::Snake).within(&entry);
+            let values = e
+                .values
+                .into_iter()
+                .map(|v| {
+                    values.add(&v.name, &v.doc)?;
+                    Ok(EnumValue {
+                        name: v.name,
+                        doc: v.doc,
+                    })
+                })
+                .collect::<Result<_, SpecError>>()?;
+            Ok(Enum {
+                name: e.name,
+                doc: e.doc,
+                values,
+            })
+        })
+        .collect()
+}
+
+fn kind(
+    entry: &str,
+    raw: RawKind,
+    property_names: &HashSet<&str>,
+    groups: &[Group],
+    events: &[Event],
+    enums: &[Enum],
+) -> Result<Kind, SpecError> {
+    let group_names = groups.iter().map(|g| g.name.as_str()).collect();
+    references(entry, "group", &raw.groups, &group_names)?;
+    references(entry, "property", &raw.properties, property_names)?;
+
+    let mut seen = HashSet::new();
+    let of_groups = raw
+        .groups
+        .iter()
+        .filter_map(|name| groups.iter().find(|g| g.name == *name))
+        .flat_map(|g| &g.properties);
+    for property in of_groups.chain(&raw.properties) {
+        if !seen.insert(property) {
+            return Err(SpecError::Duplicate {
+                entry: format!("{entry}, property \"{property}\""),
+            });
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let kind_events = raw
+        .events
+        .into_iter()
+        .map(|e| {
+            let event = format!("{entry}, event \"{}\"", e.name);
+            if !events.iter().any(|known| known.name == e.name) {
+                return Err(SpecError::UnknownReference {
+                    entry: entry.to_owned(),
+                    what: "event",
+                    name: e.name,
+                });
+            }
+            if !seen.insert(e.name.clone()) {
+                return Err(SpecError::Duplicate { entry: event });
+            }
+            let payload = e
+                .payload
+                .map(|p| {
+                    let mut names = Names::new("payload", Case::Snake).within(&event);
+                    let entry = names.add(&p.name, &p.doc)?;
+                    let ty = value_type(&entry, &p.ty, enums)?;
+                    Ok::<_, SpecError>(Payload {
+                        name: p.name,
+                        doc: p.doc,
+                        ty,
+                    })
+                })
+                .transpose()?;
+            Ok(KindEvent {
+                name: e.name,
+                payload,
+            })
+        })
+        .collect::<Result<_, SpecError>>()?;
+
+    Ok(Kind {
+        name: raw.name,
+        doc: raw.doc,
+        children: raw.children,
+        groups: raw.groups,
+        properties: raw.properties,
+        events: kind_events,
+    })
+}
+
+/// Checks that every name of a list is defined and listed once.
+fn references(
+    entry: &str,
+    what: &'static str,
+    list: &[String],
+    known: &HashSet<&str>,
+) -> Result<(), SpecError> {
+    let mut seen = HashSet::new();
+    for name in list {
+        if !known.contains(name.as_str()) {
+            return Err(SpecError::UnknownReference {
+                entry: entry.to_owned(),
+                what,
+                name: name.clone(),
+            });
+        }
+        if !seen.insert(name) {
+            return Err(SpecError::Duplicate {
+                entry: format!("{entry}, {what} \"{name}\""),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError> {
+    Ok(match name {
+        "bool" => Type::Bool,
+        "f64" => Type::F64,
+        "string" => Type::String,
+        "length" => Type::Length,
+        "insets" => Type::Insets,
+        _ if enums.iter().any(|e| e.name == name) => Type::Enum(name.to_owned()),
+        _ => {
+            return Err(SpecError::UnknownType {
+                entry: entry.to_owned(),
+                name: name.to_owned(),
+            });
+        }
+    })
+}
+
+fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Default, SpecError> {
+    let mismatch = |expected| SpecError::DefaultMismatch {
+        entry: entry.to_owned(),
+        expected,
+    };
+    Ok(match ty {
+        Type::Bool => Default::Bool(value.as_bool().ok_or_else(|| mismatch("true or false"))?),
+        Type::F64 => Default::F64(number(value).ok_or_else(|| mismatch("a finite number"))?),
+        Type::String => Default::String(
+            value
+                .as_str()
+                .ok_or_else(|| mismatch("a string"))?
+                .to_owned(),
+        ),
+        Type::Length => {
+            let length = match value.as_str() {
+                Some("auto") => Some(None),
+                _ => number(value).filter(|n| *n >= 0.0).map(Some),
+            };
+            Default::Length(length.ok_or_else(|| mismatch("\"auto\" or a finite number >= 0"))?)
+        }
+        Type::Insets => {
+            let sides = match value.as_array() {
+                Some(list) => list
+                    .iter()
+                    .map(number)
+                    .collect::<Option<Vec<_>>>()
+                    .and_then(|list| <[f64; 4]>::try_from(list).ok()),
+                None => number(value).map(|n| [n; 4]),
+            };
+            Default::Insets(
+                sides.ok_or_else(|| mismatch("a finite number or four finite numbers"))?,
+            )
+        }
+        Type::Enum(name) => {
+            let value = value
+                .as_str()
+                .ok_or_else(|| mismatch("the name of an enum value"))?;
+            let known = enums
+                .iter()
+                .filter(|e| e.name == *name)
+                .flat_map(|e| &e.values)
+                .any(|v| v.name == value);
+            if !known {
+                return Err(SpecError::UnknownEnumValue {
+                    entry: entry.to_owned(),
+                    name: name.clone(),
+                    value: value.to_owned(),
+                });
+            }
+            Default::Enum(value.to_owned())
+        }
+    })
+}
+
+/// A finite number, written as a TOML integer or float.
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Integer(i) => Some(*i as f64),
+        Value::Float(f) if f.is_finite() => Some(*f),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Snake,
+    Pascal,
+}
+
+impl Case {
+    /// Every `_` must be followed by a letter, so that two different snake_case
+    /// names never become the same PascalCase identifier.
+    fn matches(self, name: &str) -> bool {
+        match self {
+            Case::Snake => name.split('_').all(|part| {
+                part.starts_with(|c: char| c.is_ascii_lowercase())
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            }),
+            Case::Pascal => {
+                name != "Self"
+                    && name.starts_with(|c: char| c.is_ascii_uppercase())
+                    && name.chars().all(|c| c.is_ascii_alphanumeric())
+            }
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Case::Snake => "snake_case, with a letter after every underscore",
+            Case::Pascal => "PascalCase",
+        }
+    }
+}
+
+/// The names of one list of entries.
+struct Names {
+    what: &'static str,
+    case: Case,
+    parent: Option<String>,
+    seen: HashSet<String>,
+}
+
+impl Names {
+    fn new(what: &'static str, case: Case) -> Self {
+        Names {
+            what,
+            case,
+            parent: None,
+            seen: HashSet::new(),
+        }
+    }
+
+    fn within(mut self, parent: &str) -> Self {
+        self.parent = Some(parent.to_owned());
+        self
+    }
+
+    /// Checks name and doc of the next entry and returns how to refer to it.
+    fn add(&mut self, name: &str, doc: &str) -> Result<String, SpecError> {
+        let own = format!("{} \"{name}\"", self.what);
+        let entry = match &self.parent {
+            Some(parent) => format!("{parent}, {own}"),
+            None => own,
+        };
+        if !self.case.matches(name) {
+            return Err(SpecError::InvalidName {
+                entry,
+                expected: self.case.description(),
+            });
+        }
+        if doc.trim().is_empty() || doc.contains(['\n', '\r']) {
+            return Err(SpecError::InvalidDoc { entry });
+        }
+        if !self.seen.insert(name.to_owned()) {
+            return Err(SpecError::Duplicate { entry });
+        }
+        Ok(entry)
+    }
+}
