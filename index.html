@@ -107,8 +107,6 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
 <span class="k">fn</span> main() -&gt; Result&lt;(), RunError&gt; {
     App::new(<span class="s">"dev.nativane.Counter"</span>).run(|ui| {
         <span class="k">let</span> count = ui.state(0);
-        <span class="k">let</span> reset = count.clone();
-        <span class="k">let</span> increment = count.clone();
 
         ui.window().id(<span class="s">"main"</span>).title(<span class="s">"Counter"</span>).width(280).child(
             ui.column()
@@ -128,13 +126,13 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
                             ui.button()
                                 .id(<span class="s">"reset"</span>)
                                 .text(<span class="s">"Reset"</span>)
-                                .on_click(<span class="k">move</span> || reset.set(0)),
+                                .on_click(<span class="k">move</span> || count.set(0)),
                         )
                         .child(
                             ui.button()
                                 .id(<span class="s">"increment"</span>)
                                 .text(<span class="s">"Increment"</span>)
-                                .on_click(<span class="k">move</span> || increment.update(|n| *n += 1)),
+                                .on_click(<span class="k">move</span> || count.update(|n| *n += 1)),
                         ),
                 ),
         );
@@ -143,7 +141,7 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
       <div>
         <figure>
           <iframe class="app" src="demo/" title="The counter, running in this page"></iframe>
-          <figcaption><b>Running in your browser.</b> Try it. It is Rust compiled to WebAssembly, 108 KB to download.</figcaption>
+          <figcaption><b>Running in your browser.</b> Try it. It is Rust compiled to WebAssembly, 114 KB to download.</figcaption>
         </figure>
         <figure>
           <img class="app" src="counter-gtk.png" width="560" height="192" alt="The counter as a GTK4 program: a label that says Count: 3, and the buttons Reset and Increment">
@@ -174,9 +172,9 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
     <h2 id="state">Where it stands</h2>
     <dl>
       <dt>Works today</dt>
-      <dd>Apps written in Rust, on Linux with GTK4 and on the web. So far they can have columns, rows, labels, buttons, text fields and checkboxes. The <code>nativane</code> command works on Linux.</dd>
+      <dd>Apps written in Rust, on Linux with GTK4 and on the web. So far they can have columns, rows, labels, buttons, text fields and checkboxes. An app can also place GTK4 widgets or HTML elements of its own in the window. The <code>nativane</code> command works on Linux.</dd>
       <dt>In progress</dt>
-      <dd>Placing the platform’s own widgets, such as a browser view or a map, inside a Nativane window.</dd>
+      <dd>One test suite that runs the same scenarios on every platform and reports each difference.</dd>
       <dt>Planned</dt>
       <dd>Apps written in C++, Python and Go. Microsoft Windows and macOS, each with its native controls. More kinds of controls.</dd>
     </dl>
