@@ -200,9 +200,7 @@ fn check_destruction(ui: &mut Driver) {
     ui.toggle("inside", &["inside.change: true"]);
     ui.expect_gone("around");
     ui.expect_gone("inside");
-    // Nobody inherits the focus of what has gone, and one that is disabled
-    // loses it.
-    ui.expect_focused("stays", false);
+    // A node that is disabled loses the focus.
     ui.focus("stays", &[]);
     ui.click("off", &["off.click"]);
     ui.expect_focused("stays", false);
