@@ -563,3 +563,47 @@ fn the_core_tells_the_frames_it_has_computed() {
     ui.app.destroy(label).unwrap();
     assert!(ui.app.computed_frame(label).is_err());
 }
+
+/// A TextInput has one line: the core removes CR and LF, whoever sets the
+/// value, and sends the control what it has stored.
+#[test]
+fn a_text_input_holds_no_line_breaks() {
+    let ui = Ui::new();
+    let window = ui.window(400., 300.);
+    let input = ui.add(
+        window,
+        WidgetKind::TextInput,
+        &[
+            (Value, "a\r\nb".into()),
+            (PropertyId::Placeholder, "c\nd\r".into()),
+        ],
+    );
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&changes);
+    let handler = move |event: &nativane_core::Event| seen.borrow_mut().push(event.value.clone());
+    ui.app
+        .set_handler(input, EventKind::Change, handler)
+        .unwrap();
+    ui.run();
+    // What the core has and what the control shows.
+    let both = |property| {
+        let control = ui.headless.control(input).unwrap();
+        let core = ui.app.property(input, property).unwrap();
+        (core, control.value(property).cloned().unwrap())
+    };
+    let is = |text: &str| (text.into(), text.into());
+    assert_eq!(both(Value), is("ab"));
+    assert_eq!(both(PropertyId::Placeholder), is("cd"));
+
+    let enter = |typed: &str| {
+        let action = Action::SetValue(typed.into());
+        ui.app.perform(input, &action).unwrap();
+        ui.run();
+        changes.take()
+    };
+    assert_eq!(enter("e\nf"), [Some("ef".into())]);
+    assert_eq!(both(Value), is("ef"));
+    // Nothing but line breaks added: no change, and the control loses them.
+    assert_eq!(enter("e\r\nf\n"), []);
+    assert_eq!(both(Value), is("ef"));
+}

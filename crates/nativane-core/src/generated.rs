@@ -288,9 +288,9 @@ pub enum PropertyId {
     Text,
     /// Whether the text breaks into several lines when it does not fit.
     Wrap,
-    /// Content of the text input.
+    /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
     Value,
-    /// Hint shown while the text input is empty.
+    /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
     /// Whether the box is checked.
     Checked,

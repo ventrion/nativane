@@ -317,6 +317,7 @@ pub enum ActionError {
     #[error("the backend cannot act on the node before the next turn")]
     NotReady,
     /// The node or an ancestor is invisible, or it does not belong to a root.
+    /// On the web also if the page has made the application inert.
     #[error("the node is not shown")]
     Hidden,
     /// The node or an ancestor is disabled.

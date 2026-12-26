@@ -10,8 +10,8 @@ use nativane_core::{
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    CssStyleSheet, Document, Element, EventInit, HtmlElement, HtmlInputElement, KeyboardEvent,
-    KeyboardEventInit, ShadowRoot, ShadowRootInit, ShadowRootMode,
+    CssStyleDeclaration, CssStyleSheet, Document, Element, EventInit, HtmlElement,
+    HtmlInputElement, KeyboardEvent, KeyboardEventInit, ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
 use crate::input::{Input, Listener};
@@ -56,18 +56,32 @@ pub(crate) struct Page {
     descriptions: Element,
     nodes: RefCell<HashMap<NodeId, Node>>,
     input: Rc<Input>,
-    /// What to restore, if the application owns the page.
-    owned: RefCell<Option<Owned>>,
+    /// Whether the application is in the body, which makes the page its own.
     is_owned: bool,
     is_gone: Cell<bool>,
 }
 
+/// What the applications in the body have changed of the page, as the first of
+/// them found it.
 struct Owned {
     body: HtmlElement,
-    root: Option<HtmlElement>,
-    margin: String,
-    color_scheme: Option<String>,
+    margin: Vec<Declaration>,
+    color_scheme: Option<(HtmlElement, Declaration)>,
     title: String,
+    /// How many applications in the body there are.
+    applications: usize,
+}
+
+/// A property of an inline style, empty if the style does not set it.
+struct Declaration {
+    property: &'static str,
+    value: String,
+    priority: String,
+}
+
+thread_local! {
+    /// Shared, as the applications in the body may go in any order.
+    static OWNED: RefCell<Option<Owned>> = const { RefCell::new(None) };
 }
 
 struct Node {
@@ -162,7 +176,7 @@ impl Page {
         shadow.append_child(&descriptions).map_err(failed)?;
         element.append_child(&host).map_err(failed)?;
 
-        let owned = owned_body.map(|body| own(&document, body)).transpose()?;
+        owned_body.map(|body| own(&document, body)).transpose()?;
         Ok(Rc::new(Page {
             document,
             host,
@@ -170,7 +184,6 @@ impl Page {
             descriptions,
             nodes: RefCell::default(),
             input: Input::new(sink),
-            owned: RefCell::new(owned),
             is_owned,
             is_gone: Cell::new(false),
         }))
@@ -179,15 +192,10 @@ impl Page {
     /// Removes everything from the page. During a call of the core to the
     /// backend the controls go just after it.
     pub fn tear_down(page: &Rc<Page>) {
-        page.is_gone.set(true);
+        let was_gone = page.is_gone.replace(true);
         page.host.remove();
-        if let Some(owned) = page.owned.take() {
-            let style = owned.body.style();
-            let _ = style.set_property("margin", &owned.margin);
-            if let (Some(root), Some(color_scheme)) = (owned.root, owned.color_scheme) {
-                let _ = root.style().set_property("color-scheme", &color_scheme);
-            }
-            page.document.set_title(&owned.title);
+        if page.is_owned && !was_gone {
+            disown(&page.document);
         }
         match page.nodes.try_borrow_mut() {
             // Dropping the nodes removes their listeners.
@@ -573,6 +581,36 @@ fn is_shown(element: &HtmlElement) -> bool {
     visibility.is_none_or(|visibility| visibility == "visible")
 }
 
+/// Whether the page has taken the element out of use with `inert`, by the
+/// attribute or by its style, on the element or anything it is in.
+fn is_inert(element: &Element) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let mut next = Some(element.clone());
+    while let Some(element) = next {
+        let style = window.get_computed_style(&element).ok().flatten();
+        let interactivity = style.and_then(|s| s.get_property_value("interactivity").ok());
+        if element.has_attribute("inert") || interactivity.is_some_and(|i| i == "inert") {
+            return true;
+        }
+        // A modal dialog escapes the inertness of what it is in.
+        if element.matches("dialog:modal").unwrap_or(false) {
+            return false;
+        }
+        // Up the tree as it is shown, through slots and shadow roots.
+        next = element
+            .assigned_slot()
+            .map(Element::from)
+            .or_else(|| element.parent_element())
+            .or_else(|| {
+                let root = element.parent_node()?.dyn_into::<ShadowRoot>().ok()?;
+                Some(root.host())
+            });
+    }
+    false
+}
+
 /// Forgets the compositions in the subtree, which leaves the document: a browser
 /// need not say that they are over, nor that the focus has gone.
 fn end_compositions(nodes: &HashMap<NodeId, Node>, id: NodeId) {
@@ -584,38 +622,112 @@ fn end_compositions(nodes: &HashMap<NodeId, Node>, id: NodeId) {
 }
 
 /// Takes over what an application in the body decides about the page.
-fn own(document: &Document, body: HtmlElement) -> Result<Owned, BackendError> {
+fn own(document: &Document, body: HtmlElement) -> Result<(), BackendError> {
+    OWNED.with_borrow_mut(|owned| {
+        if let Some(owned) = owned {
+            // The page may have got a new body in the meantime.
+            if !owned.body.is_same_node(Some(&body)) {
+                owned.margin = take_margin(&body)?;
+                owned.body = body;
+            }
+            owned.applications += 1;
+            return Ok(());
+        }
+        let margin = take_margin(&body)?;
+        let root = document
+            .document_element()
+            .and_then(|root| root.dyn_into::<HtmlElement>().ok());
+        let mut color_scheme = None;
+        if let (Some(root), Some(window)) = (root, web_sys::window()) {
+            let computed = window.get_computed_style(&body).map_err(failed)?;
+            let current = computed
+                .map(|style| style.get_property_value("color-scheme"))
+                .transpose()
+                .map_err(failed)?;
+            // A page that says nothing would stay light for everybody.
+            if current.is_some_and(|current| current.is_empty() || current == "normal") {
+                let style = root.style();
+                let before = declaration(&style, "color-scheme")?;
+                style
+                    .set_property("color-scheme", "light dark")
+                    .map_err(failed)?;
+                color_scheme = Some((root, before));
+            }
+        }
+        *owned = Some(Owned {
+            body,
+            margin,
+            color_scheme,
+            title: document.title(),
+            applications: 1,
+        });
+        Ok(())
+    })
+}
+
+/// Gives the page back once the last application in the body is gone.
+fn disown(document: &Document) {
+    let last = OWNED.with_borrow_mut(|owned| {
+        let remaining = owned.as_mut()?;
+        remaining.applications -= 1;
+        if remaining.applications > 0 {
+            return None;
+        }
+        owned.take()
+    });
+    let Some(owned) = last else {
+        return;
+    };
+    let style = owned.body.style();
+    let _ = style.remove_property("margin");
+    for margin in &owned.margin {
+        restore(&style, margin);
+    }
+    if let Some((root, color_scheme)) = &owned.color_scheme {
+        restore(&root.style(), color_scheme);
+    }
+    document.set_title(&owned.title);
+}
+
+/// Removes the margin of the body and returns what its style said about it.
+fn take_margin(body: &HtmlElement) -> Result<Vec<Declaration>, BackendError> {
     let style = body.style();
-    let margin = style.get_property_value("margin").map_err(failed)?;
+    // The shorthand says nothing if only some sides are set, and the sides say
+    // nothing if the shorthand has a variable.
+    let shorthand = declaration(&style, "margin")?;
+    let margin = if shorthand.value.is_empty() {
+        ["margin-top", "margin-right", "margin-bottom", "margin-left"]
+            .into_iter()
+            .map(|side| declaration(&style, side))
+            .collect::<Result<_, _>>()?
+    } else {
+        vec![shorthand]
+    };
     style
         .set_property_with_priority("margin", "0", "important")
         .map_err(failed)?;
-    let root = document
-        .document_element()
-        .and_then(|root| root.dyn_into::<HtmlElement>().ok());
-    let mut color_scheme = None;
-    if let (Some(root), Some(window)) = (&root, web_sys::window()) {
-        let computed = window.get_computed_style(&body).map_err(failed)?;
-        let current = computed
-            .map(|style| style.get_property_value("color-scheme"))
-            .transpose()
-            .map_err(failed)?;
-        // A page that says nothing would stay light for everybody.
-        if current.is_some_and(|current| current.is_empty() || current == "normal") {
-            let style = root.style();
-            color_scheme = Some(style.get_property_value("color-scheme").map_err(failed)?);
-            style
-                .set_property("color-scheme", "light dark")
-                .map_err(failed)?;
-        }
-    }
-    Ok(Owned {
-        body,
-        root,
-        margin,
-        color_scheme,
-        title: document.title(),
+    Ok(margin)
+}
+
+fn declaration(
+    style: &CssStyleDeclaration,
+    property: &'static str,
+) -> Result<Declaration, BackendError> {
+    Ok(Declaration {
+        property,
+        value: style.get_property_value(property).map_err(failed)?,
+        priority: style.get_property_priority(property),
     })
+}
+
+/// An empty value removes the property.
+fn restore(style: &CssStyleDeclaration, declaration: &Declaration) {
+    // Fails only for a style that is read-only.
+    let _ = style.set_property_with_priority(
+        declaration.property,
+        &declaration.value,
+        &declaration.priority,
+    );
 }
 
 fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
@@ -645,6 +757,12 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             node.kind,
             WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox
         ) {
+            // The browser takes the focus from a disabled input only when it
+            // renders. Until then a composition would go on in it.
+            if !enabled && node.kind == WidgetKind::TextInput {
+                // Does nothing without the focus.
+                let _ = node.control.blur();
+            }
             // Fails only for a value that is no boolean.
             let _ = if enabled {
                 node.control.remove_attribute("disabled")
@@ -774,7 +892,8 @@ impl Backend for WebBackend {
             let state = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
             (state.kind, state.control.clone(), state.composing.get())
         };
-        if !is_shown(&control) {
+        // The user cannot operate what is inert either.
+        if !is_shown(&control) || is_inert(&control) {
             return Err(ActionError::Hidden);
         }
         let refused = |error: JsValue| ActionError::Failed(failed(error).to_string());

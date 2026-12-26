@@ -203,6 +203,47 @@ test('a value set during a composition wins, and Enter works again', async ({ pa
   expect(await log(page)).toEqual(['submit input']);
 });
 
+// The core removes line breaks from a TextInput; the browser does so from the
+// value, but not from the placeholder.
+test('a text input holds no line breaks', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', {},
+    ['TextInput', { name: 'input', value: 'a\r\nb', placeholder: 'c\nd\r' }],
+  ]]);
+  await call(page, 'on', '@input', 'change');
+  await expect(text(page)).toHaveValue('ab');
+  expect(await text(page).getAttribute('placeholder')).toBe('cd');
+  // The core holds what the control shows, so this is no change.
+  expect(await call(page, 'perform', '@input', 'set_value', 'ab')).toBe('ok');
+  expect(await log(page)).toEqual([]);
+  expect(await call(page, 'perform', '@input', 'set_value', 'e\nf')).toBe('ok');
+  await expect(text(page)).toHaveValue('ef');
+  expect(await log(page)).toEqual(['change input ef']);
+});
+
+test('disabling an input ends its composition, also with no rendering in between', async ({ page }) => {
+  await start(page);
+  await text(page).click();
+  await (await ime(page)).compose('に');
+  await log(page);
+  const after = await page.evaluate(async () => {
+    const root = document.querySelector('nativane-app').shadowRoot;
+    let ended = 0;
+    root.querySelector('input[type=text]').addEventListener('compositionend', () => ended++);
+    // A turn runs in a microtask, so the browser cannot render in between.
+    const turn = () => new Promise((resolve) => queueMicrotask(resolve));
+    app.set(ids.input, 'enabled', false);
+    await turn();
+    app.set(ids.input, 'enabled', true);
+    await turn();
+    return [ended, root.activeElement?.tagName ?? null];
+  });
+  expect(after).toEqual([1, null]);
+  await text(page).click();
+  await page.keyboard.press('Enter');
+  expect(await log(page)).toEqual(['submit input']);
+});
+
 // The browser notices what is hidden or disabled when it next renders.
 const rendered = (page) =>
   page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));

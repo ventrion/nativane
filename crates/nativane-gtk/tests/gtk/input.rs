@@ -270,6 +270,62 @@ fn typing_goes_on_where_it_was_after_a_handler_formats() {
     });
 }
 
+/// A TextInput has one line. GTK would hold and show a line break, so the
+/// entry gets the value the core has.
+#[test]
+fn a_text_input_holds_no_line_breaks() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (_, column) = form(&ui);
+        let input = ui.add(
+            column,
+            WidgetKind::TextInput,
+            &[
+                (PropertyId::Value, text("a\r\nb")),
+                (PropertyId::Placeholder, text("c\nd\r")),
+            ],
+        );
+        ui.listen(input, EventKind::Change);
+        ui.settle();
+        let entry: gtk4::Entry = ui.widget(input);
+        assert_eq!(entry.text(), "ab");
+        assert_eq!(entry.placeholder_text().as_deref(), Some("cd"));
+        let changed = |value| [(input, EventKind::Change, Some(text(value)))];
+
+        // The user pastes at the end.
+        entry.grab_focus_without_selecting();
+        entry.set_position(2);
+        let paste = |clipboard: &str| {
+            entry.clipboard().set_text(clipboard);
+            let delegate = entry.delegate().unwrap();
+            // What Ctrl+V does.
+            delegate.emit_by_name::<()>("paste-clipboard", &[]);
+        };
+        paste("x\ny");
+        wait_until("the paste", || entry.text() == "abxy");
+        ui.settle();
+        assert_eq!(ui.take_events(), changed("abxy"));
+        assert_eq!(entry.position(), 4);
+
+        // Line breaks alone change nothing, but leave the entry as well.
+        let edits = Rc::new(Cell::new(0));
+        let count = Rc::clone(&edits);
+        entry.connect_changed(move |_| count.set(count.get() + 1));
+        paste("\r\n");
+        wait_until("the paste", || edits.get() > 0);
+        ui.settle();
+        assert_eq!(ui.take_events(), []);
+        assert_eq!(entry.text(), "abxy");
+
+        let action = Action::SetValue(text("e\nf"));
+        ui.app.perform(input, &action).unwrap();
+        ui.settle();
+        assert_eq!(ui.take_events(), changed("ef"));
+        assert_eq!(ui.value(input, PropertyId::Value), text("ef"));
+        assert_eq!(entry.text(), "ef");
+    });
+}
+
 #[test]
 fn a_new_value_keeps_the_caret_and_drops_the_selection() {
     gtk_test(|| {

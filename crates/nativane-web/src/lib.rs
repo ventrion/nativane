@@ -23,10 +23,14 @@
 //! it. An application in the body owns the page: the Window fills the viewport,
 //! the margin of the body goes, `title` sets the title of the document, and a
 //! page that has no `color-scheme` follows the user's. All of that is undone
-//! when it is unmounted. An application in another element touches nothing
+//! when the last application in the body is unmounted. An application in another element touches nothing
 //! outside its own element, and `title` only names the region. Because the
 //! element decides the size, `width` and `height` of a Window are ignored. In
 //! an element with no height of its own the Window is as high as its content.
+//!
+//! A page switches an application off with `inert` on a container of it: the
+//! user cannot operate it then, and `perform` refuses too. A disabled
+//! `<fieldset>` around it does nothing.
 //!
 //! # Styles and the shadow root
 //!

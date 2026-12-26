@@ -204,12 +204,12 @@ impl Application {
                 if let Err(source) = property.check(value) {
                     return Err(InputError::InvalidValue { event, source });
                 }
-                let value = value.clone();
+                let shown = value.clone();
                 let mut tree = self.inner.tree.borrow_mut();
-                let changed = tree.store_edit(node, property, value.clone());
+                let changed = tree.store_edit(node, property, shown);
                 drop(tree);
                 self.inner.layout.edited(node, property);
-                if changed {
+                if let Some(value) = changed {
                     self.emit(node, signature.kind, Some(value));
                 }
             }

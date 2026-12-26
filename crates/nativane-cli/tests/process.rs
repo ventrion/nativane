@@ -347,13 +347,14 @@ fn text_of_the_application_cannot_drive_the_terminal() {
     // One line for each node, and the text is all there.
     let tree = out(&place.run(&["tree"]));
     assert_eq!(tree.lines().count(), 6, "{tree}");
-    let written = r#""a\u{1b}[31mred\r\nnext\u{9b}2J\u{7f}\u{202e}end""#;
+    // The name is a TextInput, so the line break went when it was set.
+    let written = r#""a\u{1b}[31mrednext\u{9b}2J\u{7f}\u{202e}end""#;
     assert!(
         tree.contains(&format!("status  Label  {written}")),
         "{tree}"
     );
     let json = parsed(&place.run(&["node", "status", "--json"]));
-    assert_eq!(json["properties"]["text"], HOSTILE);
+    assert_eq!(json["properties"]["text"], HOSTILE.replace("\r\n", ""));
 }
 
 #[test]

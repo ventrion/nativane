@@ -75,6 +75,20 @@ impl PropertyId {
         }
         Ok(())
     }
+
+    /// The value as a node stores it, whoever sets it. A TextInput has one
+    /// line, so CR and LF go from its `value` and `placeholder`.
+    pub(crate) fn normalize(self, value: Value) -> Value {
+        match value {
+            Value::String(mut text)
+                if matches!(self, PropertyId::Value | PropertyId::Placeholder) =>
+            {
+                text.retain(|character| !matches!(character, '\r' | '\n'));
+                Value::String(text)
+            }
+            value => value,
+        }
+    }
 }
 
 /// `auto`, or a finite number of logical pixels that is not negative.

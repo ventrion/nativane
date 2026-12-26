@@ -103,10 +103,66 @@ for (const [how, container] of [
     if (how.includes('visib') || how === 'hidden') {
       await expect(page.locator('button')).toBeHidden();
       expect(await observe(page, 'button')).toBeNull();
+    }
+    // An action does only what the user can do, and `pointer-events` leaves
+    // the keyboard.
+    if (how !== 'only closed to the pointer') {
       expect(await call(page, 'perform', '@button', 'click')).toContain('not shown');
+      expect(await log(page)).toEqual([]);
     }
   });
 }
+
+// How a page switches an application off: `inert` on a container. A disabled
+// `<fieldset>` does not reach into the shadow root.
+test('the page switches an application off with inert, and on again', async ({ page }) => {
+  await load(page, { body: '<fieldset disabled><div id="outer"><div id="app" style="height: 100px"></div></div></fieldset>' });
+  await mount(page, ['Window', { name: 'window' }, ['Column', {},
+    ['Button', { name: 'button', text: 'ours' }],
+    ['Checkbox', { name: 'checkbox', text: 'Agree' }],
+    ['TextInput', { name: 'input' }],
+  ]], { into: '#app' });
+  await call(page, 'on', '@button', 'click');
+  await call(page, 'on', '@checkbox', 'change');
+  await call(page, 'on', '@input', 'change');
+  await call(page, 'on', '@input', 'submit');
+  await call(page, 'on', '@window', 'close_requested');
+  const actions = [
+    ['button', 'click'], ['checkbox', 'toggle'], ['checkbox', 'click'],
+    ['input', 'set_value', 'typed'], ['input', 'submit'], ['input', 'focus'], ['window', 'close'],
+  ];
+  const inert = (on) => page.evaluate((on) => {
+    document.getElementById('outer').inert = on;
+  }, on);
+  const click = async () => {
+    const box = await page.locator('button').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+
+  await inert(true);
+  await click();
+  for (const [name, ...action] of actions) {
+    expect(await call(page, 'perform', `@${name}`, ...action), `${name} ${action}`).toContain('not shown');
+  }
+  expect(await log(page)).toEqual([]);
+
+  // The fieldset alone takes nothing out of use.
+  await inert(false);
+  await click();
+  expect(await call(page, 'perform', '@button', 'click')).toBe('ok');
+  expect(await log(page)).toEqual(['click button', 'click button']);
+});
+
+// A modal dialog is not inert, whatever it is in.
+test('perform acts in a modal dialog inside an inert container', async ({ page }) => {
+  await load(page, { body: '<div inert><dialog><div id="app"></div></dialog></div>' });
+  await mount(page, ['Window', {}, ['Column', {}, ['Button', { name: 'button', text: 'ours' }]]], { into: '#app' });
+  await call(page, 'on', '@button', 'click');
+  await page.evaluate(() => document.querySelector('dialog').showModal());
+  await page.locator('button').click();
+  expect(await call(page, 'perform', '@button', 'click')).toBe('ok');
+  expect(await log(page)).toEqual(['click button', 'click button']);
+});
 
 test('a button does not shrink below its text', async ({ page }) => {
   await load(page);
@@ -148,6 +204,59 @@ test('an application in the body owns the page until it is unmounted', async ({ 
   expect(await page.title()).toBe('nativane');
   expect(await style()).toEqual(['8px', 'normal']);
   await expect(page.locator('nativane-app')).toHaveCount(0);
+});
+
+// Two applications in the body share what the first one found.
+for (const [order, first, second] of [['in the order of mounting', 0, 1], ['in the reverse order', 1, 0]]) {
+  for (const margin of ['margin-left: 5px !important; margin-top: 7px', 'margin: var(--gap) !important']) {
+    test(`two applications in the body give the page back, unmounted ${order}, with ${margin}`, async ({ page }) => {
+      await load(page, { style: ':root { --gap: 3px }' });
+      await page.evaluate((margin) => {
+        document.body.style.cssText = margin;
+        document.title = 'theirs';
+      }, margin);
+      const theirs = () => page.evaluate(() => [
+        document.title,
+        ['top', 'right', 'bottom', 'left'].map((side) => [
+          document.body.style.getPropertyValue(`margin-${side}`),
+          document.body.style.getPropertyPriority(`margin-${side}`),
+        ]),
+        document.body.style.margin,
+        getComputedStyle(document.body).margin,
+        getComputedStyle(document.documentElement).colorScheme,
+      ]);
+      const before = await theirs();
+      await page.evaluate(async () => {
+        window.apps = ['one', 'two'].map((title) => {
+          const app = new Fixture();
+          window.ids = {};
+          build(app, ['Window', { title }]);
+          return app;
+        });
+        await turns();
+      });
+      const unmount = (index) => page.evaluate((index) => apps[index].unmount(), index);
+      await unmount(first);
+      expect((await theirs()).slice(3)).toEqual(['0px', 'light dark']);
+      await unmount(second);
+      expect(await theirs()).toEqual(before);
+    });
+  }
+}
+
+test('a body that replaces another is owned too', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column']]);
+  await page.evaluate(async () => {
+    document.body = document.createElement('body');
+    window.next = new Fixture();
+    await turns();
+  });
+  const margin = () => page.evaluate(() => getComputedStyle(document.body).margin);
+  expect(await margin()).toBe('0px');
+  await call(page, 'unmount');
+  await page.evaluate(() => next.unmount());
+  expect(await margin()).toBe('8px');
 });
 
 test('colours follow the color-scheme of the element', async ({ page }) => {

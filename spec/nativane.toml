@@ -188,13 +188,13 @@ doc = "Whether the text breaks into several lines when it does not fit."
 name = "value"
 type = "string"
 default = ""
-doc = "Content of the text input."
+doc = "Content of the text input. It is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
 name = "placeholder"
 type = "string"
 default = ""
-doc = "Hint shown while the text input is empty."
+doc = "Hint shown while the text input is empty. The core removes line breaks (CR and LF)."
 
 [[property]]
 name = "checked"

@@ -263,6 +263,7 @@ impl Tree {
         let node = self.node_mut(id)?;
         node.check_property(property)?;
         property.check(&value)?;
+        let value = property.normalize(value);
         let old = node.value(property);
         if old == value {
             return Ok(());
@@ -276,16 +277,21 @@ impl Tree {
         Ok(())
     }
 
-    /// The user edited a property, whose control shows `value` already. The
-    /// caller has checked the value. Returns whether it is a change.
-    pub fn store_edit(&mut self, id: NodeId, property: PropertyId, value: Value) -> bool {
-        let Some(node) = self.nodes.get_mut(id) else {
-            return false;
-        };
+    /// The user edited a property, whose control shows `shown` already. The
+    /// caller has checked the value. Returns the new value if it is a change.
+    /// If the node does not store what the control shows, the control is
+    /// sent the value.
+    pub fn store_edit(&mut self, id: NodeId, property: PropertyId, shown: Value) -> Option<Value> {
+        let node = self.nodes.get_mut(id)?;
+        let value = property.normalize(shown.clone());
         node.sent.properties.retain(|(sent, _)| *sent != property);
         let changed = node.value(property) != value;
-        node.store(property, value);
-        changed
+        node.store(property, value.clone());
+        if value != shown {
+            node.sent.properties.push((property, shown));
+            self.mark(id);
+        }
+        changed.then_some(value)
     }
 
     /// Returns whether the window was not being closed yet.

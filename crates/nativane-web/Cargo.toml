@@ -41,6 +41,7 @@ features = [
     "EventTarget",
     "HtmlElement",
     "HtmlInputElement",
+    "HtmlSlotElement",
     "KeyboardEvent",
     "KeyboardEventInit",
     "Node",
