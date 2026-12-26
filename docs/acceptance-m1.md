@@ -24,7 +24,7 @@ Still to come: transcript, number of steps, what the agent stumbled over, and th
 
 ## Measurements
 
-Taken on 2026-12-26 of the example `counter` on an Ampere Neoverse-N1 (aarch64, 4 cores) with Linux 6.12. GTK 4.18 (Debian trixie) with rustc 1.98, in the container of `scripts/check.sh`; the web build with the host's rustc 1.98 and the headless Chromium of Playwright 1.64.1. The 1-minute load was 2.0 or less before each GTK series and 0.6 or less before each web series.
+Taken on 2026-12-26 of the example `counter` on an Ampere Neoverse-N1 (aarch64, 4 cores) with Linux 6.12. GTK 4.18 (Debian trixie) with rustc 1.98, in the container of `scripts/check.sh`; the web build with the host's rustc 1.98 and the headless Chromium of Playwright 1.64.1. The 1-minute load was about 2 or less before each GTK series and 0.6 or less before each web series.
 
 **The virtual display renders in software** (X11 on Xvfb, `GSK_RENDERER=cairo`), and so does headless Chromium. Times and memory on a desktop with a graphics card will differ; compare the rows with each other, not with other machines.
 
