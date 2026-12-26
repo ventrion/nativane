@@ -337,6 +337,10 @@ impl Engine {
         let Some(entry) = self.nodes.get(&node).filter(|e| e.parent.is_none()) else {
             return;
         };
+        // An invisible root is not laid out, so its size stays undecided.
+        if entry.style.display == tf::Display::None {
+            return;
+        }
         let root = entry.root;
         let is_window = entry.kind == WidgetKind::Window;
         // The properties of a root of another kind are those of its content.
@@ -384,18 +388,15 @@ impl Engine {
         if mem::replace(&mut entry.root.min, min) != min {
             ops.push(Op::SetMinSize { node, size: min });
         }
-        // An invisible root gets no frame, so its size stays undecided.
-        if entry.style.display != tf::Display::None {
-            if !entry.root.is_open {
-                entry.frame = None;
-            }
-            entry.root = Root {
-                is_open: true,
-                size: Some([width, height]),
-                requested: [false; 2],
-                min,
-            };
+        if !entry.root.is_open {
+            entry.frame = None;
         }
+        entry.root = Root {
+            is_open: true,
+            size: Some([width, height]),
+            requested: [false; 2],
+            min,
+        };
         self.collect_frames(node, is_window.then_some([width, height]), ops);
     }
 

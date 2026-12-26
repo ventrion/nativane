@@ -112,6 +112,33 @@ pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
     }
 }
 
+/// Where the caret of a text control belongs after `value` has replaced its
+/// content, by rule 5 of the architecture document. `None` if the property is
+/// no new content of a text control.
+pub(crate) fn caret_after(
+    widget: &gtk4::Widget,
+    property: PropertyId,
+    value: &Value,
+) -> Option<i32> {
+    let entry = widget.downcast_ref::<gtk4::Entry>()?;
+    let old = entry.text();
+    if property != PropertyId::Value || old == text(value).as_str() {
+        return None;
+    }
+    // GTK counts in characters, and takes -1 as the end. A position past the
+    // end it limits to the end.
+    let caret = entry.position();
+    let is_at_end = usize::try_from(caret).is_ok_and(|caret| caret == old.chars().count());
+    Some(if is_at_end { -1 } else { caret })
+}
+
+/// Puts the caret of a text control at a position, without a selection.
+pub(crate) fn move_caret(widget: &gtk4::Widget, position: i32) {
+    if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
+        entry.set_position(position);
+    }
+}
+
 /// Writes a property into its control. The layout properties are the core's
 /// business and have no effect here.
 pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
@@ -208,14 +235,39 @@ fn widths(widget: &gtk4::Widget) -> (i32, i32) {
     (min, natural)
 }
 
-/// The natural height at a width, or at the minimum width if that is larger,
-/// which GTK demands.
+/// The natural height at a width. GTK answers from the minimum width on only:
+/// below it, a text that wraps is broken here, and any other control has the
+/// height it has at its minimum width.
 fn height_at(widget: &gtk4::Widget, width: f64) -> i32 {
     let (min, _) = widths(widget);
     // Down, as the allocation may be a fraction narrower than the frame. The
     // slack is for a width that the core computed in f32.
-    let width = ((width + 0.01).floor() as i32).max(min);
-    widget.measure(gtk4::Orientation::Vertical, width).1
+    let width = (width + 0.01).floor() as i32;
+    match widget.downcast_ref::<gtk4::Label>() {
+        Some(label) if label.wraps() && width < min => overflowing_height(label, width, min),
+        _ => {
+            widget
+                .measure(gtk4::Orientation::Vertical, width.max(min))
+                .1
+        }
+    }
+}
+
+/// The height of a label that is narrower than its longest word, which GTK
+/// draws with the other words broken at that width.
+fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
+    let layout = label.layout().copy();
+    let size_at = |width: i32| {
+        layout.set_width(width.max(0).saturating_mul(pango::SCALE));
+        layout.pixel_size()
+    };
+    // Broken wherever it may be, the text is as wide as its longest word.
+    // What the minimum size of the label has beyond that of the text, CSS
+    // has added around it.
+    let beside = (min - size_at(0).0).max(0);
+    let min_height = label.measure(gtk4::Orientation::Vertical, min).1;
+    let around = (min_height - size_at(min - beside).1).max(0);
+    size_at(width - beside).1 + around
 }
 
 /// The answer to the core's question about a leaf.

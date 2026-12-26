@@ -385,8 +385,13 @@ impl LayoutPartialTree for Solver<'_> {
     }
 
     fn compute_child_layout(&mut self, node: tf::NodeId, inputs: LayoutInput) -> LayoutOutput {
-        if inputs.run_mode == taffy::RunMode::PerformHiddenLayout {
-            // An invisible node gets no frame, nor does what is below it.
+        // Taffy asks for a hidden layout of most invisible nodes, but lays out
+        // those that are children of a container like any other.
+        if inputs.run_mode == taffy::RunMode::PerformHiddenLayout
+            || self.entry(node).style.display == tf::Display::None
+        {
+            // An invisible node gets no frame, nor does what is below it, and
+            // nothing of it is measured.
             return LayoutOutput::HIDDEN;
         }
         let known = inputs.known_dimensions;

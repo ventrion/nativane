@@ -171,11 +171,12 @@ fn the_text_of_a_label_breaks_as_the_architecture_says() {
             &[
                 (
                     PropertyId::Text,
-                    text("a Donaudampfschifffahrtsgesellschaft"),
+                    text("one two three four Donaudampfschifffahrtsgesellschaft"),
                 ),
                 (PropertyId::Width, px(40.0)),
             ],
         );
+        let below = label("below");
         ui.settle();
         let size = |node| {
             let [_, _, width, height] = ui.core_place(node);
@@ -188,11 +189,17 @@ fn the_text_of_a_label_breaks_as_the_architecture_says() {
         assert!(size(lines).1 >= 2.0 * line - 4.0);
         assert!(size(trailing).1 >= 2.0 * line - 4.0);
         assert!(size(fixed).1 < 3.0 * line, "two lines only");
-        // The long word overflows: it is not broken.
-        assert!(size(word).1 < 3.0 * line);
-        ui.assert_placed(window, &[word, fixed]);
+        // The long word overflows: it is not broken. The frame, narrower than
+        // the word, is as high as what GTK draws in it.
+        let drawn = ui.widget::<gtk4::Label>(word).layout();
+        assert_eq!(drawn.line_count(), 5);
+        let drawn = f64::from(drawn.pixel_size().1);
+        assert_eq!(size(word), (40.0, drawn));
+        assert_eq!(ui.core_place(below)[1], ui.core_place(word)[1] + drawn);
+        ui.assert_placed(window, &[word, fixed, below]);
         let observed = ui.app.observe(word).unwrap().unwrap();
         assert!(observed.content_size.width > 200.0);
+        assert_eq!(observed.content_size.height, drawn);
         let observed = ui.app.observe(single).unwrap().unwrap();
         assert_eq!(observed.content_size.height, line);
     });

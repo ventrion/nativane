@@ -103,7 +103,8 @@ pub trait Backend {
     ///
     /// Called only with [`LayoutMode::Core`], after `apply`: during a turn,
     /// or out of [`InputSink::resize`](crate::InputSink::resize). Only nodes
-    /// that take no children are measured. The core keeps the answers until a
+    /// that take no children are measured, and none that is invisible or
+    /// inside an invisible one. The core keeps the answers until a
     /// property changes that the API spec marks as changing the size
     /// ([`PropertyId::affects_size`]), or until
     /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements).
@@ -226,7 +227,7 @@ pub enum Op {
     /// CSS, and the height the content needs at the current width. Use it to
     /// limit how far the user can resize a window. Content that refuses to
     /// shrink, with `shrink` 0 for example, may still overflow at this width.
-    /// Only with [`LayoutMode::Core`], only for roots, and only when it
+    /// Only with [`LayoutMode::Core`], only for visible roots, and only when it
     /// changes; it is zero until then. It comes before the root's `SetFrame`
     /// in its batch.
     SetMinSize {

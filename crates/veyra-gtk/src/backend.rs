@@ -563,14 +563,7 @@ impl Shared {
                 widget.set_visible(true);
             }
         } else {
-            let writing = self.writing.replace(Some(node));
-            controls::set(&widget, property, value);
-            self.writing.set(writing);
-        }
-        // GTK measures an invisible widget as nothing, and the core keeps the
-        // answers, also those it got while the node was invisible.
-        if property == PropertyId::Visible && *value == Value::Bool(true) {
-            self.sink.invalidate_measurements();
+            self.write(node, &widget, property, value);
         }
         // A new text renames a button again.
         let renames = matches!(
@@ -586,6 +579,25 @@ impl Shared {
             if let Some(Some((label, description))) = names {
                 controls::describe(&widget, &label, &description);
             }
+        }
+    }
+
+    /// Writes a property into a control. What the control says of its own
+    /// value while the value is written is an echo. Everything else, also
+    /// what an input method commits because the control is hidden or disabled,
+    /// is input of the user.
+    fn write(&self, node: NodeId, widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+        let caret = controls::caret_after(widget, property, value);
+        let writing = self.writing.get();
+        if matches!(property, PropertyId::Value | PropertyId::Checked) {
+            self.writing.set(Some(node));
+        }
+        controls::set(widget, property, value);
+        self.writing.set(writing);
+        // Not part of the echo: an input method may commit when the caret is
+        // moved.
+        if let Some(caret) = caret {
+            controls::move_caret(widget, caret);
         }
     }
 
@@ -760,9 +772,7 @@ impl Shared {
                 allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
                 // Replacing fires the signal for the removal as well; report
                 // the end result only, once.
-                let writing = self.writing.replace(Some(node));
-                controls::set(&widget, PropertyId::Value, value);
-                self.writing.set(writing);
+                self.write(node, &widget, PropertyId::Value, value);
                 self.signal(node, Signal::Change);
             }
             Action::Submit if entry.is_some() => {

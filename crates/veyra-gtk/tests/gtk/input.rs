@@ -1,6 +1,6 @@
 //! What the user does, what the application does to controls, and the focus.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4::prelude::*;
@@ -184,6 +184,192 @@ fn a_handler_that_confirms_the_value_keeps_the_caret() {
         });
         ui.settle();
         assert_eq!(entry.position(), 2);
+    });
+}
+
+/// Has a text input rewrite what is typed into it, starting with a value and
+/// the caret at a position. Gives the text and the caret after the keys.
+fn typed_into(value: &str, caret: i32, keys: &str, rewrite: fn(&str) -> String) -> (String, i32) {
+    let ui = Ui::new();
+    let (window, column) = form(&ui);
+    let input = ui.add(
+        column,
+        WidgetKind::TextInput,
+        &[(PropertyId::Value, text(value))],
+    );
+    let handled = Rc::new(Cell::new(0));
+    let count = Rc::clone(&handled);
+    let app = ui.app.downgrade();
+    ui.app
+        .set_handler(input, EventKind::Change, move |event| {
+            let Some(Value::String(typed)) = &event.value else {
+                return;
+            };
+            let app = app.upgrade().unwrap();
+            app.set(event.node, PropertyId::Value, text(&rewrite(typed)))
+                .unwrap();
+            count.set(count.get() + 1);
+        })
+        .unwrap();
+    ui.settle();
+    let entry: gtk4::Entry = ui.widget(input);
+    entry.grab_focus_without_selecting();
+    entry.set_position(caret);
+    let user = User::at(&ui.gtk_window(window));
+    for (done, key) in keys.chars().enumerate() {
+        user.press(u32::from(key));
+        wait_until("the handler", || handled.get() > done);
+        ui.settle();
+    }
+    assert_eq!(ui.value(input, PropertyId::Value), text(&entry.text()));
+    (entry.text().into(), entry.position())
+}
+
+fn result(text: &str, caret: i32) -> (String, i32) {
+    (text.to_owned(), caret)
+}
+
+#[test]
+fn typing_goes_on_where_it_was_after_a_handler_rewrites_in_capitals() {
+    gtk_test(|| {
+        let capitals = str::to_uppercase;
+        assert_eq!(typed_into("", 0, "abc", capitals), result("ABC", 3));
+        assert_eq!(typed_into("XY", 1, "ab", capitals), result("XABY", 3));
+        // Characters, not bytes.
+        assert_eq!(typed_into("é", 1, "ab", capitals), result("ÉAB", 3));
+    });
+}
+
+#[test]
+fn typing_goes_on_where_it_was_after_a_handler_filters() {
+    gtk_test(|| {
+        let digits = |typed: &str| typed.chars().filter(char::is_ascii_digit).collect();
+        assert_eq!(typed_into("12", 2, "x3", digits), result("123", 3));
+        // The caret keeps its distance from the start, also where what was
+        // before it is gone.
+        assert_eq!(typed_into("12345", 2, "x6", digits), result("123645", 4));
+    });
+}
+
+#[test]
+fn typing_goes_on_where_it_was_after_a_handler_formats() {
+    gtk_test(|| {
+        let thousands = |typed: &str| {
+            let digits: Vec<char> = typed.chars().filter(char::is_ascii_digit).collect();
+            let mut grouped = String::new();
+            for (index, digit) in digits.iter().enumerate() {
+                if index > 0 && (digits.len() - index).is_multiple_of(3) {
+                    grouped.push(',');
+                }
+                grouped.push(*digit);
+            }
+            grouped
+        };
+        assert_eq!(typed_into("123", 3, "45", thousands), result("12,345", 6));
+        assert_eq!(typed_into("134", 1, "2", thousands), result("1,234", 2));
+    });
+}
+
+#[test]
+fn a_new_value_keeps_the_caret_and_drops_the_selection() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (_, column) = form(&ui);
+        let input = ui.add(column, WidgetKind::TextInput, &[]);
+        ui.settle();
+        let entry: gtk4::Entry = ui.widget(input);
+        // The old value, the selection from its anchor to the caret, the new
+        // value and where the caret is then.
+        let cases = [
+            ("abcdef", (6, 6), "ab", 2),
+            ("ééé", (3, 3), "éééééé", 6),
+            ("abcdef", (2, 2), "xyzxyzxyz", 2),
+            ("abcdef", (4, 4), "ab", 2),
+            ("abcdef", (1, 4), "ABCDEFGH", 4),
+            ("abcdef", (1, 6), "ABCDEFGH", 8),
+        ];
+        for (old, (anchor, caret), new, expected) in cases {
+            ui.set(input, PropertyId::Value, old);
+            ui.settle();
+            entry.select_region(anchor, caret);
+            ui.set(input, PropertyId::Value, new);
+            ui.settle();
+            let case = (old, anchor, caret, new);
+            assert_eq!(entry.position(), expected, "{case:?}");
+            assert_eq!(entry.selection_bounds(), None, "{case:?}");
+        }
+    });
+}
+
+#[test]
+fn input_that_a_change_to_the_control_itself_causes_is_pushed_afterwards() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (_, column) = form(&ui);
+        let row = ui.add(column, WidgetKind::Row, &[]);
+        // Takes the focus: GTK warns when it disables a text it types into.
+        let button = ui.add(column, WidgetKind::Button, &[]);
+        // An input method commits its text when the control is hidden,
+        // disabled, taken off the screen or has its caret moved.
+        let names = ["hidden", "disabled", "moved", "removed", "rewritten"];
+        let cases = names.map(|case| {
+            let input = ui.add(
+                column,
+                WidgetKind::TextInput,
+                &[(PropertyId::Value, text(case))],
+            );
+            ui.listen(input, EventKind::Change);
+            (case, input)
+        });
+        ui.settle();
+        assert!(ui.widget::<gtk4::Button>(button).grab_focus());
+        for (case, input) in cases {
+            let entry: gtk4::Entry = ui.widget(input);
+            let is_done = Cell::new(false);
+            let commit = move |entry: &gtk4::Entry| {
+                if !is_done.replace(true) {
+                    entry.insert_text(" committed", &mut -1);
+                }
+            };
+            match case {
+                "hidden" => {
+                    entry.connect_visible_notify(commit);
+                    ui.set(input, PropertyId::Visible, false);
+                }
+                "disabled" => {
+                    entry.connect_sensitive_notify(commit);
+                    ui.set(input, PropertyId::Enabled, false);
+                }
+                "rewritten" => {
+                    // Once the caret is behind the new value of five letters.
+                    entry.connect_cursor_position_notify(move |entry| {
+                        if entry.position() == 5 {
+                            commit(entry);
+                        }
+                    });
+                    ui.set(input, PropertyId::Value, "newer");
+                }
+                "moved" => {
+                    entry.connect_unmap(commit);
+                    ui.app.insert(row, input, 0).unwrap();
+                }
+                _ => {
+                    entry.connect_unmap(commit);
+                    ui.app.detach(input).unwrap();
+                }
+            }
+            ui.settle();
+            let written = if case == "rewritten" { "newer" } else { case };
+            let committed = format!("{written} committed");
+            let expected = text(&committed);
+            assert_eq!(entry.text(), committed, "{case}");
+            assert_eq!(
+                ui.take_events(),
+                [(input, EventKind::Change, Some(expected.clone()))],
+                "{case}"
+            );
+            assert_eq!(ui.value(input, PropertyId::Value), expected, "{case}");
+        }
     });
 }
 

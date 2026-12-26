@@ -116,6 +116,40 @@ fn what_an_invisible_subtree_changed_is_laid_out_when_it_shows() {
 }
 
 #[test]
+fn what_is_hidden_is_not_measured_until_it_shows() {
+    let (ui, _, column, _) = form();
+    let hidden = (Visible, false.into());
+    let label = ui.add(column, WidgetKind::Label, &[hidden.clone(), text("abc")]);
+    let row = ui.add(column, WidgetKind::Row, std::slice::from_ref(&hidden));
+    let below = ui.add(row, WidgetKind::Label, &[text("abcde")]);
+    // A hidden window covers what it contains.
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    ui.set(window, Visible, false);
+    let inside = ui.add(window, WidgetKind::Label, &[text("a")]);
+    let unseen = [label, below, inside];
+    let measured_unseen = || {
+        let measured = ui.tap.measured.take();
+        measured.into_iter().filter(|node| unseen.contains(node))
+    };
+    ui.run();
+    assert_eq!(measured_unseen().next(), None);
+    // Nor after a change of what is hidden, or of the fonts.
+    ui.set(below, Text, "ab");
+    ui.headless.change_fonts();
+    ui.run();
+    assert_eq!(measured_unseen().next(), None);
+
+    ui.set(label, Visible, true);
+    ui.set(row, Visible, true);
+    ui.set(window, Visible, true);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 24., 24., 16.]);
+    assert_eq!(ui.frame(row), [0., 40., 16., 16.]);
+    assert_eq!(ui.size(below), [16., 16.]);
+    assert_eq!(ui.size(window), [8., 16.]);
+}
+
+#[test]
 fn moving_and_destroying_nodes_lays_out_both_places() {
     let (ui, _, column, button) = form();
     let row = ui.add(column, WidgetKind::Row, &[]);
