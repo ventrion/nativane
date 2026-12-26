@@ -139,30 +139,39 @@ steps_core() {
     step generated cargo --locked xtask gen --check
 }
 
-# Runs on the host: builds the image if needed and starts the container.
-steps_gtk() {
-    skip_without_crate nativane-gtk
-
-    local hash image checkout
+# The GTK container of this checkout. Sets the caller's $image, and $home and
+# $build, the volumes or directories with cargo's home and target directory.
+gtk_container() {
+    local hash checkout
     hash=$(sha256sum containers/gtk/Containerfile | cut -c1-16)
     image=localhost/nativane-gtk-check:$hash
     # Build output is per checkout: cargo compares file times, so two
     # worktrees sharing one target directory could reuse each other's builds.
     checkout=$(printf '%s' "$root" | sha256sum | cut -c1-8)
 
-    if ! podman image exists "$image"; then
-        step image podman build --tag "$image" \
-            --file containers/gtk/Containerfile containers/gtk
-    fi
-
     # One cargo home for all checkouts, so that they also share cargo's lock.
-    local home=nativane-cargo-home
-    local build=nativane-gtk-target-$checkout
+    home=nativane-cargo-home
+    build=nativane-gtk-target-$checkout
     if [[ -n ${NATIVANE_GTK_CACHE_DIR:-} ]]; then
         local cache
         mkdir -p "$NATIVANE_GTK_CACHE_DIR"/{home,target}
         cache=$(cd "$NATIVANE_GTK_CACHE_DIR" && pwd)
         home=$cache/home build=$cache/target
+    fi
+}
+
+build_gtk_image() {
+    podman build --tag "$1" --file containers/gtk/Containerfile containers/gtk
+}
+
+# Runs on the host: builds the image if needed and starts the container.
+steps_gtk() {
+    skip_without_crate nativane-gtk
+
+    local image home build
+    gtk_container
+    if ! podman image exists "$image"; then
+        step image build_gtk_image "$image"
     fi
 
     # Root in a rootless container is the calling user, so files created in
@@ -236,8 +245,9 @@ install_wasm_bindgen() {
 }
 
 build_wasm() {
-    cargo build --locked -p nativane-web -p nativane --target wasm32-unknown-unknown \
-        --lib --examples \
+    # With the inspection, which the spec of the example `signup` asks for.
+    cargo build --locked -p nativane-web -p nativane --features nativane/inspect \
+        --target wasm32-unknown-unknown --lib --examples \
         --message-format=json-render-diagnostics > "$logs/web/artifacts.json"
 }
 
@@ -292,8 +302,7 @@ browser_tests() {
         }' "$report"
 }
 
-# The application under test as a page, next to the others. Not built with them,
-# as it would switch on the inspection in the examples too.
+# The application under test as a page, next to the others.
 conformance_page() {
     local bindgen=$1 out=$2
     cargo build --locked -p nativane-conformance --target wasm32-unknown-unknown --bins || return
@@ -414,6 +423,9 @@ run_all() {
     done
     return "$failed"
 }
+
+# scripts/run-example.sh takes the functions above with `source`.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 case ${1:-} in
     __steps)

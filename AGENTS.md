@@ -24,6 +24,8 @@ A `gtk` or `web` part that runs no test fails, and so does one whose sources dec
 
 The browser tests of `nativane-web` are Playwright specs in `crates/nativane-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
 
+`scripts/run-example.sh gtk|web <example>` builds an example of `nativane`, starts it in the GTK container under the virtual display or as a page in headless Chromium, and prints the `nativane` command that reaches it. `scripts/run-example.sh stop` ends it, and starting it again shows a change of the source.
+
 The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this on the host, and type-checks it with all features for macOS and Windows together with `nativane-core`, `nativane-headless`, `nativane-inspect` and `nativane-cli`; `gtk` and `web` run its examples with the real backends.
 
 The conformance suite, `nativane-conformance`, runs in all three parts with the backend of each; section 9 of the architecture document says how to add a scenario. Without a screen, `cargo test -p nativane-conformance --no-default-features --features headless` runs it in a second, and `-- <name>` runs one scenario. A new entry of the API spec fails the suite until a scenario covers it.

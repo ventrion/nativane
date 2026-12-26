@@ -37,6 +37,21 @@ test('the form greets whoever accepts the terms', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('form.png'), clip: { x: 0, y: 0, width: 360, height: 220 } });
 });
 
+// The example `signup` is `form` with two defects on purpose, which its source
+// does not mention; crates/nativane/tests/examples.rs says why.
+test('the sign up has its two defects', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => (window.NATIVANE_INSPECT = '1'));
+  await start(page, 'signup');
+  const issues = () =>
+    page.evaluate(async () => {
+      const request = { jsonrpc: '2.0', id: 1, method: 'issues' };
+      const answer = await window.__nativane__(JSON.stringify(request));
+      return JSON.parse(answer).result.issues.map(({ type, id }) => `${id}: ${type}`).sort();
+    });
+  await expect.poll(issues).toEqual(['intro: text_clipped', 'terms: duplicate_id']);
+});
+
 test('an application that cannot start says so in the console', async ({ page }) => {
   await page.goto('/');
   const message = page.waitForEvent('console', (message) => message.type() === 'error');

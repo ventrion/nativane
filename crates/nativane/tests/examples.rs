@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Node, NodeParams, PropertyValue, Scalar,
+    ActionKind, ActionParams, ActionResult, Call, Defect, Issues, Node, NodeParams, PropertyValue,
+    Scalar,
 };
 
 struct Example {
@@ -135,6 +136,48 @@ fn the_form_greets_whoever_accepts_the_terms() {
     form.act("name", ActionKind::Submit, None);
     assert_eq!(form.text("result"), "Welcome, Grace!");
     form.close();
+}
+
+/// The example `signup` is `form` with two defects on purpose, a Label that is
+/// too low for its text and an id that two Checkboxes share. The acceptance of
+/// the first milestone lets an agent find and repair them
+/// (docs/acceptance-m1.md), so neither may disappear unnoticed, and the source
+/// of the example does not mention them.
+#[test]
+fn the_sign_up_has_its_two_defects() {
+    let place = tempfile::tempdir().unwrap();
+    let mut signup = Example::start("signup", place.path());
+    // A platform may place the controls only with the next picture.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let found = loop {
+        let issues: Issues = signup.client.call(Call::Issues).unwrap().read().unwrap();
+        let mut found: Vec<_> = issues
+            .issues
+            .into_iter()
+            .map(|found| {
+                let kind = match found.issue.defect {
+                    Defect::TextClipped { .. } => "text_clipped",
+                    Defect::DuplicateId { .. } => "duplicate_id",
+                    _ => "another",
+                };
+                (found.id, kind)
+            })
+            .collect();
+        if found.len() >= 2 {
+            found.sort();
+            break found;
+        }
+        assert!(Instant::now() < deadline, "{found:?}");
+        std::thread::yield_now();
+    };
+    assert_eq!(
+        found,
+        [
+            ("intro".to_owned(), "text_clipped"),
+            ("terms".to_owned(), "duplicate_id"),
+        ]
+    );
+    signup.close();
 }
 
 /// With GTK there is a drawing area in the host; without a screen, nothing.
