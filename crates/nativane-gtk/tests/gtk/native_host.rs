@@ -309,8 +309,10 @@ fn the_end_of_the_application_releases_the_widgets() {
         nativane_gtk::attach(&app, waiting, &other).unwrap();
         // The application keeps references of its own, also to the controls of
         // the hosts, and can go on.
+        wait_until("the other", || other.parent().is_some());
         let controls = [gtk.widget(shown).unwrap(), other.parent().unwrap()];
         drop(app);
+        wait_until("the release", || area.parent().is_none());
         for control in controls {
             assert_eq!(control.first_child(), None);
         }
@@ -344,7 +346,8 @@ fn a_widget_that_goes_takes_the_focus_with_it() {
             } else {
                 drop(form.detach());
             }
-            assert!(weak.upgrade().is_none());
+            assert!(!form.is_focused(form.host));
+            wait_until("the release", || weak.upgrade().is_none());
             assert_eq!(focus(), None);
             form.ui.settle();
             assert_eq!(focus(), None);
@@ -368,10 +371,9 @@ fn a_widget_goes_after_gtk_has_lost_the_focus() {
         form.attach(&area);
         form.ui.settle();
         form.detach();
-        assert_eq!(area.parent(), None);
+        wait_until("the release", || area.parent().is_none());
 
-        // The application takes a widget away that has the focus. What the host
-        // gets next may go a little later.
+        // The application takes a widget away that has the focus.
         let entry = gtk4::Entry::new();
         form.attach(&entry);
         form.ui.settle();
@@ -445,7 +447,7 @@ fn the_end_of_the_application_releases_a_widget_that_is_still_going() {
         let control = gtk.widget(host).unwrap();
         assert_eq!(area.parent().as_ref(), Some(&control));
         drop(app);
-        assert_eq!(area.parent(), None);
+        wait_until("the release", || area.parent().is_none());
     });
 }
 
@@ -528,7 +530,7 @@ fn the_application_may_take_the_widget_away_itself() {
         assert_eq!(form.size(), [30.0, 40.0]);
         // It is free to be used again.
         form.attach(&widget);
-        assert_eq!(area.parent(), None);
+        wait_until("the release", || area.parent().is_none());
         form.ui.settle();
         assert_eq!(form.type_name().as_deref(), Some("GtkEntry"));
     });
@@ -798,6 +800,204 @@ fn a_widget_that_goes_may_change_its_host() {
     });
 }
 
+/// Also what no turn has seen, and what is still to go to another host.
+#[test]
+fn a_widget_can_move_to_another_host_before_gtk_lets_it_go() {
+    gtk_test(|| {
+        let form = form();
+        let app = &form.ui.app;
+        let other = form.ui.add(form.column, WidgetKind::NativeHost, &[]);
+        let attach = |host, widget: &gtk4::DrawingArea| {
+            nativane_gtk::attach(app, host, widget).unwrap();
+        };
+        let detach = |host| nativane_gtk::detach(app, host).unwrap();
+        let is_in = |host, widget: &gtk4::DrawingArea| {
+            let control: gtk4::Widget = form.ui.widget(host);
+            let is_only = control.first_child() == control.last_child();
+            is_only && control.first_child().as_ref() == Some(widget.upcast_ref())
+        };
+        let is_empty = |host| form.ui.widget::<gtk4::Widget>(host).first_child().is_none();
+        let (first, second) = (area(30, 40), area(50, 60));
+        attach(form.host, &first);
+        form.ui.settle();
+        assert!(is_in(form.host, &first) && is_empty(other));
+
+        // To another host, and back to the same.
+        assert_eq!(detach(form.host).as_ref(), Some(first.upcast_ref()));
+        assert_eq!(form.type_name(), None);
+        attach(other, &first);
+        assert_eq!(
+            app.content_type(other).unwrap().as_deref(),
+            Some("GtkDrawingArea")
+        );
+        // There it is the content, wherever GTK has it.
+        assert_eq!(
+            nativane_gtk::attach(app, form.host, &first),
+            Err(UsageError::InvalidContent("it has a parent already"))
+        );
+        assert!(is_in(form.host, &first));
+        form.ui.settle();
+        assert!(is_in(other, &first) && is_empty(form.host));
+        assert!(first.is_mapped());
+        detach(other);
+        attach(other, &first);
+        form.ui.settle();
+        assert!(is_in(other, &first));
+
+        // Two change places.
+        attach(form.host, &second);
+        form.ui.settle();
+        detach(form.host);
+        detach(other);
+        attach(form.host, &first);
+        attach(other, &second);
+        form.ui.settle();
+        assert!(is_in(form.host, &first) && is_in(other, &second));
+        assert_eq!(form.size(), [30.0, 40.0]);
+
+        // The last word counts, also if it is that of a replacement.
+        detach(form.host);
+        attach(other, &first);
+        detach(other);
+        attach(form.host, &first);
+        form.ui.settle();
+        assert!(is_in(form.host, &first) && is_empty(other));
+        assert_eq!(second.parent(), None);
+
+        // Into an application of its own right, and out of one that has ended.
+        let (last, gtk) = nativane_gtk::application().unwrap();
+        let node = last.create(WidgetKind::NativeHost).unwrap();
+        detach(form.host);
+        nativane_gtk::attach(&last, node, &first).unwrap();
+        wait_until("the turn", || {
+            gtk.widget(node)
+                .is_some_and(|it| it.first_child().is_some())
+        });
+        assert!(is_empty(form.host));
+        drop(last);
+        attach(other, &first);
+        form.ui.settle();
+        assert!(is_in(other, &first));
+
+        // The node that it is to go to is destroyed first.
+        detach(other);
+        attach(form.host, &first);
+        app.destroy(form.host).unwrap();
+        form.ui.settle();
+        assert_eq!(first.parent(), None);
+        assert!(is_empty(other));
+    });
+}
+
+/// An application that cannot wait takes the widget itself.
+#[test]
+fn the_application_may_take_a_widget_that_is_still_going() {
+    gtk_test(|| {
+        let form = form();
+        let own = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let widget = area(10, 10);
+        for is_moving in [false, true] {
+            form.attach(&widget);
+            form.ui.settle();
+            form.detach();
+            let other = form.ui.add(form.column, WidgetKind::NativeHost, &[]);
+            if is_moving {
+                nativane_gtk::attach(&form.ui.app, other, &widget).unwrap();
+            }
+            widget.unparent();
+            own.append(&widget);
+            assert_eq!(form.ui.app.content_type(other), Ok(None));
+            form.ui.settle();
+            assert_eq!(widget.parent().as_ref(), Some(own.upcast_ref()));
+            assert_eq!(form.ui.app.content_type(other), Ok(None));
+            own.remove(&widget);
+        }
+        // One that was never in a host.
+        form.attach(&widget);
+        own.append(&widget);
+        assert_eq!(form.type_name(), None);
+        form.ui.settle();
+        assert_eq!(widget.parent().as_ref(), Some(own.upcast_ref()));
+        assert_eq!(form.size(), [0.0, 0.0]);
+    });
+}
+
+/// Also in a handler, and before the loop has run at all.
+#[test]
+fn a_widget_that_is_detached_is_free_with_the_next_iteration() {
+    gtk_test(|| {
+        let (app, _gtk) = nativane_gtk::application().unwrap();
+        let host = app.create(WidgetKind::NativeHost).unwrap();
+        let widget = area(10, 10);
+        nativane_gtk::attach(&app, host, &widget).unwrap();
+        assert_eq!(widget.parent(), None);
+        nativane_gtk::detach(&app, host).unwrap();
+        wait_until("the turn", || !app.is_turn_requested());
+        assert_eq!(widget.parent(), None);
+        drop(app);
+
+        let form = form();
+        form.attach(&widget);
+        form.ui.settle();
+        let (app, host, seen) = (form.ui.app.downgrade(), form.host, widget.clone());
+        let handler = move |_: &nativane_core::Event| {
+            let app = app.upgrade().unwrap();
+            nativane_gtk::detach(&app, host).unwrap();
+            assert_eq!(app.content_type(host), Ok(None));
+            assert!(seen.parent().is_some());
+        };
+        form.ui
+            .app
+            .set_handler(form.before, EventKind::Click, handler)
+            .unwrap();
+        form.ui.widget::<gtk4::Button>(form.before).emit_clicked();
+        wait_until("the release", || widget.parent().is_none());
+    });
+}
+
+/// The reason for the rule: what the application calls in a handler can emit a
+/// signal in which GTK does not bear that the widget goes.
+#[test]
+fn a_handler_may_cause_the_signal_that_detaches() {
+    gtk_test(|| {
+        for moment in [Moment::Unmap, Moment::FocusLeaves] {
+            let form = form();
+            let widget = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let entry = gtk4::Entry::new();
+            widget.append(&entry);
+            form.attach(&widget);
+            form.ui.settle();
+            let (app, host) = (form.ui.app.downgrade(), form.host);
+            let is_armed = Rc::new(Cell::new(false));
+            let detaches = Rc::clone(&is_armed);
+            moment.connect(widget.upcast_ref(), move || {
+                if detaches.replace(false) {
+                    nativane_gtk::detach(&app.upgrade().unwrap(), host).unwrap();
+                }
+            });
+            entry.grab_focus();
+            let (outer, before) = (widget.clone(), form.ui.widget::<gtk4::Widget>(form.before));
+            let arms = Rc::clone(&is_armed);
+            let handler = move |_: &nativane_core::Event| {
+                arms.set(true);
+                match moment {
+                    Moment::Unmap => outer.unparent(),
+                    _ => assert!(before.grab_focus()),
+                }
+                assert!(!arms.get(), "{moment:?} was not emitted");
+            };
+            form.ui
+                .app
+                .set_handler(form.after, EventKind::Click, handler)
+                .unwrap();
+            form.ui.widget::<gtk4::Button>(form.after).emit_clicked();
+            wait_until("the release", || widget.parent().is_none());
+            assert_eq!(form.type_name(), None);
+            form.ui.settle();
+        }
+    });
+}
+
 /// GTK is still busy with the widget when the application takes it out itself
 /// and puts it in again.
 #[test]
@@ -967,11 +1167,6 @@ fn a_widget_may_change_its_host_in_any_signal() {
             for moment in Moment::ALL {
                 for reaction in [Reaction::Attach, Reaction::Detach, Reaction::Destroy] {
                     for is_inside in [false, true] {
-                        // GTK takes a widget further inside out of the window
-                        // before it says anything of the outer one.
-                        if is_inside && cause == Cause::Unparent {
-                            continue;
-                        }
                         // With `--nocapture`, says where GTK ended the process.
                         println!("{cause:?} {moment:?} {reaction:?}, inside: {is_inside}");
                         if change_in_signal(&form, cause, moment, reaction, is_inside) {
@@ -1115,9 +1310,11 @@ fn change_in_signal(
                 // Nothing is left once `unparent` has done its work.
                 if cause != Cause::Unparent || detached.is_some() {
                     let own = (!is_going).then(|| widget.clone().upcast());
-                    assert_eq!(detached, own);
+                    // The next one is the content before the last one goes.
+                    let next = (cause == Cause::Replace).then(|| next.clone().upcast());
+                    assert_eq!(detached, own.or(next));
                 }
-                (cause == Cause::Replace).then(|| next.clone().upcast())
+                None
             }
             (Reaction::Destroy, Ok(_)) => {
                 assert!(app.kind(host).is_err());

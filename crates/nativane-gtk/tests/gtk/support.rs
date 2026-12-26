@@ -306,7 +306,10 @@ impl Drop for Ui {
         for root in self.app.roots() {
             let _ = self.app.destroy(root);
         }
-        drain();
+        // GTK does not bear a loop inside its signals. The test has one later.
+        if glib::main_depth() == 0 {
+            drain();
+        }
     }
 }
 

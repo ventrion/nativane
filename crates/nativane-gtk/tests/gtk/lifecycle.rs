@@ -116,7 +116,7 @@ fn dropping_the_application_destroys_its_windows() {
         drop(app);
         assert!(gtk.is_mapped(), "a clone of the application is left");
         drop(clone);
-        assert!(!gtk.is_mapped());
+        wait_until("the end of the window", || !gtk.is_mapped());
         assert_eq!(handle.widget(window), None);
     });
 }

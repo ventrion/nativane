@@ -3,8 +3,6 @@
 
 use std::rc::Weak;
 
-use gtk4::glib::subclass::SignalId;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{accessible, glib, pango};
 use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind};
@@ -284,47 +282,6 @@ pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
     if is_inside {
         gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
     }
-}
-
-/// Whether GTK is in the middle of something during which it does not bear that
-/// a widget is taken out of its parent. GTK does not say so itself.
-pub(crate) fn is_held_by_gtk(widget: &gtk4::Widget) -> bool {
-    is_focus_moving(widget) || is_coming_or_going(widget)
-}
-
-/// Whether the focus is on its way out of the widget or into it. GTK goes up the
-/// parents then, and never ends if the widget is taken out. The window has no
-/// focus meanwhile, but the state of the parent still or already says that it
-/// is inside. That can also be left over from a focus that GTK has lost.
-fn is_focus_moving(widget: &gtk4::Widget) -> bool {
-    let window = widget.root().and_downcast::<gtk4::Window>();
-    let has_focus =
-        window.is_none_or(|window| gtk4::prelude::GtkWindowExt::focus(&window).is_some());
-    let says_so = widget.parent().is_some_and(|parent| {
-        let state = parent.state_flags();
-        state.contains(gtk4::StateFlags::FOCUS_WITHIN)
-    });
-    !has_focus && says_so
-}
-
-/// Whether this is a signal of the widget with which GTK, or the application by
-/// `unparent` or `set_visible`, is showing it or taking it away.
-#[allow(unsafe_code)]
-fn is_coming_or_going(widget: &gtk4::Widget) -> bool {
-    let instance: *mut gtk4::ffi::GtkWidget = widget.as_ptr();
-    // SAFETY: The instance is alive. The hint is null or belongs to the emission
-    // that is running, which cannot end before the hint has been copied.
-    let hint = unsafe {
-        glib::gobject_ffi::g_signal_get_invocation_hint(instance.cast())
-            .as_ref()
-            .map(|hint| hint.signal_id)
-    };
-    hint.is_some_and(|signal| {
-        ["realize", "map", "unmap", "unrealize"].iter().any(|name| {
-            let id = SignalId::lookup(name, gtk4::Widget::static_type());
-            id.is_some_and(|id| id.into_glib() == signal)
-        })
-    })
 }
 
 /// Gives GTK's accessibility API the label and the description. An empty one

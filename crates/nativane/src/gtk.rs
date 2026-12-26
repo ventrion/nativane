@@ -40,6 +40,12 @@ pub trait HostContent {
 
     /// Takes the widget out of the host, so that it can be used elsewhere.
     /// Without effect if there is none.
+    ///
+    /// It is no longer the content at once, and loses its parent with the next
+    /// iteration of the main loop. Another host can have it before that. An
+    /// application that needs it without a parent at once calls `unparent`
+    /// itself, at a moment of its own choice: GTK does not bear that inside some
+    /// of its signals.
     #[track_caller]
     fn remove_content(&self);
 }

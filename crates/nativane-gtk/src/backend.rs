@@ -83,11 +83,10 @@ pub(crate) struct Shared {
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
     /// How many methods of [`Backend`] are running, `perform` not counted, and
-    /// how many NativeHosts are taking a widget in.
+    /// how many NativeHosts are being settled.
     busy: Cell<u32>,
-    /// What the application has taken out of NativeHosts while GTK was busy with
-    /// it, which is a child of its host for a little longer.
-    leaving: RefCell<Vec<(Host, gtk4::Widget)>>,
+    /// NativeHosts whose content has changed, see [`Host::settle`].
+    unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// Set while the backend writes a value into a control, which then fires
@@ -96,6 +95,8 @@ pub(crate) struct Shared {
     /// How many containers are being allocated.
     allocating: Cell<u32>,
     errors: RefCell<Vec<TurnError>>,
+    /// Whether the loop of [`run`](crate::run) has ended.
+    is_loop_over: Cell<bool>,
     /// Ends the loop of [`run`](crate::run).
     quit: RefCell<Option<Rc<dyn Fn()>>>,
     application: RefCell<Option<glib::WeakRef<gtk4::Application>>>,
@@ -130,6 +131,13 @@ impl Gtk {
             *shared.quit.borrow_mut() = Some(Rc::new(quit));
         }
     }
+
+    /// Nothing can be left to the main loop any more.
+    pub(crate) fn loop_is_over(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.is_loop_over.set(true);
+        }
+    }
 }
 
 impl GtkBackend {
@@ -150,11 +158,12 @@ impl GtkBackend {
             nodes: RefCell::default(),
             prepared: RefCell::default(),
             busy: Cell::new(0),
-            leaving: RefCell::default(),
+            unsettled: RefCell::default(),
             held: RefCell::default(),
             writing: Cell::new(None),
             allocating: Cell::new(0),
             errors: RefCell::default(),
+            is_loop_over: Cell::new(false),
             quit: RefCell::default(),
             application: RefCell::default(),
             settings: RefCell::default(),
@@ -188,24 +197,29 @@ impl Drop for GtkBackend {
         for (settings, id) in shared.settings.take() {
             settings.disconnect(id);
         }
-        // GTK keeps a window alive until it is destroyed.
-        shared.enter();
-        let nodes: Vec<Node> = shared.nodes.take().into_values().collect();
-        for node in &nodes {
-            if let Some(window) = node.widget.downcast_ref::<gtk4::Window>() {
-                window.destroy();
-            }
-        }
         // Whoever else has a reference to a host, its content is free.
-        shared.release_leaving(true);
-        let hosts = nodes
-            .iter()
-            .filter_map(|node| node.widget.downcast_ref::<Host>());
-        hosts.for_each(|host| drop(host.release()));
-        let prepared = shared.prepared.take();
-        prepared.values().for_each(|host| drop(host.release()));
-        drop(nodes);
-        shared.busy.set(shared.busy.get() - 1);
+        let hosts = shared.hosts();
+        hosts.iter().for_each(|host| host.set_content(None));
+        // The application may end in a signal of GTK too.
+        let has_loop = !shared.is_loop_over.get();
+        let shared = Rc::clone(shared);
+        let take_apart = move || {
+            shared.busy(|| {
+                let nodes = shared.nodes.take();
+                // GTK keeps a window alive until it is destroyed.
+                for node in nodes.values() {
+                    if let Some(window) = node.widget.downcast_ref::<gtk4::Window>() {
+                        window.destroy();
+                    }
+                }
+                hosts.iter().for_each(Host::take_out);
+            });
+        };
+        if has_loop {
+            glib::idle_add_local_once(take_apart);
+        } else {
+            take_apart();
+        }
     }
 }
 
@@ -228,12 +242,18 @@ fn add_style(display: &gdk::Display) {
     });
 }
 
+/// The backend with this number, if it still exists.
+fn find(id: u64) -> Option<Rc<Shared>> {
+    BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade))
+}
+
 /// Runs a requested turn.
 fn run_turn(id: u64) {
-    let shared = BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade));
-    let Some(shared) = shared else {
+    let Some(shared) = find(id) else {
         return;
     };
+    // First, for the turn to measure it.
+    shared.settle();
     shared.flush();
     let result = shared.sink.run_turn();
     shared.drop_unused();
@@ -312,68 +332,49 @@ impl Shared {
             self.prepared.borrow_mut().insert(node, host.clone());
             host
         });
-        if self.release(&host).is_some() {
-            // Signals of the old content may have done anything.
-            self.sink.check_host(node)?;
-            self.check_content(Some(&host), widget)?;
-            if host.content().is_some() {
-                // Attached since, so it is the one that counts.
-                return Ok(());
-            }
-        }
-        self.busy(|| host.take_in(widget));
-        self.sink.invalidate_measurement(node);
+        host.set_content(Some(widget));
+        self.content_changed(node, host);
         Ok(())
     }
 
     fn detach(&self, node: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
         self.sink.check_host(node)?;
         let host = self.content_host(node);
-        let content = host.and_then(|host| self.release(&host));
-        self.sink.invalidate_measurement(node);
+        let content = host.as_ref().and_then(Host::content);
+        if let Some(host) = host {
+            host.set_content(None);
+            self.content_changed(node, host);
+        }
         Ok(content)
     }
 
-    /// Takes the content out of a NativeHost for the application. In a signal
-    /// that GTK emits during a call of the backend, GTK may be going through
-    /// the parents and children of the content, and so it may at a few other
-    /// moments. The content goes when that is over.
-    fn release(&self, host: &Host) -> Option<gtk4::Widget> {
-        let is_busy = self.busy.get() > 0;
-        if !is_busy && !controls::is_held_by_gtk(&host.content()?) {
-            return host.release();
-        }
-        let content = host.give_up()?;
-        self.leaving
-            .borrow_mut()
-            .push((host.clone(), content.clone()));
-        let id = self.id;
-        glib::idle_add_local_once(move || {
-            let shared = BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade));
-            if let Some(shared) = shared {
-                shared.busy(|| shared.release_leaving(true));
-            }
-        });
-        Some(content)
+    /// Lets GTK's widgets follow the content of a NativeHost, always from the
+    /// main loop: GTK does not bear it in many of its signals and functions, and
+    /// does not say which.
+    fn content_changed(&self, node: NodeId, host: Host) {
+        self.unsettled.borrow_mut().push((node, host));
+        self.later(Shared::settle);
+        self.sink.invalidate_measurement(node);
     }
 
-    /// Takes out what has to go, and unless GTK `is_done` for sure, only what
-    /// can. The backend is busy, so what the signals want to take out as well
-    /// joins the list.
-    fn release_leaving(&self, is_done: bool) {
-        let mut later = Vec::new();
-        loop {
-            let next = self.leaving.borrow_mut().pop();
-            let Some((host, content)) = next else {
-                break;
-            };
-            if !is_done && controls::is_held_by_gtk(&content) {
-                later.push((host, content));
-            } else {
-                host.take_out(&content);
-            }
+    /// Settles the NativeHosts whose content has changed. What changes in their
+    /// signals waits for the next time.
+    fn settle(&self) {
+        for (node, host) in self.unsettled.take() {
+            self.busy(|| host.settle());
+            // The content could not be measured before.
+            self.sink.invalidate_measurement(node);
         }
-        self.leaving.borrow_mut().append(&mut later);
+    }
+
+    /// Does something from the main loop, if the backend still exists then.
+    fn later(&self, work: impl FnOnce(&Shared) + 'static) {
+        let id = self.id;
+        glib::idle_add_local_once(move || {
+            if let Some(shared) = find(id) {
+                work(&shared);
+            }
+        });
     }
 
     /// Whether GTK allows a widget in a NativeHost.
@@ -382,11 +383,20 @@ impl Shared {
             let nodes = self.nodes.borrow();
             nodes.values().any(|entry| entry.widget == *widget)
         };
+        // The parent does not tell: what is no longer the content of a
+        // NativeHost may still be in there, and what is may not be yet.
+        let is_in_host = |parent: gtk4::Widget| parent.is::<Host>();
+        let is_content = || {
+            let all: Vec<_> =
+                BACKENDS.with_borrow(|all| all.values().filter_map(Weak::upgrade).collect());
+            let mut hosts = all.iter().flat_map(|shared| shared.hosts());
+            hosts.any(|host| host.content().as_ref() == Some(widget))
+        };
         let reason = if widget.is::<gtk4::Native>() {
             "it is a window or a popover"
         } else if host.is_some_and(|host| host.is_ancestor(widget)) {
             "the NativeHost is inside it"
-        } else if widget.parent().is_some() {
+        } else if !widget.parent().is_none_or(is_in_host) || is_content() {
             "it has a parent already"
         } else if is_control() {
             "it is the control of a node"
@@ -394,6 +404,20 @@ impl Shared {
             return Ok(());
         };
         Err(UsageError::InvalidContent(reason))
+    }
+
+    /// The controls of all NativeHosts, also before the turn that creates them.
+    fn hosts(&self) -> Vec<Host> {
+        let nodes = self.nodes.borrow();
+        let created = nodes
+            .values()
+            .map(|node| node.widget.downcast_ref::<Host>());
+        let prepared = self.prepared.borrow();
+        created
+            .flatten()
+            .chain(prepared.values())
+            .cloned()
+            .collect()
     }
 
     /// The control of a NativeHost, also before the turn that creates it.
@@ -410,7 +434,13 @@ impl Shared {
             let gone = prepared.extract_if(|node, _| self.sink.check_host(*node).is_err());
             gone.map(|(_, host)| host).collect()
         };
-        unused.iter().for_each(|host| drop(host.release()));
+        unused.iter().for_each(|host| self.release(host));
+    }
+
+    /// Takes the content out of a NativeHost whose node is destroyed.
+    fn release(&self, host: &Host) {
+        host.set_content(None);
+        self.busy(|| host.take_out());
     }
 
     /// The content of a NativeHost asks for another size.
@@ -421,13 +451,7 @@ impl Shared {
         }
         // Not in the turn under way: content that asks again whenever it is
         // measured would keep the turn from ending.
-        let id = self.id;
-        glib::idle_add_local_once(move || {
-            let shared = BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade));
-            if let Some(shared) = shared {
-                shared.sink.invalidate_measurement(node);
-            }
-        });
+        self.later(move |shared| shared.sink.invalidate_measurement(node));
     }
 
     fn enter(&self) {
@@ -437,18 +461,9 @@ impl Shared {
     /// Ends a method of [`Backend`]. What the user did during it is pushed
     /// once the method has returned.
     fn leave(&self) {
-        if self.busy.get() == 1 {
-            self.release_leaving(false);
-        }
         self.busy.set(self.busy.get() - 1);
         if self.busy.get() == 0 && !self.held.borrow().is_empty() {
-            let id = self.id;
-            glib::idle_add_local_once(move || {
-                let shared = BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade));
-                if let Some(shared) = shared {
-                    shared.flush();
-                }
-            });
+            self.later(Shared::flush);
         }
     }
 
@@ -728,7 +743,7 @@ impl Shared {
             Op::Remove { child, .. } => self.unlink(child),
             Op::Destroy { node } => {
                 if let Some(host) = self.content_host(node) {
-                    drop(host.release());
+                    self.release(&host);
                 }
                 self.unlink(node);
                 let entry = self.nodes.borrow_mut().remove(&node);
@@ -959,10 +974,16 @@ impl Shared {
         }
         let window = widget.root()?.downcast::<gtk4::Window>().ok()?;
         let content = window.child()?;
+        // Not what is still to be taken out of a NativeHost.
+        let focusable = match widget.downcast_ref::<Host>() {
+            Some(host) => host.shown(),
+            None => Some(widget.clone()),
+        };
         let focused = kind != WidgetKind::Window
             && host.is_none()
             && gtk4::prelude::GtkWindowExt::focus(&window)
-                .is_some_and(|focus| focus == widget || focus.is_ancestor(&widget));
+                .zip(focusable)
+                .is_some_and(|(focus, widget)| focus == widget || focus.is_ancestor(&widget));
         if kind == WidgetKind::Window {
             let frame = Rect {
                 x: 0.0,

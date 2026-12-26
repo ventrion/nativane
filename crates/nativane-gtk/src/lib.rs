@@ -94,6 +94,9 @@ pub enum RunError {
 /// Makes an application with a GTK backend. Turns run when the default main
 /// context is iterated on this thread, which must be GTK's main thread or
 /// become it.
+///
+/// The controls of an application that is dropped, its windows among them, go
+/// with the next iteration of the main loop.
 pub fn application() -> Result<(Application, Gtk), BackendError> {
     gtk4::init().map_err(|error| BackendError::new(error.to_string()))?;
     let mut handle = None;
@@ -111,9 +114,9 @@ pub fn application() -> Result<(Application, Gtk), BackendError> {
 /// has, with which [`detach`] is done first. It may be called at any time after
 /// the node was created, also before a turn has shown it, and in a handler.
 ///
-/// The signals of the widget are such a moment too, also those of its coming and
-/// going. What GTK itself does not bear is a widget that is taken out while the
-/// pointer enters or leaves it: do that later, in an idle callback for example.
+/// The NativeHost has another content at once. The widgets get and lose their
+/// parents with the next iteration of the main loop, because GTK does not bear
+/// that inside some of its signals.
 ///
 /// The host keeps the widget until it is detached, or the node destroyed, and
 /// no longer. A widget that the application takes away itself, with
@@ -158,13 +161,13 @@ pub fn attach(
     backend::attach(app, host, widget.upcast_ref())
 }
 
-/// Takes the widget out of a NativeHost and returns it, if there is one. It has
-/// no parent then, and can be used elsewhere.
+/// Takes the widget out of a NativeHost and returns it, if there is one.
 ///
-/// There is one exception. In a signal that GTK emits while it is still busy
-/// with the widget, such as `map`, `unmap` or one of a focus that moves, the
-/// widget keeps its parent until GTK is done. Use it elsewhere after that, in an
-/// idle callback for example.
+/// It is no longer the content at once, and loses its parent with the next
+/// iteration of the main loop. It can be given to [`attach`] before that, for
+/// this NativeHost or another one. An application that needs it without a parent
+/// at once calls `unparent` itself, at a moment of its own choice: GTK does not
+/// bear that inside some of its signals.
 pub fn detach(app: &Application, host: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
     backend::detach(app, host)
 }
@@ -199,12 +202,14 @@ pub fn run(
         // Keeps the loop running without a window, until the core says that
         // the application is finished.
         let hold = platform.hold();
-        match start(platform, build) {
-            Ok(app) => *started.borrow_mut() = Some((app, hold)),
-            Err(error) => {
-                *failure.borrow_mut() = Some(error);
-                platform.quit();
-            }
+        let result = application().map_err(RunError::from).and_then(|app| {
+            // Until the loop has ended, also after an error.
+            let (app, gtk) = &started.borrow_mut().insert((app, hold)).0.clone();
+            start(platform, app, gtk, build)
+        });
+        if let Err(error) = result {
+            *failure.borrow_mut() = Some(error);
+            platform.quit();
         }
     });
     platform.run_with_args::<&str>(&[]);
@@ -213,6 +218,9 @@ pub fn run(
     let turn_error = app
         .as_ref()
         .and_then(|((_, gtk), _)| gtk.take_errors().into_iter().next());
+    if let Some(((_, gtk), _)) = &app {
+        gtk.loop_is_over();
+    }
     drop(app);
     match outcome.borrow_mut().take() {
         Some(error) => Err(error),
@@ -222,19 +230,20 @@ pub fn run(
 
 fn start(
     platform: &gtk4::Application,
+    app: &Application,
+    gtk: &Gtk,
     build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-) -> Result<(Application, Gtk), RunError> {
-    let (app, gtk) = application()?;
+) -> Result<(), RunError> {
     let quit = platform.downgrade();
     gtk.attach(platform, move || {
         if let Some(platform) = quit.upgrade() {
             platform.quit();
         }
     });
-    build(&app).map_err(RunError::Build)?;
+    build(app).map_err(RunError::Build)?;
     // Nothing may be left that would ask for a turn, and so end the loop.
     if app.is_finished() {
         platform.quit();
     }
-    Ok((app, gtk))
+    Ok(())
 }
