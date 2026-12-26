@@ -155,13 +155,11 @@ impl Driver {
     fn act_to_end(&mut self, target: &str, action: ActionKind) {
         let result = self.perform(target, action, None);
         if let Some(node) = result.node {
-            self.fail(format!("{} is still there after it was closed", node.path));
+            self.fail(format!("{} is still there after the end", node.path));
         }
         self.has_ended = true;
         if let Err(instead) = self.transport.wait_for_end() {
-            self.fail(format!(
-                "the application should end with its last window, but {instead}"
-            ));
+            self.fail(format!("the application should end, but {instead}"));
         }
     }
 

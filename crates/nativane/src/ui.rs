@@ -103,6 +103,27 @@ impl Ui {
         State::from_source(*self, id, value)
     }
 
+    /// Ends the application, for a "Quit" in a menu: closes all windows without
+    /// asking their [`on_close_requested`](crate::Window::on_close_requested),
+    /// and runs their [`on_closed`](crate::Window::on_closed). A window that one
+    /// of these handlers opens is not shown. [`App::run`](crate::App::run) then
+    /// returns.
+    ///
+    /// Like every change it takes effect in the current turn or the next one, so
+    /// the handler that calls it runs to its end. Once the application has ended
+    /// it does nothing.
+    ///
+    /// ```
+    /// # fn build(ui: nativane::Ui) {
+    /// ui.button().text("Quit").on_click(move || ui.quit());
+    /// # }
+    /// ```
+    pub fn quit(&self) {
+        if let Some(app) = self.application() {
+            app.quit();
+        }
+    }
+
     /// The application in the core, for tools and tests that work below this
     /// API. `None` once it has ended.
     pub fn application(&self) -> Option<Application> {

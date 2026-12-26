@@ -149,6 +149,8 @@ A node that moves within its window keeps the focus. One that is destroyed, deta
 
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
 
+**Quitting.** `quit` ends the application in the same or the next turn, for a "Quit" in a menu or Ctrl-C. It closes every window, one after the other in the order of their creation, in one piece of work. `closed` runs for each, and nobody is asked with `close_requested`: an application that wants to ask does so before it calls `quit`. A handler finds its own window and those that come after it. Then the application is finished, whatever the handlers do. A window that one of them opens, or an effect after them, is not shown and does not keep the application running; it is destroyed in the same turn, without a `closed` of its own. It is no error either, because the same handler opens the next window for good reason when the user has closed one. Before the start, `quit` closes the windows in the first turn, and none is shown.
+
 ### Turn
 
 A turn runs these steps until nothing is pending:
@@ -590,6 +592,8 @@ A binding is the API of one host language. All have the same shape, so that who 
 | `focus` | kinds that are `focusable` |
 | `close` | kinds with the event `closed` |
 | `detach`, `destroy` | kinds of the group `item`; only these can be a child |
+
+`ui.quit()` ends the application (section 3), for a "Quit" in a menu.
 
 A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), but not replaced by another. In a typed language, a property, event or child that a kind does not have, and a value of the wrong type, do not compile.
 

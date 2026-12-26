@@ -60,8 +60,19 @@ pub(crate) struct Inner {
     pub focus: Cell<Option<NodeId>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
+    pub quit: Cell<Quit>,
     /// From [`Application::watch`].
     watchers: RefCell<Vec<Watcher>>,
+}
+
+/// How far [`Application::quit`] has got.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Quit {
+    No,
+    /// The work for it is in the queue.
+    Asked,
+    /// The windows have closed, so nothing may be shown any more.
+    Done,
 }
 
 type Watcher = Box<dyn FnMut(&Application, Moment) -> ControlFlow<()>>;
@@ -111,6 +122,7 @@ impl Application {
             in_backend: Cell::new(None),
             focus: Cell::new(None),
             refused: Cell::new(false),
+            quit: Cell::new(Quit::No),
             watchers: RefCell::default(),
         });
         sink.connect(&inner);
@@ -213,6 +225,26 @@ impl Application {
         Ok(())
     }
 
+    /// Ends the application: closes every Window in the current or next turn, one
+    /// after the other in the order of their creation, and runs their `closed`
+    /// handlers, but not those for `close_requested`. Then the application is
+    /// finished. Calling it again does nothing.
+    ///
+    /// A handler finds its own window and those whose turn is still to come.
+    /// What it opens is not shown and does not keep the application: it is
+    /// destroyed with the other roots, without a `closed`, in the same turn. So
+    /// a handler that opens the next window when the user has closed one need
+    /// not know why its window closes.
+    ///
+    /// Another thread posts a callback that calls this, see
+    /// [`poster`](Self::poster).
+    pub fn quit(&self) {
+        if self.inner.quit.get() == Quit::No {
+            self.inner.quit.set(Quit::Asked);
+            self.inner.enqueue(Work::Quit);
+        }
+    }
+
     /// Gives a node the keyboard focus at the end of the current or next turn,
     /// when its control shows all changes. So a node that was just created can
     /// be focused at once. The last call before that counts.
@@ -291,10 +323,10 @@ impl Application {
         Ok(node.handler(event).is_some())
     }
 
-    /// Whether the last root is gone. An application that never had one is not
-    /// finished.
+    /// Whether the last root is gone, or [`quit`](Self::quit) has closed the
+    /// windows. An application that never had a root is not finished.
     pub fn is_finished(&self) -> bool {
-        self.inner.tree.borrow().is_finished()
+        self.inner.quit.get() == Quit::Done || self.inner.tree.borrow().is_finished()
     }
 
     /// Whether a turn is under way.
