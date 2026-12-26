@@ -139,6 +139,8 @@ A handle consists of a slot and its generation. A slot whose generations have ru
 
 **Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
 
+A node that moves within its window keeps the focus. One that is destroyed, detached, hidden or disabled, itself or with a node around it, loses it, and nobody inherits it: no other control may get what the user types next. An application that knows a better place calls `focus`. A platform may remember the focus of a window that is hidden as a whole.
+
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
 
 ### Turn

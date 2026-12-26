@@ -188,20 +188,29 @@ fn build_destruction(ui: Ui) {
 }
 
 fn check_destruction(ui: &mut Driver) {
+    // Nobody inherits the focus of a node that goes, also when the platform has
+    // moved the others up.
+    let is_first = |ui: &mut Driver, target: &str| {
+        ui.expect_layout(|at| at.equal(&format!("top of {target}"), at.top(target), 0.0));
+        ui.expect_nobody_focused();
+    };
     // A handler may destroy its own node.
     ui.focus("own", &[]);
     ui.click("own", &["own.click"]);
     ui.expect_gone("own");
+    is_first(ui, "input");
     ui.focus("input", &[]);
     ui.submit("input", &["input.submit"]);
     ui.expect_gone("input");
+    is_first(ui, "around");
     // And one that it is in.
     ui.focus("inside", &[]);
     ui.toggle("inside", &["inside.change: true"]);
     ui.expect_gone("around");
     ui.expect_gone("inside");
-    // A node that is disabled loses the focus.
+    is_first(ui, "stays");
+    // A node that is disabled loses the focus in the same way.
     ui.focus("stays", &[]);
     ui.click("off", &["off.click"]);
-    ui.expect_focused("stays", false);
+    ui.expect_nobody_focused();
 }

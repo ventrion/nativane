@@ -272,6 +272,23 @@ impl Driver {
         self.expect_equal(&format!("focused of {target}"), &focused, &is_focused);
     }
 
+    /// Expects that no node has the keyboard focus. A platform may hand it on
+    /// only as it shows the change, so compare the layout after it first.
+    #[track_caller]
+    pub fn expect_nobody_focused(&mut self) {
+        fn collect(nodes: &[Node], focused: &mut Vec<String>) {
+            for node in nodes {
+                if node.focused {
+                    focused.push(node.path.clone());
+                }
+                collect(&node.children, focused);
+            }
+        }
+        let mut focused = Vec::new();
+        collect(&self.tree().roots, &mut focused);
+        self.expect_equal("the nodes with the focus", &focused, &Vec::new());
+    }
+
     /// Expects that a NativeHost has a widget, or not. Its type is the
     /// platform's own business.
     #[track_caller]

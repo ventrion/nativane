@@ -709,20 +709,22 @@ impl Shared {
         }
     }
 
-    /// The focus widgets that are in a node which these ops take out of its
-    /// parent, each with its window. GTK takes the focus from a widget without
-    /// a parent, also if it gets one again at once, as a node that moves does.
-    fn focus_in_removed(&self, ops: &[Op]) -> Vec<(gtk4::Window, gtk4::Widget)> {
+    /// Takes the focus from what is in a node that these ops take out of its
+    /// parent, and returns the widgets that had it, each with its window. GTK
+    /// would hand it on to another control, also if the node gets a parent
+    /// again at once, as one that moves does.
+    fn take_focus_from_removed(&self, ops: &[Op]) -> Vec<(gtk4::Window, gtk4::Widget)> {
         let removed = ops.iter().filter_map(|op| match *op {
-            Op::Remove { child, .. } => self.widget(child),
+            Op::Remove { child: node, .. } | Op::Destroy { node } => self.widget(node),
             _ => None,
         });
         removed
             .filter_map(|widget| {
                 let window = widget.root().and_downcast::<gtk4::Window>()?;
                 let focus = gtk4::prelude::GtkWindowExt::focus(&window)?;
-                let is_inside = focus == widget || focus.is_ancestor(&widget);
-                is_inside.then_some((window, focus))
+                controls::take_focus_from(&widget);
+                let is_taken = gtk4::prelude::GtkWindowExt::focus(&window).is_none();
+                is_taken.then_some((window, focus))
             })
             .collect()
     }
@@ -1192,11 +1194,11 @@ impl Backend for GtkBackend {
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
         let shared = &self.0;
         shared.busy(|| {
-            let moved = shared.focus_in_removed(ops);
+            let had_focus = shared.take_focus_from_removed(ops);
             ops.iter().for_each(|op| shared.apply_op(op));
-            for (window, focus) in moved {
-                // It has moved, unless it has left the window or the user can
-                // no longer reach it.
+            for (window, focus) in had_focus {
+                // It has only moved, unless it has left the window or the user
+                // can no longer reach it.
                 let is_in_it =
                     focus.root().and_downcast::<gtk4::Window>().as_ref() == Some(&window);
                 if is_in_it && focus.is_mapped() && focus.is_sensitive() {

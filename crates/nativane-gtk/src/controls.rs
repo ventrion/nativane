@@ -191,7 +191,13 @@ pub(crate) fn move_caret(widget: &gtk4::Widget, position: i32) {
 pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
     let is_on = *value == Value::Bool(true);
     match property {
-        PropertyId::Visible => widget.set_visible(is_on),
+        PropertyId::Visible => {
+            // A window keeps the focus inside it for when it is shown again.
+            if !is_on && !widget.is::<gtk4::Window>() {
+                take_focus_from(widget);
+            }
+            widget.set_visible(is_on);
+        }
         PropertyId::Enabled => {
             if !is_on {
                 take_focus_from(widget);
@@ -270,8 +276,9 @@ fn name_by_text(widget: &gtk4::Widget, text: &str) {
     }
 }
 
-/// Takes the focus from the window if it is on the widget or inside it. A
-/// GtkText that is disabled with the focus gets no focus-out event: GTK warns,
+/// Takes the focus from the window if it is on the widget or inside it. GTK
+/// would hand it on to another control when this one is hidden or removed. And
+/// a GtkText that is disabled with the focus gets no focus-out event: GTK warns,
 /// and an input method does not learn that its composition has ended.
 pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
     let Some(window) = widget.root().and_downcast::<gtk4::Window>() else {

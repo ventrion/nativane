@@ -101,11 +101,11 @@ fn check(ui: &mut Driver) {
     ui.set_value("note", "kept", &["note.change: kept"]);
     ui.focus("note", &[]);
 
-    // Hidden, it loses the focus but not its state.
+    // Hidden, it loses the focus, which nobody inherits, but not its state.
     ui.click("more", &["more.change: false"]);
     ui.expect("more", PropertyId::Checked, false);
     is_hidden(ui);
-    ui.expect_focused("note", false);
+    ui.expect_nobody_focused();
     ui.toggle("more", &["more.change: true"]);
     is_shown(ui);
     ui.expect_focused("note", false);
