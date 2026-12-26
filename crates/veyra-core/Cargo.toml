@@ -4,6 +4,7 @@ description = "The portable part of Veyra"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

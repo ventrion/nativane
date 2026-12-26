@@ -11,7 +11,7 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 - Invalid use of the API returns an error. Library code does not panic, and does not use `unwrap` or `expect` outside tests except where a comment proves it cannot fail.
 - `unsafe` needs a `// SAFETY:` comment and belongs in `veyra-ffi` or a backend.
 - Prefer an established library to hand-written parsing, layout or encoding.
-- A new dependency needs a reason in the hand-back. Its licence must be permissive.
+- A new dependency needs a reason in the hand-back. Its licence must be permissive and compatible with Apache-2.0, the licence of this project.
 - Test behaviour through the public interface. Every bug fix starts with a failing test.
 
 ## Checks
@@ -23,6 +23,8 @@ The host needs Rust with the `wasm32-unknown-unknown` target, Node with npm, and
 A `gtk` or `web` part that runs no test fails, and so does one whose sources declare a test that is not built. The `#[test]`s of `veyra-web` run natively, on the host: a test that only makes sense in a browser is a Playwright spec, not a `#[wasm_bindgen_test]`. Cargo runs with `--locked`, so commit `Cargo.lock` with every dependency change.
 
 The browser tests of `veyra-web` are Playwright specs in `crates/veyra-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
+
+CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.
 
 Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.
 

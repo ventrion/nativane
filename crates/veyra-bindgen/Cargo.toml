@@ -4,6 +4,7 @@ description = "Veyra's API spec model, validation and code generators"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]
