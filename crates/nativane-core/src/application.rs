@@ -115,8 +115,8 @@ impl Application {
         })
     }
 
-    /// Sets a property. This never emits an event, and ends the property's
-    /// [binding](Self::bind).
+    /// Sets a property. This never emits an event. A [bound](Self::bind)
+    /// property no longer follows its signals.
     ///
     /// If the user has edited the same property and the turn has not handled
     /// that input yet, the edit replaces the value set here, and `change` is
@@ -128,11 +128,11 @@ impl Application {
         value: impl Into<Value>,
     ) -> Result<(), UsageError> {
         let value = value.into();
-        let binding = self.change(|tree| {
+        let effect = self.change(|tree| {
             tree.set(node, property, value)?;
             Ok(tree.bind(node, property, None))
         })?;
-        self.end_binding(binding);
+        self.unbind(effect);
         Ok(())
     }
 
@@ -187,7 +187,7 @@ impl Application {
     /// be focused at once. The last call before that counts.
     ///
     /// Without effect if the user could not focus the node either by then,
-    /// because it is gone, not shown or not enabled.
+    /// because it is gone, not shown or not enabled, or if the platform refuses.
     pub fn focus(&self, node: NodeId) -> Result<(), UsageError> {
         let kind = self.kind(node)?;
         if !kind.is_focusable() {

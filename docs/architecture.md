@@ -136,7 +136,7 @@ Hiding or disabling a node covers its subtree. The core drops clicks and submits
 
 A handle consists of a slot and its generation. A slot whose generations have run out is not used again, so an old handle never becomes valid.
 
-**Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens.
+**Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
 
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
 
@@ -192,9 +192,9 @@ A **settle step** (step 2 of a turn) recomputes the affected derived signals in 
 
 **Effects** may do whatever a handler may, and change sources. A round is one settle step: the derived signals and effects affected when it starts. What an effect changes is recomputed before the next effect reads it, in the same step if that one is waiting there, so none sees old and new state at once; effects affected only by the change run in the next round. A chain of effects that each change the source of the next takes at most a round per link, and an endless one ends with the turn's error. An effect created while settling runs in the next round, and no ops are sent until then, except in the last round of a turn that does not settle.
 
-**Bindings.** After a turn that settles, a bound property has the value that its binding returns. So `value` also runs after the user has edited the property: an edit that the application takes over into the signal stays, any other is undone, and a handler can correct what was entered. `value` may return nothing, which leaves the property as it is. The host checks the values and reports invalid ones, because the core has nobody to tell in a turn. A property has at most one binding; `set`, another `bind` and the end of the node end it.
+**Bound properties.** After a turn that settles, a bound property has the value that its `value` returns. So `value` also runs after the user has edited the property: an edit that the application takes over into the signal stays, any other is undone, and a handler can correct what was entered. `value` may return nothing, which leaves the property as it is. The host checks the values and reports invalid ones, because the core has nobody to tell in a turn. A property follows what the last `bind` gave it, until `set` or the end of the node.
 
-**Panics.** A recomputation that panics leaves its signal stale, to be computed again. An effect that panics is not repeated until a dependency changes.
+**Panics.** A recomputation that panics leaves its signal stale, to be computed again. An effect that panics is not repeated until a dependency changes, and neither is the `value` of a bound property. If it ran because of an edit, that edit stands until it runs again.
 
 A change outside a turn requests one if anything depends on it, and `perform` is refused until it has run.
 
@@ -412,7 +412,7 @@ A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), bu
 
 **Values.** A number stands for a length in pixels and for insets that are equal on all sides. No other conversion guesses: a number is not a text.
 
-**Signals.** `ui.state(value)` makes a state; `map` and `combine` derive from it. A property that is given a signal is bound (section 4), and one that is given a value is set, which ends the binding. State goes one way: a property follows its signal, and the handler of `change` sets it. So a text input that is bound needs such a handler, or it cannot be edited.
+**Signals.** `ui.state(value)` makes a state; `map` and `combine` derive from it. A property that is given a signal is bound (section 4), and one that is given a value is set, and no longer follows a signal. State goes one way: a property follows its signal, and the handler of `change` sets it. So a text input that is bound needs such a handler, or it cannot be edited.
 
 **Handlers** may return the error of a call to the binding. They have no parameter for the application or the node, because they take the handles they need with them. In a language that counts references, a handle must not keep the application alive, or handlers form a cycle.
 

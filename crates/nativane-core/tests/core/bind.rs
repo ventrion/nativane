@@ -4,7 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nativane_core::{
-    Application, EventKind, InputEvent, NodeId, PropertyId, SignalId, UsageError, Value, WidgetKind,
+    Application, EventKind, InputEvent, NodeId, PropertyId, SignalId, TurnError, UsageError, Value,
+    WidgetKind,
 };
 
 use crate::recording::Harness;
@@ -97,7 +98,7 @@ fn a_source_that_the_first_value_changes_counts() {
 }
 
 #[test]
-fn set_and_another_bind_end_a_binding() {
+fn a_property_follows_until_set_or_bound_again() {
     let (harness, _, label) = form();
     let app = &harness.app;
     let [first, second] = ["first", "second"].map(|text| Text::new(app, text));
@@ -108,7 +109,7 @@ fn set_and_another_bind_end_a_binding() {
     harness.turn();
     assert_eq!(harness.value(label, PropertyId::Text), "second".into());
 
-    // A refused value changes nothing, so the binding stays.
+    // A refused value changes nothing, so the property still follows.
     app.set(label, PropertyId::Text, 1.0).unwrap_err();
     second.set(app, "still bound");
     harness.turn();
@@ -122,7 +123,7 @@ fn set_and_another_bind_end_a_binding() {
 }
 
 #[test]
-fn a_binding_may_end_itself() {
+fn a_value_may_set_its_property() {
     let (harness, _, label) = form();
     let app = &harness.app;
     let text = Text::new(app, "one");
@@ -143,7 +144,91 @@ fn a_binding_may_end_itself() {
 }
 
 #[test]
-fn a_binding_ends_with_its_node() {
+fn a_value_may_bind_its_property_to_something_else() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let [first, second] = ["first", "second"].map(|text| Text::new(app, text));
+    let (state, other) = (first.clone(), second.clone());
+    let value = move |app: &Application| {
+        let value = state.value.borrow().clone();
+        if value == "end" {
+            other.bind(app, label, PropertyId::Text);
+        }
+        Some(value.into())
+    };
+    app.bind(label, PropertyId::Text, &[first.source], value)
+        .unwrap();
+    first.set(app, "end");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "second".into());
+    assert_eq!(Rc::strong_count(&first.value), 1, "the old one is dropped");
+    second.set(app, "changed");
+    harness.turn();
+    assert_eq!(harness.value(label, PropertyId::Text), "changed".into());
+}
+
+#[test]
+fn a_value_may_destroy_its_node() {
+    let (harness, input, label) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "one");
+    let bind = |node, property| {
+        let state = text.clone();
+        app.bind(node, property, &[text.source], move |app| {
+            let value = state.value.borrow().clone();
+            if value == "end" {
+                app.destroy(node).unwrap();
+            }
+            Some(value.into())
+        })
+    };
+    bind(label, PropertyId::Text).unwrap();
+    harness.turn();
+    text.set(app, "end");
+    harness.turn();
+    assert_eq!(app.kind(label), Err(UsageError::StaleNode(label)));
+    assert_eq!(Rc::strong_count(&text.value), 1);
+
+    // Already the first value.
+    let result = bind(input, PropertyId::Value);
+    assert_eq!(result, Err(UsageError::StaleNode(input)));
+    assert_eq!(Rc::strong_count(&text.value), 1);
+    harness.turn();
+}
+
+/// Each `value` sets what the other property follows.
+#[test]
+fn two_bound_properties_that_feed_each_other_settle_or_end_with_the_error() {
+    let (harness, input, label) = form();
+    let app = &harness.app;
+    let [left, right] = [(); 2].map(|()| (app.create_source().unwrap(), Rc::new(Cell::new(0))));
+    let limit = Rc::new(Cell::new(5));
+    let bind = |node, property, own: &(SignalId, Rc<Cell<i32>>), other: &(_, Rc<Cell<_>>)| {
+        let (value, limit) = (Rc::clone(&own.1), Rc::clone(&limit));
+        let (source, next) = (other.0, Rc::clone(&other.1));
+        app.bind(node, property, &[own.0], move |app| {
+            if value.get() < limit.get() {
+                app.source_changed(source).unwrap();
+                next.set(value.get() + 1);
+            }
+            Some(value.get().to_string().into())
+        })
+        .unwrap();
+    };
+    bind(label, PropertyId::Text, &left, &right);
+    bind(input, PropertyId::Value, &right, &left);
+    harness.turn();
+    assert_eq!((left.1.get(), right.1.get()), (4, 5));
+    assert_eq!(harness.value(label, PropertyId::Text), "4".into());
+    assert_eq!(harness.value(input, PropertyId::Value), "5".into());
+
+    limit.set(i32::MAX);
+    app.source_changed(left.0).unwrap();
+    assert_eq!(app.run_turn(), Err(TurnError::Unsettled));
+}
+
+#[test]
+fn a_property_follows_as_long_as_its_node_lives() {
     let (harness, _, label) = form();
     let app = &harness.app;
     let text = Text::new(app, "one");
@@ -183,6 +268,32 @@ fn an_edit_that_the_signal_does_not_take_over_is_undone() {
     harness.platform.edit(input, "1234");
     assert!(harness.turn().is_empty());
     assert_eq!(harness.value(input, PropertyId::Value), "1234".into());
+}
+
+#[test]
+fn an_edit_stands_if_the_value_panics() {
+    let (harness, input, _) = form();
+    let app = &harness.app;
+    let source = app.create_source().unwrap();
+    let panics = Rc::new(Cell::new(false));
+    let is_next = Rc::clone(&panics);
+    let value = move |_: &Application| {
+        assert!(!is_next.take(), "as the test wants");
+        Some("state".into())
+    };
+    app.bind(input, PropertyId::Value, &[source], value)
+        .unwrap();
+    harness.turn();
+    panics.set(true);
+    harness.platform.edit(input, "edit");
+    let turn = std::panic::AssertUnwindSafe(|| app.run_turn());
+    assert!(std::panic::catch_unwind(turn).is_err());
+    harness.turn();
+    assert_eq!(harness.value(input, PropertyId::Value), "edit".into());
+
+    app.source_changed(source).unwrap();
+    harness.turn();
+    assert_eq!(harness.value(input, PropertyId::Value), "state".into());
 }
 
 #[test]

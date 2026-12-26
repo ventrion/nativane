@@ -36,7 +36,8 @@ impl Inner {
     /// The last step of a turn that has settled: `focus` was called.
     fn give_focus(&self, app: &Application) {
         if let Some(node) = self.focus.take() {
-            // Fails if the user could not focus it, which is documented.
+            // Fails if the user could not focus it, or if the platform refuses.
+            // Both are documented.
             let _ = app.perform(node, &Action::Focus);
         }
     }
@@ -222,8 +223,8 @@ impl Application {
                 drop(tree);
                 self.inner.layout.edited(node, property);
                 if let Some(value) = changed {
-                    let binding = self.inner.tree.borrow().binding(node, property);
-                    if let Some(effect) = binding {
+                    let effect = self.inner.tree.borrow().effect_of(node, property);
+                    if let Some(effect) = effect {
                         self.inner.signals.borrow_mut().repeat_effect(effect);
                     }
                     self.emit(node, signature.kind, Some(value));
