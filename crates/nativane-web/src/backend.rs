@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Backend, BackendError, BackendInfo, CaptureError, Image, InputSink,
-    LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value, WidgetKind,
+    Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Image,
+    InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
+    WidgetKind,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -14,8 +15,12 @@ use web_sys::{
     HtmlInputElement, KeyboardEvent, KeyboardEventInit, ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
+use crate::host::Hosts;
 use crate::input::{Input, Listener};
 use crate::{schedule, style};
+
+/// The name in [`BackendInfo`].
+pub(crate) const NAME: &str = "web";
 
 /// What an element without content needs in order to be a line high.
 const ZERO_WIDTH_SPACE: char = '\u{200b}';
@@ -56,6 +61,7 @@ pub(crate) struct Page {
     descriptions: Element,
     nodes: RefCell<HashMap<NodeId, Node>>,
     input: Rc<Input>,
+    pub hosts: Hosts,
     /// Whether the application is in the body, which makes the page its own.
     is_owned: bool,
     is_gone: Cell<bool>,
@@ -118,7 +124,7 @@ impl Node {
     }
 }
 
-fn failed(error: JsValue) -> BackendError {
+pub(crate) fn failed(error: JsValue) -> BackendError {
     BackendError::new(format!("the browser refused: {error:?}"))
 }
 
@@ -126,7 +132,7 @@ fn unknown(node: NodeId) -> BackendError {
     BackendError::new(format!("there is no control for node {node:?}"))
 }
 
-fn create_element(document: &Document, tag: &str) -> Result<HtmlElement, BackendError> {
+pub(crate) fn create_element(document: &Document, tag: &str) -> Result<HtmlElement, BackendError> {
     let element = document.create_element(tag).map_err(failed)?;
     element
         .dyn_into()
@@ -182,6 +188,7 @@ impl Page {
         owned_body.map(|body| own(&document, body)).transpose()?;
         Ok(Rc::new(Page {
             document,
+            hosts: Hosts::new(host.clone(), sink.clone()),
             host,
             shadow,
             descriptions,
@@ -197,6 +204,7 @@ impl Page {
     pub fn tear_down(page: &Rc<Page>) {
         let was_gone = page.is_gone.replace(true);
         page.host.remove();
+        page.hosts.close();
         if page.is_owned && !was_gone {
             disown(&page.document, &page.host);
         }
@@ -220,14 +228,19 @@ impl Page {
                 set_attribute(&element, "role", "region")?;
                 (element.clone(), element, "vy-window", Vec::new())
             }
-            WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost => {
+            WidgetKind::Column | WidgetKind::Row => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
                     WidgetKind::Column => "vy-column",
-                    WidgetKind::Row => "vy-row",
-                    _ => "vy-native-host",
+                    _ => "vy-row",
                 };
                 (element.clone(), element, class, Vec::new())
+            }
+            WidgetKind::NativeHost => {
+                let element = create_element(document, "div")?;
+                let slot = self.hosts.slot(document, id)?;
+                element.append_child(&slot).map_err(failed)?;
+                (element.clone(), element, "vy-native-host", Vec::new())
             }
             WidgetKind::Label => {
                 let element = create_element(document, "label")?;
@@ -512,7 +525,8 @@ impl Page {
             frame,
             window_frame,
             content_size,
-            focused: self.is_focused(&node.control),
+            focused: self.is_focused(&node.control)
+                || node.kind == WidgetKind::NativeHost && self.hosts.is_focused(id),
         })
     }
 
@@ -765,7 +779,8 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
 }
 
 /// Disables every control of the subtree that is disabled or in something that
-/// is, and enables the others: HTML does not inherit this.
+/// is, and enables the others: HTML does not inherit this. The content of a
+/// NativeHost, which may be anything, is made inert.
 fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
     let mut above = nodes.get(&id).and_then(|node| node.parent);
     let mut enabled = true;
@@ -779,10 +794,12 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             continue;
         };
         let enabled = above && node.is_on(PropertyId::Enabled);
-        if matches!(
-            node.kind,
-            WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox
-        ) {
+        let attribute = match node.kind {
+            WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox => Some("disabled"),
+            WidgetKind::NativeHost => Some("inert"),
+            _ => None,
+        };
+        if let Some(attribute) = attribute {
             // The browser takes the focus from a disabled input only when it
             // renders. Until then a composition would go on in it.
             if !enabled && node.kind == WidgetKind::TextInput {
@@ -791,9 +808,9 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             }
             // Fails only for a value that is no boolean.
             let _ = if enabled {
-                node.control.remove_attribute("disabled")
+                node.control.remove_attribute(attribute)
             } else {
-                node.control.set_attribute("disabled", "")
+                node.control.set_attribute(attribute, "")
             };
         }
         waiting.extend(node.children.iter().map(|&child| (child, enabled)));
@@ -864,8 +881,8 @@ impl WebBackend {
 impl Backend for WebBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
-            name: "web",
-            capabilities: &[],
+            name: NAME,
+            capabilities: &[Capability::NativeHost],
             layout: LayoutMode::Platform,
         }
     }
@@ -908,6 +925,10 @@ impl Backend for WebBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.page.observed(node)
+    }
+
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        self.page.hosts.content(node).map(|c| c.local_name())
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {

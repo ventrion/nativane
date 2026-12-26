@@ -1,0 +1,190 @@
+//! Elements of the page inside a NativeHost.
+//!
+//! Such an element is a child of `<nativane-app>`, so that the style sheets of
+//! the page apply to it. Its `slot` attribute names the slot in the element of
+//! the node, which is where it is shown. Nothing else says that it is attached:
+//! an element that the application removes itself is no longer the content.
+//! Connecting and removing an element can run code of the application at once,
+//! that of a custom element, so nothing may be borrowed then.
+
+use std::cell::Cell;
+
+use nativane_core::{BackendError, InputSink, NodeId, UsageError};
+use wasm_bindgen::JsCast;
+use web_sys::{Document, Element, HtmlElement, Node, ShadowRoot};
+
+use crate::backend::{create_element, failed};
+
+const SLOT_PREFIX: &str = "vy-host-";
+
+/// The content of all NativeHosts of an application.
+pub(crate) struct Hosts {
+    /// The `<nativane-app>`.
+    app: HtmlElement,
+    sink: InputSink,
+    /// Set when the application is taken off the page.
+    is_gone: Cell<bool>,
+}
+
+fn slot_name(node: NodeId) -> String {
+    format!("{SLOT_PREFIX}{}", node.to_u64())
+}
+
+/// What an element is in, across the border of a shadow root.
+fn container(node: &Node) -> Option<Node> {
+    let shadow = node.dyn_ref::<ShadowRoot>();
+    node.parent_node()
+        .or_else(|| shadow.map(|shadow| shadow.host().into()))
+}
+
+impl Hosts {
+    pub fn new(app: HtmlElement, sink: InputSink) -> Hosts {
+        Hosts {
+            app,
+            sink,
+            is_gone: Cell::new(false),
+        }
+    }
+
+    /// The slot for the element of a NativeHost. What is in it has the writing
+    /// direction of the page around the application, not that of Nativane.
+    pub fn slot(&self, document: &Document, node: NodeId) -> Result<HtmlElement, BackendError> {
+        let slot = create_element(document, "slot")?;
+        slot.set_attribute("name", &slot_name(node))
+            .map_err(failed)?;
+        let mut around = container(&self.app);
+        while let Some(node) = around.take_if(|node| !node.is_instance_of::<Element>()) {
+            around = container(&node);
+        }
+        let around = around.and_then(|node| node.dyn_into::<Element>().ok());
+        if let (Some(around), Some(window)) = (around, web_sys::window())
+            && let Some(style) = window.get_computed_style(&around).map_err(failed)?
+        {
+            let direction = style.get_property_value("direction").map_err(failed)?;
+            slot.style()
+                .set_property("direction", &direction)
+                .map_err(failed)?;
+        }
+        Ok(slot)
+    }
+
+    /// The element in a NativeHost, also before the turn that creates the host.
+    pub fn content(&self, node: NodeId) -> Option<Element> {
+        let selector = format!(":scope > [slot=\"{}\"]", slot_name(node));
+        // Fails only for a selector that is none.
+        self.app.query_selector(&selector).ok().flatten()
+    }
+
+    /// Whether the focus is on the content or inside it.
+    pub fn is_focused(&self, node: NodeId) -> bool {
+        let root = self.app.get_root_node();
+        let active = match root.dyn_ref::<ShadowRoot>() {
+            Some(shadow) => shadow.active_element(),
+            None => root
+                .dyn_ref::<Document>()
+                .and_then(Document::active_element),
+        };
+        let content = self.content(node);
+        content.is_some_and(|content| content.contains(active.as_deref()) && active.is_some())
+    }
+
+    pub fn attach(&self, node: NodeId, element: &Element) -> Result<(), UsageError> {
+        self.check(node)?;
+        let old = self.content(node);
+        if old.as_ref() == Some(element) {
+            return Ok(());
+        }
+        self.check_content(element)?;
+        if let Some(old) = old {
+            release(&old);
+            // Code of the old content may have done anything.
+            self.check(node)?;
+            self.check_content(element)?;
+            if self.content(node).is_some() {
+                // Attached since, so it is the one that counts.
+                return Ok(());
+            }
+        }
+        let refused = |_| UsageError::InvalidContent("the page refuses it");
+        element
+            .set_attribute("slot", &slot_name(node))
+            .map_err(refused)?;
+        self.app.append_child(element).map_err(refused)?;
+        Ok(())
+    }
+
+    pub fn detach(&self, node: NodeId) -> Result<Option<Element>, UsageError> {
+        self.check(node)?;
+        let content = self.content(node);
+        if let Some(content) = &content {
+            release(content);
+        }
+        Ok(content)
+    }
+
+    fn check(&self, node: NodeId) -> Result<(), UsageError> {
+        if self.is_gone.get() {
+            return Err(UsageError::ApplicationGone);
+        }
+        self.sink.check_host(node)
+    }
+
+    /// Whether an element can be put into a NativeHost.
+    fn check_content(&self, element: &Element) -> Result<(), UsageError> {
+        let mut around = Some(Node::from(self.app.clone()));
+        while let Some(node) = around.take_if(|node| *node != **element) {
+            around = container(&node);
+        }
+        let reason = if element.owner_document() != self.app.owner_document() {
+            "it belongs to another document"
+        } else if around.is_some() {
+            "the NativeHost is inside it"
+        } else if element.parent_node().is_some() {
+            "it has a parent already"
+        } else {
+            return Ok(());
+        };
+        Err(UsageError::InvalidContent(reason))
+    }
+
+    /// Gives up the content of the nodes that were destroyed.
+    pub fn release_unused(&self) {
+        self.release_all_if(|name| {
+            let node = name.parse().ok().and_then(NodeId::from_u64);
+            node.is_none_or(|node| self.sink.check_host(node).is_err())
+        });
+    }
+
+    /// Gives up all content, for good.
+    pub fn close(&self) {
+        self.is_gone.set(true);
+        self.release_all_if(|_| true);
+    }
+
+    /// `is_unused` gets what follows the prefix in the name of the slot.
+    fn release_all_if(&self, is_unused: impl Fn(&str) -> bool) {
+        let mut unused = Vec::new();
+        let mut next = self.app.first_element_child();
+        while let Some(element) = next {
+            next = element.next_element_sibling();
+            let slot = element.get_attribute("slot").unwrap_or_default();
+            if slot.strip_prefix(SLOT_PREFIX).is_some_and(&is_unused) {
+                unused.push(element);
+            }
+        }
+        for element in unused {
+            // Unless the code of another one has put it elsewhere.
+            if element.parent_node().as_ref() == Some(&self.app) {
+                release(&element);
+            }
+        }
+    }
+}
+
+/// Leaves the element without a parent, as it came.
+fn release(element: &Element) {
+    // Before it is removed, which may attach it somewhere else. Cannot fail for
+    // a valid name.
+    let _ = element.remove_attribute("slot");
+    element.remove();
+}

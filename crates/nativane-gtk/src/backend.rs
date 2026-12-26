@@ -14,13 +14,17 @@ use std::time::Duration;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
-    Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Image,
-    InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect,
-    Size, TurnError, Value, WidgetKind,
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
+    Rect, Size, TurnError, UsageError, Value, WidgetKind,
 };
 
 use crate::container::{Container, Role};
 use crate::controls;
+use crate::host::Host;
+
+/// The name in [`BackendInfo`].
+const NAME: &str = "gtk4";
 
 /// How long [`Backend::capture`] waits for GTK to draw.
 const DRAW_TIMEOUT: Duration = Duration::from_secs(2);
@@ -75,6 +79,9 @@ pub(crate) struct Shared {
     id: u64,
     sink: InputSink,
     nodes: RefCell<HashMap<NodeId, Node>>,
+    /// The controls of NativeHosts that were given a widget before the turn
+    /// that creates them.
+    prepared: RefCell<HashMap<NodeId, Host>>,
     /// How many methods of [`Backend`] are running, `perform` not counted.
     busy: Cell<u32>,
     /// Real input that arrived during one of them.
@@ -137,6 +144,7 @@ impl GtkBackend {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             sink,
             nodes: RefCell::default(),
+            prepared: RefCell::default(),
             busy: Cell::new(0),
             held: RefCell::default(),
             writing: Cell::new(None),
@@ -183,6 +191,13 @@ impl Drop for GtkBackend {
                 window.destroy();
             }
         }
+        // Whoever else has a reference to a host, its content is free.
+        let hosts = nodes
+            .iter()
+            .filter_map(|node| node.widget.downcast_ref::<Host>());
+        hosts.for_each(|host| drop(host.release()));
+        let prepared = shared.prepared.take();
+        prepared.values().for_each(|host| drop(host.release()));
         drop(nodes);
         shared.busy.set(shared.busy.get() - 1);
     }
@@ -214,7 +229,9 @@ fn run_turn(id: u64) {
         return;
     };
     shared.flush();
-    match shared.sink.run_turn() {
+    let result = shared.sink.run_turn();
+    shared.drop_unused();
+    match result {
         // A handler runs a loop of its own. The core asks again afterwards.
         Err(TurnError::Reentrant) => {}
         Err(error) => shared.report(error),
@@ -247,7 +264,123 @@ fn minimum_holds_to(window: &Node) -> i32 {
     ceil(window.frame.width.max(window.min_size.width))
 }
 
+/// Puts a widget into a NativeHost, see [`attach`](crate::attach).
+pub(crate) fn attach(
+    app: &Application,
+    node: NodeId,
+    widget: &gtk4::Widget,
+) -> Result<(), UsageError> {
+    Shared::of(app)?.attach(node, widget)
+}
+
+/// Takes the widget out of a NativeHost, see [`detach`](crate::detach).
+pub(crate) fn detach(app: &Application, node: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
+    Shared::of(app)?.detach(node)
+}
+
 impl Shared {
+    /// The backend of an application, if it is this one and not another.
+    fn of(app: &Application) -> Result<Rc<Shared>, UsageError> {
+        let shared = BACKENDS.with_borrow(|all| {
+            let mut all = all.values().filter_map(Weak::upgrade);
+            all.find(|shared| shared.sink.belongs_to(app))
+        });
+        shared.ok_or_else(|| {
+            if app.backend_info().name == NAME {
+                UsageError::ApplicationGone
+            } else {
+                UsageError::MissingCapability(Capability::NativeHost)
+            }
+        })
+    }
+
+    fn attach(self: &Rc<Self>, node: NodeId, widget: &gtk4::Widget) -> Result<(), UsageError> {
+        self.sink.check_host(node)?;
+        let host = self.content_host(node);
+        if host.as_ref().and_then(Host::content).as_ref() == Some(widget) {
+            return Ok(());
+        }
+        self.check_content(host.as_ref(), widget)?;
+        let host = host.unwrap_or_else(|| {
+            let host = Host::new(Rc::downgrade(self), node);
+            self.prepared.borrow_mut().insert(node, host.clone());
+            host
+        });
+        if host.release().is_some() {
+            // Signals of the old content may have done anything.
+            self.sink.check_host(node)?;
+            self.check_content(Some(&host), widget)?;
+            if host.content().is_some() {
+                // Attached since, so it is the one that counts.
+                return Ok(());
+            }
+        }
+        widget.set_parent(&host);
+        self.sink.invalidate_measurement(node);
+        Ok(())
+    }
+
+    fn detach(&self, node: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
+        self.sink.check_host(node)?;
+        let content = self.content_host(node).and_then(|host| host.release());
+        self.sink.invalidate_measurement(node);
+        Ok(content)
+    }
+
+    /// Whether GTK allows a widget in a NativeHost.
+    fn check_content(&self, host: Option<&Host>, widget: &gtk4::Widget) -> Result<(), UsageError> {
+        let is_control = || {
+            let nodes = self.nodes.borrow();
+            nodes.values().any(|entry| entry.widget == *widget)
+        };
+        let reason = if widget.is::<gtk4::Native>() {
+            "it is a window or a popover"
+        } else if host.is_some_and(|host| host.is_ancestor(widget)) {
+            "the NativeHost is inside it"
+        } else if widget.parent().is_some() {
+            "it has a parent already"
+        } else if is_control() {
+            "it is the control of a node"
+        } else {
+            return Ok(());
+        };
+        Err(UsageError::InvalidContent(reason))
+    }
+
+    /// The control of a NativeHost, also before the turn that creates it.
+    fn content_host(&self, node: NodeId) -> Option<Host> {
+        let host = self.widget(node).and_downcast::<Host>();
+        host.or_else(|| self.prepared.borrow().get(&node).cloned())
+    }
+
+    /// Gives up the content of NativeHosts that were destroyed before a turn
+    /// has created their controls. The core never mentions those.
+    fn drop_unused(&self) {
+        let unused: Vec<Host> = {
+            let mut prepared = self.prepared.borrow_mut();
+            let gone = prepared.extract_if(|node, _| self.sink.check_host(*node).is_err());
+            gone.map(|(_, host)| host).collect()
+        };
+        unused.iter().for_each(|host| drop(host.release()));
+    }
+
+    /// The content of a NativeHost asks for another size.
+    pub fn content_resized(&self, node: NodeId) {
+        if self.busy.get() == 0 {
+            self.sink.invalidate_measurement(node);
+            return;
+        }
+        // Not in the turn under way: content that asks again whenever it is
+        // measured would keep the turn from ending.
+        let id = self.id;
+        glib::idle_add_local_once(move || {
+            let shared = BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade));
+            if let Some(shared) = shared {
+                shared.sink.invalidate_measurement(node);
+            }
+        });
+    }
+
     fn enter(&self) {
         self.busy.set(self.busy.get() + 1);
     }
@@ -542,6 +675,9 @@ impl Shared {
             }
             Op::Remove { child, .. } => self.unlink(child),
             Op::Destroy { node } => {
+                if let Some(host) = self.content_host(node) {
+                    drop(host.release());
+                }
                 self.unlink(node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry
@@ -569,7 +705,11 @@ impl Shared {
     }
 
     fn create(self: &Rc<Self>, node: NodeId, kind: WidgetKind) {
-        let (widget, host) = controls::create(Rc::downgrade(self), node, kind);
+        let prepared = self.prepared.borrow_mut().remove(&node);
+        let (widget, host) = match prepared {
+            Some(host) => (host.upcast(), None),
+            None => controls::create(Rc::downgrade(self), node, kind),
+        };
         if let Some(window) = widget.downcast_ref::<gtk4::Window>() {
             let application = self.application.borrow().clone();
             window.set_application(application.and_then(|a| a.upgrade()).as_ref());
@@ -796,7 +936,6 @@ impl Shared {
                 width: frame.width,
                 height: frame.height,
             },
-            None if kind == WidgetKind::NativeHost => Size::default(),
             None => controls::content_size(&widget, frame.width),
         };
         Some(Observed {
@@ -941,8 +1080,12 @@ fn bounds(widget: &gtk4::Widget, to: &impl IsA<gtk4::Widget>) -> Option<Rect> {
 impl Backend for GtkBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
-            name: "gtk4",
-            capabilities: &[Capability::MultipleWindows, Capability::Screenshot],
+            name: NAME,
+            capabilities: &[
+                Capability::MultipleWindows,
+                Capability::Screenshot,
+                Capability::NativeHost,
+            ],
             layout: LayoutMode::Core,
         }
     }
@@ -965,12 +1108,23 @@ impl Backend for GtkBackend {
         let shared = &self.0;
         shared.busy(|| {
             let widget = shared.widget(node);
-            widget.map_or_else(Size::default, |widget| controls::measure(&widget, request))
+            widget.map_or_else(Size::default, |widget| {
+                let size = controls::measure(&widget, request);
+                if let Some(host) = widget.downcast_ref::<Host>() {
+                    host.set_measured();
+                }
+                size
+            })
         })
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.0.busy(|| self.0.observed(node))
+    }
+
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        let content = self.0.content_host(node)?.content()?;
+        Some(content.type_().name().to_owned())
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {

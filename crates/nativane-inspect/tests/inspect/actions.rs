@@ -20,7 +20,7 @@ fn act(ui: &Ui, target: &str, action: &str) -> Result<ActionResult, Error> {
         None => format!(r#"{{"target":"{target}","action":"{action}"}}"#),
     };
     match ui.call("action", &params)? {
-        MethodResult::Action(result) => Ok(result),
+        MethodResult::Action(result) => Ok(*result),
         other => panic!("{other:?}"),
     }
 }

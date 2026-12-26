@@ -70,6 +70,7 @@ pub trait Backend {
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
     fn observe(&self, node: NodeId) -> Option<Observed>;
+    fn content_type(&self, node: NodeId) -> Option<String>; // of a NativeHost, section 6
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
 }
@@ -92,7 +93,7 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with five functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, and for core layout `resize(root, size)` and `invalidate_measurements()` (section 5). The documentation of these types in `nativane-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), and for native hosting `check_host(node)` and `belongs_to(application)` (section 6). The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -269,7 +270,7 @@ On the web an application is an element in the page, and that element decides th
 
 ### Core layout
 
-- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Nothing invisible is measured, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), or until `invalidate_measurements()` says that all are out of date, after a change of fonts or scale.
+- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Nothing invisible is measured, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
 - The frames follow from the tree and the sizes of the roots alone, not from what was shown before. A test resizes random trees there and back.
 - `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
 - `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. The height holds for the width it was computed at: where the platform resizes to a greater width in one step, the backend does not apply it there and, if the root ends up lower than the height of the last `SetMinSize` after the layout at that width, changed or not, asks the platform for that height once. It is sent only when it changes, and is zero until then.
@@ -279,15 +280,25 @@ On the web an application is an element in the page, and that element decides th
 
 A NativeHost is a leaf in the layout and contains at most one platform widget. Attaching is backend-specific API (`nativane-gtk` takes a `gtk::Widget`, `nativane-web` a DOM `Element`), so the core never sees a platform type.
 
-- **Ownership:** the host holds its own strong reference from attach until detach or destruction. The application may keep one too.
-- **Replacing:** attaching while occupied detaches the previous widget first. A widget that already has a parent is refused.
-- **Size:** the widget's own natural size, unless item properties say otherwise. It receives its frame like any other node.
-- **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions.
+- **Attaching** works from the moment the node exists, also before the turn that creates its control, and at any time after that: in a handler, or in an event of the widget itself. Each backend has two functions, `attach(application, node, widget)` and `detach(application, node)`, which returns the widget. Whether there is one is the capability `native_host`. Without it, and for an application of another backend, they are an error.
+- **Ownership:** the host holds one strong reference from attach until detach or destruction; the backend has no other. The application may keep one too. Destroying the node, or the end of the application, leaves the widget without a parent, as it came. What was destroyed before a turn is released with the next one.
+- **Replacing:** attaching while occupied detaches the previous widget first. Attaching the widget that is there already does nothing. If code that runs because the old widget goes attaches another one, that one stays.
+- **Refused**, with an error and no change: a widget that already has a parent and one that the host is inside of; with GTK also a window, a popover and the control of a node, on the web an element of another document.
+- **Taken away:** an application that takes the widget out of the host with the means of the platform (`unparent`, `remove()`) has detached it.
+- **Size:** the widget's own natural size, unless item properties say otherwise. It is measured like every other leaf: the `min-content` width, the `max-content` width, and the height at a width. A widget whose width depends on its height is not supported. It receives its frame like any other node. An empty host has the size zero.
+- **Changes of the size:** when the widget asks for another size, the layout follows without the application. GTK tells the backend, which asks for a turn; a browser lays out by itself.
+- **Limits:** the largest size of GTK4 (section 5) limits the control of the host, not what the widget does inside it. GTK gives no widget less than its minimum size, so a widget in a smaller frame sticks out of it.
+- **Direction:** the widget has the direction of the platform or the page, not the left-to-right rule of section 5.
+- **Styles:** on the web the element stays in the document of the page and is shown through a slot, so the page's style sheets apply to it. What it inherits, such as the font, comes from Nativane. A height in a style sheet is its natural height and gives way to the frame; a width in one is its natural width, and stays.
+- **Hidden, disabled, moved:** the host keeps its widget. With `enabled` false, on the host or above it, the user cannot reach the widget with the pointer or the keyboard: GTK makes it insensitive, which also changes how its controls look, and the web makes it `inert`, which does not.
+- **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions. The order inside is the widget's. A widget with nothing to focus is passed over. The host counts as focused while the focus is inside it.
 - **Events:** events inside the hosted widget belong to the application, not to Nativane.
 - **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
 - **Inspection:** the host appears in the tree with the platform type name of its content. An extension may add its own details.
 
-The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window.
+The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width and a natural size; it does not report `native_host`.
+
+The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window. It is not built yet.
 
 ## 7. Inspection
 
@@ -314,6 +325,8 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
   "children": []
 }
 ```
+
+A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
 
 `visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
 
@@ -342,7 +355,7 @@ The errors also reach the platform's loop. It gets the first with the turn that 
 |---|---|
 | `text_clipped` | the content of a Label, Button, TextInput or Checkbox is more than one pixel larger than its frame |
 | `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out |
-| `zero_size` | a control (Button, TextInput, Checkbox), a Label with a text or a NativeHost with content is less than one pixel wide or high; `text_clipped` is then left out |
+| `zero_size` | a control (Button, TextInput, Checkbox), a Label with a text or a NativeHost is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
@@ -360,7 +373,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 `nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close` and `screenshot [target] [--output <file>]`. It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
 
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
-- By default the output is one line for each node (target, kind, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
+- By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
 - A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
 - `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
@@ -417,6 +430,8 @@ A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), bu
 **Handlers** return nothing. They have no parameter for the application or the node, because they take the handles they need with them. In Rust, `ui`, nodes and states are `Copy` for that reason, and in return every state costs a little memory until the program ends, so the data of rows that come and go belongs in one state for all of them (ADR 0010). In a language that counts references, a handle must not keep the application alive, or handlers form a cycle. A node that is never put into another one, or was taken out with `detach`, keeps its handlers and what they hold until it is destroyed or the application ends.
 
 **Errors.** The methods of nodes and signals return no error, so that an interface can be written without a check in every line. The errors are collected instead, each with the type and the method (`Column.gap`, `State.set`) and, where the language can tell, the line of the call. While the interface is built, they are all returned at once by `run`, and nothing is shown. Later ones go to the error handler of the application, or are printed. Those of calls that the error handler itself makes, or that come after the end of the application, are always printed. An error comes from a call or from a later value of a signal. A node or signal that could not be made can be used without further errors, as the first one is reported already. Such a signal has the value computed once from its inputs, and never changes; `combine` with a signal of another application gives one.
+
+**Widgets of the platform.** On the handle of a NativeHost, `content` takes a widget and `remove_content` takes it away again (section 6). The first is named and works like a property: it returns the handle, a second call replaces the widget, and an error is collected with its line. It is not called `attach`, because `detach` already takes the node itself out of its parent. The type of the widget is the platform's, so the two are not generated, and they exist only where the backend does: a binding has a module for each platform with them and with the library of the platform that the backend uses, so that both have the same version. In Rust these are `nativane::gtk` and `nativane::web`, each with a trait `HostContent` and a re-export of `gtk4` or `web_sys`. The rest of an interface stays portable.
 
 **Start.** An application has an id, such as `org.example.Notes`, and a function that builds its interface. `run` takes both. The function may fail with an error of the application, which `run` returns as well. The application does not name the backend: the target decides, and the way the binding is built (in Rust, cargo features). `run` returns when the last window has closed, except where the platform owns the loop, as a browser does. There it returns at once, so code after it is not portable, and the documentation of every binding says so. An interface without a window is an error, since it would never end.
 

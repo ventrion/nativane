@@ -15,6 +15,13 @@ const MAX_LENGTH: f64 = 33_554_432.0;
 /// controls stay, as they are the decoration that is part of their size. The
 /// `:host` rules keep pseudo-elements that the page puts on every element off
 /// the host.
+///
+/// The element in a NativeHost gets the frame of the node, and the node the
+/// natural size of the element. Only as an item along the main axis does an
+/// element grow and shrink away from a size that its own style sheet gives it,
+/// so that axis is the vertical one: a height is given more often than a width.
+/// An element whose content has a size of its own, such as a canvas, would not
+/// shrink below it.
 pub(crate) const STYLE_SHEET: &str = "
 :host::before, :host::after { content: none !important; }
 * { box-sizing: border-box; margin: 0; position: static; overflow: visible; }
@@ -30,6 +37,10 @@ button, input { font: inherit; letter-spacing: inherit; }
 button { white-space: pre; }
 .vy-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
 .vy-checkbox > input { flex: none; }
+.vy-native-host { display: flex; flex-direction: row; }
+.vy-native-host > slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+::slotted(*) { flex: 1 1 auto !important; align-self: stretch !important; }
+::slotted(:is(canvas, embed, iframe, img, object, svg, video)) { min-height: 0; }
 ";
 
 /// The inline style of a node, with every property of section 5 written out.

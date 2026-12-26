@@ -27,7 +27,11 @@ fn the_backend_says_what_it_can() {
         assert_eq!(info.name, "gtk4");
         assert_eq!(
             info.capabilities,
-            [Capability::MultipleWindows, Capability::Screenshot]
+            [
+                Capability::MultipleWindows,
+                Capability::Screenshot,
+                Capability::NativeHost
+            ]
         );
     });
 }

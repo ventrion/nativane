@@ -9,6 +9,7 @@ use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind}
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
+use crate::host::Host;
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
@@ -59,7 +60,7 @@ pub(crate) fn create(
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
         }
-        WidgetKind::NativeHost => (container(false).upcast(), None),
+        WidgetKind::NativeHost => (Host::new(shared.clone(), node).upcast(), None),
         WidgetKind::Label => {
             let label = gtk4::Label::new(None);
             label.set_xalign(0.0);
@@ -272,7 +273,7 @@ fn name_by_text(widget: &gtk4::Widget, text: &str) {
 /// Takes the focus from the window if it is on the widget or inside it. A
 /// GtkText that is disabled with the focus gets no focus-out event: GTK warns,
 /// and an input method does not learn that its composition has ended.
-fn take_focus_from(widget: &gtk4::Widget) {
+pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
     let Some(window) = widget.root().and_downcast::<gtk4::Window>() else {
         return;
     };
@@ -372,10 +373,6 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 
 /// The answer to the core's question about a leaf.
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
-    // The NativeHost is a placeholder.
-    if widget.is::<Container>() {
-        return Size::default();
-    }
     let (width, height) = match request {
         MeasureRequest::MinContent => (widths(widget).0, 0),
         MeasureRequest::MaxContent => (widths(widget).1, 0),

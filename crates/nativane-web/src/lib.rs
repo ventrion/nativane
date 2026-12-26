@@ -42,8 +42,29 @@
 //! descriptions are in the same shadow root, the focused element is
 //! `shadowRoot.activeElement`, and Playwright's selectors see through an open
 //! root. Events of the controls still reach listeners of the page, which see
-//! `<nativane-app>` as their target. A NativeHost will take its element from the
-//! page through a `<slot>`, so that it keeps the page's styles.
+//! `<nativane-app>` as their target.
+//!
+//! # Elements of the page
+//!
+//! [`attach`] puts an element of the application into a NativeHost: a custom
+//! element, a canvas, or whatever a library has made. It becomes a child of
+//! `<nativane-app>` and is shown through a `<slot>`, with the `slot` attribute
+//! set for that, so it stays in the document of the page:
+//!
+//! - Its rules in the style sheets of the page apply, and `document` finds it.
+//!   What it only inherits, such as the font and the colour, comes from the
+//!   application, but the writing direction from the page around it.
+//! - It gets the frame of the node, also if a style sheet gives it a height. A
+//!   width from a style sheet counts as its natural width, and then stays; use
+//!   the properties of the NativeHost instead. A percentage of an unknown size
+//!   counts as none.
+//! - The browser lays it out, and does so again whenever its size changes.
+//! - A NativeHost that is not enabled makes it `inert`: the user cannot reach
+//!   it with the pointer or the keyboard. It looks the same as before, because
+//!   only the element knows how it looks when it is disabled.
+//! - Connecting and removing it calls `connectedCallback` and
+//!   `disconnectedCallback` of a custom element, also those of the elements in
+//!   it. Moving the node, hiding or disabling it does not.
 //!
 //! Fonts are 14 px `system-ui` in lines of 20 px. Controls keep the browser's
 //! look, and colours follow the `color-scheme` of the element.
@@ -56,11 +77,12 @@
 //!
 //! # What is missing
 //!
-//! The capabilities `multiple_windows`, `screenshot` and `native_host`: there is
-//! one Window, and a NativeHost is an empty element. A root that is no Window
-//! has no element to be embedded in yet, and is not shown.
+//! The capabilities `multiple_windows` and `screenshot`: there is one Window. A
+//! root that is no Window has no element to be embedded in yet, and is not
+//! shown.
 
 mod backend;
+mod host;
 mod input;
 mod schedule;
 mod style;
@@ -70,8 +92,10 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::rc::Rc;
 
-use nativane_core::{Application, BackendError, TurnError};
+use nativane_core::{Application, BackendError, Capability, NodeId, TurnError, UsageError};
 use wasm_bindgen::JsValue;
+/// The `web_sys` of this backend, for the elements given to [`attach`].
+pub use web_sys;
 use web_sys::Element;
 
 use crate::backend::{Page, WebBackend};
@@ -117,6 +141,44 @@ pub fn mount(
         return Err(MountError::Build(error));
     }
     Ok(mounted)
+}
+
+/// Puts an element of the page into a NativeHost, in place of the one it has.
+/// It is on the page at once, and visible with the turn that creates the node.
+///
+/// The host keeps the element until another one is attached, until [`detach`],
+/// or until the node is destroyed or the application unmounted; then the element
+/// has no parent any more. An application that removes the element itself, with
+/// `remove()` for example, has detached it.
+///
+/// # Errors
+///
+/// Nothing changes if the node is no NativeHost, if the element has a parent, is
+/// of another document or has the application inside it, or if the application
+/// is not mounted by this backend.
+///
+/// ```no_run
+/// # fn example(app: &nativane_core::Application, element: web_sys::Element)
+/// # -> Result<(), Box<dyn std::error::Error>> {
+/// use nativane_core::WidgetKind;
+///
+/// let host = app.create(WidgetKind::NativeHost)?;
+/// nativane_web::attach(app, host, &element)?;
+/// # Ok(())
+/// # }
+/// ```
+pub fn attach(app: &Application, host: NodeId, element: &Element) -> Result<(), UsageError> {
+    instance_of(app)?.page.hosts.attach(host, element)
+}
+
+/// Takes the element out of a NativeHost and returns it, `None` if there is
+/// none.
+///
+/// # Errors
+///
+/// As for [`attach`].
+pub fn detach(app: &Application, host: NodeId) -> Result<Option<Element>, UsageError> {
+    instance_of(app)?.page.hosts.detach(host)
 }
 
 /// A mounted application. Clones refer to the same one.
@@ -171,6 +233,21 @@ fn instance(id: u32) -> Option<Rc<Instance>> {
     INSTANCES.with_borrow(|instances| instances.get(&id).cloned())
 }
 
+/// The instance of an application, if it is one of this backend.
+fn instance_of(app: &Application) -> Result<Rc<Instance>, UsageError> {
+    let instance = INSTANCES.with_borrow(|instances| {
+        let mut all = instances.values();
+        all.find(|instance| instance.sink.belongs_to(app)).cloned()
+    });
+    instance.ok_or_else(|| {
+        if app.backend_info().name == backend::NAME {
+            UsageError::ApplicationGone
+        } else {
+            UsageError::MissingCapability(Capability::NativeHost)
+        }
+    })
+}
+
 /// Answers a request for a turn of the application `id`.
 pub(crate) fn request_turn(id: u32) {
     let turn = move || run_turn(id);
@@ -189,6 +266,7 @@ fn run_turn(id: u32) {
     let outer = RUNNING.replace(Some(id));
     let result = instance.sink.run_turn();
     RUNNING.set(outer);
+    instance.page.hosts.release_unused();
     if let Err(error) = result {
         report(&instance, &error);
     }

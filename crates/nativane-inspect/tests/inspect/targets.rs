@@ -9,7 +9,7 @@ use crate::support::Ui;
 fn node(ui: &Ui, target: &str) -> Result<Node, Error> {
     let target = serde_json::to_string(target).unwrap();
     match ui.call("node", &format!(r#"{{"target":{target}}}"#))? {
-        MethodResult::Node(node) => Ok(node),
+        MethodResult::Node(node) => Ok(*node),
         other => panic!("{other:?}"),
     }
 }

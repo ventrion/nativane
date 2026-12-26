@@ -9,5 +9,6 @@ mod direction;
 mod input;
 mod layout;
 mod lifecycle;
+mod native_host;
 mod support;
 mod x11;

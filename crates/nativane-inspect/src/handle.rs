@@ -58,10 +58,10 @@ pub fn handle(app: &Application, request: Request) -> Answer {
         Call::Node(params) => {
             let snapshot = Snapshot::take(app);
             let found = snapshot.find(&params.target);
-            found.map(|index| MethodResult::Node(snapshot.report(index)))
+            found.map(|index| MethodResult::Node(Box::new(snapshot.report(index))))
         }
         Call::Action(params) => act(app, params, &before, &mut after)
-            .map(MethodResult::Action)
+            .map(|result| MethodResult::Action(Box::new(result)))
             .map_err(|mut error| {
                 if let Some(pending) = before.pending_failure() {
                     error.message = format!("{}; {pending}", error.message);

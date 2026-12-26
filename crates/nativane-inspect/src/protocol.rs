@@ -227,11 +227,11 @@ pub enum MethodResult {
     /// Of `tree`.
     Tree(Tree),
     /// Of `node`.
-    Node(Node),
+    Node(Box<Node>),
     /// Of `issues`.
     Issues(Issues),
     /// Of `action`.
-    Action(ActionResult),
+    Action(Box<ActionResult>),
     /// Of `screenshot`.
     Screenshot(Screenshot),
 }

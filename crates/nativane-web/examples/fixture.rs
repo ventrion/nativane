@@ -129,6 +129,30 @@ impl Fixture {
         Ok(())
     }
 
+    /// Registers a handler that calls a function.
+    pub fn on_call(&self, node: f64, event: &str, call: js_sys::Function) -> Result<(), JsError> {
+        let event = EventKind::ALL.iter().find(|k| k.name() == event);
+        let event = *event.ok_or_else(|| JsError::new("no such event"))?;
+        self.app()?.set_handler(id(node)?, event, move |_| {
+            let _ = call.call0(&JsValue::NULL);
+        })?;
+        Ok(())
+    }
+
+    /// Puts an element into a NativeHost.
+    pub fn attach(&self, node: f64, element: &Element) -> Result<(), JsError> {
+        Ok(nativane_web::attach(&self.app()?, id(node)?, element)?)
+    }
+
+    /// Takes the element out of a NativeHost.
+    pub fn detach_content(&self, node: f64) -> Result<Option<Element>, JsError> {
+        Ok(nativane_web::detach(&self.app()?, id(node)?)?)
+    }
+
+    pub fn content_type(&self, node: f64) -> Result<Option<String>, JsError> {
+        Ok(self.app()?.content_type(id(node)?)?)
+    }
+
     /// What was reported since the last call.
     pub fn log(&self) -> Vec<String> {
         std::mem::take(&mut self.log.borrow_mut())

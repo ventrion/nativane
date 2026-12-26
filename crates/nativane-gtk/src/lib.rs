@@ -29,7 +29,7 @@
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |
 //! | Checkbox | `gtk::CheckButton` |
-//! | NativeHost | an empty container of size zero; `native_host` is not among the capabilities yet |
+//! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
 //! Tab moves the focus in the order of the tree, not by position as GTK
 //! otherwise does. A window that the user closes stays open and reports the
@@ -55,15 +55,18 @@
 mod backend;
 mod container;
 mod controls;
+mod host;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use nativane_core::{Application, BackendError, TurnError};
+use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 
 pub use backend::{Gtk, GtkBackend};
+/// The GTK of this backend, for the widgets given to [`attach`].
+pub use gtk4;
 
 /// Why [`run`] ended with an error.
 #[derive(Debug, thiserror::Error)]
@@ -102,6 +105,59 @@ pub fn application() -> Result<(Application, Gtk), BackendError> {
     // `Application::new` has called the closure if it succeeded.
     let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
     Ok((app, handle))
+}
+
+/// Puts a widget of the application into a NativeHost, in place of the one it
+/// has, with which [`detach`] is done first. It may be called at any time after
+/// the node was created, also before a turn has shown it, and in a handler.
+///
+/// The host keeps the widget until it is detached, or the node destroyed, and
+/// no longer. A widget that the application takes away itself, with
+/// `unparent`, is detached by that.
+///
+/// The widget gets the frame of the node, but no size below its own minimum,
+/// and the layout follows when it asks GTK for another size. Its focus, its
+/// events and its text direction are its own. While the node is disabled, it is
+/// insensitive like everything in an insensitive GTK container.
+///
+/// ```no_run
+/// use gtk4::prelude::*;
+/// # fn build(app: &nativane_core::Application) -> Result<(), nativane_core::UsageError> {
+/// let host = app.create(nativane_core::WidgetKind::NativeHost)?;
+/// let area = gtk4::DrawingArea::new();
+/// area.set_draw_func(|_, context, _, _| context.set_line_width(2.0));
+/// nativane_gtk::attach(app, host, &area)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Nothing changes if the node is no NativeHost of the application, if the
+/// application has another backend, or if the widget cannot be hosted: one that
+/// has a parent, contains the host, is a window or a popover, or is the control
+/// of a node.
+///
+/// Widgets belong to the UI thread, as the application does:
+///
+/// ```compile_fail,E0277
+/// # use nativane_core::{Application, NodeId};
+/// fn attach_elsewhere(app: Application, host: NodeId, area: gtk4::DrawingArea) {
+///     std::thread::spawn(move || nativane_gtk::attach(&app, host, &area));
+/// }
+/// ```
+pub fn attach(
+    app: &Application,
+    host: NodeId,
+    widget: &impl IsA<gtk4::Widget>,
+) -> Result<(), UsageError> {
+    backend::attach(app, host, widget.upcast_ref())
+}
+
+/// Takes the widget out of a NativeHost and returns it, if there is one. It has
+/// no parent then, and can be used elsewhere.
+pub fn detach(app: &Application, host: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
+    backend::detach(app, host)
 }
 
 /// Runs a GTK application: `build` creates the user interface, and the call
