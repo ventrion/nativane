@@ -9,7 +9,6 @@
 
 #[cfg(unix)]
 mod run;
-#[cfg(unix)]
 mod text;
 
 use std::io::{ErrorKind, Write};
@@ -149,6 +148,11 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         // Also `--help` and `--version`.
         Err(error) => {
+            let error = if error.use_stderr() {
+                harmless(error)
+            } else {
+                error
+            };
             // There is nobody to tell that the message cannot be written.
             let _ = error.print();
             let code = if error.use_stderr() { WRONG_USAGE } else { 0 };
@@ -171,6 +175,16 @@ fn main() -> ExitCode {
             ExitCode::from(failure.code)
         }
     }
+}
+
+/// The error without what the arguments that it repeats could do to a terminal.
+/// clap writes them as they are, so it reads the command line a second time,
+/// with the arguments written out as all text of an application is.
+fn harmless(error: clap::Error) -> clap::Error {
+    let written = std::env::args_os().map(|argument| text::visible(&argument.to_string_lossy()));
+    // Only an argument that is not UTF-8 can be accepted now, and clap does not
+    // repeat one that it refuses for that.
+    Cli::try_parse_from(written).err().unwrap_or(error)
 }
 
 /// Writes to stdout. A reader that has had enough, as `head` has, is no error.

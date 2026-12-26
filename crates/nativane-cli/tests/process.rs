@@ -5,9 +5,14 @@
 
 mod support;
 
-use std::fs::File;
+use std::fs::{File, Permissions};
+use std::io::Read;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt, symlink};
 use std::process::{Command, Output, Stdio};
 
+use rustix::fs::{Mode, OFlags};
+use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use serde_json::{Value, json};
 use support::{App, FakeApp, HANG_UP, Place, code, err, out};
 
@@ -320,6 +325,36 @@ fn wrong_usage_and_the_help_that_names_the_exit_codes() {
 }
 
 #[test]
+fn a_wrong_command_line_is_repeated_with_escapes() {
+    let place = Place::new();
+    // What clap repeats: an argument too many, an unknown one, a bad value.
+    let cases: &[&[&str]] = &[
+        &["click", "a", "\u{1b}[31mX"],
+        &["\u{1b}]0;title\u{7}"],
+        &["--\u{1b}[31mX"],
+        &["tree", "--pid", "\u{1b}[31mX\u{9b}"],
+    ];
+    for arguments in cases {
+        // As into a pipe, and as on a terminal, where clap adds colour.
+        for colour in ["0", "1"] {
+            let mut command = place.command(arguments);
+            command
+                .env("CLICOLOR_FORCE", colour)
+                .env_remove("NO_COLOR")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let output = support::finish(command);
+            assert_eq!(code(&output), 2, "{arguments:?}");
+            let message = err(&output);
+            assert!(message.contains(r"\u{1b}"), "{arguments:?}: {message:?}");
+            for steering in ["\u{1b}[31mX", "\u{1b}]", "\u{7}", "\u{9b}"] {
+                assert!(!message.contains(steering), "{arguments:?}: {message:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn text_of_the_application_cannot_drive_the_terminal() {
     const HOSTILE: &str = "a\u{1b}[31mred\r\nnext\u{9b}2J\u{7f}\u{202e}end";
     let place = Place::new();
@@ -474,18 +509,91 @@ fn screenshot_writes_the_picture() {
 }
 
 #[test]
-fn screenshot_does_not_write_to_a_terminal() {
-    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+fn a_replaced_picture_keeps_the_mode_of_the_file() {
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
+    let file = place.path().join("picture.png");
+    // One that is private, and one that has more than the umask would leave.
+    for mode in [0o600, 0o666] {
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, Permissions::from_mode(mode)).unwrap();
+        let forced = place.run(&["screenshot", "-o", "picture.png", "--force"]);
+        assert_eq!(code(&forced), 0, "{}", err(&forced));
+        assert_ne!(std::fs::read(&file).unwrap(), b"old");
+        let kept = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(kept & 0o7777, mode, "{kept:o}");
+    }
+}
 
+#[test]
+fn a_forced_picture_replaces_what_a_link_points_to() {
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
+    let elsewhere = place.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("there.png"), "old").unwrap();
+    // A link to a link to a file, and one to nothing.
+    let links = [
+        ("first.png", "elsewhere/second.png"),
+        ("elsewhere/second.png", "there.png"),
+        ("dangling.png", "elsewhere/new.png"),
+    ];
+    for (link, target) in links {
+        symlink(target, place.path().join(link)).unwrap();
+    }
+    for name in ["first.png", "dangling.png"] {
+        let forced = place.run(&["screenshot", "-o", name, "--force"]);
+        assert_eq!(code(&forced), 0, "{}", err(&forced));
+    }
+    for (link, target) in links {
+        let kept = std::fs::read_link(place.path().join(link)).unwrap();
+        assert_eq!(kept.to_str(), Some(target));
+    }
+    for written in ["there.png", "new.png"] {
+        let content = std::fs::read(elsewhere.join(written)).unwrap();
+        assert!(content.starts_with(b"\x89PNG"), "{written}: {content:?}");
+    }
+}
+
+#[test]
+fn a_picture_is_written_into_what_is_no_file() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\xff";
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
+
+    let piped = place.run(&["screenshot", "-o", "/dev/stdout", "--force"]);
+    assert_eq!(code(&piped), 0, "{}", err(&piped));
+    assert_eq!(piped.stdout, PNG);
+
+    let pipe = place.path().join("pipe.png");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    // Open before the command, so that neither side waits for the other.
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK;
+    let mut reader = File::from(rustix::fs::open(&pipe, flags, Mode::empty()).unwrap());
+    let written = place.run(&["screenshot", "-o", "pipe.png", "--force"]);
+    assert_eq!(code(&written), 0, "{}", err(&written));
+    let mut content = Vec::new();
+    reader.read_to_end(&mut content).unwrap();
+    assert_eq!(content, PNG);
+    let kind = std::fs::symlink_metadata(&pipe).unwrap().file_type();
+    assert!(kind.is_fifo(), "{kind:?}");
+}
+
+/// A terminal and the name under which it can be opened. It lasts as long as
+/// the side that controls it.
+fn terminal() -> (OwnedFd, String) {
     let controller = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
     grantpt(&controller).unwrap();
     unlockpt(&controller).unwrap();
     let name = ptsname(&controller, Vec::new()).unwrap();
-    let terminal = File::options()
-        .read(true)
-        .write(true)
-        .open(name.to_str().unwrap())
-        .unwrap();
+    (controller, name.into_string().unwrap())
+}
+
+#[test]
+fn screenshot_does_not_write_to_a_terminal() {
+    let (_controller, name) = terminal();
+    let terminal = File::options().read(true).write(true).open(&name).unwrap();
 
     // Said before looking for an application.
     let place = Place::new();
@@ -494,6 +602,12 @@ fn screenshot_does_not_write_to_a_terminal() {
     let output = support::finish(command);
     assert_eq!(code(&output), 2, "{}", err(&output));
     assert!(err(&output).contains("--output"), "{}", err(&output));
+
+    // Nor to one that is named as the file.
+    let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
+    let output = place.run(&["screenshot", "-o", &name, "--force"]);
+    assert_eq!(code(&output), 2, "{}", err(&output));
+    assert!(err(&output).contains("terminal"), "{}", err(&output));
 }
 
 #[test]

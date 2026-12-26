@@ -1,10 +1,10 @@
 //! What each subcommand does.
 
 use std::error::Error as _;
-use std::fs::Permissions;
+use std::fs::{File, Metadata, Permissions};
 use std::io::{ErrorKind, IsTerminal, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nativane_inspect::Directory;
 use nativane_inspect::client::{self, App, Client, ClientError, Reply};
@@ -233,11 +233,7 @@ fn screenshot(
             ));
         }
         Some(file) if !force && file.symlink_metadata().is_ok() => return Err(exists(file)),
-        None if !cli.json && std::io::stdout().is_terminal() => {
-            return Err(Failure::usage(
-                "a picture is not for a terminal: name a file with --output <FILE>, or pipe it",
-            ));
-        }
+        None if !cli.json && std::io::stdout().is_terminal() => return Err(for_a_terminal()),
         _ => {}
     }
     let params = ScreenshotParams { target };
@@ -253,7 +249,8 @@ fn screenshot(
         });
     };
     match save(file, &picture.png, force) {
-        Ok(()) => Ok(Done::default()),
+        Ok(true) => Ok(Done::default()),
+        Ok(false) => Err(for_a_terminal()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(exists(file)),
         Err(error) => Err(Failure::failed(format!(
             "cannot write {}: {error}",
@@ -265,19 +262,65 @@ fn screenshot(
 /// Writes a file whole or not at all: into a temporary one next to it, which
 /// then takes its name, and is removed if that does not happen. Without `force`
 /// only if nothing has the name, not even a dangling link.
-fn save(file: &Path, content: &[u8], force: bool) -> std::io::Result<()> {
+///
+/// With `force` a link stays and the file that it points to is replaced, which
+/// keeps its mode. What is no file is written to as it is. Says `false`, and
+/// writes nothing, if that is a terminal.
+fn save(file: &Path, content: &[u8], force: bool) -> std::io::Result<bool> {
+    let existing = match force.then(|| file.metadata()) {
+        Some(Ok(metadata)) => Some(metadata),
+        Some(Err(error)) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => None,
+    };
+    if existing.as_ref().is_some_and(|found| !found.is_file()) {
+        // Neither created nor truncated: it is there, and has no length.
+        let mut there = File::options().write(true).open(file)?;
+        if there.is_terminal() {
+            return Ok(false);
+        }
+        there.write_all(content)?;
+        return Ok(true);
+    }
+    let file = if force {
+        replaced(file, existing.as_ref())?
+    } else {
+        file.into()
+    };
+    let mode = existing.map(|found| found.permissions());
     let directory = file.parent().filter(|path| !path.as_os_str().is_empty());
     let mut temporary = tempfile::Builder::new()
         // Less the umask, as for any new file.
-        .permissions(Permissions::from_mode(0o666))
+        .permissions(mode.clone().unwrap_or(Permissions::from_mode(0o666)))
         .tempfile_in(directory.unwrap_or(Path::new(".")))?;
+    if let Some(mode) = mode {
+        // All of it, also what the umask has taken, before there is content.
+        temporary.as_file().set_permissions(mode)?;
+    }
     temporary.write_all(content)?;
     let renamed = if force {
-        temporary.persist(file)
+        temporary.persist(&file)
     } else {
-        temporary.persist_noclobber(file)
+        temporary.persist_noclobber(&file)
     };
-    renamed.map(drop).map_err(|error| error.error)
+    renamed.map(|_| true).map_err(|error| error.error)
+}
+
+/// The name of the file to replace: where the links end that start at this name.
+fn replaced(file: &Path, existing: Option<&Metadata>) -> std::io::Result<PathBuf> {
+    if existing.is_some() {
+        return file.canonicalize();
+    }
+    // Nothing is there, so a link points to a name that is still free. A chain
+    // that does not end has failed to be looked at already.
+    let mut name = file.to_path_buf();
+    while let Ok(target) = name.read_link() {
+        name = name.parent().unwrap_or(Path::new("")).join(target);
+    }
+    Ok(name)
+}
+
+fn for_a_terminal() -> Failure {
+    Failure::usage("a picture is not for a terminal: name a file with --output <FILE>, or pipe it")
 }
 
 fn exists(file: &Path) -> Failure {
