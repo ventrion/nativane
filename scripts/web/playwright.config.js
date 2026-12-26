@@ -8,8 +8,9 @@ module.exports = defineConfig({
   globalTimeout: 300_000,
   timeout: 30_000,
   expect: { timeout: 5_000 },
-  forbidOnly: !!process.env.CI,
+  // A forgotten test.only would pass without running the other tests.
+  forbidOnly: true,
   workers: 2,
-  reporter: 'line',
+  reporter: [['line'], ['json', { outputFile: process.env.VEYRA_WEB_REPORT }]],
   use: { ...devices['Desktop Chrome'], baseURL: process.env.VEYRA_WEB_URL },
 });

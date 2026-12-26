@@ -25,7 +25,9 @@ RUN mkdir -p /etc/gtk-4.0 \
         > /etc/gtk-4.0/settings.ini
 
 # X11 on a virtual display with software rendering. There is no accessibility
-# bus in the container; GTK_A11Y=none stops GTK from warning about that.
+# bus in the container. GTK's test backend needs none and keeps the accessible
+# properties, so that tests can check them; with GTK_A11Y=none every such check
+# reports a match, even for a wrong value.
 ENV GDK_BACKEND=x11 \
     GSK_RENDERER=cairo \
-    GTK_A11Y=none
+    GTK_A11Y=test

@@ -42,6 +42,45 @@ step() {
     fi
 }
 
+# Fails on a Cargo.lock that does not match the manifests, before any command
+# (cargo fmt among them) gets the chance to rewrite it.
+check_lock_file() {
+    cargo metadata --locked --format-version 1 > /dev/null
+}
+
+# The counts in a log of cargo test: tests that ran, and tests that the test
+# binaries contain (ran or ignored). Documentation tests, which cargo runs
+# last, are not counted.
+test_counts() {
+    awk '/Doc-tests/ { exit }
+         /^test result:/ { ran += $4 + $6; ignored += $8 }
+         END { print ran + 0, ran + ignored + 0 }' "$1"
+}
+
+some_tests_ran() {
+    local ran listed
+    read -r ran listed < <(test_counts "$1")
+    echo "$ran tests ran"
+    ((ran > 0)) || { echo "no test ran" >&2; return 1; }
+}
+
+# Fails when the sources of a crate declare more tests than its test binaries
+# contain: those behind a cfg or feature, or written for wasm only, never run.
+all_tests_built() {
+    local ran listed declared
+    read -r ran listed < <(test_counts "$1")
+    declared=$({ grep -rhE --include='*.rs' \
+        '^[[:space:]]*#\[(test|wasm_bindgen_test)\b' "$2" || true; } | wc -l)
+    echo "$declared tests declared in $2, $listed in its test binaries"
+    ((listed >= declared)) && return
+    echo "some tests in $2 never run (cfg, feature or #[wasm_bindgen_test])" >&2
+    return 1
+}
+
+gtk_tests_ran() {
+    some_tests_ran "$1" && all_tests_built "$1" crates/veyra-gtk
+}
+
 skip_without_crate() {
     if [[ ! -f $root/crates/$1/Cargo.toml ]]; then
         echo "[$part] skipped: crates/$1 does not exist yet" | tee "$logs/$part/skipped"
@@ -52,11 +91,13 @@ skip_without_crate() {
 steps_core() {
     skip_without_crate veyra-core
     local others=(--workspace --exclude veyra-gtk --exclude veyra-web)
+    step lock-file check_lock_file
     step format cargo fmt --all --check
-    step clippy cargo clippy "${others[@]}" --all-targets -- -D warnings
-    step test cargo test "${others[@]}"
-    step wasm-build cargo build -p veyra-core --target wasm32-unknown-unknown
-    step generated cargo xtask gen --check
+    step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
+    step test cargo test --locked "${others[@]}"
+    step tests-ran some_tests_ran "$logs/core/test.log"
+    step wasm-build cargo build --locked -p veyra-core --target wasm32-unknown-unknown
+    step generated cargo --locked xtask gen --check
 }
 
 # Runs on the host: builds the image if needed and starts the container.
@@ -75,13 +116,14 @@ steps_gtk() {
             --file containers/gtk/Containerfile containers/gtk
     fi
 
-    local registry=veyra-cargo-registry git=veyra-cargo-git
+    # One cargo home for all checkouts, so that they also share cargo's lock.
+    local home=veyra-cargo-home
     local build=veyra-gtk-target-$checkout
     if [[ -n ${VEYRA_GTK_CACHE_DIR:-} ]]; then
         local cache
-        mkdir -p "$VEYRA_GTK_CACHE_DIR"/{registry,git,target}
+        mkdir -p "$VEYRA_GTK_CACHE_DIR"/{home,target}
         cache=$(cd "$VEYRA_GTK_CACHE_DIR" && pwd)
-        registry=$cache/registry git=$cache/git build=$cache/target
+        home=$cache/home build=$cache/target
     fi
 
     # Root in a rootless container is the calling user, so files created in
@@ -94,9 +136,9 @@ steps_gtk() {
         --timeout "$limit" \
         --security-opt label=disable \
         --volume "$root:/work" \
-        --volume "$registry:/usr/local/cargo/registry" \
-        --volume "$git:/usr/local/cargo/git" \
+        --volume "$home:/cargo" \
         --volume "$build:/target" \
+        --env CARGO_HOME=/cargo \
         --env CARGO_TARGET_DIR=/target \
         ${CARGO_BUILD_JOBS:+--env CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         --workdir /work \
@@ -110,15 +152,19 @@ steps_gtk() {
 
 # Runs in the container, under the virtual display.
 steps_gtk_inside() {
+    step lock-file check_lock_file
     step format cargo fmt -p veyra-gtk --check
-    step clippy cargo clippy -p veyra-gtk --all-targets -- -D warnings
-    step test-build cargo test -p veyra-gtk --no-run
+    step clippy cargo clippy --locked -p veyra-gtk --all-targets -- -D warnings
+    step test-build cargo test --locked -p veyra-gtk --no-run
     # A window that never closes ends here, long before the part's limit.
-    step test timeout --kill-after=10 300 cargo test -p veyra-gtk
+    step test timeout --kill-after=10 300 cargo test --locked -p veyra-gtk
+    step tests-ran gtk_tests_ran "$logs/gtk/test.log"
 }
 
 wasm_bindgen_version() {
-    awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock
+    local id
+    id=$(cargo pkgid --locked wasm-bindgen) || return
+    echo "${id##*[@#]}" > "$logs/web/wasm-bindgen-version"
 }
 
 # The wasm-bindgen command must have exactly the version of the library in
@@ -130,7 +176,7 @@ install_wasm_bindgen() {
 }
 
 build_wasm() {
-    cargo build -p veyra-web --target wasm32-unknown-unknown --lib --examples \
+    cargo build --locked -p veyra-web --target wasm32-unknown-unknown --lib --examples \
         --message-format=json-render-diagnostics > "$logs/web/artifacts.json"
 }
 
@@ -138,7 +184,7 @@ build_wasm() {
 bind_wasm() {
     local bindgen=$1 out=$2 artifacts wasm
     artifacts=$(node scripts/web/wasm-artifacts.js \
-        "$root/crates/veyra-web/Cargo.toml" < "$logs/web/artifacts.json")
+        "$root/crates/veyra-web/Cargo.toml" < "$logs/web/artifacts.json") || return
     if [[ -z $artifacts ]]; then
         echo "veyra-web built no .wasm file: it needs a cdylib library or example" >&2
         return 1
@@ -151,7 +197,7 @@ bind_wasm() {
 
 install_node_modules() {
     local stamp=scripts/web/node_modules/.veyra-lock-hash hash
-    hash=$(sha256sum scripts/web/package-lock.json | cut -d' ' -f1)
+    hash=$(cat scripts/web/package.json scripts/web/package-lock.json | sha256sum | cut -d' ' -f1)
     [[ -f $stamp && $(< "$stamp") == "$hash" ]] && return
     (cd scripts/web && npm ci --no-audit --no-fund) || return
     echo "$hash" > "$stamp"
@@ -165,12 +211,22 @@ install_browser() {
 }
 
 browser_tests() {
+    local report=$1/browser-results.json
+    rm -f "$report"
     (cd scripts/web \
         && NODE_PATH=$PWD/node_modules \
             VEYRA_WEB_TESTS=$root/crates/veyra-web/tests/browser \
             VEYRA_WEB_PKG=$1/pkg \
             VEYRA_WEB_OUTPUT=$1/test-results \
-            npx --no-install playwright test)
+            VEYRA_WEB_REPORT=$report \
+            npx --no-install playwright test) || return
+    # Playwright succeeds when every test is skipped.
+    node -e '
+        const { stats } = require(process.argv[1]);
+        if (stats.expected + stats.unexpected + stats.flaky === 0) {
+            console.error("no browser test ran");
+            process.exit(1);
+        }' "$report"
 }
 
 steps_web() {
@@ -182,18 +238,16 @@ steps_web() {
     out=$out/web
     export CARGO_TARGET_DIR=$out
 
-    step clippy cargo clippy -p veyra-web --target wasm32-unknown-unknown \
+    step lock-file check_lock_file
+    step clippy cargo clippy --locked -p veyra-web --target wasm32-unknown-unknown \
         --all-targets -- -D warnings
+    step test cargo test --locked -p veyra-web
+    step tests-built all_tests_built "$logs/web/test.log" crates/veyra-web
     step wasm-build build_wasm
 
     local version bindgen
-    version=$(wasm_bindgen_version)
-    if [[ -z $version ]]; then
-        echo "[web] FAILED: veyra-web does not depend on wasm-bindgen" \
-            | tee "$logs/web/wasm-bindgen-install.log"
-        echo wasm-bindgen-install > "$logs/web/current"
-        exit 1
-    fi
+    step wasm-bindgen-version wasm_bindgen_version
+    version=$(< "$logs/web/wasm-bindgen-version")
     bindgen=$out/tools/wasm-bindgen-$version
     step wasm-bindgen-install install_wasm_bindgen "$version" "$bindgen"
     step wasm-bindings bind_wasm "$bindgen/bin/wasm-bindgen" "$out/pkg"

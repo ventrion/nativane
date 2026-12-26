@@ -20,6 +20,8 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 
 The host needs Rust with the `wasm32-unknown-unknown` target, Node with npm, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
 
+A `gtk` or `web` part that runs no test fails, and so does one whose sources declare a test that is not built. The `#[test]`s of `veyra-web` run natively, on the host: a test that only makes sense in a browser is a Playwright spec, not a `#[wasm_bindgen_test]`. Cargo runs with `--locked`, so commit `Cargo.lock` with every dependency change.
+
 The browser tests of `veyra-web` are Playwright specs in `crates/veyra-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
 
 Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.

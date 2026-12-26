@@ -42,19 +42,19 @@ jobs:
   gtk:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      VEYRA_GTK_CACHE_DIR: ${{ github.workspace }}/../gtk-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.VEYRA_GTK_CACHE_DIR }}
+          path: ${{ runner.temp }}/gtk-cache
           key: gtk-${{ runner.os }}-${{ hashFiles('containers/gtk/Containerfile', '**/Cargo.lock') }}
           restore-keys: gtk-${{ runner.os }}-
       # The script builds the container image; Rust comes from the image.
       - run: scripts/check.sh gtk
+        env:
+          VEYRA_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
 
   web:
     runs-on: ubuntu-24.04

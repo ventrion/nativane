@@ -3,6 +3,7 @@
   "private": true,
   "description": "Runs the browser tests of veyra-web. See scripts/check.sh.",
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "sirv": "3.0.2"
   }
 }
