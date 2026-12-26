@@ -2,7 +2,7 @@
 
 use nativane_core::{MeasureRequest, PropertyId, Size, Value, WidgetKind};
 
-use crate::Properties;
+use crate::{Properties, StandIn};
 
 const CHARACTER: f64 = 8.0;
 const LINE: f64 = 16.0;
@@ -13,16 +13,24 @@ const TEXT_INPUT: Size = Size {
 };
 const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
-const NATIVE_HOST: Size = Size {
-    width: 32.0,
-    height: 32.0,
-};
 
 /// How much smaller than a line a width may be and still hold it. The core
 /// adds and subtracts lengths as `f32`.
 const ROUNDING: f64 = 0.01;
 
-/// The answer to `measure`.
+/// The answer to `measure` for the stand-in in a NativeHost.
+pub(crate) fn measure_content(content: &StandIn, request: MeasureRequest) -> Size {
+    let width = match request {
+        MeasureRequest::MinContent => content.min_width.min(content.natural.width),
+        MeasureRequest::MaxContent | MeasureRequest::Width(_) => content.natural.width,
+    };
+    Size {
+        width,
+        height: content.natural.height,
+    }
+}
+
+/// The answer to `measure` for any other leaf.
 pub(crate) fn measure(kind: WidgetKind, properties: &Properties, request: MeasureRequest) -> Size {
     let limit = match request {
         MeasureRequest::MinContent => Some(0.0),
@@ -33,7 +41,7 @@ pub(crate) fn measure(kind: WidgetKind, properties: &Properties, request: Measur
 }
 
 /// The size of a leaf's content and decoration, with a text that may wrap
-/// wrapped to `limit`. Zero for a container.
+/// wrapped to `limit`. Zero for a container and an empty NativeHost.
 pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f64>) -> Size {
     let text = match properties.get(&PropertyId::Text) {
         Some(Value::String(text)) => text.as_str(),
@@ -65,8 +73,9 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             },
             height: LINE,
         },
-        WidgetKind::NativeHost => NATIVE_HOST,
-        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => Size::default(),
+        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost => {
+            Size::default()
+        }
     }
 }
 

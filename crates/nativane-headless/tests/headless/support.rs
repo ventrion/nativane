@@ -120,6 +120,10 @@ impl Backend for Tapped {
         self.backend.observe(node)
     }
 
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        self.backend.content_type(node)
+    }
+
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         self.backend.perform(node, action)
     }

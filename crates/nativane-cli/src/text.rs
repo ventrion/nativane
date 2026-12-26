@@ -181,10 +181,13 @@ pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_prop
     }
 }
 
-/// Target, kind, text or value, frame as `x,y widthxheight`, and states; with
+/// Target, kind, content of a NativeHost, text or value, frame as `x,y widthxheight`, and states; with
 /// `all_properties` also the other properties that differ from the default.
 pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> String {
     let mut parts = vec![targets.of(&node.id, &node.path), visible(&node.kind)];
+    if let Some(content) = &node.content {
+        parts.push(format!("content={}", quoted(content)));
+    }
     let text = if node.kind == "Window" {
         "title"
     } else {

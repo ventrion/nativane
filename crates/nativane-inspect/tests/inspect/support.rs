@@ -47,6 +47,10 @@ impl Backend for Tampered {
         shown.or_else(|| self.0.observe(node))
     }
 
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        self.0.content_type(node)
+    }
+
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         self.0.perform(node, action)
     }

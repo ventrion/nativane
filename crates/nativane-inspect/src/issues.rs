@@ -61,10 +61,10 @@ fn is_zero_size(app: &Application, entry: &Entry) -> bool {
     let Some(observed) = entry.observed else {
         return false;
     };
-    let required = observed.content_size;
     let has_content = match entry.kind {
         WidgetKind::Label => !text(app, entry.node, PropertyId::Text).trim().is_empty(),
-        WidgetKind::NativeHost => required.width >= SMALLEST && required.height >= SMALLEST,
+        // Also an empty one, where the application meant something to be.
+        WidgetKind::NativeHost => true,
         kind => is_control(kind),
     };
     has_content && !has_area(observed.frame)
@@ -76,11 +76,19 @@ fn size(app: &Application, entry: &Entry) -> Option<Issue> {
     let (actual, required) = (observed.frame, observed.content_size);
     let (width, height) = (Pixels(actual.width), Pixels(actual.height));
     if is_zero_size(app, entry) {
-        let message = format!(
-            "The {} is shown but only {width} x {height} in size: give it a larger width and \
-             height, or let its container leave it space.",
-            entry.kind.name()
-        );
+        let is_empty = entry.kind == WidgetKind::NativeHost && entry.content.is_none();
+        let message = if is_empty {
+            format!(
+                "Nothing is attached to the NativeHost, which is {width} x {height} in size: \
+                 attach a widget of the platform to it, or hide it until there is one."
+            )
+        } else {
+            format!(
+                "The {} is shown but only {width} x {height} in size: give it a larger width and \
+                 height, or let its container leave it space.",
+                entry.kind.name()
+            )
+        };
         return Some(issue(Defect::ZeroSize { width, height }, message));
     }
     // Only these have a text that can be clipped.

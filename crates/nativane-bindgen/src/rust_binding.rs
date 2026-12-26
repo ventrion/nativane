@@ -61,7 +61,18 @@ const UI_METHODS: &[&str] = &[
 /// Methods of a typed handle, which has one for each property besides, and one
 /// that begins with [`HANDLER`] for each event.
 const HANDLE_METHODS: &[&str] = &[
-    "child", "children", "clear", "close", "destroy", "detach", "focus", "insert", "node_id",
+    "child",
+    "children",
+    "clear",
+    "close",
+    "destroy",
+    "detach",
+    "focus",
+    "insert",
+    "node_id",
+    // Of the extension traits for a NativeHost, written by hand.
+    "content",
+    "remove_content",
 ];
 const HANDLER: &str = "on_";
 

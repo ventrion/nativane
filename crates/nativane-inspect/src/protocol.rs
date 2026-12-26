@@ -303,6 +303,11 @@ pub struct Node {
     pub path: String,
     /// The widget kind, such as `Button`.
     pub kind: String,
+    /// For a NativeHost, the type of the platform widget in it, as the platform
+    /// names it: `GtkDrawingArea`, or the tag of an element. Left out if there
+    /// is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
     /// Whether the node and all its ancestors are visible.
     pub visible: bool,
     /// Whether the node and all its ancestors are enabled.

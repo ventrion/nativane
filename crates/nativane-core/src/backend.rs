@@ -107,7 +107,9 @@ pub trait Backend {
     /// inside an invisible one. The core keeps the answers until a
     /// property changes that the API spec marks as changing the size
     /// ([`PropertyId::affects_size`]), or until
-    /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements).
+    /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements)
+    /// or, for this node alone,
+    /// [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
     /// A size that is not finite or negative ends the turn with
     /// [`TurnError::InvalidSize`](crate::TurnError::InvalidSize). The
     /// answer is about the content and the control's own decoration only. The
@@ -121,6 +123,12 @@ pub trait Backend {
     /// Used by inspection, and with [`LayoutMode::Platform`] the only source
     /// of frames.
     fn observe(&self, node: NodeId) -> Option<Observed>;
+
+    /// The platform's name for the type of the widget that a NativeHost holds,
+    /// such as `GtkDrawingArea` or the tag of an element, for inspection.
+    /// `None` if it holds nothing, and for a node of any other kind. It does
+    /// not matter whether the node is shown.
+    fn content_type(&self, node: NodeId) -> Option<String>;
 
     /// Does to the platform control what the user would do, so that the real
     /// signal path runs and ends in an [`InputEvent`](crate::InputEvent). That

@@ -407,6 +407,10 @@ impl Backend for RecordingBackend {
         Ok(())
     }
 
+    fn content_type(&self, _: NodeId) -> Option<String> {
+        None
+    }
+
     fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {
         Err(CaptureError::Unsupported)
     }

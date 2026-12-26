@@ -22,6 +22,8 @@ pub(crate) struct Snapshot {
 pub(crate) struct Entry {
     pub node: NodeId,
     pub kind: WidgetKind,
+    /// The type of the widget in a NativeHost, as the platform names it.
+    pub content: Option<String>,
     pub children: Vec<usize>,
     pub id: String,
     /// See [`Snapshot::path`].
@@ -79,6 +81,7 @@ impl Snapshot {
         self.entries.push(Entry {
             node,
             kind,
+            content: app.content_type(node).ok().flatten(),
             children: Vec::new(),
             id,
             path: above.path.clone(),
@@ -166,6 +169,7 @@ impl Snapshot {
             id: entry.id.clone(),
             path: self.path(index),
             kind: entry.kind.name().into(),
+            content: entry.content.clone(),
             visible: entry.visible,
             enabled: entry.enabled,
             focused: observed.is_some_and(|observed| observed.focused),

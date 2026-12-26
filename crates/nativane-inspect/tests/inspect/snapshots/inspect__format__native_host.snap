@@ -1,0 +1,32 @@
+---
+source: crates/nativane-inspect/tests/inspect/format.rs
+expression: "json(&ui, \"node\", params)"
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "id": "map",
+    "path": "main/column[0]/native_host[0]",
+    "kind": "NativeHost",
+    "content": "MapView",
+    "visible": true,
+    "enabled": true,
+    "focused": false,
+    "frame": [
+      0,
+      0,
+      40,
+      30
+    ],
+    "window_frame": [
+      0,
+      0,
+      40,
+      30
+    ],
+    "properties": {},
+    "issues": [],
+    "children": []
+  }
+}

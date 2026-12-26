@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod frames;
+mod native_host;
 mod properties;
 mod refusals;
 mod support;

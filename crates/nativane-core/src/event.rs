@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 
 use crate::application::{Application, Inner};
 use crate::turn::Work;
-use crate::{EventKind, EventSignature, NodeId, Size, TurnError, Value, WidgetKind};
+use crate::{EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind};
 
 /// What a handler is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +143,34 @@ impl InputSink {
         if let Some(app) = self.application() {
             app.inner.invalidate_measurements();
         }
+    }
+
+    /// The same for the control of one node: the widget in a NativeHost asks
+    /// for another size, or was replaced. Does nothing for a node that was not
+    /// measured yet.
+    pub fn invalidate_measurement(&self, node: NodeId) {
+        if let Some(app) = self.application() {
+            app.inner.invalidate_measurement(node);
+        }
+    }
+
+    /// Whether a platform widget can be put into a node: it is a NativeHost
+    /// of this application. For the function of a backend with which the
+    /// application attaches one, which may come before the `Create` of the
+    /// node.
+    pub fn check_host(&self, node: NodeId) -> Result<(), UsageError> {
+        let app = self.application().ok_or(UsageError::ApplicationGone)?;
+        match app.kind(node)? {
+            WidgetKind::NativeHost => Ok(()),
+            kind => Err(UsageError::NotAHost(kind)),
+        }
+    }
+
+    /// Whether this is the sink of an application. So a function that is given
+    /// the application finds its backend.
+    pub fn belongs_to(&self, app: &Application) -> bool {
+        let own = self.0.get();
+        own.is_some_and(|own| std::ptr::eq(own.as_ptr(), Rc::as_ptr(&app.inner)))
     }
 
     /// The same as [`Application::run_turn`]. The platform loop calls it for

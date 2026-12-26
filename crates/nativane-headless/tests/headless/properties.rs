@@ -1,6 +1,7 @@
 //! What holds for every tree.
 
-use nativane_core::{Align, Insets, Justify, NodeId, PropertyId, Value, WidgetKind};
+use nativane_core::{Align, Insets, Justify, NodeId, PropertyId, Size, Value, WidgetKind};
+use nativane_headless::StandIn;
 use proptest::prelude::*;
 
 use crate::support::{Ui, number, px, text};
@@ -62,14 +63,27 @@ fn tree() -> impl Strategy<Value = Tree> {
     })
 }
 
+/// The content of a NativeHost, which tells its natural width as its type.
+fn content(width: f64) -> StandIn {
+    StandIn {
+        type_name: width.to_string(),
+        min_width: 16.,
+        natural: Size { width, height: 32. },
+    }
+}
+
 fn build(ui: &Ui, parent: NodeId, tree: &Tree, nodes: &mut Vec<NodeId>) {
     match tree {
-        Tree::Leaf(kind, content, grow) => {
+        Tree::Leaf(kind, label, grow) => {
             let mut set = vec![number(PropertyId::Grow, f64::from(*grow))];
             if kind.has_property(PropertyId::Text) {
-                set.push(text(content));
+                set.push(text(label));
             }
-            nodes.push(ui.add(parent, *kind, &set));
+            let node = ui.add(parent, *kind, &set);
+            nodes.push(node);
+            if *kind == WidgetKind::NativeHost {
+                ui.headless.attach(node, content(32.)).unwrap();
+            }
         }
         Tree::Container {
             kind,
@@ -129,7 +143,7 @@ fn content_widths(tree: &Tree) -> [f64; 2] {
                 WidgetKind::TextInput => fixed(160.),
                 WidgetKind::Checkbox if text.is_empty() => fixed(16.),
                 WidgetKind::Checkbox => fixed(24. + width(text)),
-                WidgetKind::NativeHost => fixed(32.),
+                WidgetKind::NativeHost => [16., 32.],
                 _ => unreachable!("not a leaf"),
             }
         }
@@ -272,7 +286,13 @@ fn make(ui: &Ui, nodes: &mut Vec<NodeId>, change: &Change) {
         let _ = ui.app.set(pick(node), property, value);
     };
     match change {
-        Change::Text(node, content) => set(*node, PropertyId::Text, content.as_str().into()),
+        Change::Text(node, text) => {
+            set(*node, PropertyId::Text, text.as_str().into());
+            if ui.app.kind(pick(*node)) == Ok(WidgetKind::NativeHost) {
+                let content = content(16. + text.len() as f64);
+                ui.headless.attach(pick(*node), content).unwrap();
+            }
+        }
         Change::Visible(node, on) => set(*node, PropertyId::Visible, (*on).into()),
         Change::Gap(node, gap) => set(*node, PropertyId::Gap, f64::from(*gap).into()),
         Change::Width(node, width) => {
@@ -306,6 +326,10 @@ fn copy(of: &Ui, node: NodeId, into: &Ui, parent: Option<NodeId>) -> NodeId {
     let copied = into.app.create(kind).unwrap();
     for &property in kind.properties() {
         into.set(copied, property, of.app.property(node, property).unwrap());
+    }
+    if let Some(width) = of.app.content_type(node).unwrap() {
+        let content = content(width.parse().unwrap());
+        into.headless.attach(copied, content).unwrap();
     }
     if let Some(parent) = parent {
         into.app.append(parent, copied).unwrap();

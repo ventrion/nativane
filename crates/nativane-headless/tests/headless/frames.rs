@@ -233,7 +233,7 @@ fn the_natural_sizes_of_the_widgets() {
     check(TextInput, &content, [160., 24.]);
     check(Checkbox, &[], [16., 16.]);
     check(Checkbox, &[text("ab")], [40., 16.]);
-    check(NativeHost, &[], [32., 32.]);
+    check(NativeHost, &[], [0., 0.]);
 }
 
 /// The child of a window fills it. `grow`, `shrink` and `align_self` have no

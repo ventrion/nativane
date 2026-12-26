@@ -293,6 +293,18 @@ impl Application {
         Ok(observed.flatten())
     }
 
+    /// The platform's name for the type of the widget in a NativeHost, see
+    /// [`Backend::content_type`]. `None` also if no turn has sent the node yet.
+    pub fn content_type(&self, node: NodeId) -> Result<Option<String>, UsageError> {
+        if !self.inner.tree.borrow().node(node)?.sent.created {
+            return Ok(None);
+        }
+        let name = self
+            .inner
+            .with_backend(Caller::Core, |backend| backend.content_type(node));
+        Ok(name.flatten())
+    }
+
     /// The frame that the core's layout has computed for a node, relative to
     /// its parent; for a root the size of its content area. The platform may
     /// show another one, see [`observe`](Self::observe).

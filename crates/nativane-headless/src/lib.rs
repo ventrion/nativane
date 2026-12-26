@@ -28,7 +28,7 @@
 //! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
 //! | TextInput | 160 x 24, whatever its content and placeholder |
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
-//! | NativeHost, empty | 32 x 32 |
+//! | NativeHost | that of the [`StandIn`] it was given with [`Headless::attach`]; empty 0 x 0 |
 //!
 //! A Label with `wrap` breaks its text after spaces so that no line is wider
 //! than the width it is given; the spaces at a break count for neither line.
@@ -52,7 +52,8 @@
 //! not check this; it finds mistakes of the core in tests.
 //!
 //! The backend has the capability `multiple_windows`, but neither `screenshot`
-//! nor `native_host`. [`Headless::run`] runs the turns that were requested, and
+//! nor `native_host`: a NativeHost can only be given a stand-in, for tests that
+//! need something with a size and a type name in it. [`Headless::run`] runs the turns that were requested, and
 //! [`Headless::run_until_finished`] is a loop for an application that is
 //! operated from outside, through inspection for example.
 
@@ -68,7 +69,7 @@ use std::thread::{self, Thread};
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
     Children, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
 };
 
 pub(crate) type Properties = HashMap<PropertyId, Value>;
@@ -105,6 +106,8 @@ struct Platform {
     thread: Thread,
     /// Not borrowed while the sink is called.
     controls: RefCell<HashMap<NodeId, Control>>,
+    /// What is in the NativeHosts, also in those that have no control yet.
+    contents: RefCell<HashMap<NodeId, StandIn>>,
     focus: Cell<Option<NodeId>>,
     /// Set while `apply` changes controls, to tell its signals from the
     /// user's.
@@ -121,6 +124,20 @@ struct Control {
     /// Whether a `SetFrame` has arrived.
     has_frame: bool,
     min_size: Size,
+}
+
+/// Takes the place of a platform widget in a NativeHost, as this backend has
+/// no platform to take one from. It draws nothing and handles no input.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StandIn {
+    /// What the inspection reports as the type of the content.
+    pub type_name: String,
+    /// The width it can be made as narrow as; one above the natural width
+    /// counts as that. The layout asks for no minimum height.
+    pub min_width: f64,
+    /// The size it has if nothing says otherwise. The height is the same at
+    /// every width.
+    pub natural: Size,
 }
 
 /// The state of one control.
@@ -160,6 +177,7 @@ impl HeadlessBackend {
             requested: Arc::default(),
             thread: thread::current(),
             controls: RefCell::default(),
+            contents: RefCell::default(),
             focus: Cell::new(None),
             applying: Cell::new(false),
             sends_echoes: Cell::new(false),
@@ -241,6 +259,25 @@ impl Headless {
             size
         };
         self.0.sink.resize(root, size)
+    }
+
+    /// Puts a stand-in into a NativeHost, in place of the one it has. The
+    /// layout follows in the next turn. It stays until
+    /// [`detach`](Self::detach) or until the node is destroyed. An error if the
+    /// node is no NativeHost of this application.
+    pub fn attach(&self, host: NodeId, content: StandIn) -> Result<(), UsageError> {
+        self.0.sink.check_host(host)?;
+        self.0.contents.borrow_mut().insert(host, content);
+        self.0.sink.invalidate_measurement(host);
+        Ok(())
+    }
+
+    /// Takes the stand-in out of a NativeHost and returns it, if it has one.
+    pub fn detach(&self, host: NodeId) -> Result<Option<StandIn>, UsageError> {
+        self.0.sink.check_host(host)?;
+        let content = self.0.contents.borrow_mut().remove(&host);
+        self.0.sink.invalidate_measurement(host);
+        Ok(content)
     }
 
     /// The control of a node, if the backend has one.
@@ -561,11 +598,17 @@ impl Backend for HeadlessBackend {
         let result = ops.iter().try_for_each(|op| headless.apply_op(op));
         headless.0.applying.set(false);
         result?;
+        let mut contents = headless.0.contents.borrow_mut();
+        contents.retain(|host, _| headless.0.sink.check_host(*host).is_ok());
+        drop(contents);
         headless.check_focus();
         headless.keep_minimum_sizes()
     }
 
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
+        if let Some(content) = self.0.0.contents.borrow().get(&node) {
+            return metrics::measure_content(content, request);
+        }
         let controls = self.0.0.controls.borrow();
         controls.get(&node).map_or_else(Size::default, |control| {
             metrics::measure(control.kind, &control.properties, request)
@@ -596,12 +639,18 @@ impl Backend for HeadlessBackend {
             window_frame.x += ancestor.frame.x;
             window_frame.y += ancestor.frame.y;
         }
+        let content = self.0.0.contents.borrow().get(&node).map(|c| c.natural);
         Some(Observed {
             frame,
             window_frame,
-            content_size: content_size(&controls, control),
+            content_size: content.unwrap_or_else(|| content_size(&controls, control)),
             focused: self.0.0.focus.get() == Some(node),
         })
+    }
+
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        let contents = self.0.0.contents.borrow();
+        contents.get(&node).map(|content| content.type_name.clone())
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {

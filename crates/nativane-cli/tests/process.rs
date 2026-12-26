@@ -795,6 +795,41 @@ fn node_tells_the_nodes_own_state_from_that_of_a_parent() {
     );
 }
 
+/// The type of the content is the application's word, like any text.
+#[test]
+fn a_native_host_is_listed_with_its_content() {
+    let place = Place::new();
+    let mut root = button("", "w");
+    root["kind"] = json!("Window");
+    let host = |path: &str, content: Value| {
+        let mut node = button("", path);
+        node["kind"] = json!("NativeHost");
+        node["frame"] = json!([0, 0, 300, 200]);
+        if content != Value::Null {
+            node["content"] = content;
+        }
+        node
+    };
+    root["children"] = json!([
+        host("w/native_host[0]", json!("GtkDrawingArea")),
+        host("w/native_host[1]", json!("x\u{202e}y")),
+        host("w/native_host[2]", Value::Null),
+    ]);
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(root.clone()),
+        _ => Ok(json!({ "backend": "fake", "roots": [root] })),
+    });
+    let expected = "w  Window\n  \
+        'w/native_host[0]'  NativeHost  content=\"GtkDrawingArea\"  0,0 300x200\n  \
+        'w/native_host[1]'  NativeHost  content=\"x\\u{202e}y\"  0,0 300x200\n  \
+        'w/native_host[2]'  NativeHost  0,0 300x200\n";
+    for command in [&["tree"] as &[_], &["node", "w"]] {
+        let output = place.run(command);
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        assert_eq!(out(&output).replace("  not-shown", ""), expected);
+    }
+}
+
 #[test]
 fn an_application_that_ends_during_a_request() {
     for method in ["tree", "action"] {

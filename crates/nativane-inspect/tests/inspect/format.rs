@@ -1,6 +1,7 @@
 //! The JSON format, as clients see it.
 
-use nativane_core::{EventKind, Insets, Length, PropertyId, WidgetKind};
+use nativane_core::{EventKind, Insets, Length, PropertyId, Size, WidgetKind};
+use nativane_headless::StandIn;
 use nativane_inspect::protocol::{MethodResult, Outcome, Request, codes, schema};
 use serde_json::{Value as Json, json};
 
@@ -83,6 +84,29 @@ fn every_method_has_its_result() {
     let ui = Ui::with_picture(Some(b"\x89PNG"));
     ui.window("main");
     insta::assert_snapshot!("screenshot", json(&ui, "screenshot", "{}"));
+}
+
+/// The platform's name for what is in it, also while it is hidden.
+#[test]
+fn a_native_host_names_its_content() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let map = ui.add(column, WidgetKind::NativeHost, "map", "");
+    let content = StandIn {
+        type_name: "MapView".into(),
+        min_width: 20.0,
+        natural: Size {
+            width: 40.0,
+            height: 30.0,
+        },
+    };
+    ui.headless.attach(map, content).unwrap();
+    let params = r#"{"target":"map"}"#;
+    insta::assert_snapshot!("native_host", json(&ui, "node", params));
+    ui.set(map, PropertyId::Visible, false);
+    assert!(json(&ui, "node", params).contains("\"content\": \"MapView\""));
+    ui.headless.detach(map).unwrap();
+    assert!(!json(&ui, "node", params).contains("content"));
 }
 
 #[test]

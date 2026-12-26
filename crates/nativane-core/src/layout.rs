@@ -26,6 +26,8 @@ pub(crate) struct LayoutState {
     resized: RefCell<Vec<(NodeId, Size)>>,
     /// Whether all measurements are out of date.
     remeasure: Cell<bool>,
+    /// The nodes whose measurements alone are.
+    changed: RefCell<Vec<NodeId>>,
 }
 
 struct Engine {
@@ -81,6 +83,7 @@ impl LayoutState {
 
     fn is_pending(&self) -> bool {
         self.remeasure.get()
+            || !self.changed.borrow().is_empty()
             || !self.resized.borrow().is_empty()
             || self.engine.try_borrow().is_ok_and(|engine| engine.is_stale)
     }
@@ -109,6 +112,9 @@ impl Inner {
             });
             if self.layout.remeasure.take() {
                 engine.remeasure();
+            }
+            for node in self.layout.changed.take() {
+                engine.content_changed(node);
             }
             let ops = engine.compute(&mut |node, request| {
                 let size = self.call_backend(|backend| backend.measure(node, request));
@@ -148,6 +154,14 @@ impl Inner {
     pub fn invalidate_measurements(&self) {
         if self.info.layout == LayoutMode::Core {
             self.layout.remeasure.set(true);
+            self.request_turn();
+        }
+    }
+
+    /// See [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
+    pub fn invalidate_measurement(&self, node: NodeId) {
+        if self.info.layout == LayoutMode::Core {
+            self.layout.changed.borrow_mut().push(node);
             self.request_turn();
         }
     }

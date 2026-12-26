@@ -64,8 +64,15 @@ pub enum UsageError {
     /// The control of this kind never takes the keyboard focus.
     #[error("a {} cannot take the keyboard focus", .0.name())]
     NotFocusable(WidgetKind),
+    /// Only a NativeHost holds a platform widget.
+    #[error("a {} cannot host a platform widget", .0.name())]
+    NotAHost(WidgetKind),
+    /// A NativeHost cannot hold this platform widget, for the reason given.
+    #[error("the widget cannot be hosted: {0}")]
+    InvalidContent(&'static str),
     /// The backend does not have the capability the call needs: a second
-    /// Window without `multiple_windows`.
+    /// Window without `multiple_windows`, or a platform widget without
+    /// `native_host`.
     #[error("the backend does not have the capability \"{}\"", .0.name())]
     MissingCapability(Capability),
     /// Handles are 32-bit slots, and all of them are taken.

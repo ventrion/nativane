@@ -4,6 +4,9 @@
 use nativane_core::{NodeId, Observed, PropertyId, Rect, Size, WidgetKind};
 use serde_json::{Value as Json, json};
 
+use nativane_headless::StandIn;
+use nativane_inspect::protocol::MethodResult;
+
 use crate::support::Ui;
 
 fn rect([x, y, width, height]: [f64; 4]) -> Rect {
@@ -144,6 +147,36 @@ fn zero_size() {
         // Not the same defect twice.
         assert!(!is_issue || !types.contains(&"text_clipped"));
     }
+}
+
+/// A host that nothing was attached to, and one whose widget has no size.
+#[test]
+fn a_native_host_says_why_nothing_is_seen() {
+    let (ui, _, host) = one(WidgetKind::NativeHost, "");
+    let message = || {
+        let Ok(MethodResult::Issues(found)) = ui.call("issues", "{}") else {
+            panic!("no issues");
+        };
+        let messages = found.issues.into_iter().map(|found| found.issue.message);
+        messages.collect::<Vec<_>>().join(" ")
+    };
+    assert!(message().starts_with("Nothing is attached to the NativeHost"));
+
+    let content = |width, height| StandIn {
+        type_name: "Map".into(),
+        min_width: 0.0,
+        natural: Size { width, height },
+    };
+    ui.headless.attach(host, content(0.0, 0.0)).unwrap();
+    assert!(message().starts_with("The NativeHost is shown but only 0 x 0 in size"));
+    ui.headless.attach(host, content(40.0, 30.0)).unwrap();
+    assert_eq!(message(), "");
+
+    ui.headless.detach(host).unwrap();
+    assert!(message().starts_with("Nothing is attached"));
+    // What is hidden need not show anything.
+    ui.set(host, PropertyId::Visible, false);
+    assert_eq!(message(), "");
 }
 
 #[test]

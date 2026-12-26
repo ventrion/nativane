@@ -593,6 +593,13 @@
             "$ref": "#/$defs/Node"
           }
         },
+        "content": {
+          "description": "For a NativeHost, the type of the platform widget in it, as the platform\nnames it: `GtkDrawingArea`, or the tag of an element. Left out if there\nis none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "enabled": {
           "description": "Whether the node and all its ancestors are enabled.",
           "type": "boolean"
