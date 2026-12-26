@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use toml::Value;
 
+use crate::rust_binding::{self, NOT_USED};
 use crate::{
     Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent, Payload,
     Property, Spec, SpecError, Type,
@@ -62,46 +63,15 @@ const RESERVED: &[&str] = &[
     "WidgetKind",
 ];
 
-/// Names that the Rust binding exports, or that its generated code uses. No
-/// enum and no kind can have one of them.
-const RESERVED_IN_BINDING: &[&str] = &[
-    "App",
-    "Child",
-    "Error",
-    "EventKind",
-    "FnMut",
-    "Insets",
-    "IntoIterator",
-    "IntoProperty",
-    "IntoValue",
-    "InvalidValue",
-    "Length",
-    "Node",
-    "NodeId",
-    "None",
-    "Option",
-    "Outcome",
-    "PropertyId",
-    "RunError",
-    "Signal",
-    "Some",
-    "State",
-    "String",
-    "TurnError",
-    "Ui",
-    "UsageError",
-    "WidgetKind",
-];
-
-/// Refuses a name that would clash with one the generated code uses.
-fn check_free(entry: &str, name: &str, reserved: &[&[&str]]) -> Result<(), SpecError> {
-    if reserved.iter().any(|names| names.contains(&name)) {
-        return Err(SpecError::InvalidName {
+/// Refuses the name if there is something else that a valid one must be.
+fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecError> {
+    match expected {
+        Some(expected) => Err(SpecError::InvalidName {
             entry: entry.to_owned(),
-            expected: "one the generated code does not use itself",
-        });
+            expected,
+        }),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -216,6 +186,7 @@ impl Spec {
             .into_iter()
             .map(|p| {
                 let entry = names.add(&p.name, &p.doc)?;
+                check_name(&entry, rust_binding::expected_property(&p.name))?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
@@ -285,7 +256,9 @@ fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
     raw.into_iter()
         .map(|e| {
             let entry = names.add(&e.name, &e.doc)?;
-            check_free(&entry, &e.name, &[RESERVED, RESERVED_IN_BINDING])?;
+            let of_core = RESERVED.contains(&e.name.as_str()).then_some(NOT_USED);
+            let expected = of_core.or_else(|| rust_binding::expected_type(&e.name));
+            check_name(&entry, expected)?;
             if e.values.is_empty() {
                 return Err(SpecError::EmptyEnum { entry });
             }
@@ -319,8 +292,12 @@ fn kind(
     enums: &[Enum],
 ) -> Result<Kind, SpecError> {
     // Both become types of the binding.
-    let enum_names: Vec<_> = enums.iter().map(|e| e.name.as_str()).collect();
-    check_free(entry, &raw.name, &[RESERVED_IN_BINDING, &enum_names])?;
+    let of_enum = enums.iter().any(|e| e.name == raw.name);
+    let expected = of_enum.then_some("one that no enum has");
+    check_name(
+        entry,
+        expected.or_else(|| rust_binding::expected_kind(&raw.name)),
+    )?;
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;
     let property_names = properties.iter().map(|p| p.name.as_str()).collect();

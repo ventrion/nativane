@@ -13,6 +13,104 @@ const ITEM: &str = "item";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
+/// Types that the binding exports, or that the generated code uses.
+const TYPES: &[&str] = &[
+    "App",
+    "Child",
+    "Clone",
+    "Error",
+    "EventKind",
+    "FnMut",
+    "Insets",
+    "IntoIterator",
+    "IntoProperty",
+    "IntoValue",
+    "InvalidValue",
+    "Length",
+    "Node",
+    "NodeId",
+    "None",
+    "Option",
+    "Outcome",
+    "PropertyId",
+    "RunError",
+    "Signal",
+    "Some",
+    "State",
+    "String",
+    "TurnError",
+    "Ui",
+    "UsageError",
+    "WidgetKind",
+];
+
+/// Methods of `Ui`, which has one for each kind besides. `ui.rs` of the binding
+/// defines them, also those that are not public.
+const UI_METHODS: &[&str] = &[
+    "app",
+    "application",
+    "call",
+    "create",
+    "finish",
+    "new",
+    "report",
+    "state",
+    "upgrade",
+];
+
+/// Methods of a typed handle, which has one for each property besides, and one
+/// that begins with [`HANDLER`] for each event.
+const HANDLE_METHODS: &[&str] = &[
+    "child", "children", "clear", "close", "destroy", "detach", "focus", "insert", "node_id",
+];
+const HANDLER: &str = "on_";
+
+/// Methods that both have from the traits they implement.
+const TRAIT_METHODS: &[&str] = &["clone", "clone_from", "eq", "fmt", "ne"];
+
+/// The keywords of Rust 2024 in lower case, also those without a use so far.
+const KEYWORDS: &[&str] = &[
+    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+    "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
+    "return", "self", "static", "struct", "super", "trait", "true", "try", "type", "typeof",
+    "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+];
+const NOT_A_KEYWORD: &str = "one that is not a keyword of Rust, as a method gets it";
+
+pub(crate) const NOT_USED: &str = "one the generated code does not use itself";
+
+/// What the name of an enum or a kind must be instead, if the binding cannot
+/// have a type of this name.
+pub(crate) fn expected_type(name: &str) -> Option<&'static str> {
+    TYPES.contains(&name).then_some(NOT_USED)
+}
+
+/// What the name of a kind must be instead, if the binding cannot have it.
+pub(crate) fn expected_kind(name: &str) -> Option<&'static str> {
+    let method = snake(name);
+    let method = method.as_str();
+    if KEYWORDS.contains(&method) {
+        return Some(NOT_A_KEYWORD);
+    }
+    if UI_METHODS.contains(&method) || TRAIT_METHODS.contains(&method) {
+        return Some("one that no other method of `Ui` has");
+    }
+    expected_type(name)
+}
+
+/// What the name of a property must be instead, if the binding cannot have it.
+pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
+    if KEYWORDS.contains(&name) {
+        return Some(NOT_A_KEYWORD);
+    }
+    let is_taken = HANDLE_METHODS.contains(&name)
+        || TRAIT_METHODS.contains(&name)
+        || name.starts_with(HANDLER);
+    is_taken
+        .then_some("one that no other method of a typed handle has, nor one that begins with `on_`")
+}
+
 /// Generates the Rust source of the binding's generated module, formatted by
 /// `rustfmt`.
 pub fn generate(spec: &Spec) -> io::Result<String> {
@@ -169,8 +267,8 @@ fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
         out,
         "/// {doc}\n///\n/// {gets}It replaces the handler set before.\n\
          #[track_caller]\n\
-         pub fn on_{name}<R: Outcome>(&self, handler: impl FnMut({argument}) -> R + 'static) -> {kind} {{\n\
-         self.0.{method}(EventKind::{}, \"on_{name}\", handler); self.clone() }}\n",
+         pub fn {HANDLER}{name}<R: Outcome>(&self, handler: impl FnMut({argument}) -> R + 'static) -> {kind} {{\n\
+         self.0.{method}(EventKind::{}, \"{HANDLER}{name}\", handler); self.clone() }}\n",
         pascal(name),
     );
 }

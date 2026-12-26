@@ -41,7 +41,7 @@ Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
 A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput and Checkbox. A NativeHost is not, because what it contains takes the focus.
 
-A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind.
+A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
 ### First widget set
 
