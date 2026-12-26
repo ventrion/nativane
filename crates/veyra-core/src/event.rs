@@ -115,7 +115,7 @@ impl InputSink {
     /// it whenever the platform has given a root a size of its own, the first
     /// time or a new one: the user resized the window, or the platform did not
     /// take the size that [`Op::SetFrame`](crate::Op::SetFrame) asked for.
-    /// The size is then not sent back.
+    /// The size is not sent back, except as the first frame of a root.
     ///
     /// Outside a turn and outside a call to the backend, the core computes the
     /// layout and calls `measure` and `apply` before this returns, so that a
@@ -128,7 +128,9 @@ impl InputSink {
     ///
     /// Does nothing for a node that has a parent, with platform layout and
     /// once the application no longer exists. The size of a node without a
-    /// parent that is not a root yet is used once it becomes one.
+    /// parent that is not a root yet is used once it becomes one. A Window
+    /// that has not had its first frame still opens with the size that the
+    /// application asked for.
     pub fn resize(&self, node: NodeId, size: Size) -> Result<(), TurnError> {
         self.application()
             .map_or(Ok(()), |app| app.inner.resize(node, size))

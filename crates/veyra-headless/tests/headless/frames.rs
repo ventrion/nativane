@@ -322,3 +322,272 @@ fn clipped_text_shows_in_the_observed_content_size() {
     assert_eq!(content(button), size(48., 24.));
     assert_eq!(content(column), size(40., 40.));
 }
+
+/// 34 characters: 272 on one line, 24 characters and then 9 in 200.
+const LONG: &str = "aaaa bbbb cccc dddd eeee ffff gggg";
+
+/// The automatic width of a node is the CSS `fit-content`: the available
+/// width, but not more than the content on one line needs and not less than
+/// its longest words do. The available width is that of a column of 200.
+#[test]
+fn an_automatic_width_stays_within_the_available_one() {
+    use WidgetKind::{Button, Column, Label, Row};
+    // The column, the node in it, the children of that.
+    let check =
+        |own: Set, kind, set: Set, children: &[(WidgetKind, Set)], expected: &[[f64; 4]]| {
+            let ui = Ui::new();
+            let window = ui.window(400., 400.);
+            let outer = ui.add(window, Column, &[own, &[length(Width, 200.)]].concat());
+            let node = ui.add(outer, kind, set);
+            let children = children.iter().map(|(kind, set)| ui.add(node, *kind, set));
+            let nodes: Vec<_> = [node].into_iter().chain(children).collect();
+            ui.run();
+            let frames: Vec<_> = nodes.iter().map(|node| ui.frame(*node)).collect();
+            assert_eq!(frames, expected, "{kind:?} {set:?}");
+        };
+    let long: Set = &[text(LONG)];
+    let words: Set = &[text("aaaa bbbb")];
+
+    check(&[], Row, &[], &[(Label, long)], &[[0., 0., 200., 32.]; 2]);
+    check(
+        &[],
+        Column,
+        &[],
+        &[(Label, long)],
+        &[[0., 0., 200., 32.]; 2],
+    );
+    // A wrapped text is as wide as it may be, not as its longest line.
+    check(&[], Label, long, &[], &[[0., 0., 200., 32.]]);
+    let centered = [align(Align::Center)];
+    check(&centered, Label, long, &[], &[[0., 0., 200., 32.]]);
+    check(&centered, Label, words, &[], &[[64., 0., 72., 16.]]);
+    check(
+        &centered,
+        Row,
+        &[],
+        &[(Label, words)],
+        &[[64., 0., 72., 16.], [0., 0., 72., 16.]],
+    );
+
+    // 176 for the text: 22 characters, so 19 and 14.
+    let inset = [padding(4., 12., 4., 12.)];
+    let frames = [[0., 0., 200., 40.], [12., 4., 176., 32.]];
+    check(&[], Row, &inset, &[(Label, long)], &frames);
+    // 72 of 208 is the button, whose text does not wrap.
+    let button: Set = &[text("OK sure")];
+    let frames = [
+        [0., 0., 200., 48.],
+        [0., 0., 72., 24.],
+        [72., 0., 128., 48.],
+    ];
+    check(&[], Row, &[], &[(Button, button), (Label, long)], &frames);
+    // Limits of its own.
+    let narrow = [length(MaxWidth, 100.)];
+    let frames = [[0., 0., 100., 64.]; 2];
+    check(&[], Row, &narrow, &[(Label, long)], &frames);
+    // Three buttons of 72 do not fit, so the row overflows.
+    let button: Set = &[text("no wrap")];
+    let frames = [
+        [0., 0., 216., 24.],
+        [0., 0., 72., 24.],
+        [72., 0., 72., 24.],
+        [144., 0., 72., 24.],
+    ];
+    check(&[], Row, &[], &[(Button, button); 3], &frames);
+}
+
+/// The same several levels down, where every level leaves less space.
+#[test]
+fn an_automatic_width_stays_within_the_available_one_at_any_depth() {
+    let ui = Ui::new();
+    let window = ui.window(224., 400.);
+    let mut parent = ui.add(window, WidgetKind::Column, &[]);
+    let mut nodes = Vec::new();
+    for level in 0..6 {
+        let kind = [WidgetKind::Row, WidgetKind::Column][level % 2];
+        parent = ui.add(parent, kind, &[padding(2., 2., 2., 2.)]);
+        nodes.push(parent);
+    }
+    let label = ui.add(parent, WidgetKind::Label, &[text(LONG)]);
+    ui.run();
+    for (level, node) in nodes.iter().enumerate() {
+        let (at, less) = (if level == 0 { 0. } else { 2. }, 4. * level as f64);
+        assert_eq!(ui.frame(*node), [at, at, 224. - less, 56. - less]);
+    }
+    assert_eq!(ui.frame(label), [2., 2., 200., 32.]);
+}
+
+/// The height of a column is that of its children, whatever limits it.
+#[test]
+fn an_automatic_height_respects_the_limits_of_the_children() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let outer = ui.add(window, WidgetKind::Column, &[]);
+    let column = ui.add(outer, WidgetKind::Column, &[]);
+    ui.add(
+        column,
+        WidgetKind::Label,
+        &[text("a"), length(MaxHeight, 10.)],
+    );
+    let row = ui.add(outer, WidgetKind::Row, &[]);
+    ui.add(
+        row,
+        WidgetKind::Label,
+        &[text("abcd"), length(MaxWidth, 20.)],
+    );
+    ui.run();
+    assert_eq!(ui.size(column), [8., 10.]);
+    assert_eq!(ui.size(row), [20., 16.]);
+}
+
+/// In a width below its longest word a text still breaks where it can, and
+/// has the height of all its lines.
+#[test]
+fn a_text_is_as_high_as_its_limited_width_makes_it() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let set = [text("aaaa b b"), length(MaxWidth, 16.)];
+    let label = ui.add(column, WidgetKind::Label, &set);
+    let below = ui.add(column, WidgetKind::Label, &[text("c")]);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 16., 48.]);
+    assert_eq!(ui.frame(below), [0., 48., 8., 16.]);
+}
+
+/// What an item gives up counts from its size without limits: here both want
+/// 152 and would get 100 of 200, of which the second one takes only 60.
+#[test]
+fn a_limited_container_shrinks_like_a_limited_text() {
+    let long = || text("aaaa bbbb cccc dddd");
+    for kind in [WidgetKind::Label, WidgetKind::Row, WidgetKind::Column] {
+        let ui = Ui::new();
+        let window = ui.window(200., 100.);
+        let row = ui.add(window, WidgetKind::Row, &[]);
+        let first = ui.add(row, WidgetKind::Label, &[long()]);
+        let limited = ui.add(row, kind, &[length(MaxWidth, 60.)]);
+        if kind == WidgetKind::Label {
+            ui.set(limited, PropertyId::Text, long().1);
+        } else {
+            ui.add(limited, WidgetKind::Label, &[long()]);
+        }
+        ui.run();
+        assert_eq!(ui.frame(first), [0., 0., 140., 32.], "{kind:?}");
+        assert_eq!(ui.frame(limited), [140., 0., 60., 64.], "{kind:?}");
+    }
+}
+
+/// No limit and no lack of space makes a container smaller than its padding.
+#[test]
+fn a_container_is_as_large_as_its_padding() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let inset = padding(20., 10., 20., 10.);
+    let narrow = [inset.clone(), length(MaxWidth, 5.), own(AlignSelf::Stretch)];
+    let narrow = ui.add(column, WidgetKind::Row, &narrow);
+    let flat = [inset.clone(), length(MaxHeight, 5.), justify(Justify::End)];
+    let flat = ui.add(column, WidgetKind::Column, &flat);
+    let label = ui.add(flat, WidgetKind::Label, &[text("a")]);
+    let low = ui.add(column, WidgetKind::Row, &[length(Height, 20.)]);
+    let stretched = [inset, own(AlignSelf::Stretch)];
+    let stretched = ui.add(low, WidgetKind::Column, &stretched);
+    ui.run();
+    assert_eq!(ui.frame(narrow), [0., 0., 20., 40.]);
+    assert_eq!(ui.frame(flat), [0., 40., 28., 40.]);
+    // At the end of an inner height of 0, which starts at 20.
+    assert_eq!(ui.frame(label), [10., 4., 8., 16.]);
+    assert_eq!(ui.frame(low), [0., 80., 20., 20.]);
+    assert_eq!(ui.frame(stretched), [0., 0., 20., 40.]);
+}
+
+/// Spaces are kept. Those at a line break count for neither line.
+#[test]
+fn white_space_and_line_breaks_in_a_label() {
+    let label = |content: &str, width: Option<f64>| {
+        let ui = Ui::new();
+        let window = ui.window(400., 400.);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let label = ui.add(column, WidgetKind::Label, &[text(content)]);
+        if let Some(width) = width {
+            ui.set(label, Width, crate::support::px(width));
+        }
+        ui.run();
+        let content = ui.app.observe(label).unwrap().unwrap().content_size;
+        (ui.size(label), [content.width, content.height])
+    };
+    let natural = |content| label(content, None).0;
+    assert_eq!(natural(""), [0., 16.]);
+    assert_eq!(natural("a  b "), [40., 16.]);
+    assert_eq!(natural("a\n"), [8., 32.]);
+    assert_eq!(natural("\n\nab"), [16., 48.]);
+    let content = |content, width| label(content, Some(width)).1;
+    assert_eq!(content("a   b", 8.), [8., 32.]);
+    assert_eq!(content(" a ", 8.), [8., 32.]);
+    assert_eq!(content("   ", 8.), [8., 16.]);
+    assert_eq!(content("ab  \ncd", 24.), [24., 32.]);
+    assert_eq!(content("abcdef g", 24.), [48., 32.]);
+}
+
+/// Numbers no display needs, but which the API spec allows.
+#[test]
+fn no_frame_is_infinite_or_not_a_number() {
+    let huge = 1e300;
+    let sizes = [Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight];
+    let all = [Width, Height, MinWidth, MinHeight, Gap, Grow, Shrink];
+    let padding = padding(huge, huge, huge, huge);
+    let set = |property| {
+        if sizes.contains(&property) {
+            length(property, huge)
+        } else {
+            number(property, huge)
+        }
+    };
+    let mut cases: Vec<Vec<(PropertyId, Value)>> = all.iter().map(|p| vec![set(*p)]).collect();
+    cases.push(vec![padding.clone()]);
+    cases.push(all.iter().map(|p| set(*p)).chain([padding]).collect());
+    for case in cases {
+        for outer in [WidgetKind::Row, WidgetKind::Column] {
+            let ui = Ui::new();
+            let window = ui.window(huge, huge);
+            let mut nodes = vec![window, ui.add(window, outer, &case)];
+            for kind in [WidgetKind::Row, WidgetKind::Column, WidgetKind::Label] {
+                let fits = |(property, _): &&(PropertyId, Value)| kind.has_property(*property);
+                let set: Vec<_> = case.iter().filter(fits).cloned().collect();
+                let node = ui.add(nodes[1], kind, &set);
+                nodes.push(node);
+                if kind != WidgetKind::Label {
+                    nodes.push(ui.add(node, WidgetKind::Label, &[text("ab cd")]));
+                }
+            }
+            ui.run();
+            for node in nodes {
+                let frame = ui.frame(node);
+                assert!(frame.iter().all(|n| n.is_finite()), "{case:?} {frame:?}");
+            }
+        }
+    }
+}
+
+/// The largest tree the core allows, in the smallest stack it may meet: 1 MB,
+/// as in a browser. The number of questions grows with the tree, not with the
+/// combinations of its levels.
+#[test]
+fn the_deepest_tree_is_laid_out_quickly_and_in_a_small_stack() {
+    let deep = || {
+        let ui = Ui::new();
+        let mut parent = ui.app.create(WidgetKind::Window).unwrap();
+        let mut labels = 0;
+        for level in 2..veyra_core::MAX_DEPTH {
+            let kind = [WidgetKind::Row, WidgetKind::Column][level % 2];
+            parent = ui.add(parent, kind, &[padding(1., 1., 1., 1.)]);
+            ui.add(parent, WidgetKind::Label, &[text("aaa bbb")]);
+            labels += 1;
+        }
+        ui.run();
+        let questions = ui.tap.measured.take().len();
+        assert!(questions <= 20 * labels, "{questions}");
+    };
+    let thread = std::thread::Builder::new().stack_size(1 << 20);
+    thread.spawn(deep).unwrap().join().unwrap();
+}

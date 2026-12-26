@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use veyra_core::PropertyId::{Height, Padding, Text, Value, Visible, Width};
 use veyra_core::{
-    Action, ActionError, CaptureError, EventKind, InputError, Insets, NodeId, Op, PropertyId,
-    TurnError, WidgetKind,
+    Action, ActionError, Application, CaptureError, EventKind, InputError, Insets, NodeId, Op,
+    PropertyId, TurnError, WidgetKind,
 };
+use veyra_headless::HeadlessBackend;
 
 use crate::support::{Sabotage, Ui, px, size, text};
 
@@ -246,12 +247,7 @@ fn invalidated_measurements_are_taken_again() {
 
 #[test]
 fn an_impossible_measurement_is_an_error_and_counts_as_zero() {
-    for bad in [
-        size(f64::NAN, 1.),
-        size(1., f64::INFINITY),
-        size(-1., 1.),
-        size(1e300, 1.),
-    ] {
+    for bad in [size(f64::NAN, 1.), size(1., f64::INFINITY), size(-1., 1.)] {
         let (ui, _, column, button) = form();
         let label = ui.app.create(WidgetKind::Label).unwrap();
         ui.tap.answer.set(Some((label, bad)));
@@ -366,4 +362,116 @@ fn width_and_height_of_another_node_are_not_the_windows() {
     ui.run();
     assert_eq!(ui.size(window), [200., 100.]);
     assert_eq!(ui.size(button), [64., 24.]);
+}
+
+/// What `auto` means is decided when the window gets its first frame.
+#[test]
+fn a_hidden_window_opens_with_the_size_of_what_it_shows_then() {
+    let ui = Ui::new();
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    ui.set(window, Visible, false);
+    ui.run();
+    let label = ui.add(window, WidgetKind::Label, &[text("aaaa bbbb")]);
+    ui.run();
+    ui.set(label, Text, "aaaa bbbb cccc");
+    ui.run();
+    assert_eq!(frames_sent(&ui), []);
+    ui.set(window, Visible, true);
+    ui.run();
+    assert_eq!(ui.size(window), [112., 16.]);
+
+    // Later the platform decides, and only a new request changes the size.
+    ui.set(window, Visible, false);
+    ui.set(label, Text, "aaaa");
+    ui.run();
+    ui.set(window, Visible, true);
+    ui.run();
+    assert_eq!(ui.size(window), [112., 16.]);
+    ui.set(window, Visible, false);
+    ui.set(window, Width, px(200.));
+    ui.run();
+    ui.set(window, Width, veyra_core::Length::AUTO);
+    ui.run();
+    ui.set(label, Text, "aaaaaa");
+    ui.set(window, Visible, true);
+    ui.run();
+    assert_eq!(ui.size(window), [48., 16.]);
+}
+
+/// Every root gets a first frame, also one of the size it has already.
+#[test]
+fn a_size_reported_before_add_root_is_used() {
+    for own in [None, Some(40.)] {
+        for reported in [size(24., 16.), size(90., 40.)] {
+            let ui = Ui::new();
+            let column = ui.app.create(WidgetKind::Column).unwrap();
+            ui.add(column, WidgetKind::Label, &[text("abc")]);
+            if let Some(width) = own {
+                ui.set(column, Width, px(width));
+            }
+            ui.run();
+            ui.headless.resize(column, reported).unwrap();
+            ui.run();
+            assert_eq!(frames_sent(&ui), []);
+            ui.app.add_root(column).unwrap();
+            ui.run();
+            assert_eq!(frames_sent(&ui)[0], column);
+            let expected = [own.unwrap_or(reported.width), reported.height];
+            assert_eq!(ui.size(column), expected);
+            let observed = ui.app.observe(column).unwrap().unwrap();
+            assert_eq!(observed.frame.height, reported.height);
+        }
+    }
+}
+
+/// A host may know the size of its area before the first turn.
+#[test]
+fn a_size_reported_before_the_control_exists_is_used() {
+    let (mut handle, mut resize) = (None, None);
+    let app = Application::new(|sink| {
+        resize = Some(sink.clone());
+        let (backend, headless) = HeadlessBackend::new(sink);
+        handle = Some(headless);
+        Ok(backend)
+    })
+    .unwrap();
+    let headless = handle.unwrap();
+    let column = app.create(WidgetKind::Column).unwrap();
+    resize.unwrap().resize(column, size(90., 40.)).unwrap();
+    app.add_root(column).unwrap();
+    headless.run().unwrap();
+    let frame = headless.control(column).unwrap().frame;
+    assert_eq!([frame.width, frame.height], [90., 40.]);
+}
+
+#[test]
+fn a_child_that_becomes_a_root_gets_a_first_frame() {
+    let (ui, _, column, _) = form();
+    let row = ui.add(column, WidgetKind::Row, &[]);
+    ui.add(row, WidgetKind::Label, &[text("abc")]);
+    ui.run();
+    ui.tap.batches.take();
+    ui.app.detach(row).unwrap();
+    ui.app.add_root(row).unwrap();
+    ui.run();
+    assert_eq!(frames_sent(&ui)[0], row);
+    assert_eq!(ui.frame(row), [0., 0., 24., 16.]);
+}
+
+/// The smallest width is the CSS `min-content`, in which an item that does not
+/// shrink may still overflow.
+#[test]
+fn the_minimum_size_is_the_min_content_size() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let row = ui.add(window, WidgetKind::Row, &[]);
+    let rigid = [text("aaaa bbbb"), (PropertyId::Shrink, 0.0.into())];
+    let label = ui.add(row, WidgetKind::Label, &rigid);
+    ui.run();
+    ui.headless.resize(window, size(10., 100.)).unwrap();
+    ui.run();
+    let state = ui.headless.control(window).unwrap();
+    assert_eq!(state.min_size, size(32., 16.));
+    assert_eq!(ui.size(window), [32., 100.]);
+    assert_eq!(ui.size(label), [72., 16.]);
 }

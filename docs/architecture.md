@@ -97,7 +97,7 @@ pub enum InputEvent {
 3. **User edits.** For a value the user changed, the core stores the value from the input event, does not send it back as an op, and then emits `change`.
 4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
 5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not.
-6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window or a cycle returns an error and changes nothing.
+6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
 7. **One UI thread.** Everything runs on the thread that created the application. The only call allowed from another thread is `post(callback)`.
 
 ### What a backend does
@@ -125,6 +125,8 @@ An input event whose value the property does not allow, or that does not fit the
 ### Tree
 
 A Window is a root from its creation and never a child. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
+
+A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `veyra-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
 
 Inserting a node that has a parent moves it. Destroying a node destroys its subtree and emits nothing. A node has at most one handler per event.
 
@@ -203,6 +205,8 @@ Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max
 
 Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
 
+A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
+
 ### As CSS
 
 | Veyra | CSS |
@@ -216,21 +220,34 @@ Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps 
 | `grow`, `shrink` | `flex-grow`, `flex-shrink`; `flex-basis: auto` |
 | `width`, `height`, `min_*`, `max_*` | the property of the same name; `auto` is `auto`, and `none` for `max_*` |
 | `visible` false | `display: none` |
+| `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
 
 The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
+
+`border: 0` does not apply to the decoration of a leaf control, such as the border of a button. The control keeps what its platform gives it, as a part of its natural size.
+
+**Automatic width.** Where neither `width`, `stretch` nor `grow` and `shrink` decide the width of a node, it is that of CSS `fit-content`: `max(min-content, min(available, max-content))`. So a Row or Column ends at the space it has, and its content shrinks or wraps. A text that has to wrap is as wide as that space, not as its longest line. The automatic height is what the content needs at the final width; the available space does not limit it.
+
+**Text of a Label.**
+
+- Every space counts, also several in a row and those at the beginning.
+- A line break `\n` starts a new line, also at the end of the text and with `wrap` false.
+- With `wrap`, a line may also end where the Unicode line breaking rules allow it, for example after a space; the headless backend knows only spaces. Spaces that do not fit at the end of a line take no space there and do not move to the next.
+- A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
+- An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
 
 ### Roots
 
 A root is a Window, or a node made one with `add_root`. It has a content area: a `display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start` box without padding. The child of a Window, or a root that is no Window, is the only item in it and fills it: its `grow`, `shrink` and `align_self` have no effect, and it is laid out with `align-self: auto` and `flex-grow` and `flex-shrink` 1 if its `height` is auto and 0 if not. Its `width`, `height` and limits apply, so it may be smaller than the area, at the top left, or overflow it.
 
-The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with its natural size too.
+The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. The first frame settles the size, so it stays open while the Window is invisible. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with the size the backend has reported for it, also if that was before `add_root`, or else with its natural size.
 
 ### Core layout
 
-- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), or until `invalidate_measurements()` says that all are out of date, after a change of fonts or scale.
-- `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with.
-- `SetMinSize` gives for each root the narrowest width at which its content does not overflow, and the height it needs at the current width, so that the backend can limit resizing. It is sent only when it changes, and is zero until then.
-- The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
+- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), or until `invalidate_measurements()` says that all are out of date, after a change of fonts or scale.
+- `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
+- `SetMinSize` gives for each root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. It is sent only when it changes, and is zero until then.
+- The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back, except as the first frame. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
 
 ## 6. Native hosting
 

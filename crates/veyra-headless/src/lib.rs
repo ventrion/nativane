@@ -30,8 +30,8 @@
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
 //! | NativeHost, empty | 32 x 32 |
 //!
-//! A Label with `wrap` breaks its text at spaces so that no line is wider
-//! than the width it is given; the space at a break counts for neither line.
+//! A Label with `wrap` breaks its text after spaces so that no line is wider
+//! than the width it is given; the spaces at a break count for neither line.
 //! A word that is wider than that gets its own line and overflows. `\n` starts
 //! a new line with and without `wrap`. The smallest width of a wrapping Label
 //! is that of its longest word.
@@ -45,6 +45,11 @@
 //! are inherited. The focus moves only through the action `focus`, and is lost
 //! when its control is destroyed or can no longer be operated. A window cannot
 //! be made smaller than the minimum size of its content.
+//!
+//! `apply` returns an error for an op that breaks rule 1 of the architecture
+//! document or the documentation of [`Op`], such as one for an unknown node,
+//! and does not carry out the rest of its batch. A backend for a platform need
+//! not check this; it finds mistakes of the core in tests.
 //!
 //! The backend has the capability `multiple_windows`, but neither `screenshot`
 //! nor `native_host`. There is no loop: [`Headless::run`] runs the turns that
@@ -60,8 +65,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use veyra_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
-    Rect, Size, TurnError, Value, WidgetKind,
+    Children, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op,
+    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
 };
 
 pub(crate) type Properties = HashMap<PropertyId, Value>;
@@ -244,8 +249,22 @@ impl Headless {
         }
     }
 
+    /// Carries out an op, or refuses it and changes nothing.
     fn apply_op(&self, op: &Op) -> Result<(), BackendError> {
-        let unknown = |node: NodeId| BackendError::new(format!("{node:?} has no control"));
+        self.check(op).map_err(|reason| {
+            BackendError::new(format!("the op {op:?} is not possible: {reason}"))
+        })?;
+        if let Op::Set {
+            node,
+            property,
+            ref value,
+        } = *op
+        {
+            // Fires a signal, for which the controls must not be borrowed.
+            self.write(node, property, value.clone());
+            return Ok(());
+        }
+        let mut controls = self.0.controls.borrow_mut();
         match *op {
             Op::Create { node, kind } => {
                 let properties = kind.properties().iter();
@@ -258,42 +277,100 @@ impl Headless {
                     has_frame: false,
                     min_size: Size::default(),
                 };
-                self.0.controls.borrow_mut().insert(node, control);
+                controls.insert(node, control);
             }
-            Op::Set {
-                node,
-                property,
-                ref value,
-            } => self.write(node, property, value.clone()),
+            Op::Set { .. } => {}
             Op::Insert {
                 parent,
                 child,
                 index,
             } => {
-                let mut controls = self.0.controls.borrow_mut();
-                controls.get_mut(&child).ok_or(unknown(child))?.parent = Some(parent);
-                let above = controls.get_mut(&parent).ok_or(unknown(parent))?;
-                let index = index.min(above.children.len());
-                above.children.insert(index, child);
+                if let Some(above) = controls.get_mut(&parent) {
+                    above.children.insert(index, child);
+                }
+                if let Some(below) = controls.get_mut(&child) {
+                    below.parent = Some(parent);
+                }
             }
-            Op::Remove { child, .. } => unlink(&mut self.0.controls.borrow_mut(), child),
+            Op::Remove { child, .. } => unlink(&mut controls, child),
             Op::Destroy { node } => {
-                let mut controls = self.0.controls.borrow_mut();
                 unlink(&mut controls, node);
                 controls.remove(&node);
             }
             Op::SetFrame { node, frame } => {
-                let mut controls = self.0.controls.borrow_mut();
-                let control = controls.get_mut(&node).ok_or(unknown(node))?;
-                control.frame = frame;
-                control.has_frame = true;
+                if let Some(control) = controls.get_mut(&node) {
+                    control.frame = frame;
+                    control.has_frame = true;
+                }
             }
             Op::SetMinSize { node, size } => {
-                let mut controls = self.0.controls.borrow_mut();
-                controls.get_mut(&node).ok_or(unknown(node))?.min_size = size;
+                if let Some(control) = controls.get_mut(&node) {
+                    control.min_size = size;
+                }
             }
         }
         Ok(())
+    }
+
+    /// Why an op cannot follow the ones before it.
+    fn check(&self, op: &Op) -> Result<(), &'static str> {
+        let controls = self.0.controls.borrow();
+        let find = |node| controls.get(&node).ok_or("a node has no control");
+        let require = |is_met: bool, reason| if is_met { Ok(()) } else { Err(reason) };
+        let is_length = |number: f64| number.is_finite() && number >= 0.0;
+        match *op {
+            Op::Create { node, .. } => {
+                require(!controls.contains_key(&node), "the node has a control")
+            }
+            Op::Set {
+                node,
+                property,
+                ref value,
+            } => {
+                let has_property = find(node)?.kind.has_property(property);
+                require(has_property, "the kind does not have the property")?;
+                require(property.check(value).is_ok(), "the value is not allowed")
+            }
+            Op::Insert {
+                parent,
+                child,
+                index,
+            } => {
+                let (above, below) = (find(parent)?, find(child)?);
+                let has_place = match above.kind.children() {
+                    Children::None => false,
+                    Children::One => above.children.is_empty(),
+                    Children::Any => true,
+                };
+                require(has_place, "the parent takes no more children")?;
+                require(below.kind != WidgetKind::Window, "a Window has no parent")?;
+                require(below.parent.is_none(), "the child has a parent")?;
+                let mut path = path_to_top(&controls, parent);
+                let is_cycle = path.any(|above| std::ptr::eq(above, below));
+                require(!is_cycle, "the child contains the parent")?;
+                require(index <= above.children.len(), "there is no such index")
+            }
+            Op::Remove { parent, child } => {
+                let below = find(child)?;
+                find(parent)?;
+                require(below.parent == Some(parent), "it is not the child's parent")
+            }
+            Op::Destroy { node } => {
+                let is_empty = find(node)?.children.is_empty();
+                require(is_empty, "the node still has children")
+            }
+            Op::SetFrame { node, frame } => {
+                find(node)?;
+                let is_frame = frame.x.is_finite() && frame.y.is_finite();
+                let is_frame = is_frame && is_length(frame.width) && is_length(frame.height);
+                require(is_frame, "that is no frame")
+            }
+            Op::SetMinSize { node, size } => {
+                require(find(node)?.parent.is_none(), "the node is no root")?;
+                let is_size = is_length(size.width) && is_length(size.height);
+                require(is_size, "that is no size")
+            }
+        }
     }
 
     /// Grows the windows that a batch left smaller than their minimum, and

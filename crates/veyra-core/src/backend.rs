@@ -85,8 +85,21 @@ pub trait Backend {
     /// error only for what the backend cannot recover from. Do not panic.
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
 
-    /// The size the control of a leaf node wants under the given constraints,
-    /// in logical pixels, finite and not negative.
+    /// The answer to a question about the size of a leaf node's control, in
+    /// logical pixels, finite and not negative.
+    ///
+    /// The backend says what the content needs, and the core decides what it
+    /// gets, by the rules of CSS. The width of a text that wraps is
+    /// `max(MinContent, min(available, MaxContent))`: one that has to wrap is
+    /// as wide as the space it has, not as its longest line, and one with a
+    /// word that does not fit overflows. The core applies this rule, to every
+    /// leaf and container, so a backend must not limit an answer itself. The
+    /// core then asks for the height at the width it decided. How a text
+    /// breaks into lines is defined in section 5 of the architecture document.
+    ///
+    /// The core computes in `f32`, so a width in a question may be smaller
+    /// than an earlier answer by a rounding error. A platform whose text would
+    /// then wrap should answer with widths rounded up to whole pixels.
     ///
     /// Called only with [`LayoutMode::Core`], after `apply`: during a turn,
     /// or out of [`InputSink::resize`](crate::InputSink::resize). Only nodes
@@ -198,18 +211,24 @@ pub enum Op {
     /// application asks for another size by changing `width` or `height`.
     /// Ignore these two properties of a Window themselves. If the platform
     /// does not take the size, report the real one with
-    /// [`InputSink::resize`](crate::InputSink::resize).
+    /// [`InputSink::resize`](crate::InputSink::resize). Every root gets a
+    /// first one, even if the platform reported this very size before.
+    ///
+    /// All four numbers are finite, whatever the application asks for: the
+    /// core limits every length to 33,554,432 pixels.
     SetFrame {
         /// The node.
         node: NodeId,
         /// The rectangle, relative to the parent.
         frame: Rect,
     },
-    /// The smallest content area in which the content of a root does not
-    /// overflow: its narrowest width, and the height it needs at the current
-    /// width. Use it to limit how far the user can resize a window. Only with
-    /// [`LayoutMode::Core`], only for roots, and only when it changes; it is
-    /// zero until then. It comes before the root's `SetFrame` in its batch.
+    /// The smallest useful content area of a root: the `min-content` width of
+    /// CSS, and the height the content needs at the current width. Use it to
+    /// limit how far the user can resize a window. Content that refuses to
+    /// shrink, with `shrink` 0 for example, may still overflow at this width.
+    /// Only with [`LayoutMode::Core`], only for roots, and only when it
+    /// changes; it is zero until then. It comes before the root's `SetFrame`
+    /// in its batch.
     SetMinSize {
         /// The root.
         node: NodeId,
@@ -239,28 +258,19 @@ pub enum LayoutMode {
     Platform,
 }
 
-/// The constraints of a measurement.
+/// A question about the size of a leaf.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MeasureRequest {
-    /// Horizontally.
-    pub width: AvailableSpace,
-    /// Vertically.
-    pub height: AvailableSpace,
-}
-
-/// The constraint in one direction, in logical pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum AvailableSpace {
-    /// The node will be exactly this large; return it unchanged. It matters
-    /// for the other direction, such as the height of wrapped text.
-    Exact(f64),
-    /// As large as the content wants to be, but no larger than this if the
-    /// content can adapt, for example by wrapping.
-    AtMost(f64),
-    /// The smallest size without overflow, such as the longest word.
+pub enum MeasureRequest {
+    /// The narrowest width the content can adapt to: that of the longest word
+    /// for a text that wraps, and the same as for `MaxContent` if nothing
+    /// adapts. The height does not matter.
     MinContent,
-    /// The size without any limit, such as text on one line.
+    /// The width the content takes if nothing limits it: a text breaks only
+    /// where it contains a line break. The height does not matter.
     MaxContent,
+    /// The height the content needs in this width, in logical pixels. The
+    /// width of the answer does not matter.
+    Width(f64),
 }
 
 /// What the platform really shows for a node.

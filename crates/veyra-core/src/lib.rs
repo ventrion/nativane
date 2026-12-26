@@ -21,12 +21,13 @@ mod value;
 
 pub use application::Application;
 pub use backend::{
-    Action, ActionError, AvailableSpace, Backend, BackendError, BackendInfo, CaptureError, Image,
-    LayoutMode, MeasureRequest, Observed, Op,
+    Action, ActionError, Backend, BackendError, BackendInfo, CaptureError, Image, LayoutMode,
+    MeasureRequest, Observed, Op,
 };
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
 pub use post::Poster;
 pub use signals::{EffectId, SignalId, WeakApplication};
+pub use tree::MAX_DEPTH;
 pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Value, ValueType};

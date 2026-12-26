@@ -94,8 +94,7 @@ impl Tree {
     }
 }
 
-/// The given nodes, each after its children. Without recursion, because the
-/// application decides how deep the tree is.
+/// The given nodes, each after its children.
 fn children_first(
     nodes: impl Iterator<Item = NodeId>,
     children: &HashMap<NodeId, &[NodeId]>,

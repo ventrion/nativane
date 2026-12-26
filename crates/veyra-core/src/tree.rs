@@ -11,6 +11,13 @@ use crate::arena::Arena;
 use crate::event::Handler;
 use crate::{Children, EffectId, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
 
+/// How many levels a tree may have, the topmost node included. Layout and
+/// platforms work through a tree recursively, and this many levels fit into a
+/// stack of 1 MB, as a browser has it. [`Application`](crate::Application)
+/// refuses an insertion that would make a tree deeper, also one that has no
+/// root.
+pub const MAX_DEPTH: usize = 128;
+
 pub(crate) struct Tree {
     pub(crate) nodes: Arena<Node>,
     roots: Vec<NodeId>,
@@ -172,6 +179,10 @@ impl Tree {
         if index > len {
             return Err(UsageError::IndexOutOfRange { index, len });
         }
+        let above = self.path_to_top(parent).count();
+        if !self.fits(child, MAX_DEPTH.saturating_sub(above)) {
+            return Err(UsageError::TooDeep);
+        }
 
         self.unlink(child);
         self.children_mut(parent)?.insert(index, child);
@@ -318,6 +329,19 @@ impl Tree {
     fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let entry = |id| Some((id, self.nodes.get(id)?));
         std::iter::successors(entry(id), move |(_, node)| entry(node.parent?))
+    }
+
+    /// Whether a node with its subtree has at most `levels` levels.
+    fn fits(&self, id: NodeId, levels: usize) -> bool {
+        let mut waiting = vec![(id, levels)];
+        while let Some((id, levels)) = waiting.pop() {
+            let Some(below) = levels.checked_sub(1) else {
+                return false;
+            };
+            let children = self.nodes.get(id).map(|node| node.children.iter());
+            waiting.extend(children.into_iter().flatten().map(|child| (*child, below)));
+        }
+        true
     }
 
     fn mark(&mut self, id: NodeId) {

@@ -12,7 +12,7 @@ publish = false
 proptest = { version = "1.7", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 syn = { version = "3.0.10", features = ["full"] }
-taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "flexbox"] }
 tempfile = "3.27.0"
 thiserror = "2.0.24"
 toml = "1.2.3"

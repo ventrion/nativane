@@ -18,7 +18,6 @@ const RESERVED: &[&str] = &[
     "ActionError",
     "Application",
     "ApplicationGone",
-    "AvailableSpace",
     "Backend",
     "BackendError",
     "BackendInfo",

@@ -1,6 +1,6 @@
 //! The tree, and that only differences are sent.
 
-use veyra_core::{EventKind, Op, PropertyId, UsageError, Value, WidgetKind};
+use veyra_core::{EventKind, MAX_DEPTH, Op, PropertyId, UsageError, Value, WidgetKind};
 
 use crate::recording::Harness;
 
@@ -231,18 +231,46 @@ fn a_kind_has_at_most_one_property_the_user_edits() {
     }
 }
 
-/// The tree is as deep as the application makes it.
+/// A tree has at most `MAX_DEPTH` levels, however it is put together.
 #[test]
-fn a_deep_tree_does_not_exhaust_the_stack() {
+fn an_insertion_that_makes_a_tree_too_deep_is_refused() {
     let harness = Harness::new();
-    let top = harness.create(WidgetKind::Column);
-    let mut parent = top;
-    // From the bottom up, because each insertion looks at all ancestors.
-    for _ in 0..50_000 {
-        let above = harness.create(WidgetKind::Column);
-        harness.app.append(above, parent).unwrap();
-        parent = above;
+    let app = &harness.app;
+    // The nodes of a chain of this many levels, from the top.
+    let chain = |kind, levels: usize| {
+        let mut nodes = vec![harness.create(kind)];
+        for _ in 1..levels {
+            nodes.push(harness.child(nodes[nodes.len() - 1], WidgetKind::Column));
+        }
+        nodes
+    };
+    let full = chain(WidgetKind::Window, MAX_DEPTH);
+    let leaf = harness.create(WidgetKind::Label);
+    let refused = app.append(full[MAX_DEPTH - 1], leaf);
+    assert_eq!(refused, Err(UsageError::TooDeep));
+    assert_eq!(app.children(full[MAX_DEPTH - 1]), Ok(vec![]));
+    assert_eq!(app.parent(leaf), Ok(None));
+    app.append(full[MAX_DEPTH - 2], leaf).unwrap();
+
+    // What counts is the deepest node of the subtree, not its number of nodes.
+    let (top, below) = (
+        chain(WidgetKind::Column, 100),
+        chain(WidgetKind::Column, 28),
+    );
+    for _ in 0..200 {
+        harness.child(below[0], WidgetKind::Label);
     }
-    harness.app.destroy(parent).unwrap();
-    assert!(!harness.is_alive(top));
+    let old = harness.create(WidgetKind::Row);
+    app.append(old, below[0]).unwrap();
+    let extra = harness.child(below[27], WidgetKind::Label);
+    let refused = app.insert(top[99], below[0], 0);
+    assert_eq!(refused, Err(UsageError::TooDeep));
+    assert_eq!(app.parent(below[0]), Ok(Some(old)), "a refused move");
+    app.destroy(extra).unwrap();
+    app.insert(top[99], below[0], 0).unwrap();
+    // Within the same tree, a move towards the top makes room.
+    assert_eq!(app.append(below[27], leaf), Err(UsageError::TooDeep));
+    app.append(top[98], below[0]).unwrap();
+    app.append(below[27], leaf).unwrap();
+    harness.turn();
 }

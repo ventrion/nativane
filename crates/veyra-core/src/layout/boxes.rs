@@ -1,0 +1,487 @@
+//! The boxes of the layout, sized and placed by Taffy's flexbox algorithm.
+//!
+//! In CSS a box gets its width first and its height at that width. An
+//! automatic width is `fit-content`: the available width, but no more than the
+//! content's `max-content` and no less than its `min-content` width. Taffy 0.17
+//! does not limit a container to the available width (its issues 1296 and
+//! 1520), and leaves the rule for leaves to the measure function. So here
+//! [`Solver`] decides every automatic width before it hands a container to
+//! Taffy, which then only ever sees a known width or computes one of the two
+//! content widths. Likewise an automatic height is always that of the content.
+
+use std::collections::HashMap;
+use std::mem;
+
+use taffy::prelude as tf;
+use taffy::{
+    CacheTree, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree, MaybeResolve,
+};
+
+use super::style;
+use crate::{MeasureRequest, NodeId, Size};
+
+/// Asks the backend about a leaf. The answer is finite and not negative.
+pub(super) type Measure<'a> = dyn FnMut(NodeId, MeasureRequest) -> Size + 'a;
+
+/// How many heights a leaf keeps, each for another width. One layout asks for
+/// a few, and a resized window for new ones.
+const HEIGHTS: usize = 32;
+
+/// All boxes. Each one belongs to a node, except for one.
+pub(super) struct Boxes(HashMap<tf::NodeId, FlexBox>);
+
+struct FlexBox {
+    /// As an item in its parent.
+    style: tf::Style,
+    /// As the container of its children, see [`as_container`].
+    container_style: tf::Style,
+    parent: Option<tf::NodeId>,
+    children: Vec<tf::NodeId>,
+    /// What was measured, if the box is a leaf.
+    leaf: Option<Leaf>,
+    /// The `min-content` and the `max-content` width. For a container they
+    /// follow from the subtree and go with the cache.
+    widths: [Option<f32>; 2],
+    cache: taffy::Cache,
+    /// The position in the parent, and the size.
+    frame: [f32; 4],
+}
+
+struct Leaf {
+    node: NodeId,
+    /// Heights by width.
+    heights: Vec<(f32, f32)>,
+}
+
+impl FlexBox {
+    fn new(style: tf::Style, leaf: Option<Leaf>) -> Self {
+        FlexBox {
+            container_style: as_container(&style),
+            style,
+            parent: None,
+            children: Vec::new(),
+            leaf,
+            widths: [None; 2],
+            cache: taffy::Cache::new(),
+            frame: [0.0; 4],
+        }
+    }
+
+    /// An automatic width within the limits of the box.
+    fn limited(&self, width: f32) -> f32 {
+        let px = |limit: tf::LengthPercentageAuto| limit.maybe_resolve(None, |_, _| 0.0);
+        let min = px(self.style.min_size.width).unwrap_or(0.0);
+        let max = px(self.style.max_size.width).unwrap_or(f32::INFINITY);
+        width.min(max).max(min)
+    }
+}
+
+/// The parent applies the limits of a box. Taffy would do so in the box too,
+/// and then `shrink` counted from a size that is already limited.
+fn as_container(style: &tf::Style) -> tf::Style {
+    let auto = tf::LengthPercentageAuto::auto();
+    let no_limit = tf::Size {
+        width: auto,
+        height: auto,
+    };
+    tf::Style {
+        size: tf::Size::auto(),
+        min_size: no_limit,
+        max_size: no_limit,
+        ..style.clone()
+    }
+}
+
+/// The number of a handle is never zero, so this is no node.
+const AREA: tf::NodeId = tf::NodeId::new(0);
+
+fn id(node: NodeId) -> tf::NodeId {
+    tf::NodeId::from(node.to_u64().get())
+}
+
+/// Nodes that have no box are ignored by every method.
+impl Boxes {
+    /// `area` is the style of the box that [`put_into_area`](Self::put_into_area)
+    /// fills.
+    pub fn new(area: tf::Style) -> Self {
+        Boxes(HashMap::from([(AREA, FlexBox::new(area, None))]))
+    }
+
+    pub fn create(&mut self, node: NodeId, style: tf::Style, is_leaf: bool) {
+        let leaf = is_leaf.then(|| Leaf {
+            node,
+            heights: Vec::new(),
+        });
+        self.0.insert(id(node), FlexBox::new(style, leaf));
+    }
+
+    /// Only for a node whose children are gone.
+    pub fn destroy(&mut self, node: NodeId) {
+        if let Some(parent) = self.0.get(&id(node)).and_then(|entry| entry.parent) {
+            self.unlink(parent, id(node));
+        }
+        self.0.remove(&id(node));
+    }
+
+    pub fn insert(&mut self, parent: NodeId, child: NodeId, index: usize) {
+        if !self.0.contains_key(&id(parent)) {
+            return;
+        }
+        if let Some(below) = self.0.get_mut(&id(child)) {
+            below.parent = Some(id(parent));
+            if let Some(above) = self.0.get_mut(&id(parent)) {
+                let index = index.min(above.children.len());
+                above.children.insert(index, id(child));
+            }
+            self.outdate(id(parent));
+        }
+    }
+
+    pub fn remove(&mut self, parent: NodeId, child: NodeId) {
+        self.unlink(id(parent), id(child));
+    }
+
+    fn unlink(&mut self, parent: tf::NodeId, child: tf::NodeId) {
+        if let Some(below) = self.0.get_mut(&child) {
+            below.parent = None;
+        }
+        if let Some(above) = self.0.get_mut(&parent) {
+            above.children.retain(|other| *other != child);
+        }
+        self.outdate(parent);
+    }
+
+    pub fn set_style(&mut self, node: NodeId, style: tf::Style) {
+        if let Some(entry) = self.0.get_mut(&id(node))
+            && entry.style != style
+        {
+            entry.container_style = as_container(&style);
+            entry.style = style;
+            self.outdate(id(node));
+        }
+    }
+
+    /// A leaf has to be measured again.
+    pub fn content_changed(&mut self, node: NodeId) {
+        if let Some(entry) = self.0.get_mut(&id(node))
+            && let Some(leaf) = &mut entry.leaf
+        {
+            leaf.heights.clear();
+            entry.widths = [None; 2];
+            self.outdate(id(node));
+        }
+    }
+
+    pub fn leaves(&self) -> Vec<NodeId> {
+        let leaves = self.0.values().filter_map(|entry| entry.leaf.as_ref());
+        leaves.map(|leaf| leaf.node).collect()
+    }
+
+    pub fn children(&self, node: NodeId) -> impl DoubleEndedIterator<Item = NodeId> {
+        let children = self.0.get(&id(node)).map(|entry| entry.children.iter());
+        let children = children.into_iter().flatten();
+        children.filter_map(|child| NodeId::from_u64(u64::from(*child)))
+    }
+
+    /// Makes a root the only child of a content area, which stands in for the
+    /// one that a Window has.
+    fn put_into_area(&mut self, root: NodeId) {
+        if let Some(area) = self.0.get_mut(&AREA) {
+            area.children = vec![id(root)];
+        }
+        self.outdate(AREA);
+    }
+
+    /// What was computed for the box and all it is in no longer holds.
+    fn outdate(&mut self, node: tf::NodeId) {
+        let mut next = Some(node);
+        while let Some(entry) = next.and_then(|node| self.0.get_mut(&node)) {
+            entry.cache.clear();
+            if entry.leaf.is_none() {
+                entry.widths = [None; 2];
+            }
+            next = entry.parent;
+        }
+    }
+
+    /// The position in the parent, and the size, of the last
+    /// [`place`](Solver::place).
+    pub fn frame(&self, node: NodeId) -> [f32; 4] {
+        self.0.get(&id(node)).map_or([0.0; 4], |entry| entry.frame)
+    }
+
+    /// The content area of a root: the box of a Window, or for another root
+    /// one around its own.
+    pub fn solver<'a>(
+        &'a mut self,
+        root: NodeId,
+        is_window: bool,
+        measure: &'a mut Measure<'a>,
+    ) -> Solver<'a> {
+        if !is_window {
+            self.put_into_area(root);
+        }
+        Solver {
+            area: if is_window { id(root) } else { AREA },
+            boxes: self,
+            measure,
+            only_widths: false,
+        }
+    }
+}
+
+/// Computes the layout of one content area.
+pub(super) struct Solver<'a> {
+    boxes: &'a mut Boxes,
+    area: tf::NodeId,
+    measure: &'a mut Measure<'a>,
+    /// Set while a content width is computed. No width depends on a height,
+    /// so none is computed then, although Taffy asks for them.
+    only_widths: bool,
+}
+
+impl Solver<'_> {
+    /// The smallest width of the area.
+    pub fn min_width(&mut self) -> f32 {
+        self.width(self.area, tf::AvailableSpace::MinContent)
+    }
+
+    /// The width of the area if nothing limits it.
+    pub fn natural_width(&mut self) -> f32 {
+        self.width(self.area, tf::AvailableSpace::MaxContent)
+    }
+
+    /// The height the content needs in an area of this width.
+    pub fn height_at(&mut self, width: f32) -> f32 {
+        let known = tf::Size {
+            width: Some(width),
+            height: None,
+        };
+        let inputs = LayoutInput {
+            axis: taffy::RequestedAxis::Vertical,
+            ..size_question(known, tf::AvailableSpace::MaxContent)
+        };
+        self.compute_child_layout(self.area, inputs).size.height
+    }
+
+    /// Lays the area out in this size.
+    pub fn place(&mut self, [width, height]: [f32; 2]) {
+        let known = tf::Size {
+            width: Some(width),
+            height: Some(height),
+        };
+        let inputs = LayoutInput {
+            run_mode: taffy::RunMode::PerformLayout,
+            axis: taffy::RequestedAxis::Both,
+            ..size_question(known, tf::AvailableSpace::MaxContent)
+        };
+        self.compute_child_layout(self.area, inputs);
+    }
+
+    /// Taffy only asks about the area and, from there, children of boxes that
+    /// exist, and those exist too.
+    fn entry(&self, node: tf::NodeId) -> &FlexBox {
+        &self.boxes.0[&node]
+    }
+
+    /// The width of a box whose own is automatic.
+    fn width(&mut self, node: tf::NodeId, available: tf::AvailableSpace) -> f32 {
+        let tf::AvailableSpace::Definite(available) = available else {
+            return self.content_width(node, available);
+        };
+        let widest = self.content_width(node, tf::AvailableSpace::MaxContent);
+        if widest <= available {
+            widest
+        } else {
+            let narrowest = self.content_width(node, tf::AvailableSpace::MinContent);
+            narrowest.max(available)
+        }
+    }
+
+    /// The `min-content` or `max-content` width.
+    fn content_width(&mut self, node: tf::NodeId, which: tf::AvailableSpace) -> f32 {
+        let is_max = which == tf::AvailableSpace::MaxContent;
+        let entry = self.entry(node);
+        if let Some(width) = entry.widths[usize::from(is_max)] {
+            return width;
+        }
+        let leaf = entry.leaf.as_ref().map(|leaf| leaf.node);
+        let width = if let Some(leaf) = leaf {
+            let request = if is_max {
+                MeasureRequest::MaxContent
+            } else {
+                MeasureRequest::MinContent
+            };
+            (self.measure)(leaf, request).width as f32
+        } else {
+            let was_set = mem::replace(&mut self.only_widths, true);
+            let inputs = size_question(tf::Size::NONE, which);
+            let width = taffy::compute_flexbox_layout(self, node, inputs).size.width;
+            self.only_widths = was_set;
+            width
+        };
+        if let Some(entry) = self.boxes.0.get_mut(&node) {
+            entry.widths[usize::from(is_max)] = Some(width);
+        }
+        width
+    }
+
+    /// The height of a leaf at a width.
+    fn leaf_height(&mut self, node: tf::NodeId, width: f32) -> f32 {
+        let Some(leaf) = self.boxes.0.get_mut(&node).and_then(|e| e.leaf.as_mut()) else {
+            return 0.0;
+        };
+        if let Some((_, height)) = leaf.heights.iter().find(|(known, _)| *known == width) {
+            return *height;
+        }
+        let request = MeasureRequest::Width(f64::from(width));
+        let height = (self.measure)(leaf.node, request).height as f32;
+        if leaf.heights.len() == HEIGHTS {
+            leaf.heights.remove(0);
+        }
+        leaf.heights.push((width, height));
+        height
+    }
+}
+
+/// A question about the width of a box, unless changed.
+fn size_question(known: tf::Size<Option<f32>>, width: tf::AvailableSpace) -> LayoutInput {
+    LayoutInput {
+        run_mode: taffy::RunMode::ComputeSize,
+        // The parent applies the `width`, `height` and limits of a box.
+        sizing_mode: taffy::SizingMode::ContentSize,
+        axis: taffy::RequestedAxis::Horizontal,
+        known_dimensions: known,
+        known_dimensions_are_definite: tf::Size {
+            width: true,
+            height: true,
+        },
+        // Only percentages need it, and there are none.
+        parent_size: tf::Size::NONE,
+        available_space: tf::Size {
+            width,
+            height: tf::AvailableSpace::MaxContent,
+        },
+        vertical_margins_are_collapsible: taffy::Line::FALSE,
+    }
+}
+
+impl LayoutPartialTree for Solver<'_> {
+    type CoreContainerStyle<'a>
+        = &'a tf::Style
+    where
+        Self: 'a;
+    type CustomIdent = String;
+
+    fn get_core_container_style(&self, node: tf::NodeId) -> &tf::Style {
+        &self.entry(node).container_style
+    }
+
+    fn set_unrounded_layout(&mut self, node: tf::NodeId, layout: &taffy::Layout) {
+        if let Some(entry) = self.boxes.0.get_mut(&node) {
+            let (at, size) = (layout.location, layout.size);
+            entry.frame = [at.x, at.y, size.width, size.height];
+        }
+    }
+
+    fn compute_child_layout(&mut self, node: tf::NodeId, inputs: LayoutInput) -> LayoutOutput {
+        if inputs.run_mode == taffy::RunMode::PerformHiddenLayout {
+            // An invisible node gets no frame, nor does what is below it.
+            return LayoutOutput::HIDDEN;
+        }
+        let known = inputs.known_dimensions;
+        let width = match known.width {
+            Some(width) => width,
+            None => self.width(node, inputs.available_space.width),
+        };
+        let is_answered = inputs.run_mode == taffy::RunMode::ComputeSize
+            && inputs.axis == taffy::RequestedAxis::Horizontal;
+        if is_answered || self.only_widths {
+            // Taffy applies the limits. It also needs the width without them,
+            // because that is what `shrink` counts from.
+            return LayoutOutput::from_outer_size(tf::Size { width, height: 0.0 });
+        }
+        let entry = self.entry(node);
+        // The height is that at the width the box really gets.
+        let width = known.width.unwrap_or_else(|| entry.limited(width));
+        // Taffy forgets that a stretched box contains its padding.
+        let [least_width, least_height] = style::padding(&entry.style);
+        let width = width.max(least_width);
+        let known_height = known.height.map(|height| height.max(least_height));
+        let inputs = LayoutInput {
+            known_dimensions: tf::Size {
+                width: Some(width),
+                height: known_height,
+            },
+            parent_size: tf::Size::NONE,
+            available_space: tf::Size {
+                width: tf::AvailableSpace::Definite(width),
+                height: tf::AvailableSpace::MaxContent,
+            },
+            ..inputs
+        };
+        taffy::compute_cached_layout(self, node, inputs, |solver, node, inputs| {
+            if solver.entry(node).leaf.is_none() {
+                return taffy::compute_flexbox_layout(solver, node, inputs);
+            }
+            let height = known_height.unwrap_or_else(|| solver.leaf_height(node, width));
+            LayoutOutput::from_outer_size(tf::Size { width, height })
+        })
+    }
+}
+
+impl LayoutFlexboxContainer for Solver<'_> {
+    type FlexboxContainerStyle<'a>
+        = &'a tf::Style
+    where
+        Self: 'a;
+    type FlexboxItemStyle<'a>
+        = &'a tf::Style
+    where
+        Self: 'a;
+
+    fn get_flexbox_container_style(&self, node: tf::NodeId) -> &tf::Style {
+        &self.entry(node).container_style
+    }
+
+    fn get_flexbox_child_style(&self, node: tf::NodeId) -> &tf::Style {
+        &self.entry(node).style
+    }
+}
+
+impl taffy::TraversePartialTree for Solver<'_> {
+    type ChildIter<'a>
+        = std::iter::Copied<std::slice::Iter<'a, tf::NodeId>>
+    where
+        Self: 'a;
+
+    fn child_ids(&self, node: tf::NodeId) -> Self::ChildIter<'_> {
+        self.entry(node).children.iter().copied()
+    }
+
+    fn child_count(&self, node: tf::NodeId) -> usize {
+        self.entry(node).children.len()
+    }
+
+    fn get_child_id(&self, node: tf::NodeId, index: usize) -> tf::NodeId {
+        self.entry(node).children[index]
+    }
+}
+
+impl CacheTree for Solver<'_> {
+    fn cache_get(&self, node: tf::NodeId, inputs: &LayoutInput) -> Option<LayoutOutput> {
+        self.entry(node).cache.get(inputs)
+    }
+
+    fn cache_store(&mut self, node: tf::NodeId, inputs: &LayoutInput, output: LayoutOutput) {
+        if let Some(entry) = self.boxes.0.get_mut(&node) {
+            entry.cache.store(inputs, output);
+        }
+    }
+
+    fn cache_clear(&mut self, node: tf::NodeId) {
+        if let Some(entry) = self.boxes.0.get_mut(&node) {
+            entry.cache.clear();
+        }
+    }
+}

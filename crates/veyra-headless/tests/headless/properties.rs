@@ -112,6 +112,86 @@ fn open(tree: &Tree, size: Option<[f64; 2]>) -> (Ui, Vec<NodeId>) {
     (ui, nodes)
 }
 
+/// The narrowest and the widest size of a node's content, from the rules of
+/// CSS: a text breaks at every space or nowhere, a Row adds up, a Column takes
+/// the largest.
+fn content_widths(tree: &Tree) -> [f64; 2] {
+    match tree {
+        Tree::Leaf(kind, text, _) => {
+            let width = |text: &str| text.len() as f64 * 8.;
+            let fixed = |width| [width, width];
+            match kind {
+                WidgetKind::Label => {
+                    let longest = text.split(' ').map(width).fold(0., f64::max);
+                    [longest, width(text)]
+                }
+                WidgetKind::Button => fixed(width(text) + 16.),
+                WidgetKind::TextInput => fixed(160.),
+                WidgetKind::Checkbox if text.is_empty() => fixed(16.),
+                WidgetKind::Checkbox => fixed(24. + width(text)),
+                WidgetKind::NativeHost => fixed(32.),
+                _ => unreachable!("not a leaf"),
+            }
+        }
+        Tree::Container {
+            kind,
+            gap,
+            padding: [_, right, _, left],
+            children,
+            ..
+        } => {
+            let gaps = f64::from(*gap) * children.len().saturating_sub(1) as f64;
+            let padding = f64::from(*left) + f64::from(*right);
+            let widths: Vec<_> = children.iter().map(content_widths).collect();
+            [0, 1].map(|which| {
+                let widths = widths.iter().map(|widths| widths[which]);
+                padding
+                    + match kind {
+                        WidgetKind::Row => widths.sum::<f64>() + gaps,
+                        _ => widths.fold(0., f64::max),
+                    }
+            })
+        }
+    }
+}
+
+/// The items of a Column are as wide as it, or as CSS says for `fit-content`.
+/// `nodes` are those of `tree` and below, in the order of `build`.
+fn check_column_widths(
+    ui: &Ui,
+    tree: &Tree,
+    nodes: &mut std::slice::Iter<NodeId>,
+) -> Result<(), TestCaseError> {
+    let [_, _, width, _] = ui.frame(*nodes.next().unwrap());
+    let Tree::Container {
+        kind,
+        padding: [_, right, _, left],
+        align,
+        children,
+        ..
+    } = tree
+    else {
+        return Ok(());
+    };
+    let available = width - f64::from(*left) - f64::from(*right);
+    for child in children {
+        if *kind == WidgetKind::Column {
+            let [min, max] = content_widths(child);
+            let expected = match align {
+                Align::Stretch => available,
+                _ => max.min(available).max(min),
+            };
+            let [_, _, got, _] = ui.frame(nodes.as_slice()[0]);
+            prop_assert!(
+                (got - expected).abs() <= TOLERANCE,
+                "{got} != {expected} in {available}: {child:?}"
+            );
+        }
+        check_column_widths(ui, child, nodes)?;
+    }
+    Ok(())
+}
+
 /// Frames that follow from fractions, as `grow` gives, are `f32`.
 const TOLERANCE: f64 = 0.01;
 
@@ -254,6 +334,24 @@ proptest! {
         ui.headless.resize(nodes[0], crate::support::size(width + more, height + more)).unwrap();
         ui.run();
         check_containment_and_gaps(&ui, &nodes)?;
+    }
+
+    /// Between the narrowest and the natural width texts wrap, and boxes of
+    /// automatic width end at the space they have.
+    #[test]
+    fn narrow_windows_hold_their_content(tree in tree(), part in 0..=8u8) {
+        let (ui, nodes) = open(&tree, None);
+        let [min, max] = content_widths(&tree);
+        let window = nodes[0];
+        prop_assert_eq!(ui.size(window)[0], max);
+        prop_assert_eq!(ui.headless.control(window).unwrap().min_size.width, min);
+        let width = min + (max - min) * f64::from(part) / 8.;
+        // As low as the window lets the user make it.
+        ui.headless.resize(window, crate::support::size(width, 0.)).unwrap();
+        ui.run();
+        prop_assert_eq!(ui.size(window)[0], width);
+        check_containment_and_gaps(&ui, &nodes)?;
+        check_column_widths(&ui, &tree, &mut nodes[1..].iter())?;
     }
 
     #[test]
