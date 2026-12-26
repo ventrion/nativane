@@ -4,8 +4,8 @@ use crate::NodeId;
 
 /// Values addressed by [`NodeId`]. A freed slot is used again with the next
 /// generation, so an old handle never reaches the new value. A slot whose
-/// generation counter has run out is retired: it stays empty for good, at the
-/// price of a few bytes per four billion uses.
+/// generations have run out is retired: it stays empty for good, at the price
+/// of a few bytes per four million uses.
 pub(crate) struct Arena<T> {
     slots: Vec<Slot<T>>,
     free: Vec<u32>,
@@ -18,6 +18,8 @@ struct Slot<T> {
 
 /// Not zero, so that slot 0 has a valid handle too.
 const FIRST_GENERATION: u32 = 1;
+/// The last slot, and the last generation of each.
+const MAX_PART: u32 = (1 << NodeId::PART_BITS) - 1;
 
 impl<T> Arena<T> {
     pub fn new() -> Self {
@@ -27,14 +29,15 @@ impl<T> Arena<T> {
         }
     }
 
-    /// Returns `None` when all 2^32 slots are taken.
+    /// Returns `None` when all 2^22 slots are taken.
     pub fn insert(&mut self, value: T) -> Option<NodeId> {
         if let Some(index) = self.free.pop() {
             let slot = self.slots.get_mut(index as usize)?;
             slot.value = Some(value);
             return NodeId::new(index, slot.generation);
         }
-        let index = u32::try_from(self.slots.len()).ok()?;
+        let index = u32::try_from(self.slots.len()).ok();
+        let index = index.filter(|index| *index <= MAX_PART)?;
         self.slots.push(Slot {
             generation: FIRST_GENERATION,
             value: Some(value),
@@ -45,8 +48,8 @@ impl<T> Arena<T> {
     pub fn remove(&mut self, id: NodeId) -> Option<T> {
         let slot = self.slot_mut(id)?;
         let value = slot.value.take()?;
-        if let Some(next) = slot.generation.checked_add(1) {
-            slot.generation = next;
+        if slot.generation < MAX_PART {
+            slot.generation += 1;
             self.free.push(id.index());
         }
         Some(value)
@@ -91,8 +94,8 @@ mod tests {
     fn a_slot_is_retired_when_its_generations_run_out() {
         let mut arena = Arena::new();
         arena.insert("first").unwrap();
-        arena.slots[0].generation = u32::MAX;
-        let last = NodeId::new(0, u32::MAX).unwrap();
+        arena.slots[0].generation = MAX_PART;
+        let last = NodeId::new(0, MAX_PART).unwrap();
         assert_eq!(arena.remove(last), Some("first"));
         let next = arena.insert("next").unwrap();
         assert_eq!(next.index(), 1);

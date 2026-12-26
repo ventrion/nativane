@@ -1000,6 +1000,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nativane-ffi"
+version = "0.0.0"
+dependencies = [
+ "nativane-core",
+ "nativane-gtk",
+ "nativane-headless",
+]
+
+[[package]]
 name = "nativane-gtk"
 version = "0.0.0"
 dependencies = [

@@ -28,6 +28,8 @@ The browser tests of `nativane-web` are Playwright specs in `crates/nativane-web
 
 The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this on the host, and type-checks it with all features for macOS and Windows together with `nativane-core`, `nativane-headless`, `nativane-inspect` and `nativane-cli`; `gtk` and `web` run its examples with the real backends.
 
+`scripts/c-tests.sh headless` builds the library of `nativane-ffi`, compiles the programs in `crates/nativane-ffi/tests/c` as C11 and runs them; `core` does this on the host, and `gtk` in the container, there also with AddressSanitizer. The library for them has the feature `test-support`, with which a program can act as the user. On the host cargo needs `-p nativane-ffi --no-default-features --features headless`.
+
 The conformance suite, `nativane-conformance`, runs in all three parts with the backend of each; section 9 of the architecture document says how to add a scenario. Without a screen, `cargo test -p nativane-conformance --no-default-features --features headless` runs it in a second, and `-- <name>` runs one scenario. A new entry of the API spec fails the suite until a scenario covers it.
 
 CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.

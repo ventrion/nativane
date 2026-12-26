@@ -10,7 +10,7 @@ const SMALL: &str = r#"
 [[enum]]
 name = "Align"
 doc = "d"
-values = [{ name = "start", doc = "d" }]
+values = [{ name = "start", code = 1, doc = "d" }]
 
 [[property]]
 name = "gap"
@@ -53,7 +53,7 @@ fn error(from: &str, to: &str) -> String {
 /// The default of a property of type `ty` written as `default`.
 fn default_of(ty: &str, default: &str) -> Result<Default, SpecError> {
     let text = format!(
-        "[[enum]]\nname = \"Align\"\ndoc = \"d\"\nvalues = [{{ name = \"start\", doc = \"d\" }}]\n\
+        "[[enum]]\nname = \"Align\"\ndoc = \"d\"\nvalues = [{{ name = \"start\", code = 1, doc = \"d\" }}]\n\
          [[property]]\nname = \"p\"\ndoc = \"d\"\ntype = \"{ty}\"\ndefault = {default}\n"
     );
     Spec::parse(&text).map(|spec| spec.properties[0].default.clone())
@@ -117,8 +117,9 @@ fn duplicate_names_are_errors_that_name_the_entry() {
     );
     assert_eq!(
         error(
-            "values = [{ name = \"start\", doc = \"d\" }]",
-            "values = [{ name = \"start\", doc = \"d\" }, { name = \"start\", doc = \"d\" }]"
+            "values = [{ name = \"start\", code = 1, doc = \"d\" }]",
+            "values = [{ name = \"start\", code = 1, doc = \"d\" }, \
+             { name = \"start\", code = 2, doc = \"d\" }]"
         ),
         "enum \"Align\", value \"start\": duplicate name"
     );
@@ -262,6 +263,21 @@ fn generation_is_deterministic() {
 }
 
 #[test]
+fn a_code_is_above_zero_and_belongs_to_one_entry() {
+    assert_eq!(
+        error("code = 1", "code = 0"),
+        "enum \"Align\", value \"start\": the code must be above 0 and used only once, not 0"
+    );
+    let capability = "[[capability]]\nname = \"c\"\ncode = 1\ndoc = \"d\"\n";
+    assert_eq!(
+        Spec::parse(&format!("{capability}{SMALL}"))
+            .unwrap_err()
+            .to_string(),
+        "enum \"Align\", value \"start\": the code must be above 0 and used only once, not 1"
+    );
+}
+
+#[test]
 fn every_list_refuses_a_duplicate_name() {
     let twice = |entry: &str| {
         Spec::parse(&format!("{entry}{entry}"))
@@ -270,11 +286,11 @@ fn every_list_refuses_a_duplicate_name() {
     };
     for (entry, expected) in [
         (
-            "[[capability]]\nname = \"c\"\ndoc = \"d\"\n",
+            "[[capability]]\nname = \"c\"\ncode = 1\ndoc = \"d\"\n",
             "capability \"c\"",
         ),
         (
-            "[[enum]]\nname = \"E\"\ndoc = \"d\"\nvalues = [{ name = \"v\", doc = \"d\" }]\n",
+            "[[enum]]\nname = \"E\"\ndoc = \"d\"\nvalues = [{ name = \"v\", code = 1, doc = \"d\" }]\n",
             "enum \"E\"",
         ),
         (
@@ -295,7 +311,7 @@ fn every_list_refuses_a_duplicate_name() {
 fn an_empty_enum_and_a_doc_of_several_lines_are_refused() {
     assert_eq!(
         error(
-            "values = [{ name = \"start\", doc = \"d\" }]",
+            "values = [{ name = \"start\", code = 1, doc = \"d\" }]",
             "values = []"
         ),
         "enum \"Align\": an enum needs at least one value"

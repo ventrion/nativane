@@ -91,7 +91,7 @@ conformance_headless=(-p nativane-conformance --no-default-features --features h
 check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
-        -p nativane-cli -p nativane --all-targets --all-features --target "$target" \
+        -p nativane-cli -p nativane -p nativane-ffi --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -112,7 +112,7 @@ skip_without_crate() {
 steps_core() {
     skip_without_crate nativane-core
     local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-        --exclude nativane-conformance)
+        --exclude nativane-conformance --exclude nativane-ffi)
     # By default the binding needs the backend of the target, so GTK4 on Linux.
     local binding=(-p nativane --no-default-features --features "headless inspect")
     step lock-file check_lock_file
@@ -123,6 +123,10 @@ steps_core() {
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    local ffi=(-p nativane-ffi --no-default-features --features "headless test-support")
+    step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
+    step ffi-test cargo test --locked "${ffi[@]}"
+    step ffi-c-tests scripts/c-tests.sh headless
     step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
         --all-targets -- -D warnings
     step conformance cargo test --locked "${conformance_headless[@]}"
@@ -215,6 +219,12 @@ steps_gtk_inside() {
     step binding-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test examples
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
+    step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
+        --all-targets -- -D warnings
+    step ffi-c-tests scripts/c-tests.sh gtk
+    # Here, because the compiler of the container has AddressSanitizer.
+    step ffi-c-tests-address scripts/c-tests.sh gtk address
+    step ffi-c-tests-headless-address scripts/c-tests.sh headless address
     step conformance-clippy cargo clippy --locked -p nativane-conformance \
         --all-targets -- -D warnings
     step conformance-build cargo test --locked -p nativane-conformance --no-run

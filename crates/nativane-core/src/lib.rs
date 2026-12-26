@@ -20,7 +20,7 @@ mod tree;
 mod turn;
 mod value;
 
-pub use application::{Application, Moment};
+pub use application::{Application, Moment, is_application_id};
 pub use backend::{
     Action, ActionError, Backend, BackendError, BackendInfo, CaptureError, Image, LayoutMode,
     MeasureRequest, Observed, Op,

@@ -7,8 +7,8 @@ use toml::Value;
 
 use crate::rust_binding::{self, NOT_USED};
 use crate::{
-    Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent, Payload,
-    Property, Spec, SpecError, Type,
+    AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
+    Payload, Property, Spec, SpecError, Type,
 };
 
 /// Enum names that would collide with another type of `nativane-core` (a test
@@ -78,8 +78,10 @@ fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecErr
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSpec {
+    #[serde(default)]
+    abi: AbiVersion,
     #[serde(default, rename = "capability")]
-    capabilities: Vec<RawNamed>,
+    capabilities: Vec<RawCoded>,
     #[serde(default, rename = "enum")]
     enums: Vec<RawEnum>,
     #[serde(default, rename = "property")]
@@ -101,10 +103,18 @@ struct RawNamed {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawCoded {
+    name: String,
+    code: i32,
+    doc: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawEnum {
     name: String,
     doc: String,
-    values: Vec<RawNamed>,
+    values: Vec<RawCoded>,
 }
 
 #[derive(Deserialize)]
@@ -166,20 +176,23 @@ impl Spec {
     pub fn parse(text: &str) -> Result<Spec, SpecError> {
         let raw: RawSpec = toml::from_str(text)?;
 
+        let mut codes = HashSet::new();
         let mut names = Names::new("capability", Case::Snake);
         let capabilities = raw
             .capabilities
             .into_iter()
             .map(|c| {
-                names.add(&c.name, &c.doc)?;
+                let entry = names.add(&c.name, &c.doc)?;
+                check_code(entry, c.code, &mut codes)?;
                 Ok(Capability {
                     name: c.name,
+                    code: c.code,
                     doc: c.doc,
                 })
             })
             .collect::<Result<_, SpecError>>()?;
 
-        let enums = enums(raw.enums)?;
+        let enums = enums(raw.enums, &mut codes)?;
 
         let mut names = Names::new("property", Case::Snake);
         let properties: Vec<Property> = raw
@@ -242,6 +255,7 @@ impl Spec {
             .collect::<Result<_, SpecError>>()?;
 
         Ok(Spec {
+            abi: raw.abi,
             capabilities,
             enums,
             properties,
@@ -252,7 +266,15 @@ impl Spec {
     }
 }
 
-fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
+/// The C ABI tells every value from zero and from all others by its code.
+fn check_code(entry: String, code: i32, codes: &mut HashSet<i32>) -> Result<(), SpecError> {
+    match code > 0 && codes.insert(code) {
+        true => Ok(()),
+        false => Err(SpecError::InvalidCode { entry, code }),
+    }
+}
+
+fn enums(raw: Vec<RawEnum>, codes: &mut HashSet<i32>) -> Result<Vec<Enum>, SpecError> {
     let mut names = Names::new("enum", Case::Pascal);
     raw.into_iter()
         .map(|e| {
@@ -268,9 +290,11 @@ fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
                 .values
                 .into_iter()
                 .map(|v| {
-                    values.add(&v.name, &v.doc)?;
+                    let entry = values.add(&v.name, &v.doc)?;
+                    check_code(entry, v.code, codes)?;
                     Ok(EnumValue {
                         name: v.name,
+                        code: v.code,
                         doc: v.doc,
                     })
                 })

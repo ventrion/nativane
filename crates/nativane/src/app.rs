@@ -3,7 +3,7 @@
 use std::error::Error as StdError;
 use std::fmt;
 
-use nativane_core::{Application, TurnError};
+use nativane_core::{Application, TurnError, is_application_id};
 
 use crate::error::Error;
 use crate::platform;
@@ -218,14 +218,8 @@ fn start<R: BuildResult>(
     Ok(())
 }
 
-/// The rule of GLib, for every platform.
 fn check_id(id: &str) -> Result<(), RunError> {
-    let is_allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    let is_part = |part: &str| {
-        part.starts_with(|c: char| is_allowed(c) && !c.is_ascii_digit())
-            && part.chars().all(is_allowed)
-    };
-    if id.len() <= 255 && id.contains('.') && id.split('.').all(is_part) {
+    if is_application_id(id) {
         return Ok(());
     }
     let message = format!("{id:?} is not an application id such as \"org.example.Notes\"");

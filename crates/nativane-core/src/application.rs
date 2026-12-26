@@ -432,6 +432,19 @@ impl Application {
     }
 }
 
+/// Whether `id` can be the id of an application, such as `org.example.Notes`,
+/// by which the platform knows it. The rule is that of GLib, for every platform:
+/// at least two parts with a `.` between them, each of ASCII letters, digits,
+/// `_` and `-` and without a digit at its beginning.
+pub fn is_application_id(id: &str) -> bool {
+    let is_allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let is_part = |part: &str| {
+        part.starts_with(|c: char| is_allowed(c) && !c.is_ascii_digit())
+            && part.chars().all(is_allowed)
+    };
+    id.len() <= 255 && id.contains('.') && id.split('.').all(is_part)
+}
+
 impl Inner {
     /// Adds work to the current turn, or requests one.
     pub fn enqueue(&self, work: Work) {

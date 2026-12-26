@@ -26,6 +26,7 @@ The objective is the same behaviour on every platform, not the same pixels.
 | `nativane-gtk`, `nativane-web` | one platform each | core, that platform's crates |
 | `nativane-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
 | `nativane` | the Rust binding, picks the backend for the target | core, backends, inspect |
+| `nativane-ffi` | the C ABI for all other languages (section 8), picks the backend for the target | core, backends |
 | `nativane-conformance` | scenarios, run against each backend | `nativane`, inspect |
 | `nativane-cli` | the `nativane` command | inspect (protocol client) |
 
@@ -38,6 +39,8 @@ The objective is the same behaviour on every platform, not the same pixels.
 Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), and an event that reports a user edit names the property it updates, whose new value it carries.
 
 Capabilities: `multiple_windows`, `screenshot`, `native_host`.
+
+A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
 A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
@@ -138,7 +141,7 @@ Inserting a node that has a parent moves it. Destroying a node destroys its subt
 
 Hiding or disabling a node covers its subtree. The core drops clicks and submits that were already queued for a node that is no longer shown or enabled, but still stores a user edit, because the control shows it.
 
-A handle consists of a slot and its generation. A slot whose generations have run out is not used again, so an old handle never becomes valid.
+A handle consists of a slot and its generation, of 22 bits each. A slot whose generations have run out is not used again, so an old handle never becomes valid.
 
 **Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
 
@@ -437,13 +440,86 @@ All but `action` are annotated as read-only. The actions are one tool with the n
 
 ## 8. C ABI
 
-To be implemented after the first milestone, but the core must not prevent it (ADR 0006):
+The crate `nativane-ffi` makes a shared and a static library with a C interface. Its users are the generated bindings of the other languages (section 10) and programs in C. The header is `crates/nativane-ffi/include/nativane.h`. The header and the exported functions are generated from one list, `nativane_bindgen::c_abi`, which follows from the API spec, and which the generator of a binding reads too. The reasons are in ADR 0011.
 
-- One typed function per property and event, generated, prefix `nva_`.
-- Handles are 64-bit generational numbers. Zero is never valid.
-- Every call returns a status code. Details are available from a last-error call. Panics never cross the boundary.
-- Strings are UTF-8 pointer and length, copied by the callee.
-- A callback is a function pointer, a user-data pointer and a release function, which is called exactly once.
+```c
+nva_app app = nva_app_new(NVA_ABI_VERSION, "org.example.Hello", NVA_STRLEN);
+nva_node window = nva_window_new(app);
+nva_node button = nva_button_new(app);
+nva_button_set_text(button, "Greet", NVA_STRLEN);
+nva_button_on_click(button, greet, NULL, NULL);
+nva_node_append(window, button);
+if (nva_app_run(app) != NVA_OK)
+    fprintf(stderr, "%s\n", nva_last_error_message());
+```
+
+**Types.** A function takes and returns only the types of this table, so that every language can call it: no struct, `enum`, `bool`, `long`, bit field or variable number of arguments.
+
+| In the header | Is | For |
+|---|---|---|
+| `nva_app`, `nva_node` | `uint64_t` | handles; 0 is never one |
+| `nva_status` | `int32_t` | 0 is `NVA_OK`, every error is negative |
+| `nva_bool` | `int32_t` | 0 is false, anything else true; the library passes 0 or 1 |
+| a number | `double` | `f64` |
+| a `length` | `double` | pixels, or `NVA_AUTO`, which is -1 |
+| `insets` | four `double` | top, right, bottom, left |
+| `nva_align` and one for each enum, `nva_capability` | `int32_t` | the `code` of the spec, which no two values share, also not of different enums |
+| a string | `const char *`, `size_t` | UTF-8 and its length in bytes, or `NVA_STRLEN` if it ends with a NUL |
+| a callback | function pointer, `void *`, release function | see below |
+
+**Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. A property has no function that reads it (section 10).
+
+**Handles.** The handle of a node says which application it belongs to, so only the functions that make something take the application. There is one type for nodes of all kinds. Every function checks the handle before anything else: one that is 0, stale, of another kind, of another application or thread, or no handle at all is an error. A number that is a valid handle by accident cannot be noticed. An application holds at most 2^22 nodes at a time, and a process can make 2^18 - 1 applications in all; one more is an error.
+
+**Start and end.** `nva_app_new` makes an application, which belongs to the thread that calls it. The program then builds the interface with ordinary calls. `nva_app_run` shows it, and returns when the last window has closed. On a platform that owns the loop it will return at once, and the application goes on (section 10). `nva_app_run` does not start the application if a call that builds it has failed, or if it has no window.
+
+`nva_app_run` ends the application in every case, unless the call itself is refused, as in a callback. `nva_app_destroy` ends one that is not to run. After either, everything of the application is released and all its handles are errors. An application whose thread ends without that is not released, because the language of its callbacks may be gone by then.
+
+**Errors.** A call that fails changes nothing, except for `nva_app_run`. It returns a negative status, or 0 in place of a handle. The status is for programs. For people, `nva_last_error_message` says what was wrong and `nva_last_error_function` where. They and `nva_last_error` tell of the last call that has failed on this thread; a call that succeeds does not touch them. A text from them is valid until the next call fails on this thread.
+
+A status need not be checked, because each error reaches the program in one more way:
+
+| Error | Goes to |
+|---|---|
+| a call with a handle of an application, before `nva_app_run` | the error handler, and `nva_app_run` returns the first one as `NVA_ERROR_INTERFACE` |
+| the same later | the error handler |
+| a turn | the error handler, and `nva_app_run` returns the first one when the application has ended |
+| what `nva_app_new` and `nva_app_run` return; a call on another thread or after the end | only the caller |
+| a call with the handle 0 | only the caller, and it leaves the last error as it is, because that is the cause |
+
+The error handler is set with `nva_app_on_error`. It runs inside the call that has failed, and is told whether this call returns the error as well. A binding that checks each status, to add its type, method and line, ignores those. Without a handler errors are printed to stderr, and so are those that the handler itself causes. So a binding collects the errors of section 10 itself, and does not call `nva_app_run` if there are any.
+
+**Strings** that the program passes are copied before the call returns. NULL is allowed only with the length 0. The library passes strings to a handler with their length, valid until the handler returns, and ends them with a NUL that the length does not count. Nothing that comes from the library is freed by the program.
+
+**Callbacks.** A callback is a function, a pointer for its own use, which it gets as its first argument, and a release function, which gets the same pointer. Both pointers may be NULL. A handler also gets its node, and then the value of the event.
+
+- The release function runs exactly once, when the callback will not run again: it was replaced or taken away, its node was destroyed, the application has ended, or the task has run. It never runs while its callback does.
+- A call that is refused releases the callback too, before it returns and on its own thread. All other callbacks run and are released on the thread of the application.
+- NULL as a handler takes the present one away.
+- A callback, and also a release function, may make every call but `nva_app_run` and `nva_app_destroy`, with any effect on its own node. While the application ends, all calls with its handles are errors.
+- A callback returns nothing. It has to return: an exception of C++ that leaves it ends the process, and a `longjmp` out of it is undefined. A panic inside the library is `NVA_ERROR_INTERNAL`.
+
+**Threads.** On another thread than that of the application, only `nva_app_post` works, and what tells of the last error. If `nva_app_post` succeeds, the task runs in the next turn (section 3), after those posted before it, and may be posted before `nva_app_run`. If the application ends first, the task is released without having run; this is how a program notices. After the end the call fails and releases the task at once. It must not be called in a signal handler. Several applications may exist on one thread, one after the other or at the same time, and on several threads if the platform allows it; GTK allows one thread for the whole process.
+
+**Versions.** The ABI has a version of its own, `[abi]` in the spec, with a major and a minor part. `nva_app_new` gets that of the header the program was built with, as its first argument, and fails with `NVA_ERROR_VERSION` if the library does not serve it. So a mismatch shows before anything else is called. A library serves its own major version, up to its own minor one. Before 1.0 nothing is promised, so both must be the same.
+
+| Change | Raises |
+|---|---|
+| a new function, kind, property, event, enum value, capability or status | minor |
+| a new cause for an error, another text of a message | nothing |
+| removing or renaming a function; other parameters, another meaning; another number for a constant; a call in a callback that is no longer allowed | major |
+
+So a program treats every negative status as an error, also one it does not know. A function that needs another parameter gets a sibling with a new name.
+
+**The library in a process.** It exports only names that begin with `nva_`. It uses the GTK that is there already, for example that of PyGObject, if that was initialized on the same thread. It stays loaded once it was loaded, because GTK keeps the types it has registered. A process should hold it only once, and not next to the Rust binding, as both register the same types.
+
+**Still to come**, with this shape:
+
+- Signals (section 4) have handles of the type `nva_signal`, which keep their application apart as nodes do. `nva_source_new` and `nva_source_changed` are for a value that the program holds, `nva_derived_new(app, signals, count, recompute, user_data, release)` for a computed one, whose callback returns whether it has changed. `nva_signal_refresh` and `nva_signal_release` are as in section 4.
+- `nva_<kind>_bind_<property>(node, signals, count, value, user_data, release)` binds a property. The callback `value` gets a pointer that is valid until it returns, and passes the value to the function for its type, such as `nva_value_set_string(out, text, len)`, which copies it. If it calls none, the property stays as it is.
+- `nva_callback_fail(message, len)`, called in any callback, marks it as failed. The error handler gets the message. The callbacks themselves keep their types.
+- Widgets of GTK go into a NativeHost through a header of their own, `nativane_gtk.h`, so that `nativane.h` needs no GTK. The library has these functions only with that backend.
+- Inspection needs no function: `nva_app_run` starts it if the environment asks for it (section 7).
 
 ## 9. Conformance
 

@@ -3,6 +3,8 @@
 /// The whole API spec.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
+    /// The version of the C ABI.
+    pub abi: AbiVersion,
     /// Features a backend may or may not have.
     pub capabilities: Vec<Capability>,
     /// The enums properties and payloads may use.
@@ -29,11 +31,24 @@ impl Spec {
     }
 }
 
+/// The version of the C ABI. Section 8 of the architecture document says what
+/// raises which part.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AbiVersion {
+    /// Raised by a change that breaks compiled programs.
+    pub major: u16,
+    /// Raised by any other change.
+    pub minor: u16,
+}
+
 /// A named feature of a backend.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Capability {
     /// Name in snake_case.
     pub name: String,
+    /// Its number in the C ABI, above zero.
+    pub code: i32,
     /// One line of documentation.
     pub doc: String,
 }
@@ -54,6 +69,9 @@ pub struct Enum {
 pub struct EnumValue {
     /// Name in snake_case.
     pub name: String,
+    /// Its number in the C ABI, above zero and unique among all enums and
+    /// capabilities.
+    pub code: i32,
     /// One line of documentation.
     pub doc: String,
 }

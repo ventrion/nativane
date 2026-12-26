@@ -1,0 +1,2 @@
+# fontconfig keeps what it has read until the process ends.
+leak:libfontconfig.so

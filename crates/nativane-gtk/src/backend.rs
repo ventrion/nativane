@@ -96,6 +96,7 @@ pub(crate) struct Shared {
     /// How many containers are being allocated.
     allocating: Cell<u32>,
     errors: RefCell<Vec<TurnError>>,
+    on_error: RefCell<Option<ErrorHandler>>,
     /// Whether the loop of [`run`](crate::run) has ended.
     is_loop_over: Cell<bool>,
     /// Ends the loop of [`run`](crate::run).
@@ -103,6 +104,8 @@ pub(crate) struct Shared {
     application: RefCell<Option<glib::WeakRef<gtk4::Application>>>,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
+
+type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 
 /// The backend to give to [`Application::new`](nativane_core::Application::new).
 /// GTK must be initialized on the calling thread.
@@ -126,8 +129,22 @@ impl Gtk {
         shared.map_or_else(Vec::new, |shared| shared.errors.take())
     }
 
+    /// Calls `handler` for each of these errors when it happens. Without one it
+    /// is printed to stderr.
+    pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
+        if let Some(shared) = self.0.upgrade() {
+            *shared.on_error.borrow_mut() = Some(Rc::new(handler));
+        }
+    }
+
     pub(crate) fn attach(&self, application: &gtk4::Application, quit: impl Fn() + 'static) {
         if let Some(shared) = self.0.upgrade() {
+            // Those of turns that ran before the loop did.
+            for node in shared.nodes.borrow().values() {
+                if let Some(window) = node.widget.downcast_ref::<gtk4::Window>() {
+                    window.set_application(Some(application));
+                }
+            }
             *shared.application.borrow_mut() = Some(application.downgrade());
             *shared.quit.borrow_mut() = Some(Rc::new(quit));
         }
@@ -165,6 +182,7 @@ impl GtkBackend {
             writing: Cell::new(None),
             allocating: Cell::new(0),
             errors: RefCell::default(),
+            on_error: RefCell::default(),
             is_loop_over: Cell::new(false),
             quit: RefCell::default(),
             application: RefCell::default(),
@@ -632,8 +650,14 @@ impl Shared {
     }
 
     fn report(&self, error: TurnError) {
-        // Not `eprintln!`, which panics if stderr is broken.
-        let _ = writeln!(std::io::stderr(), "nativane-gtk: {error}");
+        let handler = self.on_error.borrow().clone();
+        match handler {
+            Some(handler) => handler(&error),
+            // Not `eprintln!`, which panics if stderr is broken.
+            None => {
+                let _ = writeln!(std::io::stderr(), "nativane-gtk: {error}");
+            }
+        }
         let is_fatal = matches!(error, TurnError::Apply(_));
         self.errors.borrow_mut().push(error);
         if is_fatal {

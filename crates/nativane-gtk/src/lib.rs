@@ -59,10 +59,9 @@ mod drawing;
 mod host;
 
 use std::cell::RefCell;
-use std::rc::Rc;
 
+use gtk4::gio;
 use gtk4::prelude::*;
-use gtk4::{gio, glib};
 use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 
 pub use backend::{Gtk, GtkBackend};
@@ -75,11 +74,8 @@ pub enum RunError {
     /// The application id is not a valid one for a `gio::Application`.
     #[error("{0:?} is not a valid application id")]
     Id(String),
-    /// GTK could not be initialized, for example for lack of a display, or
-    /// this is not the thread that GTK runs on.
-    #[error("cannot initialize GTK: {0}")]
-    Init(#[from] glib::BoolError),
-    /// The backend could not be built.
+    /// The backend could not be built, for example for lack of a display, or
+    /// because this is not the thread that GTK runs on.
     #[error(transparent)]
     Backend(#[from] BackendError),
     /// The closure that builds the user interface failed.
@@ -94,12 +90,12 @@ pub enum RunError {
 
 /// Makes an application with a GTK backend. Turns run when the default main
 /// context is iterated on this thread, which must be GTK's main thread or
-/// become it.
+/// become it. [`run_application`] does that until the application is finished.
 ///
 /// The controls of an application that is dropped, its windows among them, go
 /// with the next iteration of the main loop.
 pub fn application() -> Result<(Application, Gtk), BackendError> {
-    gtk4::init().map_err(|error| BackendError::new(error.to_string()))?;
+    init()?;
     let mut handle = None;
     let app = Application::new(|sink| {
         let backend = GtkBackend::new(sink)?;
@@ -185,68 +181,59 @@ pub fn run(
     application_id: &str,
     build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>> + 'static,
 ) -> Result<(), RunError> {
-    if !gio::Application::id_is_valid(application_id) {
-        return Err(RunError::Id(application_id.to_owned()));
-    }
-    gtk4::init()?;
+    check_id(application_id)?;
+    let (app, gtk) = application()?;
+    build(&app).map_err(RunError::Build)?;
+    run_application(application_id, &app, &gtk)
+}
+
+/// The loop of [`run`] for an application that [`application`] has made and that
+/// has its user interface already. Returns when it is finished, and at once if it
+/// is.
+///
+/// Drop the application afterwards: nothing of it is shown any more, also if
+/// the loop has ended with an error.
+pub fn run_application(application_id: &str, app: &Application, gtk: &Gtk) -> Result<(), RunError> {
+    check_id(application_id)?;
+    init()?;
     let platform = gtk4::Application::builder()
         .application_id(application_id)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    let outcome: Rc<RefCell<Option<RunError>>> = Rc::default();
-    let running = Rc::new(RefCell::new(None));
-    let build = RefCell::new(Some(build));
-    let started = Rc::clone(&running);
-    let failure = Rc::clone(&outcome);
+    let (started, handle) = (app.downgrade(), gtk.clone());
+    // Keeps the loop running without a window, until the core says that the
+    // application is finished.
+    let hold = RefCell::new(None);
     platform.connect_activate(move |platform| {
-        let Some(build) = build.borrow_mut().take() else {
-            return;
-        };
-        // Keeps the loop running without a window, until the core says that
-        // the application is finished.
-        let hold = platform.hold();
-        let result = application().map_err(RunError::from).and_then(|app| {
-            // Until the loop has ended, also after an error.
-            let (app, gtk) = &started.borrow_mut().insert((app, hold)).0.clone();
-            start(platform, app, gtk, build)
+        hold.borrow_mut().get_or_insert_with(|| platform.hold());
+        let quit = platform.downgrade();
+        handle.attach(platform, move || {
+            if let Some(platform) = quit.upgrade() {
+                platform.quit();
+            }
         });
-        if let Err(error) = result {
-            *failure.borrow_mut() = Some(error);
+        // Nothing may be left that would ask for a turn, and so end the loop.
+        if started.upgrade().is_none_or(|app| app.is_finished()) {
             platform.quit();
         }
     });
     platform.run_with_args::<&str>(&[]);
+    gtk.loop_is_over();
+    let first = gtk.take_errors().into_iter().next();
+    first.map_or(Ok(()), |error| Err(error.into()))
+}
 
-    let app = running.borrow_mut().take();
-    let turn_error = app
-        .as_ref()
-        .and_then(|((_, gtk), _)| gtk.take_errors().into_iter().next());
-    if let Some(((_, gtk), _)) = &app {
-        gtk.loop_is_over();
-    }
-    drop(app);
-    match outcome.borrow_mut().take() {
-        Some(error) => Err(error),
-        None => turn_error.map_or(Ok(()), |error| Err(error.into())),
+fn check_id(id: &str) -> Result<(), RunError> {
+    match gio::Application::id_is_valid(id) {
+        true => Ok(()),
+        false => Err(RunError::Id(id.to_owned())),
     }
 }
 
-fn start(
-    platform: &gtk4::Application,
-    app: &Application,
-    gtk: &Gtk,
-    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-) -> Result<(), RunError> {
-    let quit = platform.downgrade();
-    gtk.attach(platform, move || {
-        if let Some(platform) = quit.upgrade() {
-            platform.quit();
-        }
-    });
-    build(app).map_err(RunError::Build)?;
-    // Nothing may be left that would ask for a turn, and so end the loop.
-    if app.is_finished() {
-        platform.quit();
+/// `gtk4::init`, which panics on a second thread.
+fn init() -> Result<(), BackendError> {
+    if gtk4::is_initialized() && !gtk4::is_initialized_main_thread() {
+        return Err(BackendError::new("GTK runs on another thread"));
     }
-    Ok(())
+    gtk4::init().map_err(|error| BackendError::new(format!("cannot initialize GTK: {error}")))
 }

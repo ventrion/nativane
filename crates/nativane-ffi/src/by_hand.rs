@@ -1,0 +1,186 @@
+//! What the functions do that do not follow from the API spec. Each has the name
+//! of the exported one without its prefix.
+
+use std::ffi::c_char;
+
+use nativane_core::{Application, NodeId, UsageError, is_application_id};
+
+use crate::application;
+use crate::callback::{self, Callback, ErrorFn, TaskFn};
+use crate::error::{self, Failure, Outcome};
+use crate::generated::{self, ABI_VERSION, status};
+use crate::handle;
+use crate::node::with_node;
+use crate::text::Text;
+
+pub(crate) fn last_error() -> i32 {
+    error::last_status()
+}
+
+pub(crate) fn last_error_message() -> *const c_char {
+    error::last_message()
+}
+
+pub(crate) fn last_error_function() -> *const c_char {
+    error::last_function()
+}
+
+pub(crate) fn abi_version() -> u32 {
+    let (major, minor) = ABI_VERSION;
+    u32::from(major) << 16 | u32::from(minor)
+}
+
+/// Whether this library serves a program that was built for `version`. Before
+/// version 1.0 every version may break what was there.
+fn is_compatible((major, minor): (u16, u16), library: (u16, u16)) -> bool {
+    match major {
+        0 => (major, minor) == library,
+        _ => major == library.0 && minor <= library.1,
+    }
+}
+
+pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
+    // Neither is cut off by accident, these are the two halves.
+    let version = ((version >> 16) as u16, version as u16);
+    if !is_compatible(version, ABI_VERSION) {
+        let message = format!(
+            "the program was built for version {}.{} of the C ABI, but the library has {}.{}",
+            version.0, version.1, ABI_VERSION.0, ABI_VERSION.1
+        );
+        return Err(Failure::new(status::VERSION, message));
+    }
+    let id = id.read()?;
+    if !is_application_id(id) {
+        let message = format!("{id:?} is not an application id such as \"org.example.Notes\"");
+        return Err(Failure::new(status::VALUE, message));
+    }
+    application::create(id.to_owned()).map(handle::from_application)
+}
+
+/// The application of a handle, unless a callback is running: its frames may
+/// use what the end of the application frees.
+fn to_end(app: u64) -> Outcome<std::rc::Rc<application::App>> {
+    let app = application::find(handle::to_application(app)?)?;
+    if callback::is_running() {
+        let message = "an application cannot be run or ended in a callback";
+        return Err(Failure::new(status::STATE, message).of(&app));
+    }
+    Ok(app)
+}
+
+pub(crate) fn app_run(app: u64) -> Outcome<()> {
+    let app = to_end(app)?;
+    let result = app.run();
+    app.end();
+    result
+}
+
+pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
+    to_end(app)?.end();
+    Ok(())
+}
+
+pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
+    let poster = application::poster(handle::to_application(app)?)?;
+    if task.is_null() {
+        return Err(Failure::new(status::VALUE, "the task is NULL"));
+    }
+    let task = move |_: &Application| {
+        // SAFETY: a task takes only its user data.
+        task.call(|run, data| unsafe { run(data) });
+    };
+    poster.post(task).map_err(|_| application::ended())
+}
+
+pub(crate) fn app_on_error(app: u64, handler: Callback<ErrorFn>) -> Outcome<()> {
+    application::find(handle::to_application(app)?)?.on_error(handler);
+    Ok(())
+}
+
+pub(crate) fn app_has(app: u64, capability: i32) -> Outcome<bool> {
+    let app = application::find(handle::to_application(app)?)?;
+    match generated::capability(capability) {
+        Some(capability) => Ok(app.core.backend_info().capabilities.contains(&capability)),
+        None => {
+            let message = format!("there is no capability {capability}");
+            Err(Failure::new(status::VALUE, message).of(&app))
+        }
+    }
+}
+
+pub(crate) fn node_append(parent: u64, child: u64) -> Outcome<()> {
+    with_child(parent, child, Application::append)
+}
+
+pub(crate) fn node_insert(parent: u64, child: u64, index: usize) -> Outcome<()> {
+    with_child(parent, child, |app, parent, child| {
+        app.insert(parent, child, index)
+    })
+}
+
+fn with_child(
+    parent: u64,
+    child: u64,
+    insert: impl FnOnce(&Application, NodeId, NodeId) -> Result<(), UsageError>,
+) -> Outcome<()> {
+    with_node(parent, |app, parent| {
+        let (number, child) = handle::to_node(child)?;
+        if number != app.number {
+            // Its own application may have ended.
+            application::find(number)?;
+            return Err(UsageError::OtherApplication.into());
+        }
+        Ok(insert(&app.core, parent, child)?)
+    })
+}
+
+pub(crate) fn node_detach(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| Ok(app.core.detach(node)?))
+}
+
+pub(crate) fn node_destroy(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| Ok(app.core.destroy(node)?))
+}
+
+pub(crate) fn node_clear(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| {
+        for child in app.core.children(node)? {
+            // A release function may have destroyed another one.
+            let _ = app.core.destroy(child);
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn node_focus(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| Ok(app.core.focus(node)?))
+}
+
+pub(crate) fn node_close(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| Ok(app.core.close(node)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_serves_programs_of_its_major_version_up_to_its_minor_one() {
+        for (program, library, expected) in [
+            ((1, 0), (1, 0), true),
+            ((1, 0), (1, 3), true),
+            ((1, 4), (1, 3), false),
+            ((1, 3), (2, 3), false),
+            ((2, 0), (1, 3), false),
+            // Nothing is promised before 1.0.
+            ((0, 1), (0, 1), true),
+            ((0, 1), (0, 2), false),
+        ] {
+            assert_eq!(
+                is_compatible(program, library),
+                expected,
+                "{program:?} {library:?}"
+            );
+        }
+    }
+}
