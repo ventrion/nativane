@@ -19,7 +19,7 @@ module.exports = async () => {
       return;
     }
     tests(request, response, () => {
-      if (request.url === '/') response.writeHead(200, { 'content-type': 'text/html' }).end(emptyPage);
+      if (/^\/($|\?)/.test(request.url)) response.writeHead(200, { 'content-type': 'text/html' }).end(emptyPage);
       else response.writeHead(404).end();
     });
   });
