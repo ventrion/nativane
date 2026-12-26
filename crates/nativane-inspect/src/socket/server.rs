@@ -9,8 +9,8 @@ use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -59,8 +59,35 @@ pub struct Server {
     end: UnixStream,
 }
 
+/// A request that the UI thread has not begun with.
+struct Waiting {
+    id: Id,
+    work: Box<dyn FnOnce(&Application) -> Answer + Send>,
+    answers: Sender<(Response, Sending)>,
+}
+
+/// Empty once somebody has taken the request.
+type Slot = Arc<Mutex<Option<Waiting>>>;
+
+fn take(slot: &Mutex<Option<Waiting>>) -> Option<Waiting> {
+    lock(slot).take()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // No application code runs under these locks.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The answer to a request that the application will not carry out any more.
+fn ending(id: Id) -> Response {
+    let error = Error::new(codes::APPLICATION_ENDED, "the application is ending");
+    Response::new(Some(id), Err(error))
+}
+
 struct Shared {
     poster: Poster,
+    /// The requests that may not have been begun.
+    waiting: Mutex<Vec<Weak<Mutex<Option<Waiting>>>>>,
     ended: AtomicBool,
     connections: AtomicUsize,
     unsent: Unsent,
@@ -87,6 +114,7 @@ impl Server {
         })?;
         let shared = Arc::new(Shared {
             poster: app.poster(),
+            waiting: Mutex::default(),
             ended: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
             unsent: Unsent::default(),
@@ -113,11 +141,21 @@ impl Drop for Server {
         if !self.socket.is_own() {
             return;
         }
-        self.shared.ended.store(true, Ordering::SeqCst);
+        let waiting = {
+            let mut waiting = lock(&self.shared.waiting);
+            self.shared.ended.store(true, Ordering::SeqCst);
+            std::mem::take(&mut *waiting)
+        };
         // Reaches the thread even if a fork still has a copy of this end.
         let _ = self.end.shutdown(Shutdown::Both);
-        let count = self.shared.unsent.count.lock();
-        let count = count.unwrap_or_else(PoisonError::into_inner);
+        // No turn may ever come for these, so they are answered here.
+        for slot in waiting.iter().filter_map(Weak::upgrade) {
+            if let Some(Waiting { id, answers, .. }) = take(&slot) {
+                let sending = Sending::new(Arc::clone(&self.shared));
+                let _ = answers.send((ending(id), sending));
+            }
+        }
+        let count = lock(&self.shared.unsent.count);
         let is_waiting = |count: &mut usize| *count > 0;
         let changed = &self.shared.unsent.changed;
         drop(changed.wait_timeout_while(count, ENDING_TIMEOUT, is_waiting));
@@ -182,24 +220,38 @@ impl Shared {
         patience: Duration,
     ) -> (Response, Option<Sending>) {
         let (sender, answers) = channel();
-        // Whoever takes it first, the UI thread to begin or this one to give
-        // up, decides whether the request is carried out. What was given up is
-        // freed at once, however long the UI thread is busy.
-        let work = Arc::new(Mutex::new(Some(work)));
-        let take = |work: &Mutex<Option<_>>| {
-            let mut work = work.lock().unwrap_or_else(PoisonError::into_inner);
-            work.take()
-        };
-        let (shared, waiting) = (Arc::clone(self), Arc::clone(&work));
+        // Whoever takes it first, the UI thread to begin, this one to give up
+        // or the end of the server, decides whether the request is carried out.
+        // What was given up is freed at once, however long the UI thread is
+        // busy.
+        let slot: Slot = Arc::new(Mutex::new(Some(Waiting {
+            id: id.clone(),
+            work: Box::new(work),
+            answers: sender,
+        })));
+        {
+            let mut waiting = lock(&self.waiting);
+            if self.ended.load(Ordering::SeqCst) {
+                return (ending(id), None);
+            }
+            waiting.retain(|slot| slot.strong_count() > 0);
+            waiting.push(Arc::downgrade(&slot));
+        }
+        let (shared, posted_slot) = (Arc::clone(self), Arc::clone(&slot));
         let posted = self.poster.post_after_turn(move |app| {
             if shared.ended.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let Some(work) = take(&waiting) else {
+            let Some(Waiting { work, answers, .. }) = take(&posted_slot) else {
                 return Ok(());
             };
             let answer = work(app);
-            let _ = sender.send((answer.response, Sending::new(shared)));
+            if let Some(error) = answer.turn_after_action {
+                // A turn has one error, so this one comes with a turn of its
+                // own. Fails only without an application, which has no loop.
+                let _ = shared.poster.post_after_turn(move |_| Err(error));
+            }
+            let _ = answers.send((answer.response, Sending::new(shared)));
             answer.turn
         });
         let answer = match posted {
@@ -208,11 +260,9 @@ impl Shared {
         };
         let error = match answer {
             Ok((response, sending)) => return (response, Some(sending)),
-            Err(RecvTimeoutError::Disconnected) => {
-                Error::new(codes::APPLICATION_ENDED, "the application is ending")
-            }
+            Err(RecvTimeoutError::Disconnected) => return (ending(id), None),
             Err(RecvTimeoutError::Timeout) => {
-                let state = match take(&work) {
+                let state = match take(&slot) {
                     None => "still busy with the request, which may take effect later",
                     Some(_) => "busy with something else, and the request was dropped",
                 };
@@ -297,7 +347,7 @@ impl Drop for Sending {
 
 impl Unsent {
     fn change(&self, change: impl FnOnce(&mut usize)) {
-        change(&mut self.count.lock().unwrap_or_else(PoisonError::into_inner));
+        change(&mut lock(&self.count));
         self.changed.notify_all();
     }
 }

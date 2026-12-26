@@ -4,8 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use nativane_core::{Application, EventKind, InputError, PropertyId, TurnError, WidgetKind};
+use nativane_inspect::handle;
 use nativane_inspect::protocol::{
-    ActionResult, Error, MethodResult, Outcome, PropertyValue, Refusal, codes,
+    ActionKind, ActionParams, ActionResult, Call, Error, Id, MethodResult, Outcome, PropertyValue,
+    Refusal, Request, Scalar, Version, codes,
 };
 
 use crate::support::Ui;
@@ -88,16 +90,112 @@ fn an_impossible_action_says_why() {
         error.data.unwrap().reason.unwrap()
     };
     assert_eq!(reason("button", "toggle"), Refusal::Unsupported);
-    assert_eq!(reason("input", "set_value=true"), Refusal::Failed);
     ui.set(column, PropertyId::Enabled, false);
     assert_eq!(reason("button", "click"), Refusal::Disabled);
     ui.set(column, PropertyId::Visible, false);
     assert_eq!(reason("button", "click"), Refusal::Hidden);
 
-    for action in ["set_value", "click=1"] {
-        let error = act(&ui, "button", action).unwrap_err();
+    // Such a message does not parse, but a request can be built by hand.
+    for (action, value) in [
+        (ActionKind::SetValue, None),
+        (ActionKind::Click, Some(Scalar::Number(1.0))),
+    ] {
+        let params = ActionParams {
+            target: "button".into(),
+            action,
+            value,
+        };
+        let request = Request {
+            jsonrpc: Version::V2,
+            id: Id::Number(1.into()),
+            call: Call::Action(params),
+        };
+        let Outcome::Error(error) = handle(&ui.app, request).response.outcome else {
+            panic!("no error");
+        };
         assert_eq!(error.code, codes::INVALID_PARAMS);
     }
+}
+
+#[test]
+fn a_value_of_the_wrong_type_says_what_to_send() {
+    let ui = controls();
+    for (value, kind) in [("true", "a boolean"), ("1.5", "a number")] {
+        let error = act(&ui, "input", &format!("set_value={value}")).unwrap_err();
+        assert_eq!(error.code, codes::INVALID_PARAMS);
+        let message = format!("input: \"value\" for a TextInput must be a string, not {kind}");
+        assert_eq!(error.message, message);
+        assert_eq!(error.data, None);
+    }
+}
+
+/// Makes the backend fail in the turn that is pending, and after a click.
+fn failing_turns(ui: &Ui) {
+    let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
+    let [button, input, _] = ui.app.children(column).unwrap()[..] else {
+        panic!("no controls");
+    };
+    ui.headless.run().unwrap();
+    let app = ui.app.clone();
+    ui.app
+        .set_handler(button, EventKind::Click, move |_| {
+            app.set(input, PropertyId::Value, "after").unwrap();
+        })
+        .unwrap();
+    ui.headless.send_echoes(true);
+    // An echo: the backend fires the signal of its own change.
+    ui.set(input, PropertyId::Value, "pending");
+}
+
+fn is_echo(error: &TurnError) -> bool {
+    matches!(error, TurnError::Input(InputError::Echo { .. }))
+}
+
+fn turn_error(answer: nativane_inspect::Answer) -> String {
+    let Outcome::Result(MethodResult::Action(result)) = answer.response.outcome else {
+        panic!("no result");
+    };
+    result.turn_error.unwrap()
+}
+
+#[test]
+fn a_failed_pending_turn_reaches_the_caller_and_the_client() {
+    let ui = controls();
+    failing_turns(&ui);
+    let answer = ui.answer("action", r#"{"target":"input","action":"focus"}"#);
+    assert!(is_echo(answer.turn.as_ref().unwrap_err()));
+    assert_eq!(answer.turn_after_action, None);
+    let message = turn_error(answer);
+    let start = "a turn that was pending failed: the backend reported invalid input: ";
+    assert!(message.starts_with(start), "{message}");
+}
+
+#[test]
+fn neither_of_two_failed_turns_is_lost() {
+    let ui = controls();
+    failing_turns(&ui);
+    let answer = ui.answer("action", r#"{"target":"button","action":"click"}"#);
+    let pending = answer.turn.clone().unwrap_err();
+    let after = answer.turn_after_action.clone().unwrap();
+    assert!(is_echo(&pending) && is_echo(&after));
+    assert_ne!(pending, after);
+    let message = turn_error(answer);
+    assert!(message.contains("\"pending\""), "{message}");
+    assert!(message.contains("\"after\""), "{message}");
+}
+
+#[test]
+fn a_refused_action_tells_of_a_failed_pending_turn() {
+    let ui = controls();
+    failing_turns(&ui);
+    let answer = ui.answer("action", r#"{"target":"nothing","action":"click"}"#);
+    assert!(answer.turn.is_err());
+    let Outcome::Error(error) = answer.response.outcome else {
+        panic!("no error");
+    };
+    assert_eq!(error.code, codes::TARGET_NOT_FOUND);
+    let pending = "; a turn that was pending failed: the backend reported invalid input: ";
+    assert!(error.message.contains(pending), "{}", error.message);
 }
 
 #[test]

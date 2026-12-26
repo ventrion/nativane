@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json, json};
 
 /// What an error's `code` can be, apart from the standard ones of JSON-RPC.
 pub mod codes {
@@ -51,14 +51,20 @@ pub enum Version {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Id {
-    /// A number.
-    Number(serde_json::Number),
+    /// A whole number that fits into 64 bits, without a fraction or an
+    /// exponent.
+    Number(#[schemars(schema_with = "integer_schema")] serde_json::Number),
     /// A string.
     String(String),
 }
 
+fn integer_schema(_: &mut SchemaGenerator) -> Schema {
+    schemars::json_schema!({ "type": "integer", "minimum": i64::MIN, "maximum": u64::MAX })
+}
+
 /// What a client sends.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(extend("unevaluatedProperties" = false))]
 pub struct Request {
     /// Always "2.0".
     pub jsonrpc: Version,
@@ -72,6 +78,7 @@ pub struct Request {
 /// The method with its parameters.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
+#[schemars(transform = optional_params)]
 pub enum Call {
     /// All roots with their nodes. The result is a `Tree`.
     Tree,
@@ -86,6 +93,31 @@ pub enum Call {
     Screenshot(ScreenshotParams),
 }
 
+/// Says in the schema of [`Call`] what [`Request::parse`] accepts: `params`
+/// may be left out if the method needs no parameter, and the methods without
+/// parameters take only an empty object.
+fn optional_params(schema: &mut Schema) {
+    let calls = schema.get_mut("oneOf").and_then(Json::as_array_mut);
+    for call in calls.into_iter().flatten() {
+        let Some(call) = call.as_object_mut() else {
+            continue;
+        };
+        let method = call.get("properties").map(|p| &p["method"]["const"]);
+        match method.and_then(Json::as_str) {
+            Some("tree" | "issues") => {
+                let empty = json!({ "type": "object", "additionalProperties": false });
+                if let Some(Json::Object(properties)) = call.get_mut("properties") {
+                    properties.insert("params".into(), empty);
+                }
+            }
+            Some("screenshot") => {
+                call.insert("required".into(), json!(["method"]));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Parameters of `node`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +129,7 @@ pub struct NodeParams {
 /// Parameters of `action`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = value_for_set_value)]
 pub struct ActionParams {
     /// The id or the path of a node.
     pub target: String,
@@ -105,6 +138,25 @@ pub struct ActionParams {
     /// The new value, for `set_value` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Scalar>,
+}
+
+/// Says in the schema that `set_value` needs a `value` and that no other
+/// action takes one. A null value is none.
+fn value_for_set_value(schema: &mut Schema) {
+    let set_value = json!({
+        "properties": { "action": { "const": "set_value" } },
+        "required": ["action"]
+    });
+    let needed = json!({
+        "properties": { "value": { "not": { "type": "null" } } },
+        "required": ["value"]
+    });
+    schema.insert("if".into(), set_value);
+    schema.insert("then".into(), needed);
+    schema.insert(
+        "else".into(),
+        json!({ "properties": { "value": { "type": "null" } } }),
+    );
 }
 
 /// Parameters of `screenshot`.
@@ -467,8 +519,9 @@ pub struct ActionResult {
     /// The node as it is now that the application has settled; null if it is
     /// gone.
     pub node: Option<Node>,
-    /// The action was performed, but handling it failed or did not come to an
-    /// end.
+    /// A turn that the request has run has failed, before or after the action,
+    /// or the application did not settle. The action was performed
+    /// nevertheless.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_error: Option<String>,
 }
@@ -566,8 +619,11 @@ impl Request {
     }
 }
 
+pub(crate) const VALUE_FOR_SET_VALUE: &str =
+    "\"set_value\" needs a \"value\", and no other action takes one";
+
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
-    let invalid = |message| Error::new(codes::INVALID_REQUEST, message);
+    let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);
     let message: Json = serde_json::from_slice(message)
         .map_err(|error| Error::new(codes::PARSE_ERROR, format!("this is no JSON: {error}")))?;
     let Json::Object(mut message) = message else {
@@ -575,10 +631,20 @@ fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
             "a request is one JSON object; there are no batches",
         ));
     };
-    *id = message
-        .remove("id")
-        .and_then(|id| serde_json::from_value(id).ok());
-    if message.get("jsonrpc").and_then(Json::as_str) != Some("2.0") {
+    *id = match message.remove("id") {
+        // Without one, unless something else is wrong too.
+        None | Some(Json::Null) => None,
+        Some(Json::String(id)) => Some(Id::String(id)),
+        // A larger one is read as a float, which would not come back as it is.
+        Some(Json::Number(id)) if id.is_i64() || id.is_u64() => Some(Id::Number(id)),
+        Some(_) => {
+            return Err(invalid(
+                "\"id\" must be a string or a whole number of at most 64 bits, without a \
+                 fraction or an exponent",
+            ));
+        }
+    };
+    if message.remove("jsonrpc").as_ref().and_then(Json::as_str) != Some("2.0") {
         return Err(invalid("the request needs \"jsonrpc\": \"2.0\""));
     }
     let Some(Json::String(method)) = message.remove("method") else {
@@ -587,16 +653,27 @@ fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let params = message
         .remove("params")
         .unwrap_or_else(|| Json::Object(Default::default()));
+    if let Some(name) = message.keys().next() {
+        return Err(invalid(&format!(
+            "a request has no member {name:?}, only \"jsonrpc\", \"id\", \"method\" and \"params\""
+        )));
+    }
 
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct NoParams {}
     match method.as_str() {
-        "tree" => read(params).map(|NoParams {}| Call::Tree),
-        "issues" => read(params).map(|NoParams {}| Call::Issues),
-        "node" => read(params).map(Call::Node),
-        "action" => read(params).map(Call::Action),
-        "screenshot" => read(params).map(Call::Screenshot),
+        "tree" => Params::read("tree", &[], params).map(|_| Call::Tree),
+        "issues" => Params::read("issues", &[], params).map(|_| Call::Issues),
+        "node" => {
+            let mut params = Params::read("node", &["target"], params)?;
+            let target = params.string("target")?;
+            Ok(Call::Node(NodeParams { target }))
+        }
+        "action" => action_params(params).map(Call::Action),
+        "screenshot" => {
+            let mut params = Params::read("screenshot", &["target"], params)?;
+            let target = params.optional("target").map(|v| string("target", v));
+            let target = target.transpose()?;
+            Ok(Call::Screenshot(ScreenshotParams { target }))
+        }
         _ => Err(Error::new(
             codes::METHOD_NOT_FOUND,
             format!(
@@ -606,10 +683,102 @@ fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     }
 }
 
-fn read<T: serde::de::DeserializeOwned>(params: Json) -> Result<T, Error> {
-    let invalid = |message: String| Error::new(codes::INVALID_PARAMS, message);
-    if !params.is_object() {
-        return Err(invalid("\"params\" must be an object".into()));
+fn action_params(params: Json) -> Result<ActionParams, Error> {
+    let mut params = Params::read("action", &["target", "action", "value"], params)?;
+    let target = params.string("target")?;
+    let name = Json::String(params.string("action")?);
+    let action: ActionKind = serde_json::from_value(name.clone()).map_err(|_| {
+        invalid_params(format!(
+            "\"action\" must be \"click\", \"set_value\", \"toggle\", \"submit\", \"focus\" or \
+             \"close\", not {name}"
+        ))
+    })?;
+    let value = match params.optional("value") {
+        None => None,
+        Some(Json::Bool(value)) => Some(Scalar::Bool(value)),
+        Some(Json::Number(value)) => value.as_f64().map(Scalar::Number),
+        Some(Json::String(value)) => Some(Scalar::String(value)),
+        Some(other) => {
+            return Err(invalid_params(format!(
+                "\"value\" must be a string, a number or a boolean (a TextInput takes a string), \
+                 not {}",
+                json_type(&other)
+            )));
+        }
+    };
+    if (action == ActionKind::SetValue) != value.is_some() {
+        return Err(invalid_params(VALUE_FOR_SET_VALUE.into()));
     }
-    serde_json::from_value(params).map_err(|error| invalid(error.to_string()))
+    Ok(ActionParams {
+        target,
+        action,
+        value,
+    })
+}
+
+fn invalid_params(message: String) -> Error {
+    Error::new(codes::INVALID_PARAMS, message)
+}
+
+/// The members of `params`. They are read one by one, so that a message names
+/// the parameter and says what to send, not what a parser has expected.
+struct Params {
+    method: &'static str,
+    members: Map<String, Json>,
+}
+
+impl Params {
+    /// `names` are all the parameters that the method has.
+    fn read(method: &'static str, names: &[&str], params: Json) -> Result<Params, Error> {
+        let Json::Object(members) = params else {
+            return Err(invalid_params("\"params\" must be an object".into()));
+        };
+        if let Some(unknown) = members.keys().find(|name| !names.contains(&name.as_str())) {
+            let names: Vec<_> = names.iter().map(|name| format!("{name:?}")).collect();
+            let takes = match names.is_empty() {
+                true => "none".into(),
+                false => names.join(", "),
+            };
+            return Err(invalid_params(format!(
+                "{method:?} has no parameter {unknown:?}; it takes {takes}"
+            )));
+        }
+        Ok(Params { method, members })
+    }
+
+    /// A parameter that may be left out, or be null.
+    fn optional(&mut self, name: &str) -> Option<Json> {
+        self.members.remove(name).filter(|value| !value.is_null())
+    }
+
+    /// A parameter that has to be there and is a string.
+    fn string(&mut self, name: &str) -> Result<String, Error> {
+        let method = self.method;
+        let value = self.members.remove(name).ok_or_else(|| {
+            invalid_params(format!("{method:?} needs the parameter {name:?}, a string"))
+        })?;
+        string(name, value)
+    }
+}
+
+fn string(name: &str, value: Json) -> Result<String, Error> {
+    match value {
+        Json::String(value) => Ok(value),
+        other => Err(invalid_params(format!(
+            "{name:?} must be a string, not {}",
+            json_type(&other)
+        ))),
+    }
+}
+
+/// What a value is, in the words of JSON.
+fn json_type(value: &Json) -> &'static str {
+    match value {
+        Json::Null => "null",
+        Json::Bool(_) => "a boolean",
+        Json::Number(_) => "a number",
+        Json::String(_) => "a string",
+        Json::Array(_) => "an array",
+        Json::Object(_) => "an object",
+    }
 }

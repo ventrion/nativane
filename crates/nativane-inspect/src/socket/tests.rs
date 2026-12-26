@@ -381,6 +381,55 @@ fn a_request_that_waits_at_the_end_is_not_carried_out() {
     assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
 }
 
+/// The process may live on after its loop, so no turn would come.
+#[test]
+fn a_request_that_waits_at_the_end_is_answered_without_a_turn() {
+    let mut ui = Ui::new();
+    let clicked = ui.button();
+    let answer = ui.click(PATIENCE);
+    wait_until(|| ui.app.is_turn_requested());
+    ui.server = None;
+    let response = answer.join().unwrap();
+    assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+    assert_eq!(clicked.get(), 0);
+}
+
+#[test]
+fn the_loop_gets_the_errors_of_the_pending_turn_and_of_the_action() {
+    let ui = Ui::new();
+    ui.button();
+    let button = ui.app.children(ui.column).unwrap()[0];
+    let input = ui.app.create(WidgetKind::TextInput).unwrap();
+    ui.app.append(ui.column, input).unwrap();
+    ui.headless.run().unwrap();
+    let app = ui.app.clone();
+    ui.app
+        .set_handler(button, EventKind::Click, move |_| {
+            app.set(input, PropertyId::Value, "after").unwrap();
+        })
+        .unwrap();
+    ui.headless.send_echoes(true);
+
+    let answer = ui.click(PATIENCE);
+    wait_until(|| ui.app.is_turn_requested());
+    // Posted in the turn that the request follows, so that it is pending when
+    // the request is carried out.
+    let pending = move |app: &Application| {
+        app.set(input, PropertyId::Value, "pending").unwrap();
+    };
+    let first = move |app: &Application| app.poster().post(pending).unwrap();
+    ui.app.poster().post(first).unwrap();
+    let mut errors = Vec::new();
+    while !answer.is_finished() || ui.app.is_turn_requested() {
+        errors.extend(ui.headless.run().err().map(|error| format!("{error:?}")));
+        std::thread::yield_now();
+    }
+    assert_eq!(code(&answer.join().unwrap()), None);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors[0].contains("\"pending\""), "{errors:?}");
+    assert!(errors[1].contains("\"after\""), "{errors:?}");
+}
+
 #[test]
 fn the_end_waits_for_the_answers_that_are_given() {
     let mut ui = Ui::new();

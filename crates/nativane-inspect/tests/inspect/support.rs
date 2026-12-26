@@ -57,6 +57,11 @@ impl Backend for Tampered {
     }
 }
 
+/// The message of a request.
+pub fn request(method: &str, params: &str) -> String {
+    format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#)
+}
+
 pub struct Ui {
     pub app: Application,
     pub headless: Headless,
@@ -107,8 +112,7 @@ impl Ui {
     }
 
     pub fn answer(&self, method: &str, params: &str) -> Answer {
-        let request =
-            format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#);
+        let request = request(method, params);
         handle(&self.app, Request::parse(request.as_bytes()).unwrap())
     }
 

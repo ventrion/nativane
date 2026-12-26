@@ -1,0 +1,18 @@
+---
+source: crates/nativane-inspect/tests/inspect/format.rs
+expression: "json(&ui, \"node\", params)"
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32002,
+    "message": "the target \"twin\" fits 2 nodes, use the path of one: main/column[0]/label[0], main/column[0]/label[1]",
+    "data": {
+      "paths": [
+        "main/column[0]/label[0]",
+        "main/column[0]/label[1]"
+      ]
+    }
+  }
+}

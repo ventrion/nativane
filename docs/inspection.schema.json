@@ -71,10 +71,39 @@
         }
       },
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "value": {
+            "type": "null"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "action": {
+            "const": "set_value"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
       "required": [
         "target",
         "action"
-      ]
+      ],
+      "then": {
+        "properties": {
+          "value": {
+            "not": {
+              "type": "null"
+            }
+          }
+        },
+        "required": [
+          "value"
+        ]
+      }
     },
     "ActionResult": {
       "description": "The result of `action`.",
@@ -92,7 +121,7 @@
           ]
         },
         "turn_error": {
-          "description": "The action was performed, but handling it failed or did not come to an\nend.",
+          "description": "A turn that the request has run has failed, before or after the action,\nor the application did not settle. The action was performed\nnevertheless.",
           "type": [
             "string",
             "null"
@@ -343,8 +372,10 @@
       "description": "Chosen by the client; the response repeats it.",
       "anyOf": [
         {
-          "description": "A number.",
-          "type": "number"
+          "description": "A whole number that fits into 64 bits, without a fraction or an\nexponent.",
+          "type": "integer",
+          "maximum": 18446744073709551615,
+          "minimum": -9223372036854775808
         },
         {
           "description": "A string.",
@@ -729,6 +760,10 @@
             "method": {
               "type": "string",
               "const": "tree"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false
             }
           },
           "required": [
@@ -759,6 +794,10 @@
             "method": {
               "type": "string",
               "const": "issues"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false
             }
           },
           "required": [
@@ -795,15 +834,15 @@
             }
           },
           "required": [
-            "method",
-            "params"
+            "method"
           ]
         }
       ],
       "required": [
         "jsonrpc",
         "id"
-      ]
+      ],
+      "unevaluatedProperties": false
     },
     "Response": {
       "description": "What the application answers.",

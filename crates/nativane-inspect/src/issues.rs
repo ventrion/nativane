@@ -21,7 +21,7 @@ pub(crate) fn find(app: &Application, snapshot: &mut Snapshot) {
         if entry.observed.is_some() {
             let own = [size(app, entry), name(app, entry), mismatch(app, entry)];
             found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
-            overflows(snapshot, index, &mut found);
+            overflows(app, snapshot, index, &mut found);
         }
     }
     for (id, nodes) in snapshot.duplicates() {
@@ -56,20 +56,26 @@ fn has_area(rect: Rect) -> bool {
     rect.width >= SMALLEST && rect.height >= SMALLEST
 }
 
-/// `zero_size`, or else `text_clipped`: a node without area clips everything.
-fn size(app: &Application, entry: &Entry) -> Option<Issue> {
-    let observed = entry.observed?;
-    let (actual, required) = (observed.frame, observed.content_size);
+/// Whether the node is one that `zero_size` reports.
+fn is_zero_size(app: &Application, entry: &Entry) -> bool {
+    let Some(observed) = entry.observed else {
+        return false;
+    };
+    let required = observed.content_size;
     let has_content = match entry.kind {
         WidgetKind::Label => !text(app, entry.node, PropertyId::Text).trim().is_empty(),
         WidgetKind::NativeHost => required.width >= SMALLEST && required.height >= SMALLEST,
         kind => is_control(kind),
     };
-    if !has_content {
-        return None;
-    }
+    has_content && !has_area(observed.frame)
+}
+
+/// `zero_size`, or else `text_clipped`: a node without area clips everything.
+fn size(app: &Application, entry: &Entry) -> Option<Issue> {
+    let observed = entry.observed?;
+    let (actual, required) = (observed.frame, observed.content_size);
     let (width, height) = (Pixels(actual.width), Pixels(actual.height));
-    if !has_area(actual) {
+    if is_zero_size(app, entry) {
         let message = format!(
             "The {} is shown but only {width} x {height} in size: give it a larger width and \
              height, or let its container leave it space.",
@@ -77,7 +83,12 @@ fn size(app: &Application, entry: &Entry) -> Option<Issue> {
         );
         return Some(issue(Defect::ZeroSize { width, height }, message));
     }
-    if entry.kind == WidgetKind::NativeHost {
+    // Only these have a text that can be clipped.
+    let has_text = match entry.kind {
+        WidgetKind::Label => !text(app, entry.node, PropertyId::Text).trim().is_empty(),
+        kind => is_control(kind),
+    };
+    if !has_text {
         return None;
     }
     let too_narrow = required.width - actual.width > TOLERANCE;
@@ -154,7 +165,12 @@ fn mismatch(app: &Application, entry: &Entry) -> Option<Issue> {
 }
 
 /// How far children stick out of a node, once for each side.
-fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>) {
+fn overflows(
+    app: &Application,
+    snapshot: &Snapshot,
+    parent: usize,
+    found: &mut Vec<(usize, Issue)>,
+) {
     let entry = &snapshot.entries[parent];
     let Some(area) = entry.observed.map(|observed| observed.frame) else {
         return;
@@ -162,8 +178,9 @@ fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>
     let shown: Vec<(usize, Rect)> = entry
         .children
         .iter()
+        // Such a node is reported already.
+        .filter(|child| !is_zero_size(app, &snapshot.entries[**child]))
         .filter_map(|child| Some((*child, snapshot.entries[*child].observed?.frame)))
-        .filter(|(_, frame)| has_area(*frame))
         .collect();
     for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
         let distance = |child: Rect| match side {

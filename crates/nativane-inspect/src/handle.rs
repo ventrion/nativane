@@ -2,11 +2,13 @@
 
 use std::error::Error as _;
 
-use nativane_core::{Action, ActionError, Application, Capability, CaptureError, TurnError, Value};
+use nativane_core::{
+    Action, ActionError, Application, Capability, CaptureError, TurnError, Value, WidgetKind,
+};
 
 use crate::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Error, ErrorData, MethodResult, Refusal, Request,
-    Response, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+    Response, Scalar, Screenshot, ScreenshotParams, Tree, VALUE_FOR_SET_VALUE, codes,
 };
 use crate::snapshot::Snapshot;
 
@@ -24,6 +26,10 @@ pub struct Answer {
     /// The first error of the turns that the request has run. The caller
     /// handles it as the platform's loop handles the error of any turn.
     pub turn: Result<(), TurnError>,
+    /// If both the turns that were pending and those after the action have
+    /// failed, the first error of the latter, which the caller hands on as
+    /// well.
+    pub turn_after_action: Option<TurnError>,
 }
 
 /// Carries out a request on the UI thread.
@@ -42,6 +48,7 @@ pub fn handle(app: &Application, request: Request) -> Answer {
         return Answer {
             response: Response::new(Some(request.id), Err(error)),
             turn: Ok(()),
+            turn_after_action: None,
         };
     }
     let mut after = Settled::default();
@@ -53,12 +60,24 @@ pub fn handle(app: &Application, request: Request) -> Answer {
             let found = snapshot.find(&params.target);
             found.map(|index| MethodResult::Node(snapshot.report(index)))
         }
-        Call::Action(params) => act(app, params, &mut after).map(MethodResult::Action),
+        Call::Action(params) => act(app, params, &before, &mut after)
+            .map(MethodResult::Action)
+            .map_err(|mut error| {
+                if let Some(pending) = before.pending_failure() {
+                    error.message = format!("{}; {pending}", error.message);
+                }
+                error
+            }),
         Call::Screenshot(params) => screenshot(app, params).map(MethodResult::Screenshot),
+    };
+    let (turn, turn_after_action) = match (before.error, after.error) {
+        (Some(pending), after) => (Err(pending), after),
+        (None, after) => (after.map_or(Ok(()), Err), None),
     };
     Answer {
         response: Response::new(Some(request.id), result),
-        turn: before.error.or(after.error).map_or(Ok(()), Err),
+        turn,
+        turn_after_action,
     }
 }
 
@@ -90,14 +109,27 @@ fn settle(app: &Application) -> Settled {
 impl Settled {
     fn message(&self) -> Option<String> {
         if let Some(error) = &self.error {
-            let causes = std::iter::successors(error.source(), |&error| error.source());
-            let causes = causes.map(|cause| format!(": {cause}"));
-            return Some(error.to_string() + &causes.collect::<String>());
+            return Some(with_causes(error));
         }
         self.gave_up.then(|| {
             format!("the application has not settled after {MAX_TURNS} turns and keeps going")
         })
     }
+
+    /// What to tell the client about the turns that were pending.
+    fn pending_failure(&self) -> Option<String> {
+        let error = self.error.as_ref()?;
+        Some(format!(
+            "a turn that was pending failed: {}",
+            with_causes(error)
+        ))
+    }
+}
+
+fn with_causes(error: &TurnError) -> String {
+    let causes = std::iter::successors(error.source(), |&error| error.source());
+    let causes = causes.map(|cause| format!(": {cause}"));
+    error.to_string() + &causes.collect::<String>()
 }
 
 fn tree(app: &Application) -> Tree {
@@ -114,6 +146,7 @@ fn tree(app: &Application) -> Tree {
 fn act(
     app: &Application,
     params: ActionParams,
+    before: &Settled,
     after: &mut Settled,
 ) -> Result<ActionResult, Error> {
     let action = match (params.action, params.value) {
@@ -128,14 +161,29 @@ fn act(
         (ActionKind::Focus, None) => Action::Focus,
         (ActionKind::Close, None) => Action::Close,
         (ActionKind::SetValue, None) | (_, Some(_)) => {
-            let message = "\"set_value\" needs a \"value\", and no other action takes one";
-            return Err(Error::new(codes::INVALID_PARAMS, message));
+            return Err(Error::new(codes::INVALID_PARAMS, VALUE_FOR_SET_VALUE));
         }
     };
-    let node = {
+    let (node, kind) = {
         let snapshot = Snapshot::take(app);
-        snapshot.entries[snapshot.find(&params.target)?].node
+        let entry = &snapshot.entries[snapshot.find(&params.target)?];
+        (entry.node, entry.kind)
     };
+    // The backend would only say that it has failed.
+    if let (WidgetKind::TextInput, Action::SetValue(value)) = (kind, &action) {
+        let sent = match value {
+            Value::String(_) => None,
+            Value::Bool(_) => Some("a boolean"),
+            _ => Some("a number"),
+        };
+        if let Some(sent) = sent {
+            let message = format!(
+                "{}: \"value\" for a TextInput must be a string, not {sent}",
+                params.target
+            );
+            return Err(Error::new(codes::INVALID_PARAMS, message));
+        }
+    }
     app.perform(node, &action).map_err(|error| {
         let reason = match error {
             ActionError::Hidden => Refusal::Hidden,
@@ -149,9 +197,14 @@ fn act(
     *after = settle(app);
     let snapshot = Snapshot::take(app);
     let index = snapshot.entries.iter().position(|entry| entry.node == node);
+    let failures: Vec<_> = before
+        .pending_failure()
+        .into_iter()
+        .chain(after.message())
+        .collect();
     Ok(ActionResult {
         node: index.map(|index| snapshot.report(index)),
-        turn_error: after.message(),
+        turn_error: (!failures.is_empty()).then(|| failures.join("; ")),
     })
 }
 

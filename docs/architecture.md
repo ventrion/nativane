@@ -269,7 +269,7 @@ The other direction, a Nativane tree inside a foreign application, uses a root k
 
 ## 7. Inspection
 
-Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `nativane_inspect::protocol`, and a test keeps it up to date.
+Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. A request has the members `jsonrpc`, `id`, `method` and `params` and no others, and `params` may be left out if the method needs none. An `id` is a string or a whole number of up to 64 bits, written without fraction or exponent; with any other the request is refused with -32600 and `id` null. A number that no 64-bit float holds, such as `1e999`, is meant to make the whole message unreadable: -32700 and `id` null. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `nativane_inspect::protocol`, and a test keeps it up to date.
 
 | Method | Result |
 |---|---|
@@ -297,7 +297,11 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 
 **Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
-**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. Every request first runs the turns that are pending. An action is then performed, and answered when no turn is requested any more, or after 100 turns. An error of those turns is in `turn_error` and also reaches the platform's loop; the action has been performed nevertheless.
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
+
+**Turns.** Every request first runs the turns that are pending. An action is then performed, and answered when no turn is requested any more, or after 100 turns. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
+
+The errors also reach the platform's loop. It gets the first with the turn that the request follows and, if there are two, the second with a turn of its own. A turn has one error, so either is dropped if it arrives with a turn that has already failed by itself, and the loop does not get the second if the application ends first. The client is told all the same.
 
 **Errors.** Besides those of JSON-RPC (-32700, -32600 to -32603):
 
@@ -315,7 +319,7 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 | Type | When |
 |---|---|
 | `text_clipped` | the content of a Label, Button, TextInput or Checkbox is more than one pixel larger than its frame |
-| `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest |
+| `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out |
 | `zero_size` | a control (Button, TextInput, Checkbox), a Label with a text or a NativeHost with content is less than one pixel wide or high; `text_clipped` is then left out |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
@@ -325,7 +329,7 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 
 - It is in `$XDG_RUNTIME_DIR/nativane`, or in `nativane-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
 - Applications and clients refuse a directory whose path is not absolute, as an empty or relative `TMPDIR` gives, that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
-- It is removed when the server is dropped. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
+- It is removed when the server is dropped, which answers the requests that still wait for the application with -32005. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
 
 The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
 

@@ -16,7 +16,7 @@ fn rect([x, y, width, height]: [f64; 4]) -> Rect {
 }
 
 /// Has the platform show a node with this frame and need for space.
-fn show(ui: &Ui, node: NodeId, frame: [f64; 4], [width, height]: [f64; 2]) {
+pub fn show(ui: &Ui, node: NodeId, frame: [f64; 4], [width, height]: [f64; 2]) {
     let observed = Observed {
         frame: rect(frame),
         window_frame: rect(frame),
@@ -96,6 +96,32 @@ fn overflow() {
             ("main/column[0]/label[0]".to_string(), normal(issue))
         });
         assert_eq!(issues, Vec::from_iter(expected), "{frame:?}");
+    }
+}
+
+/// Only what `zero_size` reports is left out of `overflow`: a container that
+/// is thinner than a pixel can still stick out.
+#[test]
+fn overflow_of_a_node_without_area() {
+    for (kind, text, is_overflow) in [
+        (WidgetKind::Column, "", true),
+        (WidgetKind::Label, " ", true),
+        // Reported as `zero_size`.
+        (WidgetKind::Label, "a", false),
+        (WidgetKind::Button, "a", false),
+    ] {
+        // Less than a pixel wide, and less than a pixel high.
+        for frame in [[0.0, 0.0, 0.5, 150.0], [0.0, 150.0, 40.0, 0.0]] {
+            let (ui, _, node) = one(kind, text);
+            show(&ui, node, frame, [8.0, 16.0]);
+            let issues = ui.issues();
+            let types = types(&issues);
+            assert_eq!(
+                types.contains(&"overflow"),
+                is_overflow,
+                "{kind:?} {frame:?}"
+            );
+        }
     }
 }
 
