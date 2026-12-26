@@ -88,8 +88,22 @@ function element([kind, properties, ...children]) {
   }
   const size = controlSize(kind, properties);
   if (size) {
-    const content = node.appendChild(document.createElement('div'));
-    content.style.cssText = `width:${px(size[0])};height:${px(size[1])}`;
+    // The border and padding of a control are a part of its size.
+    const { control_padding: padding = 0, control_border: border = 0 } = properties;
+    let control = node;
+    // As section 5 says: such a control fills an element without them, which is
+    // the item of the layout.
+    if (kind === 'Button' || kind === 'TextInput') {
+      node.style.display = properties.visible === false ? 'none' : 'flex';
+      node.style.flexDirection = 'column';
+      control = node.appendChild(document.createElement('div'));
+      control.style.cssText = `${EVERY_NODE}flex:1 1 auto;min-width:0;min-height:0`;
+    }
+    control.style.padding = px(padding);
+    control.style.border = `${px(border)} solid`;
+    const [width, height] = size.map((side) => side - 2 * (padding + border));
+    const content = control.appendChild(document.createElement('div'));
+    content.style.cssText = `width:${px(width)};height:${px(height)}`;
   }
   node.append(...children.map(element));
   return node;
@@ -280,6 +294,15 @@ function limit(r, properties, side) {
 }
 
 /**
+ * The border and padding of a control, which the core does not know of. Of each
+ * at most 8 px on a side, so that they fit into every natural size.
+ */
+function decorate(r, properties) {
+  properties.control_padding = length(r, 5);
+  properties.control_border = r.between(0, 2);
+}
+
+/**
  * A single line of such items. In the deeper trees of `node` too few lines have
  * two of them and space to share.
  */
@@ -288,8 +311,14 @@ function line(r) {
   const items = [];
   for (let count = r.between(2, 4); count > 0; count--) {
     const properties = r.chance(0.3) ? { text: text(r, true) } : {};
+    let leaf = properties.text === undefined ? 'Column' : 'Label';
+    if (r.chance(0.25)) {
+      leaf = r.of(['Button', 'TextInput']);
+      decorate(r, properties);
+      if (leaf === 'TextInput') delete properties.text;
+    }
     limit(r, properties, side);
-    items.push([properties.text === undefined ? 'Column' : 'Label', properties]);
+    items.push([leaf, properties]);
   }
   return ['Window', { [side]: r.between(20, 400) }, [kind, {}, ...items]];
 }
@@ -304,6 +333,7 @@ function node(r, depth, budget) {
     } else if (kind === 'Button' || kind === 'Checkbox') {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
+    if (kind === 'Button' || kind === 'TextInput') decorate(r, properties);
     return [kind, properties];
   }
   if (r.chance(0.5)) properties.align = r.of(ALIGNS);
@@ -564,7 +594,7 @@ export function runResized(seed, count, report) {
 /** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
 function containersOnly([kind, properties, ...children]) {
   if (['Window', 'Column', 'Row'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
-  const { text, wrap, ...item } = properties;
+  const { text, wrap, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];
 }

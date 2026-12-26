@@ -161,9 +161,10 @@ fn check(ui: &mut Driver, traits: Traits) {
             }
             at.equal("width below the maximum", at.width("max_width"), 280.0);
             at.equal("height below the maximum", at.height("max_height"), 52.0);
-            // Both give up space. How much each depends on the platform where
-            // a control has a border of its own.
-            at.at_least("what it keeps of its width", 280.0, at.width("shrink"));
+            // Both give up the same: what a control has as border and padding
+            // counts as much as the rest of it.
+            at.equal("what it keeps of its width", 220.0, at.width("shrink"));
+            at.equal("what the other keeps", 220.0, at.width("other"));
             at.equal(
                 "left of align_self",
                 at.left("align_self"),

@@ -240,7 +240,7 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 
 The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
 
-`border: 0` does not apply to the decoration of a leaf control, such as the border of a button. The control keeps what its platform gives it, as a part of its natural size.
+`border: 0` does not apply to the decoration of a leaf control, such as the border of a button. The control keeps what its platform gives it, as a part of its natural size, which shrinks and grows like the rest of it. CSS shares the space of a line by the size of the content box, so on the web the item of the layout for a Button or TextInput is an element without border and padding that the control fills. Where this is smaller than the border and padding of the control, the control is as large as these and sticks out of it.
 
 **Automatic width.** Where neither `width`, `stretch` nor `grow` and `shrink` decide the width of a node, it is that of CSS `fit-content`: `max(min-content, min(available, max-content))`. So a Row or Column ends at the space it has, and its content shrinks or wraps. A text that has to wrap is as wide as that space, not as its longest line. The automatic height is what the content needs at the final width; the available space does not limit it.
 

@@ -97,7 +97,8 @@ struct Node {
     kind: WidgetKind,
     /// The element that stands for the node in the layout.
     element: HtmlElement,
-    /// The one the user operates: the `input` of a Checkbox, else `element`.
+    /// The one the user operates: the `button` or `input` in `element` for a
+    /// Button, TextInput or Checkbox, else `element`.
     control: HtmlElement,
     /// The text next to the `input` of a Checkbox.
     text: Option<HtmlElement>,
@@ -122,6 +123,16 @@ impl Node {
     fn is_on(&self, property: PropertyId) -> bool {
         self.properties.get(&property) != Some(&Value::Bool(false))
     }
+
+    /// The element the user sees as the node, which its frame is that of. The
+    /// label of a Checkbox shows with its `input`; the element around a Button
+    /// or TextInput shows nothing.
+    fn seen(&self) -> &HtmlElement {
+        match self.kind {
+            WidgetKind::Button | WidgetKind::TextInput => &self.control,
+            _ => &self.element,
+        }
+    }
 }
 
 pub(crate) fn failed(error: JsValue) -> BackendError {
@@ -145,6 +156,15 @@ fn create_input(document: &Document, kind: &str) -> Result<HtmlInputElement, Bac
     // The browser must not fill in what an earlier visit of the page held.
     input.set_attribute("autocomplete", "off").map_err(failed)?;
     Ok(input)
+}
+
+/// The item of the layout for a control with a border and a padding, which it
+/// fills. CSS shares space by the size of the content box, the core by the
+/// whole size: an item without either makes them the same (section 5).
+fn around(document: &Document, control: &HtmlElement) -> Result<HtmlElement, BackendError> {
+    let element = create_element(document, "div")?;
+    element.append_child(control).map_err(failed)?;
+    Ok(element)
 }
 
 fn set_attribute(element: &Element, name: &str, value: &str) -> Result<(), BackendError> {
@@ -248,18 +268,19 @@ impl Page {
                 (element.clone(), element, "nv-label", Vec::new())
             }
             WidgetKind::Button => {
-                let element = create_element(document, "button")?;
+                let button = create_element(document, "button")?;
                 // Never submits a form, also one the application is put in.
-                set_attribute(&element, "type", "button")?;
-                element.set_text_content(Some(&ZERO_WIDTH_SPACE.to_string()));
-                let listeners = self.input.button(id, &element);
-                (element.clone(), element, "nv-button", listeners)
+                set_attribute(&button, "type", "button")?;
+                button.set_text_content(Some(&ZERO_WIDTH_SPACE.to_string()));
+                let listeners = self.input.button(id, &button);
+                let element = around(document, &button)?;
+                (element, button, "nv-button", listeners)
             }
             WidgetKind::TextInput => {
                 let input = create_input(document, "text")?;
                 let listeners = self.input.text(id, &input, &composing);
-                let element: HtmlElement = input.into();
-                (element.clone(), element, "nv-text-input", listeners)
+                let element = around(document, &input)?;
+                (element, input.into(), "nv-text-input", listeners)
             }
             WidgetKind::Checkbox => {
                 let element = create_element(document, "label")?;
@@ -419,7 +440,7 @@ impl Page {
                 }
             }
             PropertyId::Placeholder => {
-                set_attribute(&node.element, "placeholder", node.string(property))?;
+                set_attribute(&node.control, "placeholder", node.string(property))?;
             }
             PropertyId::Checked => {
                 if let Some(input) = node.control.dyn_ref::<HtmlInputElement>() {
@@ -483,8 +504,8 @@ impl Page {
     fn observed(&self, id: NodeId) -> Option<Observed> {
         let nodes = self.nodes.try_borrow().ok()?;
         let node = nodes.get(&id)?;
-        let element = &node.element;
-        if !is_shown(element) {
+        let seen = node.seen();
+        if !is_shown(seen) {
             return None;
         }
         let mut root = node;
@@ -500,7 +521,7 @@ impl Page {
                 height: rect.height(),
             }
         };
-        let own = rect(element);
+        let own = rect(seen);
         let relative_to = |other: Rect| Rect {
             x: own.x - other.x,
             y: own.y - other.y,
@@ -518,8 +539,8 @@ impl Page {
             }
         };
         let content_size = Size {
-            width: own.width + overflow(element.scroll_width(), element.client_width()),
-            height: own.height + overflow(element.scroll_height(), element.client_height()),
+            width: own.width + overflow(seen.scroll_width(), seen.client_width()),
+            height: own.height + overflow(seen.scroll_height(), seen.client_height()),
         };
         Some(Observed {
             frame,
@@ -832,7 +853,7 @@ fn set_text(node: &Node) {
             if text.is_empty() {
                 shown.push(ZERO_WIDTH_SPACE);
             }
-            node.element.set_text_content(Some(&shown));
+            node.control.set_text_content(Some(&shown));
         }
         _ => {
             if let Some(span) = &node.text {

@@ -382,3 +382,36 @@ test('only the child of a window has its grow and shrink set aside', async ({ pa
   await call(page, 'append', '@window', '@inner');
   expect(await factors()).toEqual(['0', '0']);
 });
+
+// A Button and a TextInput have a border and a padding, which CSS leaves out
+// when it shares space; section 5 counts them like the rest of the control.
+test('a control with a border shares space by its whole size, and fills its frame', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', {},
+    ['Row', { width: 440 },
+      ['Button', { name: 'button', width: 300 }],
+      ['Column', { width: 300 }]],
+    ['Row', { width: 440 },
+      ['TextInput', { name: 'input', width: 300 }],
+      ['Column', { width: 300 }]],
+    ['Row', { width: 300, height: 60, align: 'stretch' },
+      ['Button', { name: 'high', width: 100 }],
+      ['TextInput', { name: 'highInput', width: 100 }]],
+    ['Column', { width: 300, align: 'stretch' },
+      ['Button', { name: 'wide', height: 50 }],
+      ['TextInput', { name: 'wideInput' }]],
+    // Smaller than its border and padding, which it cannot be.
+    ['Row', { width: 300 },
+      ['Button', { name: 'none', width: 0, min_width: 0 }],
+      ['Column', { name: 'beside', width: 10, height: 10 }]],
+  ]]);
+  // x, y, width and height; NaN stands for what is not of interest.
+  const size = async (name) => (await observe(page, name)).frame.slice(2);
+  expect((await size('button'))[0]).toBeCloseTo(220, 1);
+  expect((await size('input'))[0]).toBeCloseTo(220, 1);
+  for (const name of ['high', 'highInput']) expect(await size(name)).toEqual([100, 60]);
+  expect(await size('wide')).toEqual([300, 50]);
+  expect((await size('wideInput'))[0]).toBe(300);
+  expect((await size('none'))[0]).toBeGreaterThan(0);
+  expect((await observe(page, 'beside')).frame[0]).toBe(0);
+});

@@ -148,6 +148,11 @@ fn build(
     for name in Object::keys(&properties).iter() {
         let value = Reflect::get(&properties, &name).unwrap_or_default();
         let name = name.as_string().unwrap_or_default();
+        // The decoration of a control is the business of the stand-in in the
+        // browser: the core sees a control with its natural size only.
+        if name.starts_with("control_") {
+            continue;
+        }
         let property = PropertyId::ALL.iter().find(|p| p.name() == name);
         let property = *property.ok_or_else(|| JsError::new("no such property"))?;
         let value = convert(property, &value)
