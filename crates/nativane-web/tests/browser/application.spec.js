@@ -51,8 +51,8 @@ test('every kind has its accessible name and description', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Title' })).toHaveCount(1);
   await set(page, 'label', 'accessible_label', '');
   await set(page, 'label', 'accessible_description', '');
-  await expect(page.locator('.vy-label')).not.toHaveAttribute('role');
-  await expect(page.locator('.vy-label')).not.toHaveAttribute('aria-describedby');
+  await expect(page.locator('.nv-label')).not.toHaveAttribute('role');
+  await expect(page.locator('.nv-label')).not.toHaveAttribute('aria-describedby');
 });
 
 test('destroyed nodes and unmounted applications leave no listener', async ({ page }) => {
@@ -97,7 +97,7 @@ test('changes show after a turn, together and before the next paint', async ({ p
   await mount(page, ['Window', {}, ['Label', { name: 'label', text: 'before' }]]);
   const seen = await page.evaluate(async () => {
     const root = document.querySelector('nativane-app').shadowRoot;
-    const label = root.querySelector('.vy-label');
+    const label = root.querySelector('.nv-label');
     const texts = [];
     new MutationObserver(() => texts.push(label.textContent))
       .observe(label, { childList: true });

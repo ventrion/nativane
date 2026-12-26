@@ -28,17 +28,17 @@ pub(crate) const STYLE_SHEET: &str = "
 [hidden] { display: none !important; }
 div { border: 0; padding: 0; }
 label { display: block; border: 0; padding: 0; }
-.vy-window { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+.nv-window { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
     justify-content: flex-start; width: 100%; height: 100%; }
-.vy-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
-.vy-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
-.vy-label { overflow-wrap: normal; }
+.nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
+.nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
+.nv-label { overflow-wrap: normal; }
 button, input { font: inherit; letter-spacing: inherit; }
 button { white-space: pre; }
-.vy-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
-.vy-checkbox > input { flex: none; }
-.vy-native-host { display: flex; flex-direction: row; }
-.vy-native-host > slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.nv-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
+.nv-checkbox > input { flex: none; }
+.nv-native-host { display: flex; flex-direction: row; }
+.nv-native-host > slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 ::slotted(*) { flex: 1 1 auto !important; align-self: stretch !important; }
 ::slotted(:is(canvas, embed, iframe, img, object, svg, video)) { min-height: 0; }
 ";

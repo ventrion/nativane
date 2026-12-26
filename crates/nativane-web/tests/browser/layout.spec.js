@@ -298,7 +298,7 @@ test('a body that replaces another is owned too', async ({ page }) => {
 test('colours follow the color-scheme of the element', async ({ page }) => {
   await load(page, { body: '<div id="app" style="color-scheme: dark"></div>' });
   await mount(page, ['Window', {}, ['Label', { text: 'text' }]], { into: '#app' });
-  await expect(page.locator('.vy-label')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.nv-label')).toHaveCSS('color', 'rgb(255, 255, 255)');
 });
 
 test('there is no absolute positioning and no canvas', async ({ page }) => {
@@ -374,7 +374,7 @@ test('the tree can be reordered and moved, and keeps the focus', async ({ page }
 test('only the child of a window has its grow and shrink set aside', async ({ page }) => {
   await load(page);
   await mount(page, ['Window', {}, ['Column', { name: 'column' }, ['Column', { name: 'inner', height: 10 }]]]);
-  const factors = () => page.locator('.vy-column').last()
+  const factors = () => page.locator('.nv-column').last()
     .evaluate((element) => [element.style.flexGrow, element.style.flexShrink]);
   expect(await factors()).toEqual(['0', '1']);
   await call(page, 'detach', '@inner');

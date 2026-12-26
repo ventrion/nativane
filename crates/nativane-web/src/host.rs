@@ -15,7 +15,7 @@ use web_sys::{Document, Element, HtmlElement, Node, ShadowRoot};
 
 use crate::backend::{create_element, failed};
 
-const SLOT_PREFIX: &str = "vy-host-";
+const SLOT_PREFIX: &str = "nv-host-";
 
 /// The content of all NativeHosts of an application.
 pub(crate) struct Hosts {

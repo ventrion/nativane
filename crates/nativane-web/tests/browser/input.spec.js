@@ -348,7 +348,7 @@ test('input that arrives while the backend works is held, not lost', async ({ pa
   await page.evaluate(() => {
     const root = document.querySelector('nativane-app').shadowRoot;
     root.addEventListener('focusout', () => {
-      root.querySelector('.vy-row button').click();
+      root.querySelector('.nv-row button').click();
       root.querySelector('input[type=checkbox]').click();
     }, { once: true });
   });

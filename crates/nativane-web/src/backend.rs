@@ -226,13 +226,13 @@ impl Page {
             WidgetKind::Window => {
                 let element = create_element(document, "div")?;
                 set_attribute(&element, "role", "region")?;
-                (element.clone(), element, "vy-window", Vec::new())
+                (element.clone(), element, "nv-window", Vec::new())
             }
             WidgetKind::Column | WidgetKind::Row => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
-                    WidgetKind::Column => "vy-column",
-                    _ => "vy-row",
+                    WidgetKind::Column => "nv-column",
+                    _ => "nv-row",
                 };
                 (element.clone(), element, class, Vec::new())
             }
@@ -240,12 +240,12 @@ impl Page {
                 let element = create_element(document, "div")?;
                 let slot = self.hosts.slot(document, id)?;
                 element.append_child(&slot).map_err(failed)?;
-                (element.clone(), element, "vy-native-host", Vec::new())
+                (element.clone(), element, "nv-native-host", Vec::new())
             }
             WidgetKind::Label => {
                 let element = create_element(document, "label")?;
                 element.set_text_content(Some(&ZERO_WIDTH_SPACE.to_string()));
-                (element.clone(), element, "vy-label", Vec::new())
+                (element.clone(), element, "nv-label", Vec::new())
             }
             WidgetKind::Button => {
                 let element = create_element(document, "button")?;
@@ -253,13 +253,13 @@ impl Page {
                 set_attribute(&element, "type", "button")?;
                 element.set_text_content(Some(&ZERO_WIDTH_SPACE.to_string()));
                 let listeners = self.input.button(id, &element);
-                (element.clone(), element, "vy-button", listeners)
+                (element.clone(), element, "nv-button", listeners)
             }
             WidgetKind::TextInput => {
                 let input = create_input(document, "text")?;
                 let listeners = self.input.text(id, &input, &composing);
                 let element: HtmlElement = input.into();
-                (element.clone(), element, "vy-text-input", listeners)
+                (element.clone(), element, "nv-text-input", listeners)
             }
             WidgetKind::Checkbox => {
                 let element = create_element(document, "label")?;
@@ -270,7 +270,7 @@ impl Page {
                 element.append_child(&span).map_err(failed)?;
                 let listeners = self.input.checkbox(id, &input);
                 text = Some(span);
-                (element, input.into(), "vy-checkbox", listeners)
+                (element, input.into(), "nv-checkbox", listeners)
             }
         };
         element.set_class_name(class);
@@ -466,7 +466,7 @@ impl Page {
                 None => {
                     let description: Element = create_element(&self.document, "span")?.into();
                     // Unique within the shadow root, which is its scope.
-                    let name = format!("vy-description-{}", id.to_u64());
+                    let name = format!("nv-description-{}", id.to_u64());
                     description.set_id(&name);
                     self.descriptions
                         .append_child(&description)
