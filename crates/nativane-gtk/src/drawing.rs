@@ -4,8 +4,9 @@
 //!
 //! The signal `after-paint` of that clock ends a picture, and nothing here
 //! waits for it. GTK draws at `paint`, and may change something before the end,
-//! such as the focus, which needs one more picture. While the clock stands still, because the window is minimized
-//! or a new size is on its way from the X server, the signal does not come.
+//! such as the focus, which needs one more picture. While the clock stands
+//! still, because the window is minimized or a new size is on its way from the X
+//! server, the signal does not come.
 
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene, gsk};
