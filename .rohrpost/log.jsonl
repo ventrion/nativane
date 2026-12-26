@@ -100,3 +100,5 @@
 {"id":"01MASQ0RHXTVEFV9MJWQKN5AWN","ts":"2026-12-26T17:40:16.573Z","ticket":"w4e5rm","op":"set","actor":"runner/claude@m1","set":{"blocked_by+":["mqfafe"]}}
 {"id":"01MASQMF89JFA14TKJGD3XQ3T1","ts":"2026-12-26T17:51:02.409Z","ticket":"mqfafe","op":"set","actor":"runner/claude@m1","set":{"status":"done"},"reason":"landed as 5f0408e: the core's layout equals Chromium's on random trees; reports for Taffy in docs/taffy-reports.md, not sent"}
 {"id":"01MASQMXTBTT6N5JM7ZMMJD5HE","ts":"2026-12-26T17:51:17.323Z","ticket":"w4e5rm","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
+{"id":"01MASSVQ797F5GYJZKNAT44TKY","ts":"2026-12-26T18:29:57.097Z","ticket":"w5tfms","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
+{"id":"01MASSVQ7ZEGRA66F2C2DZBGBY","ts":"2026-12-26T18:29:57.119Z","ticket":"1x9hs6","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
