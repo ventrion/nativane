@@ -79,6 +79,7 @@ pub enum Op {
     Remove { parent: NodeId, child: NodeId },
     Destroy { node: NodeId },
     SetFrame { node: NodeId, frame: Rect },
+    SetMinSize { node: NodeId, size: Size },       // roots only
 }
 
 pub enum InputEvent {
@@ -89,7 +90,7 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with three functions: `push(InputEvent)`, `run_turn()` and `is_finished()`. The documentation of these types in `veyra-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with five functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, and for core layout `resize(root, size)` and `invalidate_measurements()` (section 5). The documentation of these types in `veyra-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -140,7 +141,7 @@ A turn runs these steps until nothing is pending:
 1. Take one piece of work, and handle it: an input event (update the core's value, call its handler), a window to close, or a posted callback.
 2. Settle signals (section 4).
 3. Send the collected ops as one batch.
-4. If layout is stale and the backend uses core layout: compute it and send the changed frames as a batch of their own.
+4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
 
 A batch holds the difference between the tree and what was sent before, not the history of calls. A node that came and went, or a value that was changed back, does not show up in it, and a batch is never empty.
 
@@ -157,6 +158,7 @@ No internal borrow is held while application code runs, so a handler may call an
 | Error | State afterwards |
 |---|---|
 | Invalid input | The input was dropped. Another turn is requested if work is left. |
+| Invalid size | A measurement that is NaN, infinite or negative counts as zero; the frames are still sent. Another turn is requested if work is left. |
 | `apply` failed | The core counts the batch as sent and never repeats it, as it cannot know what was applied. The mirror may be wrong from now on, so the application should normally end. Another turn is requested if work is left. |
 | Not settled | The mirror is up to date, except for a change that is held back because an edit of the same property is still queued. The next turn continues, but is not requested, because it would only repeat the error. |
 
@@ -194,12 +196,41 @@ Layout follows CSS flexbox with `box-sizing: border-box` (ADR 0003). Backends st
 - **Core layout** (headless, GTK4, AppKit, Win32): the core computes frames with Taffy and asks the backend to `measure` leaf nodes.
 - **Platform layout** (web): the browser lays out the equivalent CSS, and the backend reports frames through `observe`.
 
+### Properties
+
 Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto).
 `align`: start, center, end, stretch. `align_self`: auto (follow the container's `align`) or one of those. `justify`: start, center, end, space_between.
 
-Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space. The root's child fills the content area of the window.
+Defaults are Veyra's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
 
-Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
+### As CSS
+
+| Veyra | CSS |
+|---|---|
+| every node | `box-sizing: border-box; margin: 0; border: 0; overflow: visible; position: static` |
+| Column, Row | `display: flex; flex-direction: column` or `row; flex-wrap: nowrap` |
+| `gap`, `padding` | `gap`, `padding`, in px |
+| `align` | `align-items: flex-start \| center \| flex-end \| stretch` |
+| `justify` | `justify-content: flex-start \| center \| flex-end \| space-between` |
+| `align_self` | `align-self: auto \| flex-start \| center \| flex-end \| stretch` |
+| `grow`, `shrink` | `flex-grow`, `flex-shrink`; `flex-basis: auto` |
+| `width`, `height`, `min_*`, `max_*` | the property of the same name; `auto` is `auto`, and `none` for `max_*` |
+| `visible` false | `display: none` |
+
+The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
+
+### Roots
+
+A root is a Window, or a node made one with `add_root`. It has a content area: a `display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start` box without padding. The child of a Window, or a root that is no Window, is the only item in it and fills it: its `grow`, `shrink` and `align_self` have no effect, and it is laid out with `align-self: auto` and `flex-grow` and `flex-shrink` 1 if its `height` is auto and 0 if not. Its `width`, `height` and limits apply, so it may be smaller than the area, at the top left, or overflow it.
+
+The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with its natural size too.
+
+### Core layout
+
+- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), or until `invalidate_measurements()` says that all are out of date, after a change of fonts or scale.
+- `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with.
+- `SetMinSize` gives for each root the narrowest width at which its content does not overflow, and the height it needs at the current width, so that the backend can limit resizing. It is sent only when it changes, and is zero until then.
+- The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
 
 ## 6. Native hosting
 

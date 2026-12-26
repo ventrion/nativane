@@ -105,6 +105,8 @@ pub struct Property {
     pub default: Default,
     /// The smallest allowed number, for `f64` and `insets`.
     pub min: Option<f64>,
+    /// Whether the value changes the natural size of a leaf.
+    pub affects_size: bool,
 }
 
 /// A named list of properties.

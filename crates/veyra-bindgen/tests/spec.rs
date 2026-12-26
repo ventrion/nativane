@@ -332,6 +332,24 @@ fn min_is_checked() {
 }
 
 #[test]
+fn affects_size_is_a_bool() {
+    let marked = SMALL.replacen("default = 0", "default = 0\naffects_size = true", 1);
+    let spec = Spec::parse(&marked).unwrap();
+    assert!(spec.properties[0].affects_size);
+    assert!(!spec.properties[1].affects_size);
+    let text = error("default = 0", "default = 0\naffects_size = \"yes\"");
+    assert!(text.contains("affects_size"), "{text}");
+}
+
+#[test]
+fn the_properties_that_change_a_leafs_size_are_marked() {
+    let spec = Spec::parse(include_str!("../../../spec/veyra.toml")).unwrap();
+    let marked = spec.properties.iter().filter(|p| p.affects_size);
+    let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
+    assert_eq!(marked, ["text", "wrap"]);
+}
+
+#[test]
 fn an_edit_event_takes_its_payload_from_a_property_of_the_kind() {
     let linked = |property: &str| {
         SMALL.replace(

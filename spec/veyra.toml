@@ -5,6 +5,8 @@
 # Defaults: a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
+# `affects_size = true` marks a property whose value changes the natural size of
+# a leaf, so that the layout measures it again.
 # An event that reports a user edit names the property it updates.
 
 [[capability]]
@@ -172,12 +174,14 @@ doc = "Distribution of the children on the main axis."
 name = "text"
 type = "string"
 default = ""
+affects_size = true
 doc = "Text the node shows."
 
 [[property]]
 name = "wrap"
 type = "bool"
 default = true
+affects_size = true
 doc = "Whether the text breaks into several lines when it does not fit."
 
 [[property]]

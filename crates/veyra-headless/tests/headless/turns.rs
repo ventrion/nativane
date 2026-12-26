@@ -1,0 +1,369 @@
+//! What a turn and the sink's functions lay out, and how the headless backend
+//! behaves as a platform.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use veyra_core::PropertyId::{Height, Padding, Text, Value, Visible, Width};
+use veyra_core::{
+    Action, ActionError, CaptureError, EventKind, InputError, Insets, NodeId, Op, PropertyId,
+    TurnError, WidgetKind,
+};
+
+use crate::support::{Sabotage, Ui, px, size, text};
+
+/// A window of 200 x 100 with a column that holds a button.
+fn form() -> (Ui, NodeId, NodeId, NodeId) {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let button = ui.add(column, WidgetKind::Button, &[text("ok")]);
+    ui.run();
+    (ui, window, column, button)
+}
+
+fn frames_sent(ui: &Ui) -> Vec<NodeId> {
+    let batches = ui.tap.batches.take();
+    let ops = batches.into_iter().flatten();
+    ops.filter_map(|op| match op {
+        Op::SetFrame { node, .. } => Some(node),
+        _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn only_changed_frames_are_sent() {
+    let (ui, _, column, button) = form();
+    let below = ui.add(column, WidgetKind::Label, &[text("below")]);
+    ui.run();
+    ui.tap.batches.take();
+    ui.headless.change_fonts();
+    ui.run();
+    assert_eq!(frames_sent(&ui), []);
+
+    ui.set(button, Text, "wider");
+    ui.run();
+    assert_eq!(frames_sent(&ui), [button]);
+
+    ui.set(button, PropertyId::AccessibleLabel, "no size");
+    ui.run();
+    assert_eq!(frames_sent(&ui), []);
+    assert_eq!(ui.frame(below), [0., 24., 40., 16.]);
+}
+
+#[test]
+fn a_changed_text_is_measured_and_nothing_else() {
+    let ui = Ui::new();
+    let window = ui.window(400., 20_000.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let mut labels = Vec::new();
+    for _ in 0..50 {
+        let row = ui.add(column, WidgetKind::Row, &[]);
+        for _ in 0..10 {
+            labels.push(ui.add(row, WidgetKind::Label, &[text("abc")]));
+        }
+    }
+    // In a window of its own, where nothing depends on the labels.
+    let other = ui.window(400., 100.);
+    let input = ui.add(other, WidgetKind::TextInput, &[]);
+    ui.run();
+    assert!(ui.tap.measured.take().len() >= 501);
+
+    ui.set(labels[105], Text, "abcdefgh");
+    ui.run();
+    let measured = ui.tap.measured.take();
+    assert!(!measured.is_empty());
+    assert!(
+        measured.iter().all(|node| *node == labels[105]),
+        "{measured:?}"
+    );
+
+    // Neither what the application sets nor what the user types.
+    ui.set(input, Value, "content");
+    ui.set(input, PropertyId::Placeholder, "hint");
+    ui.run();
+    ui.app
+        .perform(input, &Action::SetValue("typed".into()))
+        .unwrap();
+    ui.run();
+    ui.set(column, Padding, Insets::uniform(0.).unwrap());
+    ui.set(labels[0], Visible, false);
+    ui.run();
+    ui.set(labels[0], Visible, true);
+    ui.run();
+    assert_eq!(ui.tap.measured.take(), []);
+}
+
+#[test]
+fn what_an_invisible_subtree_changed_is_laid_out_when_it_shows() {
+    let (ui, _, column, button) = form();
+    let row = ui.add(column, WidgetKind::Row, &[]);
+    let inner = ui.add(row, WidgetKind::Column, &[]);
+    let label = ui.add(inner, WidgetKind::Label, &[text("a")]);
+    ui.run();
+    ui.set(row, Visible, false);
+    ui.run();
+    ui.set(label, Text, "abc");
+    ui.add(inner, WidgetKind::Label, &[text("abcde")]);
+    ui.run();
+    ui.set(row, Visible, true);
+    ui.run();
+    assert_eq!(ui.frame(row), [0., 24., 40., 32.]);
+    assert_eq!(ui.size(label), [24., 16.]);
+    assert_eq!(ui.size(button), [32., 24.]);
+}
+
+#[test]
+fn moving_and_destroying_nodes_lays_out_both_places() {
+    let (ui, _, column, button) = form();
+    let row = ui.add(column, WidgetKind::Row, &[]);
+    let label = ui.add(column, WidgetKind::Label, &[text("ab")]);
+    ui.run();
+    ui.app.insert(row, button, 0).unwrap();
+    ui.run();
+    assert_eq!(ui.frame(row), [0., 0., 32., 24.]);
+    assert_eq!(ui.frame(label), [0., 24., 16., 16.]);
+    ui.app.destroy(button).unwrap();
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 16., 16.]);
+}
+
+#[test]
+fn resizing_outside_a_turn_applies_the_frames_at_once() {
+    let (ui, window, column, _) = form();
+    ui.tap.batches.take();
+    ui.headless.resize(window, size(300., 150.)).unwrap();
+    assert_eq!(ui.size(column), [300., 150.]);
+    // The window's own size came from the backend and is not sent back.
+    assert_eq!(frames_sent(&ui), [column]);
+    ui.run();
+    assert_eq!(frames_sent(&ui), []);
+}
+
+#[test]
+fn resizing_during_a_turn_is_laid_out_by_the_turn() {
+    let (ui, window, column, button) = form();
+    let seen = Rc::new(RefCell::new(None));
+    let (headless, log) = (ui.headless.clone(), Rc::clone(&seen));
+    let handler = move |_: &veyra_core::Event| {
+        headless.resize(window, size(300., 150.)).unwrap();
+        *log.borrow_mut() = Some(headless.control(column).unwrap().frame.width);
+    };
+    ui.app
+        .set_handler(button, EventKind::Click, handler)
+        .unwrap();
+    ui.run();
+    ui.app.perform(button, &Action::Click).unwrap();
+    ui.run();
+    assert_eq!(*seen.borrow(), Some(200.), "nothing is applied inside");
+    assert_eq!(ui.size(column), [300., 150.]);
+}
+
+#[test]
+fn the_size_of_a_window_follows_the_platform_until_the_application_asks() {
+    let ui = Ui::new();
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    let label = ui.add(window, WidgetKind::Label, &[text("aaaa bbbb")]);
+    ui.run();
+    assert_eq!(ui.size(window), [72., 16.]);
+    // The content changes, the window does not.
+    ui.set(label, Text, "a");
+    ui.run();
+    assert_eq!(ui.size(window), [72., 16.]);
+    ui.headless.resize(window, size(200., 90.)).unwrap();
+    ui.run();
+    ui.set(window, Width, px(120.));
+    ui.run();
+    assert_eq!(ui.size(window), [120., 90.]);
+    ui.set(window, Height, px(30.));
+    ui.run();
+    assert_eq!(ui.size(window), [120., 30.]);
+    // Back to the natural width.
+    ui.set(window, Width, veyra_core::Length::AUTO);
+    ui.run();
+    assert_eq!(ui.size(window), [8., 30.]);
+}
+
+#[test]
+fn a_window_does_not_get_smaller_than_its_content() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let label = ui.add(window, WidgetKind::Label, &[text("aaaa bbbb cccc")]);
+    ui.run();
+    let min = |ui: &Ui| ui.headless.control(window).unwrap().min_size;
+    assert_eq!(min(&ui), size(32., 16.));
+    // At the width of the longest word the text has three lines.
+    ui.headless.resize(window, size(10., 10.)).unwrap();
+    ui.run();
+    assert_eq!(min(&ui), size(32., 48.));
+    assert_eq!(ui.size(window), [32., 48.]);
+    assert_eq!(ui.size(label), [32., 48.]);
+    // Longer words make the window grow.
+    ui.set(label, Text, "aaaaaaaa");
+    ui.run();
+    assert_eq!(ui.size(window), [64., 48.]);
+}
+
+#[test]
+fn another_root_is_laid_out_in_the_size_the_backend_reports() {
+    let ui = Ui::new();
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    let label = ui.add(column, WidgetKind::Label, &[text("abc")]);
+    ui.run();
+    assert_eq!(ui.app.observe(column).unwrap(), None);
+    ui.app.add_root(column).unwrap();
+    ui.run();
+    assert_eq!(ui.size(column), [24., 16.]);
+    ui.headless.resize(column, size(90., 40.)).unwrap();
+    ui.run();
+    assert_eq!(ui.size(column), [90., 40.]);
+    ui.set(column, Height, px(30.));
+    ui.run();
+    assert_eq!(ui.size(column), [90., 30.]);
+    assert_eq!(ui.size(label), [24., 16.]);
+    // Detached and a root again, it starts anew.
+    ui.app.detach(column).unwrap();
+    ui.app.add_root(column).unwrap();
+    ui.run();
+}
+
+#[test]
+fn invalidated_measurements_are_taken_again() {
+    let (ui, _, column, button) = form();
+    let label = ui.add(column, WidgetKind::Label, &[text("a")]);
+    ui.run();
+    ui.tap.measured.take();
+    ui.tap.answer.set(Some((label, size(50., 40.))));
+    ui.run();
+    assert_eq!(ui.tap.measured.take(), []);
+    ui.headless.change_fonts();
+    ui.run();
+    let measured = ui.tap.measured.take();
+    assert!(measured.contains(&button) && measured.contains(&label));
+    assert_eq!(ui.size(label), [50., 40.]);
+}
+
+#[test]
+fn an_impossible_measurement_is_an_error_and_counts_as_zero() {
+    for bad in [
+        size(f64::NAN, 1.),
+        size(1., f64::INFINITY),
+        size(-1., 1.),
+        size(1e300, 1.),
+    ] {
+        let (ui, _, column, button) = form();
+        let label = ui.app.create(WidgetKind::Label).unwrap();
+        ui.tap.answer.set(Some((label, bad)));
+        ui.app.append(column, label).unwrap();
+        let result = ui.headless.run();
+        assert!(
+            matches!(result, Err(TurnError::InvalidSize { node, .. }) if node == label),
+            "{result:?}"
+        );
+        ui.run();
+        assert_eq!(ui.frame(label), [0., 24., 0., 0.]);
+        assert_eq!(ui.size(button), [32., 24.]);
+    }
+    let (ui, window, _, _) = form();
+    let result = ui.headless.resize(window, size(f64::NAN, 1.));
+    assert!(matches!(result, Err(TurnError::InvalidSize { .. })));
+}
+
+/// The check of the other tests: a tap between the core and the backend
+/// refuses a frame the backend has already, and a lost frame shows.
+#[test]
+fn a_repeated_or_forgotten_frame_is_noticed() {
+    let (ui, _, _, button) = form();
+    ui.tap.sabotage.set(Some(Sabotage::Repeat));
+    ui.set(button, Text, "wider");
+    let result = ui.headless.run();
+    assert!(
+        matches!(&result, Err(TurnError::Apply(error)) if error.to_string().starts_with("unchanged")),
+        "{result:?}"
+    );
+
+    let (ui, _, _, button) = form();
+    ui.tap.sabotage.set(Some(Sabotage::Forget(button)));
+    ui.set(button, Text, "wider");
+    ui.run();
+    // Not the 56 of a layout from scratch.
+    assert_eq!(ui.size(button), [32., 24.]);
+}
+
+#[test]
+fn actions_change_the_controls_like_a_user() {
+    let ui = Ui::new();
+    let window = ui.window(300., 200.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let checkbox = ui.add(column, WidgetKind::Checkbox, &[]);
+    let input = ui.add(column, WidgetKind::TextInput, &[]);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    for node in [checkbox, input] {
+        let log = Rc::clone(&changes);
+        let handler = move |event: &veyra_core::Event| log.borrow_mut().push(event.value.clone());
+        ui.app
+            .set_handler(node, EventKind::Change, handler)
+            .unwrap();
+    }
+    ui.run();
+    let state = |node| ui.headless.control(node).unwrap();
+
+    ui.app.perform(checkbox, &Action::Toggle).unwrap();
+    ui.run();
+    ui.app
+        .perform(input, &Action::SetValue("hi".into()))
+        .unwrap();
+    assert_eq!(state(input).value(Value), Some(&"hi".into()));
+    ui.run();
+    assert_eq!(*changes.borrow(), [Some(true.into()), Some("hi".into())]);
+    assert_eq!(ui.app.property(input, Value), Ok("hi".into()));
+
+    ui.app.perform(input, &Action::Focus).unwrap();
+    assert!(state(input).focused);
+    assert!(ui.app.observe(input).unwrap().unwrap().focused);
+    ui.set(column, PropertyId::Enabled, false);
+    ui.run();
+    assert!(!state(input).focused && !state(input).enabled && state(input).visible);
+    assert_eq!(
+        ui.app.perform(input, &Action::Focus),
+        Err(ActionError::Disabled)
+    );
+
+    ui.set(column, PropertyId::Enabled, true);
+    ui.run();
+    assert_eq!(
+        ui.app.perform(column, &Action::Click),
+        Err(ActionError::Unsupported)
+    );
+    assert_eq!(ui.app.capture(window), Err(CaptureError::Unsupported));
+    ui.app.perform(window, &Action::Close).unwrap();
+    ui.run();
+    assert!(ui.app.is_finished());
+}
+
+#[test]
+fn an_echo_of_a_careless_backend_is_refused() {
+    let ui = Ui::new();
+    let window = ui.window(300., 200.);
+    let input = ui.add(window, WidgetKind::TextInput, &[]);
+    ui.run();
+    ui.set(input, Value, "filtered");
+    ui.run();
+    ui.headless.send_echoes(true);
+    ui.set(input, Value, "echoed");
+    let result = ui.headless.run();
+    assert!(
+        matches!(result, Err(TurnError::Input(InputError::Echo { .. }))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn width_and_height_of_another_node_are_not_the_windows() {
+    let (ui, window, _, button) = form();
+    ui.set(button, Width, px(64.));
+    ui.run();
+    assert_eq!(ui.size(window), [200., 100.]);
+    assert_eq!(ui.size(button), [64., 24.]);
+}

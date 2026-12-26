@@ -190,6 +190,19 @@ fn properties(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "PropertyId::{} => {min},", pascal(&p.name));
     }
     out.push_str(
+        "} }\n\n/// Whether the value changes the natural size of a leaf, so that the\n\
+         /// layout has to measure it again.\n\
+         pub const fn affects_size(self) -> bool { match self {\n",
+    );
+    for p in &spec.properties {
+        let _ = writeln!(
+            out,
+            "PropertyId::{} => {},",
+            pascal(&p.name),
+            p.affects_size
+        );
+    }
+    out.push_str(
         "} }\n\n/// The value the property has on a new node.\n\
          pub fn default_value(self) -> Value { match self {\n",
     );

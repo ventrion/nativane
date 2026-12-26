@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::event::Handler;
+use crate::layout::LayoutState;
 use crate::post::Shared;
 use crate::signals::Graph;
 use crate::tree::{Obstacle, Tree};
@@ -46,7 +47,8 @@ pub(crate) struct Inner {
     pub signals: RefCell<Graph>,
     pub queue: RefCell<VecDeque<Work>>,
     backend: RefCell<Box<dyn Backend>>,
-    info: BackendInfo,
+    pub info: BackendInfo,
+    pub layout: LayoutState,
     pub shared: Arc<Shared>,
     pub in_turn: Cell<bool>,
     /// How many recomputations of derived signals are under way, nested.
@@ -81,6 +83,7 @@ impl Application {
             queue: RefCell::default(),
             backend: RefCell::new(Box::new(backend)),
             info,
+            layout: LayoutState::default(),
             shared: Arc::new(Shared::new(requester)),
             in_turn: Cell::new(false),
             recomputing: Cell::new(0),

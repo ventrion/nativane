@@ -2,11 +2,12 @@
 
 use std::rc::Rc;
 
-use crate::application::OnDrop;
+use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
 use crate::post::Callback;
 use crate::{
-    Application, Event, EventKind, InputError, InputEvent, NodeId, PropertyId, TurnError, Value,
+    Application, Event, EventKind, InputError, InputEvent, LayoutMode, NodeId, PropertyId,
+    TurnError, Value,
 };
 
 /// How many rounds the work that arises during a turn may take. One round
@@ -21,6 +22,16 @@ pub(crate) enum Work {
     Closed(NodeId),
     /// A callback from [`Poster::post`](crate::Poster::post).
     Posted(Callback),
+}
+
+impl Inner {
+    /// Whether a turn has something left to do.
+    fn has_work(&self) -> bool {
+        !self.queue.borrow().is_empty()
+            || self.signals.borrow().is_pending()
+            || self.tree.borrow().has_unsent()
+            || self.has_stale_layout()
+    }
 }
 
 impl Application {
@@ -52,11 +63,11 @@ impl Application {
             self.run_rounds()
         };
         inner.repeat_refused_turn();
-        let is_left = || {
-            let is_queued = !inner.queue.borrow().is_empty();
-            is_queued || inner.tree.borrow().has_unsent() || inner.signals.borrow().is_pending()
-        };
-        if matches!(result, Err(TurnError::Input(_) | TurnError::Apply(_))) && is_left() {
+        let failed = matches!(
+            result,
+            Err(TurnError::Input(_) | TurnError::Apply(_) | TurnError::InvalidSize { .. })
+        );
+        if failed && inner.has_work() {
             inner.shared.request_turn();
         }
         result
@@ -80,12 +91,11 @@ impl Application {
             // its node should not be sent without its value.
             if rounds_left == 1 || !inner.signals.borrow().has_new_effects() {
                 self.send_ops()?;
-                self.update_layout();
+                inner.update_layout()?;
             }
 
             rounds_left -= 1;
-            let is_settled = !inner.signals.borrow().is_pending();
-            if is_settled && inner.queue.borrow().is_empty() && !inner.tree.borrow().has_unsent() {
+            if !inner.has_work() {
                 return Ok(());
             }
             if rounds_left == 0 {
@@ -118,16 +128,15 @@ impl Application {
         if ops.is_empty() {
             return Ok(());
         }
+        // Before the backend, which counts as told whatever `apply` returns.
+        if self.inner.info.layout == LayoutMode::Core {
+            self.inner.layout.apply(&ops);
+        }
         self.inner
             .call_backend(|backend| backend.apply(&ops))
             .unwrap_or(Ok(()))
             .map_err(TurnError::Apply)
     }
-
-    /// Step 4 of a round: with core layout, compute stale frames and send those
-    /// that changed as a batch of their own (section 5 of the architecture
-    /// document). There is no layout yet.
-    fn update_layout(&self) {}
 
     /// The properties whose control shows an edit that is still in the queue.
     ///
@@ -176,6 +185,7 @@ impl Application {
                 let mut tree = self.inner.tree.borrow_mut();
                 let changed = tree.store_edit(node, property, value.clone());
                 drop(tree);
+                self.inner.layout.edited(node, property);
                 if changed {
                     self.emit(node, signature.kind, Some(value));
                 }

@@ -311,7 +311,7 @@ impl Platform {
                 unlink(&mut controls, node);
                 controls.remove(&node);
             }
-            Op::SetFrame { node, .. } => known(&controls, node)?,
+            Op::SetFrame { node, .. } | Op::SetMinSize { node, .. } => known(&controls, node)?,
         }
         Ok(())
     }
@@ -347,7 +347,8 @@ impl Backend for RecordingBackend {
         BackendInfo {
             name: "recording",
             capabilities: &[],
-            layout: LayoutMode::Core,
+            // The layout has its tests with the headless backend.
+            layout: LayoutMode::Platform,
         }
     }
 

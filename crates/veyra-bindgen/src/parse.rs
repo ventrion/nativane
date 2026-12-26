@@ -104,6 +104,8 @@ struct RawProperty {
     ty: String,
     default: Value,
     min: Option<Value>,
+    #[serde(default)]
+    affects_size: bool,
 }
 
 #[derive(Deserialize)]
@@ -180,6 +182,7 @@ impl Spec {
                     ty,
                     default,
                     min,
+                    affects_size: p.affects_size,
                 })
             })
             .collect::<Result<_, SpecError>>()?;

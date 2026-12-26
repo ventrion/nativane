@@ -134,6 +134,8 @@ impl Tree {
         }
         if !self.roots.contains(&id) {
             self.push_root(id);
+            // No op comes of it, but a turn has to lay the new root out.
+            self.mark(id);
         }
         Ok(())
     }

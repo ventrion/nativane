@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 
 use crate::application::{Application, Inner};
 use crate::turn::Work;
-use crate::{EventKind, EventSignature, NodeId, TurnError, Value, WidgetKind};
+use crate::{EventKind, EventSignature, NodeId, Size, TurnError, Value, WidgetKind};
 
 /// What a handler is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +107,39 @@ impl InputSink {
         if let Some(app) = self.application() {
             let echo = app.inner.is_echo();
             app.inner.enqueue(Work::Input { event, echo });
+        }
+    }
+
+    /// Reports the size, in logical pixels, of the content area of a root:
+    /// a Window, or another root that the application embeds somewhere. Call
+    /// it whenever the platform has given a root a size of its own, the first
+    /// time or a new one: the user resized the window, or the platform did not
+    /// take the size that [`Op::SetFrame`](crate::Op::SetFrame) asked for.
+    /// The size is then not sent back.
+    ///
+    /// Outside a turn and outside a call to the backend, the core computes the
+    /// layout and calls `measure` and `apply` before this returns, so that a
+    /// platform that allocates sizes synchronously gets its frames without a
+    /// delay. Those calls come from inside this function, so it must not be
+    /// called while the backend's state is borrowed. An error is what a turn
+    /// would return. During a turn or a call to the backend the size is only
+    /// recorded, and the turn under way or a requested one computes the
+    /// layout.
+    ///
+    /// Does nothing for a node that has a parent, with platform layout and
+    /// once the application no longer exists. The size of a node without a
+    /// parent that is not a root yet is used once it becomes one.
+    pub fn resize(&self, node: NodeId, size: Size) -> Result<(), TurnError> {
+        self.application()
+            .map_or(Ok(()), |app| app.inner.resize(node, size))
+    }
+
+    /// Says that every answer of `measure` is out of date, because the fonts
+    /// or the scale factor changed for example. Requests a turn, which
+    /// measures again.
+    pub fn invalidate_measurements(&self) {
+        if let Some(app) = self.application() {
+            app.inner.invalidate_measurements();
         }
     }
 

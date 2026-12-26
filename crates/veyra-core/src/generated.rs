@@ -417,6 +417,37 @@ impl PropertyId {
         }
     }
 
+    /// Whether the value changes the natural size of a leaf, so that the
+    /// layout has to measure it again.
+    pub const fn affects_size(self) -> bool {
+        match self {
+            PropertyId::Id => false,
+            PropertyId::Visible => false,
+            PropertyId::AccessibleLabel => false,
+            PropertyId::AccessibleDescription => false,
+            PropertyId::Enabled => false,
+            PropertyId::Width => false,
+            PropertyId::Height => false,
+            PropertyId::MinWidth => false,
+            PropertyId::MinHeight => false,
+            PropertyId::MaxWidth => false,
+            PropertyId::MaxHeight => false,
+            PropertyId::Grow => false,
+            PropertyId::Shrink => false,
+            PropertyId::AlignSelf => false,
+            PropertyId::Title => false,
+            PropertyId::Gap => false,
+            PropertyId::Padding => false,
+            PropertyId::Align => false,
+            PropertyId::Justify => false,
+            PropertyId::Text => true,
+            PropertyId::Wrap => true,
+            PropertyId::Value => false,
+            PropertyId::Placeholder => false,
+            PropertyId::Checked => false,
+        }
+    }
+
     /// The value the property has on a new node.
     pub fn default_value(self) -> Value {
         match self {

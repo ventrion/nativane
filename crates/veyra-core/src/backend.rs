@@ -88,7 +88,14 @@ pub trait Backend {
     /// The size the control of a leaf node wants under the given constraints,
     /// in logical pixels, finite and not negative.
     ///
-    /// Called only with [`LayoutMode::Core`], during a turn after `apply`. The
+    /// Called only with [`LayoutMode::Core`], after `apply`: during a turn,
+    /// or out of [`InputSink::resize`](crate::InputSink::resize). Only nodes
+    /// that take no children are measured. The core keeps the answers until a
+    /// property changes that the API spec marks as changing the size
+    /// ([`PropertyId::affects_size`]), or until
+    /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements).
+    /// A size that is not finite or negative ends the turn with
+    /// [`TurnError::InvalidSize`](crate::TurnError::InvalidSize). The
     /// answer is about the content and the control's own decoration only. The
     /// core itself applies the properties `width`, `height`, `min_width` and
     /// so on.
@@ -179,12 +186,35 @@ pub enum Op {
         node: NodeId,
     },
     /// Move and size the control. Only with [`LayoutMode::Core`], and always
-    /// in a batch of its own that follows the changes the layout is based on.
+    /// in a batch of its own, with `SetMinSize`, that follows the changes the
+    /// layout is based on.
+    ///
+    /// A control has the frame 0, 0, 0, 0 until the first one, and keeps its
+    /// frame until the next, also when it is moved to another parent. An
+    /// invisible node gets none.
+    ///
+    /// For a root the frame is the size of its content area, at the origin.
+    /// The first one says which size to open with, a later one that the
+    /// application asks for another size by changing `width` or `height`.
+    /// Ignore these two properties of a Window themselves. If the platform
+    /// does not take the size, report the real one with
+    /// [`InputSink::resize`](crate::InputSink::resize).
     SetFrame {
         /// The node.
         node: NodeId,
         /// The rectangle, relative to the parent.
         frame: Rect,
+    },
+    /// The smallest content area in which the content of a root does not
+    /// overflow: its narrowest width, and the height it needs at the current
+    /// width. Use it to limit how far the user can resize a window. Only with
+    /// [`LayoutMode::Core`], only for roots, and only when it changes; it is
+    /// zero until then. It comes before the root's `SetFrame` in its batch.
+    SetMinSize {
+        /// The root.
+        node: NodeId,
+        /// The smallest size.
+        size: Size,
     },
 }
 
@@ -202,7 +232,8 @@ pub struct BackendInfo {
 /// Who computes the frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LayoutMode {
-    /// The core. It calls [`Backend::measure`] and sends [`Op::SetFrame`].
+    /// The core. It calls [`Backend::measure`] and sends [`Op::SetFrame`] and
+    /// [`Op::SetMinSize`].
     Core,
     /// The platform, from the layout properties. It never gets either.
     Platform,

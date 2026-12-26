@@ -2,7 +2,7 @@
 
 use crate::{
     BackendError, EffectId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId, SignalId,
-    WidgetKind,
+    Size, WidgetKind,
 };
 
 /// A call the application may not make. It changed nothing.
@@ -118,6 +118,16 @@ pub enum TurnError {
     /// unless the backend knows better, the application should end.
     #[error("the backend could not apply a change")]
     Apply(#[source] BackendError),
+    /// The backend measured a node, or reported the size of a root, as a size
+    /// that is not finite or is negative, which is a bug in the backend. Such
+    /// a measurement counts as zero, such a report is ignored.
+    #[error("the backend gave node {node:?} the size {size:?}")]
+    InvalidSize {
+        /// The node.
+        node: NodeId,
+        /// What the backend said.
+        size: Size,
+    },
 }
 
 /// Input that a correct backend never reports.

@@ -12,6 +12,7 @@ mod diff;
 mod error;
 mod event;
 mod generated;
+mod layout;
 mod post;
 mod signals;
 mod tree;
