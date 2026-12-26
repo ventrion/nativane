@@ -61,6 +61,8 @@ struct Node {
     padding: [f64; 4],
     label: String,
     description: String,
+    /// The `text` property, if it was set, without what GTK is given in addition.
+    text: Option<String>,
     /// The editable value that the core knows: what it last sent or was told.
     /// A change signal for this value is an echo, however late it comes.
     known: Option<Value>,
@@ -583,6 +585,7 @@ impl Shared {
             padding: [0.0; 4],
             label: String::new(),
             description: String::new(),
+            text: None,
             reported: None,
         };
         self.nodes.borrow_mut().insert(node, entry);
@@ -595,6 +598,7 @@ impl Shared {
                 return;
             };
             match (property, value) {
+                (PropertyId::Text, _) => entry.text = Some(controls::text(value)),
                 (PropertyId::Padding, Value::Insets(p)) => {
                     entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
                 }
@@ -631,10 +635,16 @@ impl Shared {
             let names = self.nodes.borrow().get(&node).map(|entry| {
                 let is_named = !entry.label.is_empty() || !entry.description.is_empty();
                 let changes = property != PropertyId::Text || is_named;
-                changes.then(|| (entry.label.clone(), entry.description.clone()))
+                changes.then(|| {
+                    (
+                        entry.label.clone(),
+                        entry.description.clone(),
+                        entry.text.clone(),
+                    )
+                })
             });
-            if let Some(Some((label, description))) = names {
-                controls::describe(&widget, &label, &description);
+            if let Some(Some((label, description, text))) = names {
+                controls::describe(&widget, &label, &description, text.as_deref());
             }
         }
     }

@@ -103,6 +103,68 @@ fn a_label_of_the_application_wins_over_the_text_of_a_button() {
     });
 }
 
+/// Whether `text` is what names a control in GTK's accessibility API: a Label
+/// and a Checkbox by their own label property, a Button and a Checkbox also by
+/// the label inside, which they say names them.
+fn is_named_by(widget: &gtk4::Widget, text: &CStr) -> bool {
+    use gtk4::AccessibleProperty::Label;
+    let own = widget.is::<gtk4::Button>() || has(widget, Label, text);
+    if widget.is::<gtk4::Label>() {
+        return own;
+    }
+    let inside = std::iter::successors(widget.first_child(), WidgetExt::next_sibling)
+        .find(|child| child.is::<gtk4::Label>())
+        .unwrap();
+    let relation = gtk4::AccessibleRelation::LabelledBy;
+    own && gtk4::test_accessible_has_relation(widget, relation) && has(&inside, Label, text)
+}
+
+#[test]
+fn a_description_alone_leaves_the_text_of_the_application_as_the_name() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(400.0, 300.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let kinds = [WidgetKind::Label, WidgetKind::Button, WidgetKind::Checkbox];
+        let described = (PropertyId::AccessibleDescription, text("What it is for"));
+        let nodes = kinds.map(|kind| {
+            let set = [(PropertyId::Text, text("שלום")), described.clone()];
+            ui.add(column, kind, &set)
+        });
+        let check = |name: &CStr, when: &str| {
+            ui.settle();
+            for (node, kind) in nodes.into_iter().zip(kinds) {
+                let widget: gtk4::Widget = ui.widget(node);
+                assert!(is_named_by(&widget, name), "{kind:?} {when}");
+            }
+        };
+        let set = |property, value: &str| {
+            for node in nodes {
+                ui.set(node, property, value);
+            }
+        };
+        check(c"שלום", "at first");
+        set(PropertyId::Text, "مرحبا");
+        check(c"مرحبا", "with a new text");
+
+        set(PropertyId::AccessibleLabel, "Close");
+        set(PropertyId::Text, "Open");
+        ui.settle();
+        set(PropertyId::AccessibleLabel, "");
+        check(c"Open", "with the label cleared");
+        set(PropertyId::Text, "שלום");
+        check(c"שלום", "with a text after that");
+
+        // Also with nothing else of the application left.
+        set(PropertyId::AccessibleDescription, "");
+        check(c"שלום", "without a description");
+        set(PropertyId::AccessibleLabel, "Close");
+        ui.settle();
+        set(PropertyId::AccessibleLabel, "");
+        check(c"שלום", "with a label alone set and cleared");
+    });
+}
+
 /// The pixels of a PNG: width, height and four bytes each.
 fn decode(png: &[u8]) -> (i32, i32, Vec<u8>) {
     let texture = gdk::Texture::from_bytes(&glib::Bytes::from(png)).unwrap();

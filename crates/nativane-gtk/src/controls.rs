@@ -284,8 +284,9 @@ fn take_focus_from(widget: &gtk4::Widget) {
 }
 
 /// Gives GTK's accessibility API the label and the description. An empty one
-/// leaves what GTK derives from the control itself.
-pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str) {
+/// leaves what GTK derives from the control itself, but for the label of a
+/// control that has a `text`, which is named by it.
+pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, text: Option<&str>) {
     describe_one(widget, label, description);
     // The keyboard focus of an Entry is on the GtkText inside it.
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>()
@@ -305,6 +306,12 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str) {
         } else if let Some(text) = text {
             widget.update_relation(&[accessible::Relation::LabelledBy(&[text.upcast_ref()])]);
         }
+    }
+    // To reset the label has also taken back what `name_by_text` has written.
+    if label.is_empty()
+        && let Some(text) = text
+    {
+        name_by_text(widget, text);
     }
 }
 
