@@ -425,7 +425,9 @@ All but `action` are annotated as read-only. The actions are one tool with the n
 - A tool answers with one text: what the command prints to stdout and then what it says on stderr, with the same escapes, such as the note about an `outdated` answer. `issues` that finds some is no error. There is no structured content.
 - What makes the command fail with exit code 2 or 3 is a result marked as an error (`isError`), with the same message and advice, which name tools and arguments instead of subcommands and options. Arguments that do not fit are answered as the SDK does, and so is an unknown tool, with a protocol error.
 - A target is not read by a shell, so it is printed as it is, such as `main/column[0]`. One with a space, a quote, a backslash or a character that is written as an escape is printed as a JSON string, which can be copied into the arguments as it is.
+- Calls run one after the other. They take effect and are answered in the order in which they arrive, so that a value is set before the click that follows it, also if both are sent at once. `ping` does not wait. A call that is cancelled while it waits is not run, and an action that has not begun when stdin closes is not run; such a call does not wait for its turn to be answered, as an error.
 - `value` is a string; `true`, `false` and numbers are taken as their text.
+- `set-value` is taken for the action `set_value`, and a `pid` may be written as a float without a fraction.
 - Every call looks for the application anew, since an agent restarts it after each change. `pid` chooses among several, by the same rule as `--pid`.
 - The server has to find the sockets where the application puts them. Some agents give a server only a few environment variables; then `XDG_RUNTIME_DIR`, or `TMPDIR`, has to be in the server's configuration.
 - On Windows the server runs, and every tool says that there is no transport yet.

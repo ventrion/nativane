@@ -9,6 +9,8 @@
 
 #[cfg(feature = "mcp")]
 mod mcp;
+#[cfg(feature = "mcp")]
+mod order;
 #[cfg(unix)]
 mod run;
 mod text;

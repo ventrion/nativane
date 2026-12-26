@@ -136,6 +136,7 @@ steps_core() {
     # Alone and without its tests, the command gets no more of that crate than
     # it asks for, so it does not compile if it uses the application's side.
     step cli-client cargo check --locked -p nativane-cli
+    step cli-without-mcp cargo check --locked -p nativane-cli --no-default-features
     step generated cargo --locked xtask gen --check
 }
 

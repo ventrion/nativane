@@ -13,11 +13,14 @@ use rmcp::model::{
     ToolAnnotations,
 };
 use rmcp::service::{RequestContext, ServerInitializeError};
+use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
+use crate::order::{self, InOrder, Turn};
 use crate::{Cli, Command, Done, FAILED, Failure, Front, run, text};
 
 /// What a model is told about the server, in every conversation.
@@ -34,8 +37,12 @@ pub(crate) fn serve() -> Result<(), Failure> {
         .enable_time()
         .build()
         .map_err(|error| failed(&error))?;
+    let (closed, is_closed) = watch::channel(false);
     let served = runtime.block_on(async {
-        match Server.serve(rmcp::transport::stdio()).await {
+        let (stdin, stdout) = rmcp::transport::stdio();
+        let transport = InOrder::new(AsyncRwTransport::new_server(stdin, stdout), closed);
+        let server = Server { closed: is_closed };
+        match server.serve(transport).await {
             Ok(service) => service.waiting().await.map(drop).map_err(|e| failed(&e)),
             // Closed before anything was asked.
             Err(ServerInitializeError::ConnectionClosed(_)) => Ok(()),
@@ -47,7 +54,10 @@ pub(crate) fn serve() -> Result<(), Failure> {
     served
 }
 
-struct Server;
+struct Server {
+    /// Whether stdin has closed.
+    closed: watch::Receiver<bool>,
+}
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
@@ -67,9 +77,17 @@ impl ServerHandler for Server {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        let turn = order::turn(&context.extensions);
         let arguments = Value::Object(request.arguments.unwrap_or_default());
+        // Only an action changes something, so only it is given up at the end.
+        let acts = request.name == "action";
+        let (turn, given_up) = self.wait(turn, acts, &context).await;
+        if given_up {
+            let why = "not run: the client has cancelled the call or closed the connection";
+            return Ok(CallToolResult::error(vec![ContentBlock::text(why)]).into());
+        }
         let asked = match Asked::parse(&request.name, arguments) {
             Some(Ok(asked)) => asked,
             // As the SDK answers arguments that do not fit.
@@ -80,9 +98,48 @@ impl ServerHandler for Server {
             None => return Err(ErrorData::invalid_params("tool not found", None)),
         };
         // The application may take long, and the server has one thread.
-        let answered = tokio::task::spawn_blocking(move || answer(asked)).await;
-        let result = answered.map_err(|_| ErrorData::internal_error("the tool failed", None))?;
+        // The turn goes with the work, and comes back with its result, so that
+        // it lasts until the answer is on its way.
+        let answered = tokio::task::spawn_blocking(move || (answer(asked), turn)).await;
+        let (result, _turn) =
+            answered.map_err(|_| ErrorData::internal_error("the tool failed", None))?;
         Ok(result.into())
+    }
+}
+
+impl Server {
+    /// Waits for the turn of a call, unless it is not to be run any more: one
+    /// that is cancelled, or one that acts when stdin has closed.
+    async fn wait(
+        &self,
+        mut turn: Option<Turn>,
+        acts: bool,
+        context: &RequestContext<RoleServer>,
+    ) -> (Option<Turn>, bool) {
+        let mut closed = self.closed.clone();
+        let given_up = async {
+            let ended = async {
+                // The sender lives as long as the service.
+                if !acts || closed.wait_for(|closed| *closed).await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            };
+            tokio::select! {
+                () = context.ct.cancelled() => {}
+                () = ended => {}
+            }
+        };
+        let given_up = tokio::select! {
+            // Also when the turn has come at the same time.
+            biased;
+            () = given_up => true,
+            () = async {
+                if let Some(turn) = &mut turn {
+                    turn.come().await;
+                }
+            } => false,
+        };
+        (turn, given_up)
     }
 }
 
@@ -99,6 +156,7 @@ struct NoArguments {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Application {
+    #[serde(default, deserialize_with = "whole")]
     pid: Option<u32>,
 }
 
@@ -106,6 +164,7 @@ struct Application {
 #[serde(deny_unknown_fields)]
 struct OfNode {
     target: String,
+    #[serde(default, deserialize_with = "whole")]
     pid: Option<u32>,
 }
 
@@ -113,6 +172,7 @@ struct OfNode {
 #[serde(deny_unknown_fields)]
 struct OfScreenshot {
     target: Option<String>,
+    #[serde(default, deserialize_with = "whole")]
     pid: Option<u32>,
 }
 
@@ -120,9 +180,34 @@ struct OfScreenshot {
 #[serde(deny_unknown_fields)]
 struct OfAction {
     target: String,
+    #[serde(deserialize_with = "either_spelling")]
     action: ActionKind,
     value: Option<Value>,
+    #[serde(default, deserialize_with = "whole")]
     pid: Option<u32>,
+}
+
+/// An `integer` of JSON Schema, which may be written as a float.
+fn whole<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    let Some(number) = Option::<f64>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    if number.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&number) {
+        return Err(D::Error::custom(format!("{number} is no process id")));
+    }
+    // It is whole and in range.
+    Ok(Some(number as u32))
+}
+
+/// An action as the protocol names it, or as the command does: `set-value`.
+fn either_spelling<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ActionKind, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    let name = if name == "set-value" {
+        "set_value".into()
+    } else {
+        name
+    };
+    serde_json::from_value(Value::String(name)).map_err(D::Error::custom)
 }
 
 fn read<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {

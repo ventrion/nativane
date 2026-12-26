@@ -138,7 +138,7 @@ fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
     text::subtree(&mut output, &node, &targets(cli.front, &mut client), true);
     let mut done = printed(output);
     if node.outdated {
-        done.add_note(outdated_note(&text::visible(target)));
+        done.add_note(outdated_note(&text::target_argument(cli.front, target)));
     }
     Ok(done)
 }
@@ -219,7 +219,7 @@ fn set_checked(
             done.add_note(format!(
                 "{} is {}, not as asked: something else has changed it, or the application has \
                  set it back. Look at it before you try again.",
-                text::visible(target),
+                text::target_argument(cli.front, target),
                 state(!wanted)
             ));
         }
@@ -233,7 +233,7 @@ fn set_checked(
     };
     done.add_note(format!(
         "{} is {} already",
-        text::visible(target),
+        text::target_argument(cli.front, target),
         state(wanted)
     ));
     Ok(done)
@@ -261,12 +261,15 @@ fn perform(
         _ if cli.json => json(&reply),
         Some(node) => printed(text::line(node, &targets(cli.front, client), false) + "\n"),
         None => Done {
-            note: Some(format!("{} is gone", text::visible(target))),
+            note: Some(format!(
+                "{} is gone",
+                text::target_argument(cli.front, target)
+            )),
             ..Done::default()
         },
     };
     if !cli.json && result.node.as_ref().is_some_and(|node| node.outdated) {
-        done.add_note(outdated_note(&text::visible(target)));
+        done.add_note(outdated_note(&text::target_argument(cli.front, target)));
     }
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;
@@ -442,11 +445,20 @@ fn exists(file: &Path) -> Failure {
 
 fn failure(front: Front, error: ClientError) -> Failure {
     match error {
-        ClientError::NoApplication { .. } => {
+        ClientError::NoApplication { pid, .. } => {
             let mut message = format!(
                 "{error}\nAn application can be inspected if it runs with NATIVANE_INSPECT=1 and \
                  is built with the inspection feature."
             );
+            if pid.is_some() {
+                let leave = match front {
+                    Front::Command => "leave out --pid",
+                    Front::Tools => "leave out `pid`, or call `apps`",
+                };
+                message += &format!(
+                    "\nA restarted application has another process id: {leave} to find it."
+                );
+            }
             if front == Front::Tools {
                 // Some agents give a server only a few of their variables.
                 message += " If one does, this server may look in another directory than it: \
@@ -466,6 +478,14 @@ fn failure(front: Front, error: ClientError) -> Failure {
             Failure::failed(format!(
                 "the application closed the connection before it answered: it may have ended. \
                  An action may still have taken effect. ({cause})"
+            ))
+        }
+        ClientError::Connection(cause)
+            if matches!(cause.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+        {
+            Failure::failed(format!(
+                "the application did not answer in time: it may be stopped or busy. An action \
+                 may still take effect. ({cause})"
             ))
         }
         error => {
@@ -557,4 +577,21 @@ fn refused(front: Front, error: &Error) -> Failure {
         ),
     };
     Failure::failed(format!("refused ({reason}): {message}\n{advice}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Through the binary this takes as long as the client waits, too long for
+    /// a test.
+    #[test]
+    fn an_application_that_does_not_answer_is_named() {
+        for kind in [ErrorKind::WouldBlock, ErrorKind::TimedOut] {
+            let failure = failure(Front::Tools, ClientError::Connection(kind.into()));
+            let message = failure.message;
+            assert!(message.contains("did not answer in time"), "{message}");
+            assert!(message.contains("may still take effect"), "{message}");
+        }
+    }
 }

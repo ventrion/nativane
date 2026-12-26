@@ -7,8 +7,10 @@
 #[allow(dead_code)]
 mod support;
 
-use std::io::Write;
-use std::process::Stdio;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock};
@@ -78,6 +80,196 @@ impl Agent {
     }
 }
 
+/// `nativane mcp` spoken to line by line, to write several requests at once.
+struct Raw {
+    server: Child,
+    stdin: Option<ChildStdin>,
+    stdout: Receiver<Value>,
+}
+
+impl Raw {
+    fn start(place: &Place) -> Raw {
+        let mut command = place.command(&["mcp"]);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut server = command.spawn().unwrap();
+        let stdin = server.stdin.take();
+        let output = BufReader::new(server.stdout.take().unwrap());
+        let (line, stdout) = mpsc::channel();
+        std::thread::spawn(move || {
+            for text in output.lines().map_while(Result::ok) {
+                let _ = line.send(serde_json::from_str(&text).unwrap());
+            }
+        });
+        let mut raw = Raw {
+            server,
+            stdin,
+            stdout,
+        };
+        raw.write(&[initialize(), initialized()]);
+        assert_eq!(raw.read()["id"], 0);
+        raw
+    }
+
+    /// Writes the messages at once.
+    fn write(&mut self, messages: &[Value]) {
+        let lines: String = messages.iter().map(|m| format!("{m}\n")).collect();
+        let stdin = self.stdin.as_mut().unwrap();
+        stdin.write_all(lines.as_bytes()).unwrap();
+    }
+
+    fn read(&self) -> Value {
+        self.stdout.recv_timeout(PATIENCE).expect("no answer")
+    }
+
+    /// Waits for the server to end by itself.
+    fn end(mut self) {
+        self.stdin = None;
+        // Its stdout closes when it ends.
+        let ended = self.stdout.recv_timeout(PATIENCE);
+        assert!(
+            matches!(ended, Err(mpsc::RecvTimeoutError::Disconnected)),
+            "{ended:?}"
+        );
+        assert!(self.server.wait().unwrap().success());
+    }
+}
+
+impl Drop for Raw {
+    fn drop(&mut self) {
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+    }
+}
+
+fn initialize() -> Value {
+    json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-11-25", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "0"}
+    }})
+}
+
+fn initialized() -> Value {
+    json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+}
+
+fn call(id: u32, tool: &str, arguments: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments}})
+}
+
+fn ping(id: u32) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "ping"})
+}
+
+/// An application that answers no `tree` until the test lets it, and tells of
+/// every request.
+fn slow_app(place: &Place) -> (mpsc::Sender<()>, Receiver<String>) {
+    let (release, held) = mpsc::channel::<()>();
+    let (asked, requests) = mpsc::channel();
+    let held = Arc::new(Mutex::new(held));
+    FakeApp::start(place, move |request| {
+        let method = request["method"].as_str().unwrap().to_string();
+        let _ = asked.send(method.clone());
+        if method != "tree" {
+            return Err(json!({"code": -32601, "message": "no"}));
+        }
+        // Once the test is over, nothing holds it.
+        let _ = held.lock().unwrap().recv();
+        Ok(json!({"name": "slow", "backend": "fake", "capabilities": [], "roots": []}))
+    });
+    (release, requests)
+}
+
+#[test]
+fn calls_take_effect_in_the_order_in_which_they_arrive() {
+    let place = Place::new();
+    let _app = App::start(&place);
+    let mut server = Raw::start(&place);
+    server.write(&[call(
+        1,
+        "action",
+        json!({"target": "terms", "action": "toggle"}),
+    )]);
+    server.read();
+    for round in 0..50 {
+        let (first, name) = (10 * round + 10, format!("name {round}"));
+        server.write(&[
+            call(
+                first,
+                "action",
+                json!({"target": "name", "action": "set_value", "value": name}),
+            ),
+            // The command's spelling of another action would do as well.
+            call(
+                first + 1,
+                "action",
+                json!({"target": "submit", "action": "click"}),
+            ),
+            call(first + 2, "node", json!({"target": "status"})),
+        ]);
+        for id in first..first + 3 {
+            let response = server.read();
+            assert_eq!(response["id"], id, "{response}");
+            if id == first + 2 {
+                let line = response["result"]["content"][0]["text"].as_str().unwrap();
+                assert!(line.contains(&format!("\"{name}\"")), "{round}: {line}");
+            }
+        }
+    }
+    server.end();
+}
+
+#[test]
+fn a_cancelled_call_that_waits_is_not_run() {
+    let place = Place::new();
+    let (release, requests) = slow_app(&place);
+    let mut server = Raw::start(&place);
+    server.write(&[
+        call(1, "tree", json!({})),
+        call(2, "action", json!({"target": "x", "action": "click"})),
+        json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+            "params": {"requestId": 2}}),
+        ping(3),
+    ]);
+    // What was written before the ping has been read.
+    assert_eq!(server.read()["id"], 3);
+    assert_eq!(requests.recv_timeout(PATIENCE).unwrap(), "tree");
+    release.send(()).unwrap();
+    drop(release);
+    assert_eq!(server.read()["id"], 1);
+    server.write(&[call(4, "tree", json!({}))]);
+    loop {
+        if server.read()["id"] == 4 {
+            break;
+        }
+    }
+    server.end();
+    let asked: Vec<_> = requests.try_iter().collect();
+    assert_eq!(asked, ["tree"]);
+}
+
+#[test]
+fn an_application_that_does_not_answer_holds_up_neither_ping_nor_the_end() {
+    let place = Place::new();
+    let (_held, requests) = slow_app(&place);
+    let mut server = Raw::start(&place);
+    server.write(&[
+        call(1, "tree", json!({})),
+        call(2, "action", json!({"target": "x", "action": "click"})),
+        ping(3),
+    ]);
+    assert_eq!(server.read()["id"], 3);
+    assert_eq!(requests.recv_timeout(PATIENCE).unwrap(), "tree");
+    // The end of stdin: what has not begun is not run, and is answered as such.
+    server.stdin = None;
+    let response = server.read();
+    assert_eq!(response["id"], 2, "{response}");
+    assert_eq!(response["result"]["isError"], true, "{response}");
+    server.end();
+    let asked: Vec<_> = requests.try_iter().collect();
+    assert_eq!(asked, [""; 0]);
+}
+
 fn text(result: &CallToolResult) -> String {
     let texts = result.content.iter().filter_map(|content| match content {
         ContentBlock::Text(content) => Some(content.text.as_str()),
@@ -138,6 +330,9 @@ fn an_agent_reads_and_operates_the_application() {
             )
             .await;
         assert_eq!(line, "name  TextInput  value=\"Ada\"  8,8 160x24");
+        // As the command spells it.
+        let spelled = json!({"target": "name", "action": "set-value", "value": "Ada"});
+        agent.succeed("action", spelled).await;
         let checked = json!({"target": "terms", "action": "set_value", "value": true});
         let line = agent.succeed("action", checked.clone()).await;
         assert!(line.ends_with("  checked"), "{line}");
@@ -188,7 +383,12 @@ fn each_call_finds_the_application_anew() {
             assert!(apps.contains(&line), "{apps}");
             assert!(several.contains(&line), "{several}");
         }
-        agent.succeed("tree", json!({"pid": first.pid()})).await;
+        // A whole number may be written as a float.
+        let pid = f64::from(first.pid());
+        agent.succeed("tree", json!({"pid": pid})).await;
+        let gone = agent.fail("tree", json!({"pid": 1})).await;
+        assert!(gone.contains("leave out `pid`"), "{gone}");
+        assert!(gone.contains("`apps`"), "{gone}");
     });
 }
 
@@ -291,17 +491,9 @@ fn stdout_is_the_protocols_and_the_server_ends_with_stdin() {
     let place = Place::new();
     for requests in [
         String::new(),
-        [
-            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": "2025-11-25", "capabilities": {},
-                "clientInfo": {"name": "test", "version": "0"}
-            }}),
-            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                "params": {"name": "tree", "arguments": {}}}),
-        ]
-        .map(|message| format!("{message}\n"))
-        .concat(),
+        [initialize(), initialized(), call(1, "tree", json!({}))]
+            .map(|message| format!("{message}\n"))
+            .concat(),
     ] {
         let mut command = place.command(&["mcp"]);
         command
@@ -318,10 +510,14 @@ fn stdout_is_the_protocols_and_the_server_ends_with_stdin() {
         let output = output.unwrap();
         assert!(output.status.success(), "{}", support::err(&output));
         assert_eq!(support::err(&output), "");
-        for line in support::out(&output).lines() {
-            let message: Value = serde_json::from_str(line).unwrap();
-            assert_eq!(message["jsonrpc"], "2.0");
-        }
+        let messages: Vec<Value> = support::out(&output)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(messages.iter().all(|message| message["jsonrpc"] == "2.0"));
+        let answered: Vec<_> = messages.iter().map(|message| &message["id"]).collect();
+        let expected: &[u32] = if requests.is_empty() { &[] } else { &[0, 1] };
+        assert_eq!(answered, expected);
     }
     // Nothing is left behind.
     assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 0);
