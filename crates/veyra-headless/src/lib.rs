@@ -52,8 +52,9 @@
 //! not check this; it finds mistakes of the core in tests.
 //!
 //! The backend has the capability `multiple_windows`, but neither `screenshot`
-//! nor `native_host`. There is no loop: [`Headless::run`] runs the turns that
-//! were requested.
+//! nor `native_host`. [`Headless::run`] runs the turns that were requested, and
+//! [`Headless::run_until_finished`] is a loop for an application that is
+//! operated from outside, through inspection for example.
 
 mod metrics;
 
@@ -62,6 +63,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, Thread};
 
 use veyra_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
@@ -99,6 +101,8 @@ pub struct Headless(Rc<Platform>);
 struct Platform {
     sink: InputSink,
     requested: Arc<AtomicBool>,
+    /// The UI thread, which waits for turns in `run_until_finished`.
+    thread: Thread,
     /// Not borrowed while the sink is called.
     controls: RefCell<HashMap<NodeId, Control>>,
     focus: Cell<Option<NodeId>>,
@@ -154,6 +158,7 @@ impl HeadlessBackend {
         let headless = Headless(Rc::new(Platform {
             sink,
             requested: Arc::default(),
+            thread: thread::current(),
             controls: RefCell::default(),
             focus: Cell::new(None),
             applying: Cell::new(false),
@@ -175,6 +180,19 @@ impl Headless {
             self.0.sink.run_turn()?;
         }
         Err(TurnError::Unsettled)
+    }
+
+    /// Runs turns whenever they are requested, and waits in between, until the
+    /// last root is gone. An error ends it as well; call it again to go on.
+    pub fn run_until_finished(&self) -> Result<(), TurnError> {
+        loop {
+            self.run()?;
+            if self.0.sink.is_finished() {
+                return Ok(());
+            }
+            // Returns at once if a request has come in since.
+            thread::park();
+        }
     }
 
     /// The user resizes a window, or a foreign application resizes a root it
@@ -504,7 +522,11 @@ impl Backend for HeadlessBackend {
 
     fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
         let requested = Arc::clone(&self.0.0.requested);
-        Box::new(move || requested.store(true, Ordering::SeqCst))
+        let thread = self.0.0.thread.clone();
+        Box::new(move || {
+            requested.store(true, Ordering::SeqCst);
+            thread.unpark();
+        })
     }
 
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {

@@ -49,7 +49,40 @@ impl Application {
     /// change then waits for the next round. After that the turn
     /// ends with [`TurnError::Unsettled`] instead of hanging. [`TurnError`]
     /// says what state each error leaves.
+    ///
+    /// Afterwards it runs at most one callback of
+    /// [`Poster::post_after_turn`](crate::Poster::post_after_turn), whose error
+    /// it returns if the turn itself had none.
     pub fn run_turn(&self) -> Result<(), TurnError> {
+        let result = self.run_one_turn();
+        if result == Err(TurnError::Reentrant) {
+            return result;
+        }
+        let after = self.run_after_turn();
+        result.and(after)
+    }
+
+    fn run_after_turn(&self) -> Result<(), TurnError> {
+        let inner = &self.inner;
+        // A turn run by such a callback leaves the others to the outer one.
+        if inner.after_turn.get() {
+            return Ok(());
+        }
+        let Some(callback) = inner.shared.take_after_turn() else {
+            return Ok(());
+        };
+        inner.after_turn.set(true);
+        // Also when a panic unwinds that a binding catches.
+        let _reset = OnDrop(|| {
+            inner.after_turn.set(false);
+            if inner.shared.has_after_turn() {
+                inner.shared.request_turn();
+            }
+        });
+        callback(self)
+    }
+
+    fn run_one_turn(&self) -> Result<(), TurnError> {
         let inner = &self.inner;
         let is_computing = inner.recomputing.get() > 0;
         if inner.in_turn.get() || is_computing || inner.is_backend_busy() {

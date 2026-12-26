@@ -98,7 +98,7 @@ pub enum InputEvent {
 4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
 5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not.
 6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
-7. **One UI thread.** Everything runs on the thread that created the application. The only call allowed from another thread is `post(callback)`.
+7. **One UI thread.** Everything runs on the thread that created the application. Another thread may only hand it work: `post(callback)` runs the callback in the next turn, and `post_after_turn(callback)`, for tools such as the inspection, right after a turn, so that it may run turns itself.
 
 ### What a backend does
 

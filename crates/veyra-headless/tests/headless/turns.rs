@@ -475,3 +475,32 @@ fn the_minimum_size_is_the_min_content_size() {
     assert_eq!(ui.size(window), [32., 100.]);
     assert_eq!(ui.size(label), [72., 16.]);
 }
+
+#[test]
+fn the_loop_waits_for_requests_and_ends_with_the_last_window() {
+    let (app, headless) = veyra_headless::application().unwrap();
+    let window = app.create(WidgetKind::Window).unwrap();
+    let poster = app.poster();
+    let other = std::thread::spawn(move || {
+        poster.post(|_| {}).unwrap();
+        poster.post(move |app| app.close(window).unwrap()).unwrap();
+    });
+    headless.run_until_finished().unwrap();
+    other.join().unwrap();
+    assert!(app.is_finished());
+}
+
+#[test]
+fn the_core_tells_the_frames_it_has_computed() {
+    let (ui, window, column, button) = form();
+    let label = ui.app.create(WidgetKind::Label).unwrap();
+    ui.app.append(column, label).unwrap();
+    assert_eq!(ui.app.computed_frame(label), Ok(None));
+    ui.run();
+    for node in [window, column, button, label] {
+        let frame = ui.headless.control(node).unwrap().frame;
+        assert_eq!(ui.app.computed_frame(node), Ok(Some(frame)));
+    }
+    ui.app.destroy(label).unwrap();
+    assert!(ui.app.computed_frame(label).is_err());
+}

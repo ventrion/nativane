@@ -74,6 +74,11 @@ impl LayoutState {
         }
     }
 
+    /// The frame the backend has, or `None` while the layout is computed.
+    pub fn frame(&self, node: NodeId) -> Option<Rect> {
+        self.engine.try_borrow().ok()?.nodes.get(&node)?.frame
+    }
+
     fn is_pending(&self) -> bool {
         self.remeasure.get()
             || !self.resized.borrow().is_empty()

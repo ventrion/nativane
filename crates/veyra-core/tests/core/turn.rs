@@ -496,3 +496,52 @@ fn an_action_waits_until_the_control_is_up_to_date() {
     }
     assert_eq!(clicks.borrow().len(), 2);
 }
+
+#[test]
+fn a_callback_after_a_turn_runs_turns_and_passes_their_errors_on() {
+    let (harness, window, _, button) = with_button();
+    let poster = harness.app.poster();
+    let (sender, seen) = std::sync::mpsc::channel();
+    for title in ["one", "two"] {
+        let sender = sender.clone();
+        let callback = move |app: &veyra_core::Application| {
+            assert!(!app.is_turn_requested());
+            app.set(window, PropertyId::Title, title).unwrap();
+            assert!(app.is_turn_requested());
+            let result = app.run_turn();
+            sender.send((title, app.is_turn_requested())).unwrap();
+            result
+        };
+        poster.post_after_turn(callback).unwrap();
+    }
+    // One for each turn, and the turns that it runs do not count.
+    harness.turn();
+    assert_eq!(seen.try_iter().collect::<Vec<_>>(), [("one", false)]);
+    assert!(harness.app.is_turn_requested());
+    harness.platform.fails.set(true);
+    apply_error(harness.app.run_turn());
+    harness.platform.fails.set(false);
+    assert_eq!(seen.try_iter().count(), 1);
+    assert!(!harness.app.is_turn_requested());
+
+    // The turn's own error comes first, and does not keep the callback back.
+    let edit = InputEvent::Edit {
+        node: button,
+        value: "a Button has no edits".into(),
+    };
+    harness.platform.sink.push(edit);
+    let callback = move |_: &_| {
+        sender.send(("three", true)).unwrap();
+        Err(TurnError::Unsettled)
+    };
+    poster.post_after_turn(callback).unwrap();
+    assert!(matches!(harness.app.run_turn(), Err(TurnError::Input(_))));
+    assert_eq!(seen.try_iter().count(), 1);
+
+    poster
+        .post_after_turn(|_| Err(TurnError::Unsettled))
+        .unwrap();
+    assert_eq!(harness.app.run_turn(), Err(TurnError::Unsettled));
+    drop(harness);
+    assert_eq!(poster.post_after_turn(|_| Ok(())), Err(ApplicationGone));
+}

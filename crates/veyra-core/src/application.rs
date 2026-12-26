@@ -13,7 +13,7 @@ use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Event,
-    EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, UsageError, Value,
+    EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, Rect, UsageError, Value,
     WidgetKind,
 };
 
@@ -52,6 +52,9 @@ pub(crate) struct Inner {
     pub layout: LayoutState,
     pub shared: Arc<Shared>,
     pub in_turn: Cell<bool>,
+    /// Whether a callback of [`Poster::post_after_turn`] is running, which
+    /// may run turns.
+    pub after_turn: Cell<bool>,
     /// How many recomputations of derived signals are under way, nested.
     pub recomputing: Cell<usize>,
     in_backend: Cell<Option<Caller>>,
@@ -87,6 +90,7 @@ impl Application {
             layout: LayoutState::default(),
             shared: Arc::new(Shared::new(requester)),
             in_turn: Cell::new(false),
+            after_turn: Cell::new(false),
             recomputing: Cell::new(0),
             in_backend: Cell::new(None),
             refused: Cell::new(false),
@@ -239,6 +243,13 @@ impl Application {
         self.inner.tree.borrow().is_finished()
     }
 
+    /// Whether a turn has been requested and has not started yet. `false` after
+    /// a turn means that the application has settled, or that the turn ended
+    /// with [`TurnError::Unsettled`](crate::TurnError::Unsettled).
+    pub fn is_turn_requested(&self) -> bool {
+        self.inner.shared.is_turn_requested()
+    }
+
     /// The way for other threads to run something on the UI thread.
     pub fn poster(&self) -> Poster {
         Poster(Arc::clone(&self.inner.shared))
@@ -259,6 +270,18 @@ impl Application {
             .inner
             .with_backend(Caller::Core, |backend| backend.observe(node));
         Ok(observed.flatten())
+    }
+
+    /// The frame that the core's layout has computed for a node, relative to
+    /// its parent; for a root the size of its content area. The platform may
+    /// show another one, see [`observe`](Self::observe).
+    ///
+    /// `None` with [`LayoutMode::Platform`](crate::LayoutMode::Platform), and
+    /// for a node that was not laid out yet. One that has become invisible
+    /// keeps its last frame.
+    pub fn computed_frame(&self, node: NodeId) -> Result<Option<Rect>, UsageError> {
+        self.inner.tree.borrow().node(node)?;
+        Ok(self.inner.layout.frame(node))
     }
 
     /// Does what the user would do, through the platform control. The effect
