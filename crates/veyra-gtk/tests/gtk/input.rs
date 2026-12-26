@@ -307,11 +307,17 @@ fn input_that_a_change_to_the_control_itself_causes_is_pushed_afterwards() {
         let ui = Ui::new();
         let (_, column) = form(&ui);
         let row = ui.add(column, WidgetKind::Row, &[]);
-        // Takes the focus: GTK warns when it disables a text it types into.
-        let button = ui.add(column, WidgetKind::Button, &[]);
         // An input method commits its text when the control is hidden,
-        // disabled, taken off the screen or has its caret moved.
-        let names = ["hidden", "disabled", "moved", "removed", "rewritten"];
+        // disabled, loses the focus, is taken off the screen or has its caret
+        // moved.
+        let names = [
+            "hidden",
+            "disabled",
+            "unfocused",
+            "moved",
+            "removed",
+            "rewritten",
+        ];
         let cases = names.map(|case| {
             let input = ui.add(
                 column,
@@ -322,7 +328,6 @@ fn input_that_a_change_to_the_control_itself_causes_is_pushed_afterwards() {
             (case, input)
         });
         ui.settle();
-        assert!(ui.widget::<gtk4::Button>(button).grab_focus());
         for (case, input) in cases {
             let entry: gtk4::Entry = ui.widget(input);
             let is_done = Cell::new(false);
@@ -338,6 +343,14 @@ fn input_that_a_change_to_the_control_itself_causes_is_pushed_afterwards() {
                 }
                 "disabled" => {
                     entry.connect_sensitive_notify(commit);
+                    ui.set(input, PropertyId::Enabled, false);
+                }
+                "unfocused" => {
+                    let focus = gtk4::EventControllerFocus::new();
+                    let weak = entry.downgrade();
+                    focus.connect_leave(move |_| commit(&weak.upgrade().unwrap()));
+                    entry.add_controller(focus);
+                    assert!(entry.grab_focus());
                     ui.set(input, PropertyId::Enabled, false);
                 }
                 "rewritten" => {
@@ -370,6 +383,58 @@ fn input_that_a_change_to_the_control_itself_causes_is_pushed_afterwards() {
             );
             assert_eq!(ui.value(input, PropertyId::Value), expected, "{case}");
         }
+    });
+}
+
+#[test]
+fn a_text_with_the_focus_can_be_disabled_and_typed_into_again() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, column) = form(&ui);
+        let row = ui.add(column, WidgetKind::Row, &[]);
+        let input = ui.add(row, WidgetKind::TextInput, &[]);
+        let other = ui.add(column, WidgetKind::Button, &[]);
+        ui.settle();
+        let entry: gtk4::Entry = ui.widget(input);
+        let gtk_window = ui.gtk_window(window);
+        let focus = || gtk4::prelude::GtkWindowExt::focus(&gtk_window);
+        let user = User::at(&gtk_window);
+
+        // What does not contain the focus leaves it where it is.
+        assert!(entry.grab_focus_without_selecting());
+        let before = focus();
+        ui.set(other, PropertyId::Enabled, false);
+        ui.settle();
+        assert_eq!(focus(), before);
+
+        // The input itself, and a container of it.
+        for (disabled, typed) in [(input, "a"), (row, "ab")] {
+            let app = ui.app.downgrade();
+            ui.app
+                .set_handler(input, EventKind::Submit, move |_| {
+                    let app = app.upgrade().unwrap();
+                    app.set(disabled, PropertyId::Enabled, false).unwrap();
+                })
+                .unwrap();
+            assert!(entry.grab_focus_without_selecting());
+            entry.set_position(-1);
+            user.type_text(&typed[typed.len() - 1..]);
+            user.press(RETURN);
+            wait_until("the handler", || {
+                ui.value(disabled, PropertyId::Enabled) == false.into()
+            });
+            ui.settle();
+            assert_eq!(focus(), None);
+            assert_eq!(ui.value(input, PropertyId::Value), text(typed));
+            ui.set(disabled, PropertyId::Enabled, true);
+            ui.settle();
+        }
+        assert!(entry.grab_focus_without_selecting());
+        entry.set_position(-1);
+        user.type_text("c");
+        wait_until("the letter", || {
+            ui.value(input, PropertyId::Value) == text("abc")
+        });
     });
 }
 

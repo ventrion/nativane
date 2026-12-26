@@ -655,7 +655,10 @@ impl Shared {
             return;
         };
         let (width, height) = (content.width(), content.height());
-        if is_first || width == 0 || height == 0 {
+        // A window that has been hidden has no size until GTK has laid it out
+        // again, while its content still has the old one: no difference to
+        // take the decoration from.
+        if is_first || window.width() == 0 || width == 0 || height == 0 {
             // The natural size of the window then is the frame, plus the
             // title bar if GTK draws one.
             window.set_default_size(-1, -1);

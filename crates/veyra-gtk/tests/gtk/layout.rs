@@ -404,6 +404,49 @@ fn the_application_can_ask_for_another_window_size() {
 }
 
 #[test]
+fn a_hidden_window_opens_with_the_size_asked_for_meanwhile() {
+    gtk_test(|| {
+        // The size the user gave the window, if any, the width and height
+        // asked for while it is hidden, and the size it opens with.
+        let cases = [
+            (None, (Some(500), Some(350)), [500, 350]),
+            (None, (Some(200), Some(100)), [200, 100]),
+            (None, (Some(500), None), [500, 200]),
+            (None, (None, Some(100)), [300, 100]),
+            (Some((400, 250)), (None, Some(100)), [400, 100]),
+        ];
+        for (by_user, (width, height), expected) in cases {
+            let case = (by_user, width, height);
+            let ui = Ui::new();
+            let window = ui.window(300.0, 200.0);
+            let column = ui.add(window, WidgetKind::Column, &[]);
+            ui.settle();
+            if let Some((width, height)) = by_user {
+                ui.resize(window, width, height);
+                wait_until("the user's size", || {
+                    ui.content_size(window) == [width, height]
+                });
+                ui.settle();
+            }
+            ui.set(window, PropertyId::Visible, false);
+            ui.settle();
+            if let Some(width) = width {
+                ui.set(window, PropertyId::Width, px(width.into()));
+            }
+            if let Some(height) = height {
+                ui.set(window, PropertyId::Height, px(height.into()));
+            }
+            ui.settle();
+            ui.set(window, PropertyId::Visible, true);
+            ui.settle();
+            assert_eq!(ui.content_size(window), expected, "{case:?}");
+            let laid_out = &ui.core_place(column)[2..];
+            assert_eq!(laid_out, expected.map(f64::from), "{case:?}");
+        }
+    });
+}
+
+#[test]
 fn a_window_without_a_size_opens_with_that_of_its_content() {
     gtk_test(|| {
         let ui = Ui::new();

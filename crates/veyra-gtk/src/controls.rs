@@ -145,7 +145,12 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
     let is_on = *value == Value::Bool(true);
     match property {
         PropertyId::Visible => widget.set_visible(is_on),
-        PropertyId::Enabled => widget.set_sensitive(is_on),
+        PropertyId::Enabled => {
+            if !is_on {
+                take_focus_from(widget);
+            }
+            widget.set_sensitive(is_on);
+        }
         PropertyId::Title => {
             if let Some(window) = widget.downcast_ref::<gtk4::Window>() {
                 window.set_title(Some(&text(value)));
@@ -188,6 +193,20 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             }
         }
         _ => {}
+    }
+}
+
+/// Takes the focus from the window if it is on the widget or inside it. A
+/// GtkText that is disabled with the focus gets no focus-out event: GTK warns,
+/// and an input method does not learn that its composition has ended.
+fn take_focus_from(widget: &gtk4::Widget) {
+    let Some(window) = widget.root().and_downcast::<gtk4::Window>() else {
+        return;
+    };
+    let is_inside = gtk4::prelude::GtkWindowExt::focus(&window)
+        .is_some_and(|focus| focus == *widget || focus.is_ancestor(widget));
+    if is_inside {
+        gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
     }
 }
 
