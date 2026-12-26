@@ -111,6 +111,10 @@ pub fn application() -> Result<(Application, Gtk), BackendError> {
 /// has, with which [`detach`] is done first. It may be called at any time after
 /// the node was created, also before a turn has shown it, and in a handler.
 ///
+/// The signals of the widget are such a moment too, also those of its coming and
+/// going. What GTK itself does not bear is a widget that is taken out while the
+/// pointer enters or leaves it: do that later, in an idle callback for example.
+///
 /// The host keeps the widget until it is detached, or the node destroyed, and
 /// no longer. A widget that the application takes away itself, with
 /// `unparent`, is detached by that.
@@ -156,6 +160,11 @@ pub fn attach(
 
 /// Takes the widget out of a NativeHost and returns it, if there is one. It has
 /// no parent then, and can be used elsewhere.
+///
+/// There is one exception. In a signal that GTK emits while it is still busy
+/// with the widget, such as `map`, `unmap` or one of a focus that moves, the
+/// widget keeps its parent until GTK is done. Use it elsewhere after that, in an
+/// idle callback for example.
 pub fn detach(app: &Application, host: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
     backend::detach(app, host)
 }

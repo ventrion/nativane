@@ -16,6 +16,8 @@ thiserror.workspace = true
 nativane-core.workspace = true
 
 [dev-dependencies]
+# An application of another backend.
+nativane-headless = { path = "../nativane-headless" }
 # XTEST, to type and click in the tests like a user. Speaks the X protocol
 # itself, so the container needs no further package.
 x11rb = { version = "0.13", features = ["xtest"] }

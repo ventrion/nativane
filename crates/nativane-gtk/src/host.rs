@@ -1,6 +1,6 @@
 //! The control of a NativeHost: a container for one widget of the application.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Weak;
 
 use gtk4::glib;
@@ -17,6 +17,13 @@ mod imp {
     #[derive(Default)]
     pub struct Host {
         pub(super) node: OnceCell<(Weak<Shared>, NodeId)>,
+        /// The widget of the application. What goes is a child for as long as
+        /// GTK takes it out, but no longer the content.
+        pub(super) content: glib::WeakRef<gtk4::Widget>,
+        /// Whether GTK is taking the host out of a window.
+        pub(super) is_unrooting: Cell<bool>,
+        /// Content that came meanwhile. As a child it would keep the window.
+        pub(super) waiting: RefCell<Option<gtk4::Widget>>,
         /// Whether the core has been told a size since the content last asked
         /// for another one.
         pub(super) is_measured: Cell<bool>,
@@ -35,6 +42,18 @@ mod imp {
     }
 
     impl ObjectImpl for Host {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().connect_root_notify(|host| {
+                let imp = host.imp();
+                imp.is_unrooting.set(false);
+                let waiting = imp.waiting.take();
+                if let Some(content) = waiting.filter(|content| content.parent().is_none()) {
+                    content.set_parent(host);
+                }
+            });
+        }
+
         fn dispose(&self) {
             while let Some(child) = self.obj().first_child() {
                 child.unparent();
@@ -43,6 +62,18 @@ mod imp {
     }
 
     impl WidgetImpl for Host {
+        fn unroot(&self) {
+            self.is_unrooting.set(true);
+            self.parent_unroot();
+        }
+
+        /// Not what is about to be taken out, which has no place any more.
+        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
+            if let Some(content) = self.obj().content() {
+                self.obj().snapshot_child(&content, snapshot);
+            }
+        }
+
         /// The content decides where the focus goes inside it, and says when
         /// it leaves.
         fn focus(&self, direction: gtk4::DirectionType) -> bool {
@@ -139,22 +170,60 @@ impl Host {
         host
     }
 
-    /// The widget of the application. Asked of GTK every time, because the
-    /// application can take it away itself with `unparent`. Being its parent
-    /// is the one reference that the backend holds.
+    /// The widget of the application. GTK is asked every time whether it is
+    /// still here, because the application can take it away itself with
+    /// `unparent`. Being its parent is the one reference that the backend holds.
     pub(crate) fn content(&self) -> Option<gtk4::Widget> {
-        self.first_child()
+        let imp = self.imp();
+        let content = imp.content.upgrade();
+        let content = content.filter(|content| self.is_parent_of(content));
+        content.or_else(|| imp.waiting.borrow().clone())
     }
 
-    /// Gives the content up. Signals of the content run code of the
-    /// application, so nothing may be borrowed.
-    pub(crate) fn release(&self) -> Option<gtk4::Widget> {
-        let content = self.content()?;
-        controls::take_focus_from(&content);
-        // Unless the application has done so when the focus left.
-        if content.parent().as_ref() == Some(self.upcast_ref()) {
-            content.unparent();
+    fn is_parent_of(&self, widget: &gtk4::Widget) -> bool {
+        widget.parent().as_ref() == Some(self.upcast_ref())
+    }
+
+    /// Takes a widget without a parent in, in place of no other. Signals of the
+    /// widget run code of the application, so nothing may be borrowed. GTK does
+    /// not bear it if that code takes the widget out at once.
+    pub(crate) fn take_in(&self, widget: &gtk4::Widget) {
+        let imp = self.imp();
+        imp.content.set(Some(widget));
+        if imp.is_unrooting.get() {
+            imp.waiting.replace(Some(widget.clone()));
+        } else {
+            widget.set_parent(self);
         }
+    }
+
+    /// Gives the content up, which is then only to be taken out.
+    pub(crate) fn give_up(&self) -> Option<gtk4::Widget> {
+        let content = self.content();
+        self.imp().content.set(None);
+        self.imp().waiting.replace(None);
+        content
+    }
+
+    /// Takes a widget out that was given up. Its signals run code of the
+    /// application too, which may take in another one.
+    pub(crate) fn take_out(&self, widget: &gtk4::Widget) {
+        // Unless the application has taken it out itself, or in again.
+        let is_here = || self.is_parent_of(widget) && self.content().as_ref() != Some(widget);
+        if is_here() {
+            // GTK would give the focus to another control with the next drawing,
+            // and hold the widget until then.
+            controls::take_focus_from(widget);
+        }
+        if is_here() {
+            widget.unparent();
+        }
+    }
+
+    /// Gives the content up and takes it out.
+    pub(crate) fn release(&self) -> Option<gtk4::Widget> {
+        let content = self.give_up()?;
+        self.take_out(&content);
         Some(content)
     }
 

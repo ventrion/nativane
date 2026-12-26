@@ -876,6 +876,7 @@ version = "0.0.0"
 dependencies = [
  "gtk4",
  "nativane-core",
+ "nativane-headless",
  "thiserror",
  "x11rb",
 ]

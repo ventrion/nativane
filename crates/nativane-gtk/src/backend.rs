@@ -82,8 +82,12 @@ pub(crate) struct Shared {
     /// The controls of NativeHosts that were given a widget before the turn
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
-    /// How many methods of [`Backend`] are running, `perform` not counted.
+    /// How many methods of [`Backend`] are running, `perform` not counted, and
+    /// how many NativeHosts are taking a widget in.
     busy: Cell<u32>,
+    /// What the application has taken out of NativeHosts while GTK was busy with
+    /// it, which is a child of its host for a little longer.
+    leaving: RefCell<Vec<(Host, gtk4::Widget)>>,
     /// Real input that arrived during one of them.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// Set while the backend writes a value into a control, which then fires
@@ -146,6 +150,7 @@ impl GtkBackend {
             nodes: RefCell::default(),
             prepared: RefCell::default(),
             busy: Cell::new(0),
+            leaving: RefCell::default(),
             held: RefCell::default(),
             writing: Cell::new(None),
             allocating: Cell::new(0),
@@ -192,6 +197,7 @@ impl Drop for GtkBackend {
             }
         }
         // Whoever else has a reference to a host, its content is free.
+        shared.release_leaving(true);
         let hosts = nodes
             .iter()
             .filter_map(|node| node.widget.downcast_ref::<Host>());
@@ -306,7 +312,7 @@ impl Shared {
             self.prepared.borrow_mut().insert(node, host.clone());
             host
         });
-        if host.release().is_some() {
+        if self.release(&host).is_some() {
             // Signals of the old content may have done anything.
             self.sink.check_host(node)?;
             self.check_content(Some(&host), widget)?;
@@ -315,16 +321,59 @@ impl Shared {
                 return Ok(());
             }
         }
-        widget.set_parent(&host);
+        self.busy(|| host.take_in(widget));
         self.sink.invalidate_measurement(node);
         Ok(())
     }
 
     fn detach(&self, node: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
         self.sink.check_host(node)?;
-        let content = self.content_host(node).and_then(|host| host.release());
+        let host = self.content_host(node);
+        let content = host.and_then(|host| self.release(&host));
         self.sink.invalidate_measurement(node);
         Ok(content)
+    }
+
+    /// Takes the content out of a NativeHost for the application. In a signal
+    /// that GTK emits during a call of the backend, GTK may be going through
+    /// the parents and children of the content, and so it may at a few other
+    /// moments. The content goes when that is over.
+    fn release(&self, host: &Host) -> Option<gtk4::Widget> {
+        let is_busy = self.busy.get() > 0;
+        if !is_busy && !controls::is_held_by_gtk(&host.content()?) {
+            return host.release();
+        }
+        let content = host.give_up()?;
+        self.leaving
+            .borrow_mut()
+            .push((host.clone(), content.clone()));
+        let id = self.id;
+        glib::idle_add_local_once(move || {
+            let shared = BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade));
+            if let Some(shared) = shared {
+                shared.busy(|| shared.release_leaving(true));
+            }
+        });
+        Some(content)
+    }
+
+    /// Takes out what has to go, and unless GTK `is_done` for sure, only what
+    /// can. The backend is busy, so what the signals want to take out as well
+    /// joins the list.
+    fn release_leaving(&self, is_done: bool) {
+        let mut later = Vec::new();
+        loop {
+            let next = self.leaving.borrow_mut().pop();
+            let Some((host, content)) = next else {
+                break;
+            };
+            if !is_done && controls::is_held_by_gtk(&content) {
+                later.push((host, content));
+            } else {
+                host.take_out(&content);
+            }
+        }
+        self.leaving.borrow_mut().append(&mut later);
     }
 
     /// Whether GTK allows a widget in a NativeHost.
@@ -388,6 +437,9 @@ impl Shared {
     /// Ends a method of [`Backend`]. What the user did during it is pushed
     /// once the method has returned.
     fn leave(&self) {
+        if self.busy.get() == 1 {
+            self.release_leaving(false);
+        }
         self.busy.set(self.busy.get() - 1);
         if self.busy.get() == 0 && !self.held.borrow().is_empty() {
             let id = self.id;
