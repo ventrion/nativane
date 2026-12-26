@@ -709,6 +709,24 @@ impl Shared {
         }
     }
 
+    /// The focus widgets that are in a node which these ops take out of its
+    /// parent, each with its window. GTK takes the focus from a widget without
+    /// a parent, also if it gets one again at once, as a node that moves does.
+    fn focus_in_removed(&self, ops: &[Op]) -> Vec<(gtk4::Window, gtk4::Widget)> {
+        let removed = ops.iter().filter_map(|op| match *op {
+            Op::Remove { child, .. } => self.widget(child),
+            _ => None,
+        });
+        removed
+            .filter_map(|widget| {
+                let window = widget.root().and_downcast::<gtk4::Window>()?;
+                let focus = gtk4::prelude::GtkWindowExt::focus(&window)?;
+                let is_inside = focus == widget || focus.is_ancestor(&widget);
+                is_inside.then_some((window, focus))
+            })
+            .collect()
+    }
+
     fn apply_op(self: &Rc<Self>, op: &Op) {
         match *op {
             Op::Create { node, kind } => self.create(node, kind),
@@ -1173,7 +1191,19 @@ impl Backend for GtkBackend {
 
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
         let shared = &self.0;
-        shared.busy(|| ops.iter().for_each(|op| shared.apply_op(op)));
+        shared.busy(|| {
+            let moved = shared.focus_in_removed(ops);
+            ops.iter().for_each(|op| shared.apply_op(op));
+            for (window, focus) in moved {
+                // It has moved, unless it has left the window or the user can
+                // no longer reach it.
+                let is_in_it =
+                    focus.root().and_downcast::<gtk4::Window>().as_ref() == Some(&window);
+                if is_in_it && focus.is_mapped() && focus.is_sensitive() {
+                    gtk4::prelude::GtkWindowExt::set_focus(&window, Some(&focus));
+                }
+            }
+        });
         Ok(())
     }
 

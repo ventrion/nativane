@@ -113,6 +113,11 @@ fn check(ui: &mut Driver) {
     ui.click("itself", &["itself.click"]);
     expect_order(ui, &["b", "c", "d"]);
     ui.expect_focused("b", true);
+    // To the end, where a platform that moves the focus on by itself, to the
+    // first control, does not land on it by chance.
+    ui.click("back", &["back.click"]);
+    expect_order(ui, &["c", "d", "b"]);
+    ui.expect_focused("b", true);
     // The control still has what was typed and marked. Only one that is not
     // empty reports that it was emptied.
     ui.set_value("b", "", &["b.change: "]);
