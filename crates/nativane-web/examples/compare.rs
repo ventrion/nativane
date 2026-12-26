@@ -6,7 +6,7 @@ use nativane_core::{
     Align, AlignSelf, Application, EnumValue, Insets, Justify, Length, NodeId, PropertyId, Size,
     Value, ValueType, WidgetKind,
 };
-use nativane_headless::Headless;
+use nativane_headless::{Headless, StandIn};
 use wasm_bindgen::prelude::*;
 
 /// Lays out a window that is given as `[kind, properties, ...children]`.
@@ -62,13 +62,13 @@ impl Tree {
             let size = |name: &str| Reflect::get(&window.get(1), &name.into()).ok()?.as_f64();
             let size = size("width").zip(size("height"));
             let (width, height) = size.ok_or_else(|| JsError::new("a Root without a size"))?;
-            let root = build(&app, &Array::from(&window.get(2)), &mut nodes)?;
+            let root = build(&app, &headless, &Array::from(&window.get(2)), &mut nodes)?;
             app.add_root(root)?;
             headless.run()?;
             headless.resize(root, Size { width, height })?;
             given = Some(Size { width, height });
         } else {
-            build(&app, window, &mut nodes)?;
+            build(&app, &headless, window, &mut nodes)?;
         }
         headless.run()?;
         let frame = headless.control(nodes[0]).map(|control| control.frame);
@@ -119,11 +119,31 @@ impl Tree {
     }
 }
 
-fn build(app: &Application, tree: &Array, nodes: &mut Vec<NodeId>) -> Result<NodeId, JsError> {
+fn build(
+    app: &Application,
+    headless: &Headless,
+    tree: &Array,
+    nodes: &mut Vec<NodeId>,
+) -> Result<NodeId, JsError> {
     let kind = tree.get(0).as_string().unwrap_or_default();
     let kind = WidgetKind::ALL.iter().find(|k| k.name() == kind);
-    let node = app.create(*kind.ok_or_else(|| JsError::new("no such kind"))?)?;
+    let kind = *kind.ok_or_else(|| JsError::new("no such kind"))?;
+    let node = app.create(kind)?;
     nodes.push(node);
+    // An empty host has no size. This one holds what `compare.js` puts into
+    // the browser's.
+    if kind == WidgetKind::NativeHost {
+        let natural = Size {
+            width: 32.0,
+            height: 32.0,
+        };
+        let content = StandIn {
+            type_name: "box".to_owned(),
+            min_width: natural.width,
+            natural,
+        };
+        headless.attach(node, content)?;
+    }
     let properties = Object::from(tree.get(1));
     for name in Object::keys(&properties).iter() {
         let value = Reflect::get(&properties, &name).unwrap_or_default();
@@ -135,7 +155,7 @@ fn build(app: &Application, tree: &Array, nodes: &mut Vec<NodeId>) -> Result<Nod
         app.set(node, property, value)?;
     }
     for child in tree.iter().skip(2) {
-        let child = build(app, &Array::from(&child), nodes)?;
+        let child = build(app, headless, &Array::from(&child), nodes)?;
         app.append(node, child)?;
     }
     Ok(node)
