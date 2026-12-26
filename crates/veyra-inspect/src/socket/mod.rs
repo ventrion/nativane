@@ -129,11 +129,16 @@ pub(crate) fn is_own_user(stream: &UnixStream) -> bool {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         let peer = rustix::net::sockopt::socket_peercred(stream);
-        peer.is_ok_and(|peer| peer.uid == rustix::process::geteuid())
+        peer.is_ok_and(|peer| is_same_user(peer.uid.as_raw()))
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = stream;
         true
     }
+}
+
+/// Whether a user id is that of this process.
+fn is_same_user(uid: u32) -> bool {
+    uid == rustix::process::geteuid().as_raw()
 }

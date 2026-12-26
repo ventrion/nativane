@@ -4,7 +4,8 @@
 //! requests, hands them to the UI thread and writes the answers. The UI
 //! thread itself never touches a connection.
 
-use std::io::Result as IoResult;
+use std::io::{ErrorKind, Result as IoResult};
+use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags};
 use veyra_core::{Application, Poster};
 
 use super::directory::{Directory, DirectoryError, Socket};
@@ -20,8 +22,8 @@ use super::limits::{
     ANSWER_TIMEOUT, ENDING_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS, MAX_REQUEST_BYTES, WRITE_TIMEOUT,
 };
 use super::{Line, Lines, is_own_user};
-use crate::protocol::{Error, Request, Response, codes};
-use crate::{VARIABLE, handle};
+use crate::protocol::{Error, Id, Request, Response, codes};
+use crate::{Answer, VARIABLE, handle};
 
 /// Lets clients inspect and operate the application, if the environment
 /// variable `VEYRA_INSPECT` is `1`. Otherwise it does nothing and returns
@@ -52,6 +54,9 @@ pub enum StartError {
 pub struct Server {
     socket: Socket,
     shared: Arc<Shared>,
+    /// Closing it wakes the thread that accepts connections, which has the
+    /// other end.
+    end: UnixStream,
 }
 
 struct Shared {
@@ -71,6 +76,15 @@ struct Unsent {
 impl Server {
     pub(crate) fn open(app: &Application, directory: &Path) -> Result<Server, StartError> {
         let (socket, listener) = Socket::listen(directory)?;
+        let prepare = || -> IoResult<_> {
+            // A client may be gone between being announced and accepted.
+            listener.set_nonblocking(true)?;
+            UnixStream::pair()
+        };
+        let (end, ended) = prepare().map_err(|source| DirectoryError::Io {
+            path: socket.path(),
+            source,
+        })?;
         let shared = Arc::new(Shared {
             poster: app.poster(),
             ended: AtomicBool::new(false),
@@ -80,8 +94,9 @@ impl Server {
         let server = Server {
             socket,
             shared: Arc::clone(&shared),
+            end,
         };
-        let accept = move || shared.accept(&listener);
+        let accept = move || shared.accept(&listener, &ended);
         spawn(accept).map_err(StartError::Thread)?;
         Ok(server)
     }
@@ -94,9 +109,13 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        // The end of a fork must not end the inspection of the application.
+        if !self.socket.is_own() {
+            return;
+        }
         self.shared.ended.store(true, Ordering::SeqCst);
-        // Wakes the thread that accepts connections, so that it ends.
-        drop(self.socket.connect());
+        // Reaches the thread even if a fork still has a copy of this end.
+        let _ = self.end.shutdown(Shutdown::Both);
         let count = self.shared.unsent.count.lock();
         let count = count.unwrap_or_else(PoisonError::into_inner);
         let is_waiting = |count: &mut usize| *count > 0;
@@ -111,16 +130,35 @@ fn spawn(work: impl FnOnce() + Send + 'static) -> IoResult<()> {
 }
 
 impl Shared {
-    fn accept(self: &Arc<Self>, listener: &UnixListener) {
+    /// Accepts connections until the other end of `ended` is closed.
+    fn accept(self: &Arc<Self>, listener: &UnixListener, ended: &UnixStream) {
         loop {
-            let stream = listener.accept();
-            if self.ended.load(Ordering::SeqCst) {
+            let mut events = [
+                PollFd::new(listener, PollFlags::IN),
+                PollFd::new(ended, PollFlags::IN),
+            ];
+            let polled = rustix::event::poll(&mut events, None);
+            if !events[1].revents().is_empty() {
                 return;
             }
-            let Ok((stream, _)) = stream else {
-                // Too many open files, for example, which may pass.
-                thread::sleep(Duration::from_millis(100));
-                continue;
+            let accept = |_| -> IoResult<_> {
+                let (stream, _) = listener.accept()?;
+                // Some systems pass this on from the listener.
+                stream.set_nonblocking(false)?;
+                Ok(stream)
+            };
+            let stream = match polled.map_err(Into::into).and_then(accept) {
+                Ok(stream) => stream,
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) =>
+                {
+                    continue;
+                }
+                Err(_) => {
+                    // Too many open files, for example, which may pass.
+                    thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
             };
             if !is_own_user(&stream) {
                 continue;
@@ -131,24 +169,36 @@ impl Shared {
                 continue;
             }
             // Without a thread, the connection closes.
-            let _ = spawn(move || connection.serve(stream));
+            let _ = spawn(move || connection.serve(stream, IDLE_TIMEOUT));
         }
     }
 
-    /// Has the UI thread carry a request out, and waits for the answer for as
-    /// long as `patience`.
-    fn ask(self: &Arc<Self>, request: Request, patience: Duration) -> (Response, Option<Sending>) {
-        let id = Some(request.id.clone());
+    /// Has the UI thread carry out the request `id`, which is `work`, and waits
+    /// for the answer for as long as `patience`.
+    fn ask(
+        self: &Arc<Self>,
+        id: Id,
+        work: impl FnOnce(&Application) -> Answer + Send + 'static,
+        patience: Duration,
+    ) -> (Response, Option<Sending>) {
         let (sender, answers) = channel();
-        // Whoever sets it first, the UI thread to begin or this one to give
-        // up, decides whether the request is carried out.
-        let taken = Arc::new(AtomicBool::new(false));
-        let (shared, is_taken) = (Arc::clone(self), Arc::clone(&taken));
+        // Whoever takes it first, the UI thread to begin or this one to give
+        // up, decides whether the request is carried out. What was given up is
+        // freed at once, however long the UI thread is busy.
+        let work = Arc::new(Mutex::new(Some(work)));
+        let take = |work: &Mutex<Option<_>>| {
+            let mut work = work.lock().unwrap_or_else(PoisonError::into_inner);
+            work.take()
+        };
+        let (shared, waiting) = (Arc::clone(self), Arc::clone(&work));
         let posted = self.poster.post_after_turn(move |app| {
-            if shared.ended.load(Ordering::SeqCst) || is_taken.swap(true, Ordering::SeqCst) {
+            if shared.ended.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let answer = handle(app, request);
+            let Some(work) = take(&waiting) else {
+                return Ok(());
+            };
+            let answer = work(app);
             let _ = sender.send((answer.response, Sending::new(shared)));
             answer.turn
         });
@@ -162,16 +212,15 @@ impl Shared {
                 Error::new(codes::APPLICATION_ENDED, "the application is ending")
             }
             Err(RecvTimeoutError::Timeout) => {
-                let state = if taken.swap(true, Ordering::SeqCst) {
-                    "still busy with the request, which may take effect later"
-                } else {
-                    "busy with something else, and the request was dropped"
+                let state = match take(&work) {
+                    None => "still busy with the request, which may take effect later",
+                    Some(_) => "busy with something else, and the request was dropped",
                 };
                 let message = format!("after {patience:?} the application is {state}");
                 Error::new(codes::TIMED_OUT, message)
             }
         };
-        (Response::new(id, Err(error)), None)
+        (Response::new(Some(id), Err(error)), None)
     }
 }
 
@@ -197,16 +246,20 @@ impl Drop for Connection {
 }
 
 impl Connection {
-    /// Answers one request after the other until the client is gone or takes
-    /// too long.
-    fn serve(self, stream: UnixStream) {
+    /// Answers one request after the other until the client is gone, takes
+    /// longer than `idle` to send one, or takes too long to read an answer.
+    fn serve(self, stream: UnixStream, idle: Duration) {
         let mut lines = Lines::new(stream);
         loop {
-            let deadline = Instant::now() + IDLE_TIMEOUT;
+            let deadline = Instant::now() + idle;
             let (response, sending) = match lines.read(MAX_REQUEST_BYTES, deadline) {
                 Ok(Line::Message(message)) if message.trim_ascii().is_empty() => continue,
                 Ok(Line::Message(message)) => match Request::parse(&message) {
-                    Ok(request) => self.0.ask(request, ANSWER_TIMEOUT),
+                    Ok(request) => {
+                        let id = request.id.clone();
+                        let work = move |app: &_| handle(app, request);
+                        self.0.ask(id, work, ANSWER_TIMEOUT)
+                    }
                     Err(response) => (*response, None),
                 },
                 Ok(Line::TooLong) => {

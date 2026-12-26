@@ -8,6 +8,8 @@
 
 use std::io::{Error as IoError, ErrorKind};
 use std::os::fd::OwnedFd;
+#[cfg(feature = "application")]
+use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -16,6 +18,8 @@ use rustix::fs::{AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, Stat
 use rustix::io::Errno;
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use rustix::process::{Pid, geteuid};
+
+use super::is_same_user;
 
 /// How long an application waits for another process that tidies up. It takes
 /// a moment, unless that process was stopped in the middle of it.
@@ -32,6 +36,12 @@ pub struct Directory {
 /// Why the directory cannot be used.
 #[derive(Debug, thiserror::Error)]
 pub enum DirectoryError {
+    /// Its path depends on the working directory.
+    #[error(
+        "{} is no absolute path; set XDG_RUNTIME_DIR or TMPDIR to one",
+        .0.display()
+    )]
+    Relative(PathBuf),
     /// It is a symbolic link or a file.
     #[error("{} is a symbolic link or no directory; remove it", .0.display())]
     NoDirectory(PathBuf),
@@ -82,7 +92,8 @@ impl DirectoryError {
 impl Directory {
     /// Where the directory is: `$XDG_RUNTIME_DIR/veyra`, or `veyra-<user id>`
     /// in the system's temporary directory if that variable is not set to an
-    /// absolute path.
+    /// absolute path. If `TMPDIR` is not absolute either, the result is not,
+    /// and [`open`](Self::open) refuses it.
     pub fn default_path() -> PathBuf {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
         match runtime.filter(|path| path.is_absolute()) {
@@ -93,6 +104,9 @@ impl Directory {
 
     /// Opens and checks the directory. `None` if it does not exist.
     pub fn open(path: &Path) -> Result<Option<Directory>, DirectoryError> {
+        if !path.is_absolute() {
+            return Err(DirectoryError::Relative(path.into()));
+        }
         let error = |error: Errno| DirectoryError::io(path, error);
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(DirectoryError::NoDirectory(path.into()));
@@ -107,8 +121,7 @@ impl Directory {
         // replacing what is not theirs.
         let mode = Mode::from_raw_mode(stat.st_mode);
         let is_closed = !mode.intersects(Mode::WGRP | Mode::WOTH) || mode.contains(Mode::SVTX);
-        let is_trusted = stat.st_uid == 0 || stat.st_uid == geteuid().as_raw();
-        if !is_closed || !is_trusted {
+        if !is_closed || !is_trusted(stat.st_uid) {
             return Err(DirectoryError::UnsafeParent(parent.into()));
         }
 
@@ -121,7 +134,7 @@ impl Directory {
             handle => handle.map_err(error)?,
         };
         let stat = rustix::fs::fstat(&handle).map_err(error)?;
-        if stat.st_uid != geteuid().as_raw() {
+        if !is_same_user(stat.st_uid) {
             return Err(DirectoryError::ForeignOwner {
                 path: path.into(),
                 owner: stat.st_uid,
@@ -246,6 +259,12 @@ impl Drop for Lock<'_> {
     }
 }
 
+/// Whether the owner of the parent directory, who can replace what is in it,
+/// may be this user.
+pub(super) fn is_trusted(owner: u32) -> bool {
+    owner == 0 || is_same_user(owner)
+}
+
 fn process_exists(pid: u32) -> bool {
     let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
     pid.is_some_and(|pid| rustix::process::test_kill_process(pid) != Err(Errno::SRCH))
@@ -270,18 +289,16 @@ fn new_socket() -> Result<OwnedFd, Errno> {
 #[cfg(feature = "application")]
 pub(crate) struct Socket {
     directory: Directory,
-    pid: u32,
+    /// The process that listens.
+    pub(super) pid: u32,
     /// Device and inode, to tell it from one that has taken its place.
     file: (u64, u64),
 }
 
 #[cfg(feature = "application")]
 impl Socket {
-    /// Creates the directory if needed, removes the sockets of dead processes,
-    /// and listens.
-    pub fn listen(
-        path: &Path,
-    ) -> Result<(Socket, std::os::unix::net::UnixListener), DirectoryError> {
+    /// Creates the directory if needed, and listens in it.
+    pub fn listen(path: &Path) -> Result<(Socket, UnixListener), DirectoryError> {
         let directory = match Directory::open(path)? {
             Some(directory) => directory,
             None => {
@@ -294,10 +311,19 @@ impl Socket {
                 Directory::open(path)?.ok_or_else(missing)?
             }
         };
+        Socket::listen_in(directory, LOCK_TIMEOUT)
+    }
+
+    /// Removes the sockets of dead processes, and listens. Waits for the lock
+    /// on the directory for as long as `patience`.
+    pub(super) fn listen_in(
+        directory: Directory,
+        patience: Duration,
+    ) -> Result<(Socket, UnixListener), DirectoryError> {
         let pid = std::process::id();
         let path = directory.socket(pid);
         let error = |error: Errno| DirectoryError::io(&path, error);
-        let Some(lock) = directory.lock(LOCK_TIMEOUT)? else {
+        let Some(lock) = directory.lock(patience)? else {
             return Err(error(Errno::WOULDBLOCK));
         };
         directory.tidy_locked(true)?;
@@ -333,18 +359,18 @@ impl Socket {
         self.directory.socket(self.pid)
     }
 
-    pub fn connect(&self) -> Result<UnixStream, IoError> {
-        self.directory.connect(self.pid)
+    /// Whether this process listens. A fork of it has a copy of this, but
+    /// neither the name of the socket nor the thread that listens.
+    pub fn is_own(&self) -> bool {
+        self.pid == std::process::id()
     }
 }
 
 #[cfg(feature = "application")]
 impl Drop for Socket {
     fn drop(&mut self) {
-        // A fork of the process has a copy of this, but not the socket's name.
-        let is_own = self.pid == std::process::id();
         let stat = self.directory.stat(self.pid);
-        if is_own && stat.is_ok_and(|stat| identity(&stat) == self.file) {
+        if self.is_own() && stat.is_ok_and(|stat| identity(&stat) == self.file) {
             let _ = self.directory.unlink(self.pid);
         }
     }

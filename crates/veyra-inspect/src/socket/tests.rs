@@ -7,20 +7,29 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+use rustix::fs::FlockOperation;
+use rustix::process::geteuid;
 
 use serde_json::Value as Json;
 use tempfile::TempDir;
 use veyra_core::{Application, EventKind, MAX_DEPTH, NodeId, PropertyId, WidgetKind};
 use veyra_headless::Headless;
 
-use super::{Server, StartError};
+use super::{Connection, Sending, Server, Shared, StartError};
+use crate::handle;
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
-use crate::protocol::{Outcome, Request};
+use crate::protocol::{Outcome, Request, Response};
 use crate::socket::client::{self, Client, ClientError};
-use crate::socket::directory::{Directory, DirectoryError};
+use crate::socket::directory::{Directory, DirectoryError, Socket, is_trusted};
 use crate::socket::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
-use crate::socket::{Line, Lines};
+use crate::socket::{Line, Lines, is_same_user};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -54,6 +63,37 @@ impl Ui {
 
     fn directory(&self) -> PathBuf {
         self.parent.path().join("veyra")
+    }
+
+    fn shared(&self) -> Arc<Shared> {
+        Arc::clone(&self.server.as_ref().unwrap().shared)
+    }
+
+    /// Adds the button "button", which counts its clicks.
+    fn button(&self) -> Rc<std::cell::Cell<usize>> {
+        let button = self.app.create(WidgetKind::Button).unwrap();
+        self.app.set(button, PropertyId::Id, "button").unwrap();
+        self.app.append(self.column, button).unwrap();
+        let clicked = Rc::new(std::cell::Cell::new(0));
+        let count = Rc::clone(&clicked);
+        let handler = move |_: &_| count.set(count.get() + 1);
+        self.app
+            .set_handler(button, EventKind::Click, handler)
+            .unwrap();
+        self.headless.run().unwrap();
+        clicked
+    }
+
+    /// A client asks to click the button.
+    fn click(&self, patience: Duration) -> JoinHandle<Response> {
+        let shared = self.shared();
+        let request = Request {
+            jsonrpc: Version::V2,
+            id: Id::String("a".into()),
+            call: act("button", ActionKind::Click),
+        };
+        let work = move |app: &_| handle(app, request);
+        std::thread::spawn(move || shared.ask(Id::String("a".into()), work, patience).0)
     }
 
     /// Runs the application until `client` is done and has closed it.
@@ -106,6 +146,22 @@ fn response(lines: &mut Lines) -> Json {
         panic!("no response");
     };
     serde_json::from_slice(&line).unwrap()
+}
+
+/// The code of the error, if it is one.
+fn code(response: &Response) -> Option<i32> {
+    match &response.outcome {
+        Outcome::Error(error) => Some(error.code),
+        Outcome::Result(_) => None,
+    }
+}
+
+fn wait_until(mut is_met: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !is_met() {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
 }
 
 const TREE: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tree\"}\n";
@@ -282,39 +338,120 @@ fn a_connection_ends_at_its_deadline_however_busy_it_is() {
 #[test]
 fn a_request_that_timed_out_is_not_carried_out_later() {
     let ui = Ui::new();
-    let button = ui.app.create(WidgetKind::Button).unwrap();
-    ui.app.set(button, PropertyId::Id, "button").unwrap();
-    ui.app.append(ui.column, button).unwrap();
-    let clicked = std::rc::Rc::new(std::cell::Cell::new(0));
-    let count = std::rc::Rc::clone(&clicked);
-    ui.app
-        .set_handler(button, EventKind::Click, move |_| {
-            count.set(count.get() + 1)
-        })
-        .unwrap();
-    let shared = std::sync::Arc::clone(&ui.server.as_ref().unwrap().shared);
-    let ask = |patience| {
-        let shared = std::sync::Arc::clone(&shared);
-        let request = Request {
-            jsonrpc: Version::V2,
-            id: Id::String("a".into()),
-            call: act("button", ActionKind::Click),
-        };
-        std::thread::spawn(move || shared.ask(request, patience).0)
-    };
+    let clicked = ui.button();
     // Nobody runs the turns of the application in the meantime.
-    let response = ask(Duration::from_millis(1)).join().unwrap();
-    assert!(matches!(response.outcome, Outcome::Error(error) if error.code == codes::TIMED_OUT));
+    let response = ui.click(Duration::from_millis(1)).join().unwrap();
+    assert_eq!(code(&response), Some(codes::TIMED_OUT));
     ui.headless.run().unwrap();
     assert_eq!(clicked.get(), 0);
 
-    let answer = ask(PATIENCE);
+    let answer = ui.click(PATIENCE);
     while !answer.is_finished() {
         ui.headless.run().unwrap();
         std::thread::yield_now();
     }
-    assert!(matches!(answer.join().unwrap().outcome, Outcome::Result(_)));
+    assert_eq!(code(&answer.join().unwrap()), None);
     assert_eq!(clicked.get(), 1);
+}
+
+/// While the UI thread is blocked, a client may send one after the other.
+#[test]
+fn a_request_that_timed_out_is_freed_at_once() {
+    let ui = Ui::new();
+    let content = Arc::new(());
+    let held = Arc::clone(&content);
+    let work = move |_: &Application| panic!("carried out {held:?}");
+    let patience = Duration::from_millis(1);
+    let (response, _) = ui.shared().ask(Id::Number(1.into()), work, patience);
+    assert_eq!(code(&response), Some(codes::TIMED_OUT));
+    assert_eq!(Arc::strong_count(&content), 1);
+    ui.headless.run().unwrap();
+}
+
+#[test]
+fn a_request_that_waits_at_the_end_is_not_carried_out() {
+    let mut ui = Ui::new();
+    let clicked = ui.button();
+    let answer = ui.click(PATIENCE);
+    wait_until(|| ui.app.is_turn_requested());
+    ui.server = None;
+    ui.headless.run().unwrap();
+    assert_eq!(clicked.get(), 0);
+    let response = answer.join().unwrap();
+    assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+}
+
+#[test]
+fn the_end_waits_for_the_answers_that_are_given() {
+    let mut ui = Ui::new();
+    let shared = ui.shared();
+    let sending = Sending::new(ui.shared());
+    let (sender, has_ended) = channel();
+    let writer = std::thread::spawn(move || {
+        wait_until(|| shared.ended.load(Ordering::SeqCst));
+        // Much less than the application would wait.
+        let ended = has_ended.recv_timeout(Duration::from_millis(50));
+        drop(sending);
+        ended
+    });
+    ui.server = None;
+    // Fails if the other side is gone already, as it should be.
+    let _ = sender.send(());
+    assert_eq!(writer.join().unwrap(), Err(RecvTimeoutError::Timeout));
+}
+
+#[test]
+fn a_client_that_takes_too_long_to_send_is_disconnected() {
+    let ui = Ui::new();
+    let shared = ui.shared();
+    shared.connections.fetch_add(1, Ordering::SeqCst);
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(&TREE[..9]).unwrap();
+    let connection = Connection(shared);
+    let serve = move || connection.serve(ours, Duration::from_millis(1));
+    let server = std::thread::spawn(serve);
+    let end = Lines::new(theirs).read(100, Instant::now() + PATIENCE);
+    assert!(matches!(end, Ok(Line::End)));
+    server.join().unwrap();
+}
+
+#[test]
+fn the_end_does_not_need_the_socket_file() {
+    let mut ui = Ui::new();
+    let shared: Weak<Shared> = Arc::downgrade(&ui.shared());
+    fs::remove_dir_all(ui.directory()).unwrap();
+    ui.server = None;
+    // The thread that accepts connections has it, and the listener.
+    wait_until(|| shared.strong_count() == 0);
+}
+
+/// A fork has a copy of the server, but another process number. Here the
+/// server gets another number instead, because a fork needs unsafe code.
+#[test]
+fn the_end_of_a_fork_leaves_the_application_alone() {
+    let mut ui = Ui::new();
+    let mut server = ui.server.take().unwrap();
+    // The application still has its own.
+    let end = server.end.try_clone().unwrap();
+    let path = server.path();
+    server.socket.pid = dead_process();
+    fs::rename(path, server.path()).unwrap();
+    let path = server.path();
+    drop(server);
+    let mut lines = Lines::new(UnixStream::connect(&path).unwrap());
+    lines.stream.write_all(b"hello\n").unwrap();
+    assert_eq!(response(&mut lines)["error"]["code"], codes::PARSE_ERROR);
+    drop(end);
+}
+
+/// Only another user could show that these are asked.
+#[test]
+fn only_the_own_user_and_root_are_trusted() {
+    let own = geteuid().as_raw();
+    assert!(is_same_user(own) && is_trusted(own) && is_trusted(0));
+    for other in [own + 1, own + 1000, u32::MAX] {
+        assert!(!is_same_user(other) && !is_trusted(other));
+    }
 }
 
 #[test]
@@ -324,6 +461,8 @@ fn a_directory_that_others_could_use_is_refused() {
     let set_mode = |path: &Path, mode| {
         fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
     };
+    let relative = Directory::open(Path::new("veyra"));
+    assert!(matches!(relative, Err(DirectoryError::Relative(_))));
     assert!(Directory::open(&at("missing")).unwrap().is_none());
     assert!(Directory::open(&at("missing/veyra")).unwrap().is_none());
 
@@ -405,6 +544,13 @@ fn dead_process() -> u32 {
     child.id()
 }
 
+/// Leaves a socket at which nobody listens.
+fn leave(path: &Path) {
+    drop(UnixListener::bind(path).unwrap());
+    // A process that another test is just starting may still have a copy.
+    wait_until(|| UnixStream::connect(path).is_err());
+}
+
 #[test]
 fn only_sockets_of_dead_processes_are_removed() {
     let parent = tempfile::tempdir().unwrap();
@@ -413,7 +559,6 @@ fn only_sockets_of_dead_processes_are_removed() {
     fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
     let path = |pid: u32| directory.join(format!("{pid}.sock"));
     let [dead, answering] = [dead_process(), dead_process()];
-    let leave = |path: &Path| drop(UnixListener::bind(path).unwrap());
     // Such as a process in another container, whose number means nothing here.
     let listener = UnixListener::bind(path(answering)).unwrap();
     // The number is in use again, by a process that is no application, and by
@@ -445,6 +590,62 @@ fn only_sockets_of_dead_processes_are_removed() {
     let replaced = server.path();
     drop(server);
     assert!(replaced.exists());
+}
+
+#[test]
+fn nobody_changes_the_directory_while_another_has_the_lock() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("veyra");
+    fs::create_dir(&path).unwrap();
+    fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+    let dead = path.join(format!("{}.sock", dead_process()));
+    leave(&dead);
+    let listen = |patience| {
+        let directory = Directory::open(&path).unwrap().unwrap();
+        Socket::listen_in(directory, patience)
+    };
+
+    let other = fs::File::open(&path).unwrap();
+    rustix::fs::flock(&other, FlockOperation::LockExclusive).unwrap();
+    let client = client::connect(&path, None);
+    assert!(matches!(client, Err(ClientError::NoApplication { .. })));
+    let is_locked = |error| {
+        matches!(error, DirectoryError::Io { source, .. }
+            if source.kind() == ErrorKind::WouldBlock)
+    };
+    assert!(listen(Duration::ZERO).is_err_and(is_locked));
+    assert!(dead.exists());
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+
+    rustix::fs::flock(&other, FlockOperation::Unlock).unwrap();
+    let socket = listen(Duration::ZERO).unwrap();
+    assert!(!dead.exists());
+    // Nor does the application keep it.
+    assert!(listen(Duration::ZERO).is_err_and(|error| matches!(error, DirectoryError::InUse(_))));
+    drop(socket);
+}
+
+#[test]
+fn a_directory_that_was_exchanged_after_the_check_is_not_used() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("veyra");
+    let create = || {
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+    };
+    create();
+    let directory = Directory::open(&path).unwrap().unwrap();
+    fs::rename(&path, parent.path().join("moved")).unwrap();
+    create();
+    assert!(Socket::listen_in(directory, PATIENCE).is_err());
+    let socket = path.join(format!("{}.sock", std::process::id()));
+    let refused = UnixStream::connect(&socket).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::ConnectionRefused);
+    // Nothing was changed there, so it has the permissions of any new socket.
+    let new = parent.path().join("new.sock");
+    let _listener = UnixListener::bind(&new).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().mode();
+    assert_eq!(mode(&socket), mode(&new));
 }
 
 #[test]

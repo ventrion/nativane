@@ -6,11 +6,14 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
-use veyra_inspect::client;
 use veyra_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, PropertyValue, Scalar,
 };
+use veyra_inspect::{client, limits};
 
 struct App {
     process: Child,
@@ -25,11 +28,16 @@ impl Drop for App {
     }
 }
 
-/// Starts the example `sign_up`, which `cargo test` has built.
 fn start(environment: &[(&str, &Path)]) -> App {
+    start_in(Path::new("."), environment)
+}
+
+/// Starts the example `sign_up`, which `cargo test` has built.
+fn start_in(directory: &Path, environment: &[(&str, &Path)]) -> App {
     let tests = std::env::current_exe().unwrap();
     let target = tests.ancestors().nth(2).unwrap();
     let mut process = Command::new(target.join("examples/sign_up"))
+        .current_dir(directory)
         .env_remove("VEYRA_INSPECT")
         .env_remove("XDG_RUNTIME_DIR")
         .envs(environment.iter().copied())
@@ -101,5 +109,70 @@ fn another_process_operates_the_application() {
         assert!(act("main", ActionKind::Close, None).is_none());
         assert!(app.process.wait().unwrap().success());
         assert!(!socket.exists());
+    }
+}
+
+#[test]
+fn clients_that_never_pause_do_not_disturb_the_application() {
+    const REQUESTS: usize = 3000;
+    let place = tempfile::tempdir().unwrap();
+    let on = ("VEYRA_INSPECT", Path::new("1"));
+    let mut app = start(&[on, ("XDG_RUNTIME_DIR", place.path())]);
+    let directory = place.path().join("veyra");
+    let answered = Arc::new(AtomicUsize::new(0));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    // One place is for the client that ends it.
+    let clients: Vec<_> = (1..limits::MAX_CONNECTIONS)
+        .map(|_| {
+            let mut client = client::connect(&directory, None).unwrap();
+            let answered = Arc::clone(&answered);
+            // Until the application is gone.
+            std::thread::spawn(move || {
+                while client.call(Call::Issues).is_ok() && Instant::now() < deadline {
+                    answered.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        })
+        .collect();
+    while answered.load(Ordering::SeqCst) < REQUESTS {
+        assert!(app.process.try_wait().unwrap().is_none(), "it has ended");
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let close = ActionParams {
+        target: "main".into(),
+        action: ActionKind::Close,
+        value: None,
+    };
+    let mut client = client::connect(&directory, None).unwrap();
+    client.call(Call::Action(close)).unwrap();
+    let status = loop {
+        if let Some(status) = app.process.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    };
+    assert!(status.success());
+    clients
+        .into_iter()
+        .for_each(|client| client.join().unwrap());
+}
+
+/// An empty or relative one would put the sockets into the working directory,
+/// where no client from another directory looks.
+#[test]
+fn a_temporary_directory_without_an_absolute_path_is_refused() {
+    let place = tempfile::tempdir().unwrap();
+    std::fs::create_dir(place.path().join("relative")).unwrap();
+    let on = ("VEYRA_INSPECT", Path::new("1"));
+    for temporary in ["", ".", "relative"] {
+        let mut app = start_in(place.path(), &[on, ("TMPDIR", Path::new(temporary))]);
+        assert_eq!(app.says, "", "{temporary:?}");
+        assert!(!app.process.wait().unwrap().success());
+        let entries = std::fs::read_dir(place.path()).unwrap();
+        assert_eq!(entries.count(), 1);
+        let entries = std::fs::read_dir(place.path().join("relative")).unwrap();
+        assert_eq!(entries.count(), 0);
     }
 }

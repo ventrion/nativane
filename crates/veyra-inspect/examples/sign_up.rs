@@ -43,14 +43,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         report(name.and_then(|name| ui.set(status, PropertyId::Text, name)));
     })?;
 
+    // There is no transport for other systems yet.
+    #[cfg(unix)]
     let server = veyra_inspect::start(&app)?;
-    match &server {
-        Some(server) => println!("{}", server.path().display()),
+    #[cfg(unix)]
+    let path = server.as_ref().map(|server| server.path());
+    #[cfg(not(unix))]
+    let path: Option<std::path::PathBuf> = None;
+    match path {
+        Some(path) => println!("{}", path.display()),
         None => println!("off"),
     }
-    while let Err(error) = headless.run_until_finished() {
-        eprintln!("{error}");
-    }
+    headless.run_until_finished()?;
     Ok(())
 }
 
