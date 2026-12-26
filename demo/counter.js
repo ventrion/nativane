@@ -461,12 +461,12 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 110, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
-            const ret = makeClosure(arg0, arg1, wasm_bindgen_4d0077c64fd7a545___convert__closures_____invoke___web_sys_d98a60dd1cb590a6___features__gen_Event__Event______true_);
+            const ret = makeClosure(arg0, arg1, wasm_bindgen_4a02699c8b4400be___convert__closures_____invoke___web_sys_1bf8fe7ba169947c___features__gen_Event__Event______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 112, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_4d0077c64fd7a545___convert__closures_____invoke_______true_);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_4a02699c8b4400be___convert__closures_____invoke_______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
@@ -489,12 +489,12 @@ function __wbg_get_imports() {
     };
 }
 
-function wasm_bindgen_4d0077c64fd7a545___convert__closures_____invoke_______true_(arg0, arg1) {
-    wasm.wasm_bindgen_4d0077c64fd7a545___convert__closures_____invoke_______true_(arg0, arg1);
+function wasm_bindgen_4a02699c8b4400be___convert__closures_____invoke_______true_(arg0, arg1) {
+    wasm.wasm_bindgen_4a02699c8b4400be___convert__closures_____invoke_______true_(arg0, arg1);
 }
 
-function wasm_bindgen_4d0077c64fd7a545___convert__closures_____invoke___web_sys_d98a60dd1cb590a6___features__gen_Event__Event______true_(arg0, arg1, arg2) {
-    wasm.wasm_bindgen_4d0077c64fd7a545___convert__closures_____invoke___web_sys_d98a60dd1cb590a6___features__gen_Event__Event______true_(arg0, arg1, arg2);
+function wasm_bindgen_4a02699c8b4400be___convert__closures_____invoke___web_sys_1bf8fe7ba169947c___features__gen_Event__Event______true_(arg0, arg1, arg2) {
+    wasm.wasm_bindgen_4a02699c8b4400be___convert__closures_____invoke___web_sys_1bf8fe7ba169947c___features__gen_Event__Event______true_(arg0, arg1, arg2);
 }
 
 
