@@ -61,13 +61,44 @@ pub struct Server {
 
 /// A request that the UI thread has not begun with.
 struct Waiting {
-    id: Id,
     work: Box<dyn FnOnce(&Application) -> Answer + Send>,
-    answers: Sender<(Response, Sending)>,
+    reply: Reply,
 }
 
-/// Empty once somebody has taken the request.
+/// Empty once somebody has taken the request. Only the callback that is posted
+/// to the application keeps it alive.
 type Slot = Arc<Mutex<Option<Waiting>>>;
+
+/// Where the answer to a request goes. Dropped without one, however that comes
+/// about, it answers that the application is ending: the server or the
+/// application is gone, or the request has panicked.
+struct Reply {
+    /// `None` once answered.
+    id: Option<Id>,
+    answers: Sender<(Response, Sending)>,
+    shared: Arc<Shared>,
+}
+
+impl Reply {
+    fn send(mut self, response: Response) {
+        self.id = None;
+        self.deliver(response);
+    }
+
+    fn deliver(&self, response: Response) {
+        // Nobody listens to one that has been given up.
+        let sending = Sending::new(Arc::clone(&self.shared));
+        let _ = self.answers.send((response, sending));
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.deliver(ending(id));
+        }
+    }
+}
 
 fn take(slot: &Mutex<Option<Waiting>>) -> Option<Waiting> {
     lock(slot).take()
@@ -150,10 +181,7 @@ impl Drop for Server {
         let _ = self.end.shutdown(Shutdown::Both);
         // No turn may ever come for these, so they are answered here.
         for slot in waiting.iter().filter_map(Weak::upgrade) {
-            if let Some(Waiting { id, answers, .. }) = take(&slot) {
-                let sending = Sending::new(Arc::clone(&self.shared));
-                let _ = answers.send((ending(id), sending));
-            }
+            drop(take(&slot));
         }
         let count = lock(&self.shared.unsent.count);
         let is_waiting = |count: &mut usize| *count > 0;
@@ -224,25 +252,31 @@ impl Shared {
         // or the end of the server, decides whether the request is carried out.
         // What was given up is freed at once, however long the UI thread is
         // busy.
-        let slot: Slot = Arc::new(Mutex::new(Some(Waiting {
-            id: id.clone(),
-            work: Box::new(work),
+        let reply = Reply {
+            id: Some(id.clone()),
             answers: sender,
+            shared: Arc::clone(self),
+        };
+        let slot: Slot = Arc::new(Mutex::new(Some(Waiting {
+            work: Box::new(work),
+            reply,
         })));
+        let given_up = Arc::downgrade(&slot);
         {
             let mut waiting = lock(&self.waiting);
             if self.ended.load(Ordering::SeqCst) {
                 return (ending(id), None);
             }
             waiting.retain(|slot| slot.strong_count() > 0);
-            waiting.push(Arc::downgrade(&slot));
+            waiting.push(Weak::clone(&given_up));
         }
-        let (shared, posted_slot) = (Arc::clone(self), Arc::clone(&slot));
-        let posted = self.poster.post_after_turn(move |app| {
+        let shared = Arc::clone(self);
+        // Without an application the callback is dropped, which answers.
+        let _ = self.poster.post_after_turn(move |app| {
             if shared.ended.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let Some(Waiting { work, answers, .. }) = take(&posted_slot) else {
+            let Some(Waiting { work, reply }) = take(&slot) else {
                 return Ok(());
             };
             let answer = work(app);
@@ -251,18 +285,14 @@ impl Shared {
                 // own. Fails only without an application, which has no loop.
                 let _ = shared.poster.post_after_turn(move |_| Err(error));
             }
-            let _ = answers.send((answer.response, Sending::new(shared)));
+            reply.send(answer.response);
             answer.turn
         });
-        let answer = match posted {
-            Ok(()) => answers.recv_timeout(patience),
-            Err(_) => Err(RecvTimeoutError::Disconnected),
-        };
-        let error = match answer {
+        let error = match answers.recv_timeout(patience) {
             Ok((response, sending)) => return (response, Some(sending)),
             Err(RecvTimeoutError::Disconnected) => return (ending(id), None),
             Err(RecvTimeoutError::Timeout) => {
-                let state = match take(&slot) {
+                let state = match given_up.upgrade().and_then(|slot| take(&slot)) {
                     None => "still busy with the request, which may take effect later",
                     Some(_) => "busy with something else, and the request was dropped",
                 };

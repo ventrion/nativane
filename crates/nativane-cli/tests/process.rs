@@ -408,6 +408,9 @@ fn hostile_names_paths_and_messages_are_written_out() {
 
     let broken = place.run(&["click", "x"]);
     assert_eq!(code(&broken), 3);
+    // Right also if it was a turn that was pending before the action.
+    let report = "the action was performed, but the application reported a problem: ";
+    assert!(err(&broken).contains(report), "{}", err(&broken));
     let message = err(&broken);
     assert_harmless(&message);
     assert!(message.contains(r"broke\u{1b}]0;title\u{7}"), "{message}");

@@ -394,6 +394,49 @@ fn a_request_that_waits_at_the_end_is_answered_without_a_turn() {
     assert_eq!(clicked.get(), 0);
 }
 
+/// The server may live on for a while, and then waits for the answer to be
+/// sent.
+#[test]
+fn a_request_that_waits_is_answered_when_the_application_is_dropped() {
+    let ui = Ui::new();
+    // So that the next turn that is requested is that of the client.
+    ui.headless.run().unwrap();
+    let shared = ui.shared();
+    let work = |_: &Application| panic!("carried out");
+    let asked = std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE));
+    wait_until(|| ui.app.is_turn_requested());
+    let Ui {
+        app,
+        server,
+        parent: _parent,
+        ..
+    } = ui;
+    drop(app);
+    let (response, sending) = asked.join().unwrap();
+    assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+    assert!(
+        sending.is_some(),
+        "the end of the server does not wait for it"
+    );
+    drop(sending);
+    drop(server);
+}
+
+/// A binding may catch the panic and go on.
+#[test]
+fn a_request_whose_handling_panics_is_answered() {
+    let ui = Ui::new();
+    let shared = ui.shared();
+    let work = |_: &Application| panic!("a handler panics");
+    let asked = std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE).0);
+    wait_until(|| {
+        let run = std::panic::AssertUnwindSafe(|| ui.headless.run());
+        std::panic::catch_unwind(run).is_err()
+    });
+    let response = asked.join().unwrap();
+    assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+}
+
 #[test]
 fn the_loop_gets_the_errors_of_the_pending_turn_and_of_the_action() {
     let ui = Ui::new();

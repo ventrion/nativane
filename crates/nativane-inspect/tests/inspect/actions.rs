@@ -129,6 +129,21 @@ fn a_value_of_the_wrong_type_says_what_to_send() {
     }
 }
 
+#[test]
+fn set_value_on_a_control_without_a_value_says_what_to_use() {
+    let ui = controls();
+    for (target, kind, instead) in [
+        ("check", "Checkbox", "toggle"),
+        ("button", "Button", "click"),
+    ] {
+        let error = act(&ui, target, r#"set_value="x""#).unwrap_err();
+        assert_eq!(error.code, codes::REFUSED);
+        assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+        let message = format!("{target}: a {kind} has no \"set_value\", use \"{instead}\"");
+        assert_eq!(error.message, message);
+    }
+}
+
 /// Makes the backend fail in the turn that is pending, and after a click.
 fn failing_turns(ui: &Ui) {
     let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];

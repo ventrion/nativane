@@ -192,7 +192,20 @@ fn act(
             ActionError::NotReady => Refusal::NotReady,
             ActionError::StaleNode(_) | ActionError::Failed(_) => Refusal::Failed,
         };
-        refused(reason, format!("{}: {error}", params.target))
+        let instead = match (kind, &action) {
+            (WidgetKind::Checkbox, Action::SetValue(_)) => Some("toggle"),
+            (WidgetKind::Button, Action::SetValue(_)) => Some("click"),
+            _ => None,
+        };
+        let message = match instead {
+            Some(instead) if reason == Refusal::Unsupported => format!(
+                "{}: a {} has no \"set_value\", use \"{instead}\"",
+                params.target,
+                kind.name()
+            ),
+            _ => format!("{}: {error}", params.target),
+        };
+        refused(reason, message)
     })?;
     *after = settle(app);
     let snapshot = Snapshot::take(app);

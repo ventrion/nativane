@@ -212,7 +212,7 @@ fn perform(
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;
         done.add_note(format!(
-            "the action was performed, but the application could not handle it: {}",
+            "the action was performed, but the application reported a problem: {}",
             text::visible(error)
         ));
     }
