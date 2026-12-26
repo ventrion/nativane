@@ -97,8 +97,10 @@ impl App {
     /// Other targets have only `headless` so far.
     ///
     /// With the feature `inspect`, an application that is started with
-    /// `NATIVANE_INSPECT=1` can be inspected and operated by another program.
-    /// It has no effect in a browser and on Windows yet.
+    /// `NATIVANE_INSPECT=1` can be inspected and operated by another program. In
+    /// a browser the page sets `window.NATIVANE_INSPECT = "1"` before it loads
+    /// the application, which then answers at `window.__nativane__`. The
+    /// feature has no effect on Windows yet.
     pub fn run<R: BuildResult>(
         self,
         build: impl FnOnce(Ui) -> R + 'static,

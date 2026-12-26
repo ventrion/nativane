@@ -136,6 +136,7 @@ pub fn mount(
         sink,
         page,
         on_error: RefCell::default(),
+        on_unmount: RefCell::default(),
     });
     INSTANCES.with_borrow_mut(|instances| instances.insert(id, instance));
     let mounted = Mounted { id };
@@ -207,6 +208,17 @@ impl Mounted {
         }
     }
 
+    /// Calls `callback` once the application is unmounted, by
+    /// [`unmount`](Self::unmount) or because its Window was closed. It replaces
+    /// the one set before. An application that is unmounted already never calls
+    /// it.
+    pub fn on_unmount(&self, callback: impl FnOnce() + 'static) {
+        if let Some(instance) = instance(self.id) {
+            let old = instance.on_unmount.replace(Some(Box::new(callback)));
+            drop(old);
+        }
+    }
+
     /// Takes the application off the page, removes every listener and destroys
     /// its roots. Does nothing the second time. It may be called from a handler.
     pub fn unmount(&self) {
@@ -215,12 +227,14 @@ impl Mounted {
 }
 
 type ErrorCallback = Box<dyn FnMut(&TurnError)>;
+type UnmountCallback = Box<dyn FnOnce()>;
 
 struct Instance {
     app: Application,
     sink: nativane_core::InputSink,
     page: Rc<Page>,
     on_error: RefCell<Option<ErrorCallback>>,
+    on_unmount: RefCell<Option<UnmountCallback>>,
 }
 
 thread_local! {
@@ -306,6 +320,10 @@ fn unmount(id: u32) {
     for root in instance.app.roots() {
         // A root that a destruction before has taken with it is no error.
         let _ = instance.app.destroy(root);
+    }
+    let callback = instance.on_unmount.take();
+    if let Some(callback) = callback {
+        callback();
     }
 }
 

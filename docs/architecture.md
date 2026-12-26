@@ -361,13 +361,19 @@ The errors also reach the platform's loop. It gets the first with the turn that 
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
 
-**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. On the web it is `window.__nativane__`, present only in builds with the feature. There is no TCP listener. Elsewhere the transport is the Unix socket `<pid>.sock`:
+**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. There is no TCP listener. On the web the transport is a function of the page, below. Elsewhere it is the Unix socket `<pid>.sock`:
 
 - It is in `$XDG_RUNTIME_DIR/nativane`, or in `nativane-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
 - Applications and clients refuse a directory whose path is not absolute, as an empty or relative `TMPDIR` gives, that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
 - It is removed when the server is dropped, which answers the requests that still wait for the application with -32005. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
 
 The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
+
+**On the web.** `window.__nativane__(message)` takes one message as a string and returns a promise of the response, also a string, for whoever controls the page, such as Playwright. The promise is never rejected: what is not a string or not JSON is answered with -32700.
+
+- A page has no environment, so its global variable `NATIVANE_INSPECT` takes the place of the variable. The function exists only in builds with the feature, and only if the variable is `1` when the application starts. An address, a form or stored data cannot switch it on. Only a script of the page can, and such a script can already do everything in the page that the inspection could.
+- The function belongs to one application. If the name is taken when an application with inspection starts, the start fails.
+- It is taken off the page when the application ends. Requests that wait then, and those of a caller that has kept the function, are answered with -32005.
 
 ### The command
 
