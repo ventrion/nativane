@@ -120,7 +120,9 @@ pub fn application() -> Result<(Application, Gtk), BackendError> {
 ///
 /// The host keeps the widget until it is detached, or the node destroyed, and
 /// no longer. A widget that the application takes away itself, with
-/// `unparent`, is detached by that.
+/// `unparent`, is detached by that. Before the next iteration of the main loop
+/// the widget may not be in yet: `unparent` then does nothing and the widget
+/// still goes in, so take it back with [`detach`].
 ///
 /// The widget gets the frame of the node, but no size below its own minimum,
 /// and the layout follows when it asks GTK for another size. Its focus, its

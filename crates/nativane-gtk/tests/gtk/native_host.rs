@@ -1150,6 +1150,8 @@ impl Cause {
 #[derive(Clone, Copy, Debug)]
 enum Reaction {
     Attach,
+    /// Attaches the widget that is going once more.
+    AttachAgain,
     Detach,
     Destroy,
 }
@@ -1165,7 +1167,17 @@ fn a_widget_may_change_its_host_while_it_comes_or_goes() {
         let mut emitted = Vec::new();
         for cause in Cause::ALL {
             for moment in Moment::ALL {
-                for reaction in [Reaction::Attach, Reaction::Detach, Reaction::Destroy] {
+                for reaction in [
+                    Reaction::Attach,
+                    Reaction::AttachAgain,
+                    Reaction::Detach,
+                    Reaction::Destroy,
+                ] {
+                    // Only these let the widget go and leave the node.
+                    let is_going = matches!(cause, Cause::Replace | Cause::Detach);
+                    if matches!(reaction, Reaction::AttachAgain) && !is_going {
+                        continue;
+                    }
                     for is_inside in [false, true] {
                         // With `--nocapture`, says where GTK ended the process.
                         println!("{cause:?} {moment:?} {reaction:?}, inside: {is_inside}");
@@ -1231,6 +1243,7 @@ fn change_in_signal(
     let outcome = Rc::new(RefCell::new(None));
     let react = {
         let (app, is_armed, outcome) = (app.downgrade(), Rc::clone(&is_armed), Rc::clone(&outcome));
+        let again = widget.downgrade();
         move || {
             if !is_armed.replace(false) {
                 return;
@@ -1240,6 +1253,13 @@ fn change_in_signal(
                 Reaction::Attach => {
                     let other = gtk4::Label::new(None);
                     nativane_gtk::attach(&app, host, &other).map(|()| Some(other.upcast()))
+                }
+                Reaction::AttachAgain => {
+                    // It is gone if the signal comes with its end.
+                    let Some(again) = again.upgrade() else {
+                        return;
+                    };
+                    nativane_gtk::attach(&app, host, &again).map(|()| Some(again.upcast()))
                 }
                 Reaction::Detach => nativane_gtk::detach(&app, host),
                 Reaction::Destroy => app.destroy(host).map(|()| None),
@@ -1290,7 +1310,9 @@ fn change_in_signal(
     let outcome = outcome.take();
     let is_emitted = outcome.is_some();
     if let Some(result) = outcome {
-        assert_eq!(widget.parent(), None);
+        if !matches!(reaction, Reaction::AttachAgain) {
+            assert_eq!(widget.parent(), None);
+        }
         let is_going = matches!(cause, Cause::Replace | Cause::Detach);
         let is_gone = matches!(cause, Cause::Destroy | Cause::DestroyAbove);
         let content = match (reaction, result) {
@@ -1299,7 +1321,7 @@ fn change_in_signal(
                 assert_eq!(error, UsageError::StaleNode(host));
                 None
             }
-            (Reaction::Attach, Ok(other)) => other,
+            (Reaction::Attach | Reaction::AttachAgain, Ok(attached)) => attached,
             (Reaction::Detach, Ok(detached)) => {
                 // Nothing is left once `unparent` has done its work.
                 if cause != Cause::Unparent || detached.is_some() {

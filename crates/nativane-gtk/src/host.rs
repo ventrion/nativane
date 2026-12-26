@@ -224,6 +224,11 @@ impl Host {
         // Unless it has come back, or the application has taken it out itself.
         if let Some(child) = leaving() {
             child.unparent();
+            // Code that ran meanwhile may have attached it again, and then it
+            // still had this parent.
+            if self.imp().content.upgrade().as_ref() == Some(&child) {
+                self.set_content(Some(&child));
+            }
         }
     }
 
