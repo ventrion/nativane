@@ -42,7 +42,7 @@ fn a_property_follows_a_signal() {
 }
 
 #[test]
-fn a_effect_never_sees_old_and_new_state_at_once() {
+fn an_effect_never_sees_old_and_new_state_at_once() {
     let harness = Harness::new();
     let (app, (window, _)) = (&harness.app, harness.window());
     let source = State::new(app, 1).unwrap();
@@ -103,7 +103,7 @@ fn reading_is_current_and_computes_once() {
 }
 
 #[test]
-fn a_effect_that_sets_its_source_settles_or_ends_with_the_error() {
+fn an_effect_that_sets_its_source_settles_or_ends_with_the_error() {
     let harness = Harness::new();
     let (app, (window, _)) = (&harness.app, harness.window());
     let source = State::new(app, 0).unwrap();

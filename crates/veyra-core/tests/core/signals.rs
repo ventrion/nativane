@@ -80,7 +80,7 @@ fn an_unchanged_derived_signal_stops_the_propagation() {
 }
 
 #[test]
-fn a_effect_that_changes_a_source_settles_in_the_same_turn() {
+fn an_effect_that_changes_a_source_settles_in_the_same_turn() {
     let harness = Harness::new();
     let (app, (_, column)) = (&harness.app, harness.window());
     let label = harness.child(column, WidgetKind::Label);
@@ -140,7 +140,7 @@ fn an_endless_chain_of_new_effects_ends_too() {
 }
 
 #[test]
-fn a_effect_that_is_created_by_a_effect_runs_before_its_node_is_sent() {
+fn an_effect_that_is_created_by_a_effect_runs_before_its_node_is_sent() {
     let harness = Harness::new();
     let (app, (window, column)) = (&harness.app, harness.window());
     let source = app.create_source().unwrap();
@@ -359,7 +359,7 @@ fn every_callback_is_dropped_with_nothing_borrowed() {
 }
 
 #[test]
-fn a_effect_that_ends_itself_is_dropped_after_it_returns() {
+fn an_effect_that_ends_itself_is_dropped_after_it_returns() {
     for destroys in [false, true] {
         let harness = Harness::new();
         let (app, (window, _)) = (&harness.app, harness.window());
