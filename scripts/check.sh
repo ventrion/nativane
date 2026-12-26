@@ -84,11 +84,16 @@ gtk_tests_ran() {
     some_tests_ran "$1" && all_tests_built "$1" crates/nativane-gtk
 }
 
+# The conformance suite without a screen. It always has the inspection.
+conformance_headless=(-p nativane-conformance --no-default-features --features headless)
+
 # Type-checks the portable crates for a platform that this host does not run.
 check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
-        -p nativane-cli -p nativane --all-targets --all-features --target "$target" && return
+        -p nativane-cli -p nativane --all-targets --all-features --target "$target" \
+        && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
+        && return
     status=$?
     # Asks rustc and not rustup, which not every installation of Rust has.
     if libdir=$(rustc --print target-libdir --target "$target") && [[ ! -d $libdir ]]; then
@@ -106,7 +111,8 @@ skip_without_crate() {
 
 steps_core() {
     skip_without_crate nativane-core
-    local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web)
+    local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
+        --exclude nativane-conformance)
     # By default the binding needs the backend of the target, so GTK4 on Linux.
     local binding=(-p nativane --no-default-features --features "headless inspect")
     step lock-file check_lock_file
@@ -117,6 +123,10 @@ steps_core() {
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
+        --all-targets -- -D warnings
+    step conformance cargo test --locked "${conformance_headless[@]}"
+    step conformance-ran some_tests_ran "$logs/core/conformance.log"
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
     step macos-check check_target aarch64-apple-darwin
@@ -195,6 +205,12 @@ steps_gtk_inside() {
     step binding-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test examples
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
+    step conformance-clippy cargo clippy --locked -p nativane-conformance \
+        --all-targets -- -D warnings
+    step conformance-build cargo test --locked -p nativane-conformance --no-run
+    step conformance timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-conformance --test conformance
+    step conformance-ran some_tests_ran "$logs/gtk/conformance.log"
 }
 
 wasm_bindgen_version() {
@@ -276,6 +292,23 @@ browser_tests() {
         }' "$report"
 }
 
+# The application under test as a page, next to the others. Not built with them,
+# as it would switch on the inspection in the examples too.
+conformance_page() {
+    local bindgen=$1 out=$2
+    cargo build --locked -p nativane-conformance --target wasm32-unknown-unknown --bins || return
+    "$bindgen" --target web --out-dir "$out/pkg" \
+        "$out/wasm32-unknown-unknown/debug/nativane-conformance.wasm"
+}
+
+# The checks run here, on the host; only the applications are in the browser.
+conformance_tests() {
+    NATIVANE_WEB_PKG=$1/pkg \
+        NATIVANE_WEB_TESTS=$root/crates/nativane-web/tests/browser \
+        timeout --kill-after=10 120 \
+        cargo test --locked "${conformance_headless[@]}" --test conformance
+}
+
 steps_web() {
     skip_without_crate nativane-web
     # An own target directory, so that this part does not wait for the build
@@ -300,9 +333,15 @@ steps_web() {
     bindgen=$out/tools/wasm-bindgen-$version
     step wasm-bindgen-install install_wasm_bindgen "$version" "$bindgen"
     step wasm-bindings bind_wasm "$bindgen/bin/wasm-bindgen" "$out/pkg"
+    step conformance-clippy cargo clippy --locked -p nativane-conformance \
+        --target wasm32-unknown-unknown --lib --bins -- -D warnings
+    step conformance-page conformance_page "$bindgen/bin/wasm-bindgen" "$out"
+    step conformance-build cargo test --locked "${conformance_headless[@]}" --no-run
     step npm install_node_modules
     step browser install_browser
     step browser-tests browser_tests "$out"
+    step conformance conformance_tests "$out"
+    step conformance-ran some_tests_ran "$logs/web/conformance.log"
 }
 
 # ---------------------------------------------------------------- parts -----

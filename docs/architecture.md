@@ -410,6 +410,27 @@ To be implemented after the first milestone, but the core must not prevent it (A
 
 A scenario builds a UI with the `nativane` crate, drives it only through inspection and checks only what inspection reports. The same scenarios run on every backend. A backend may not skip a scenario except through a missing capability. Geometry checks compare relations (order, containment, equal widths, gaps), or exact numbers only where all sizes are set explicitly, with a tolerance of one pixel.
 
+The suite is the crate `nativane-conformance`. A scenario has a name, the capabilities it needs, a function that builds the UI and a check. The UI runs in the application under test, one program that is told which scenario to build: by its argument, or on the web by `?scenario=` in the address. The check runs in the test `conformance`, outside the application, and reaches it only through the socket or `window.__nativane__`. It is the same Rust code for every backend, and neither it nor the UI can tell which one it is.
+
+**Adding a scenario.** Write a file like the others in `src/scenarios/`, add it to `SCENARIOS`, and take what it covers off the list `OWED` in `src/coverage.rs`. Handlers write to the `Log`, a hidden Label, and every method of the `Driver` that acts names the events it expects there, in order. An event that no check has named, an issue that no check has expected, or a line of output that starts with `nativane` fails the scenario.
+
+**Coverage.** Every property, event, action and capability of the API spec must be covered. It is not declared but recorded while the checks run:
+
+| Entry | Covered when |
+|---|---|
+| property | a check has read a value that is not the default |
+| event | the handler has run after an action |
+| action | it was performed |
+| capability | a scenario that needs it has passed |
+
+An entry in `OWED` is one that is still to be covered. The list may only get shorter: an entry that is covered, or that is not in the spec, fails. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there.
+
+Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, an issue or an event, if there is one that inspection shows.
+
+**Waiting.** An action is answered after its turns, so its events and the properties are compared once. Checks of frames and issues wait for their condition, up to a limit, because the platform may show a change later (section 7). Frames next to a `frame_mismatch` that no check has expected are not looked at: the core has computed others, which the platform does not show yet. If they stay, the scenario fails.
+
+**A failure** names the backend, the scenario, the line of the check, and what was expected and found.
+
 ## 10. Bindings
 
 A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`.
