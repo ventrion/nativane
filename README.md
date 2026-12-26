@@ -1,6 +1,8 @@
 # The page of Nativane
 
-This branch is what <https://ventrion.github.io/nativane/> serves. The code of Nativane is on the other branches.
+This branch is what <https://nativane.dev/> serves. The code of Nativane is on the other branches.
+
+`CNAME` connects the domain; GitHub needs it on this branch.
 
 `index.html` is written by `source/build.py` from `source/page.html`, the example `counter.rs` and the output of `nativane tree`:
 
