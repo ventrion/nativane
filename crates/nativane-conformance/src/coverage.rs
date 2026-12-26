@@ -62,6 +62,32 @@ const OWED: &[(&str, &str)] = &[
     ("capability", "multiple_windows screenshot"),
 ];
 
+/// Properties of which the inspection shows nothing but the value that the core
+/// has, and why. With any other, a scenario that reads it has to fail if the
+/// backend ignores it. A name is that of a property for all kinds, or of one
+/// kind, such as `Label.text`. An entry with an effect that a scenario notices
+/// fails the test.
+const NO_EFFECT: &[(&str, &str)] = &[
+    (
+        "id",
+        "the inspection finds nodes by it, and no platform has a use for it",
+    ),
+    ("title", "the inspection does not see the title bar"),
+    ("placeholder", "it changes no size, and it is no name"),
+    (
+        "accessible_label",
+        "missing_accessible_name goes by the value of the core",
+    ),
+];
+
+/// Why it cannot be noticed that a backend ignores this property, such as
+/// `Window.title`, if it is on the list.
+pub fn no_effect(name: &str) -> Option<&'static str> {
+    let is_meant = |entry: &str| entry == name || name.split('.').nth(1) == Some(entry);
+    let entry = NO_EFFECT.iter().find(|(entry, _)| is_meant(entry));
+    entry.map(|(_, reason)| *reason)
+}
+
 /// The entries that scenarios cover.
 #[derive(Clone, Debug, Default)]
 pub struct Coverage(BTreeSet<String>);
@@ -86,8 +112,19 @@ impl Coverage {
     }
 
     /// Adds what another scenario covers.
-    pub fn add(&mut self, other: Coverage) {
-        self.0.extend(other.0);
+    pub fn add(&mut self, other: &Coverage) {
+        self.0.extend(other.0.iter().cloned());
+    }
+
+    /// The properties, such as `Label.text`.
+    pub fn properties(&self) -> Vec<String> {
+        let names = self.0.iter().filter_map(|e| e.strip_prefix("property "));
+        names.map(Into::into).collect()
+    }
+
+    /// Whether this property, such as `Label.text`, is covered.
+    pub fn has_property(&self, name: &str) -> bool {
+        self.0.contains(&format!("property {name}"))
     }
 }
 

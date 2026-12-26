@@ -3,6 +3,7 @@
 // They are tests, although they are in a library.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+mod checkbox;
 mod closing;
 mod native_host;
 mod row;
@@ -13,6 +14,7 @@ use crate::Scenario;
 
 /// All scenarios.
 pub static SCENARIOS: &[Scenario] = &[
+    checkbox::CHECKBOX,
     closing::CLOSING,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,

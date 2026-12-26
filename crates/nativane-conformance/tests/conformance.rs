@@ -4,6 +4,9 @@
 //! The backend is the one that the application under test is built with. With
 //! `NATIVANE_WEB_PKG`, the directory with that application for a browser, it is
 //! the web instead; `scripts/check.sh web` sets it.
+//!
+//! When all have passed without a screen, each property they cover is broken in
+//! turn: the backend ignores it. A scenario that has read it must fail then.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 #[cfg(unix)]
@@ -26,19 +29,27 @@ mod suite {
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::process::ExitCode;
-    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+    use std::time::Duration;
 
     use libtest_mimic::{Arguments, Completion, Failed, Trial};
     use nativane::untyped::Capability;
-    use nativane_conformance::{Coverage, Driver, SCENARIOS, Scenario, differences};
+    use nativane_conformance::{Coverage, Driver, SCENARIOS, Scenario, differences, no_effect};
 
     use super::application::Launcher;
+
+    /// How long a platform may take to show a change.
+    const PATIENCE: Duration = Duration::from_secs(10);
+    /// The same for a broken backend, which has no screen and shows every
+    /// change before it answers.
+    const SHORT_PATIENCE: Duration = Duration::from_millis(100);
 
     struct Suite {
         launcher: Launcher,
         /// The capabilities of the backend.
         capabilities: OnceLock<Vec<String>>,
-        covered: Mutex<Coverage>,
+        /// What each scenario that has passed covers.
+        covered: Mutex<Vec<(&'static Scenario, Coverage)>>,
     }
 
     pub fn main() -> ExitCode {
@@ -67,9 +78,21 @@ mod suite {
         if !is_whole || arguments.list || arguments.ignored || conclusion.has_failed() {
             return conclusion.exit_code();
         }
+        let mut trials = Vec::new();
+        if backend == "headless" {
+            for pair in suite.all_covered().properties() {
+                let suite = Arc::clone(&suite);
+                let name = format!("without {pair}");
+                trials.push(Trial::test(name, move || suite.break_property(&pair)));
+            }
+            let suite = Arc::clone(&suite);
+            let run = move || suite.break_nothing();
+            trials.push(Trial::test("with_the_backend_that_can_be_broken", run));
+        }
         let coverage = move || suite.compare_coverage();
-        let trial = Trial::test("the_scenarios_cover_the_spec", coverage).with_kind(backend);
-        libtest_mimic::run(&arguments, vec![trial]).exit_code()
+        trials.push(Trial::test("the_scenarios_cover_the_spec", coverage));
+        let trials = trials.into_iter().map(|trial| trial.with_kind(backend));
+        libtest_mimic::run(&arguments, trials.collect()).exit_code()
     }
 
     thread_local! {
@@ -91,8 +114,7 @@ mod suite {
                 driver.finish()
             })?;
             scenario.needs.iter().for_each(|c| covered.capability(*c));
-            let mut all = self.covered.lock().unwrap_or_else(PoisonError::into_inner);
-            all.add(covered);
+            self.covered().push((scenario, covered));
             Ok(Completion::Completed)
         }
 
@@ -105,14 +127,75 @@ mod suite {
         ) -> Result<T, Failed> {
             let backend = self.launcher.backend();
             let attempt = || {
-                let application = self.launcher.start(scenario.name);
+                let application = self.launcher.start(scenario.name, None);
                 let application = application.unwrap_or_else(|reason| panic!("{reason}"));
-                work(Driver::new(Box::new(application), backend))
+                work(Driver::new(Box::new(application), backend, PATIENCE))
             };
             catch_unwind(AssertUnwindSafe(attempt)).map_err(|_| {
                 let failure = FAILURE.take();
                 format!("backend {backend}, scenario {}, {failure}", scenario.name).into()
             })
+        }
+
+        /// What a scenario finds wrong with a broken backend. `Err` if it could
+        /// not start, which proves nothing.
+        fn find_fault(&self, scenario: &Scenario, fault: &str) -> Result<Option<String>, String> {
+            let application = self.launcher.start(scenario.name, Some(fault))?;
+            let backend = self.launcher.backend();
+            let mut driver = Driver::new(Box::new(application), backend, SHORT_PATIENCE);
+            let check = move || {
+                (scenario.check)(&mut driver);
+                driver.finish();
+            };
+            let failed = catch_unwind(AssertUnwindSafe(check)).is_err();
+            Ok(failed.then(|| format!("scenario {}, {}", scenario.name, FAILURE.take())))
+        }
+
+        /// The scenarios must judge the broken backend by its defect alone.
+        fn break_nothing(&self) -> Result<(), Failed> {
+            let failure = self.first_to_fail("none", |_| true)?;
+            failure.map_or(Ok(()), |failure| Err(failure.into()))
+        }
+
+        /// A scenario that has read this property must notice that the backend
+        /// ignores it.
+        fn break_property(&self, pair: &str) -> Result<(), Failed> {
+            let failure = self.first_to_fail(pair, |covered| covered.has_property(pair))?;
+            let difference = match (failure, no_effect(pair)) {
+                (Some(_), None) | (None, Some(_)) => return Ok(()),
+                (None, None) => format!(
+                    "no scenario that reads {pair} fails if the backend ignores it: \
+                     check an effect that it has"
+                ),
+                (Some(failure), Some(_)) => {
+                    format!("{pair} has an effect, so take it off the list NO_EFFECT: {failure}")
+                }
+            };
+            Err(difference.into())
+        }
+
+        /// What the first of the scenarios that `is_meant` chooses by what they
+        /// cover finds wrong with the broken backend.
+        fn first_to_fail(
+            &self,
+            fault: &str,
+            is_meant: impl Fn(&Coverage) -> bool,
+        ) -> Result<Option<String>, String> {
+            let passed = self.covered().clone();
+            let meant = passed.iter().filter(|(_, covered)| is_meant(covered));
+            let mut failures = meant.map(|(scenario, _)| self.find_fault(scenario, fault));
+            let first = failures.find(|failure| !matches!(failure, Ok(None)));
+            first.unwrap_or(Ok(None))
+        }
+
+        fn covered(&self) -> MutexGuard<'_, Vec<(&'static Scenario, Coverage)>> {
+            self.covered.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        fn all_covered(&self) -> Coverage {
+            let mut all = Coverage::default();
+            self.covered().iter().for_each(|(_, one)| all.add(one));
+            all
         }
 
         fn has(&self, capability: Capability) -> bool {
@@ -132,8 +215,7 @@ mod suite {
         }
 
         fn compare_coverage(&self) -> Result<(), Failed> {
-            let covered = self.covered.lock().unwrap_or_else(PoisonError::into_inner);
-            let differences = differences(&covered, self.capabilities());
+            let differences = differences(&self.all_covered(), self.capabilities());
             if differences.is_empty() {
                 return Ok(());
             }

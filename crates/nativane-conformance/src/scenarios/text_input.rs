@@ -66,8 +66,10 @@ fn check(ui: &mut Driver) {
 
     ui.submit("code", &["code.submit"]);
     ui.expect("sent", PropertyId::Text, "GRÜSSE 🙂");
+    ui.expect_layout(|at| at.at_least("width of the text", at.width("sent"), 30.0));
     ui.expect("code", PropertyId::Value, "");
     ui.submit("code", &["code.submit"]);
     ui.expect("sent", PropertyId::Text, "");
+    ui.expect_layout(|at| at.equal("width without a text", at.width("sent"), 0.0));
     ui.expect_focused("code", true);
 }

@@ -33,7 +33,7 @@ fn build(ui: Ui) {
                 ui.row()
                     .id("row")
                     .width(400)
-                    .height(60)
+                    .height(70)
                     .gap(12)
                     .padding(Insets::new(4.0, 10.0, 6.0, 20.0))
                     .child(cell("first", 80, 30))
@@ -49,7 +49,7 @@ fn build(ui: Ui) {
 
 fn check(ui: &mut Driver) {
     ui.expect("row", PropertyId::Width, 400.0);
-    ui.expect("row", PropertyId::Height, 60.0);
+    ui.expect("row", PropertyId::Height, 70.0);
     ui.expect("row", PropertyId::Gap, 12.0);
     let padding = Insets::new(4.0, 10.0, 6.0, 20.0).expect("four numbers");
     ui.expect("row", PropertyId::Padding, padding);
@@ -62,7 +62,8 @@ fn check(ui: &mut Driver) {
     ui.expect("between", PropertyId::Justify, Justify::SpaceBetween);
 
     ui.expect_layout(|at| {
-        at.size("row", [400.0, 60.0]);
+        // Its cells and paddings alone would make it 60 high.
+        at.size("row", [400.0, 70.0]);
         at.equal(
             "padding at the left",
             at.left("first") - at.left("row"),

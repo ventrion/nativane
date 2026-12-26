@@ -56,8 +56,9 @@ impl Launcher {
     }
 
     /// Starts the application with a scenario, and waits until it can be
-    /// reached.
-    pub fn start(&self, scenario: &str) -> Result<Application, String> {
+    /// reached. `fault` breaks its backend, which only a program can be asked
+    /// for.
+    pub fn start(&self, scenario: &str, fault: Option<&str>) -> Result<Application, String> {
         let fail = |error: std::io::Error| format!("the application cannot start: {error}");
         let directory = tempfile::tempdir().map_err(fail)?;
         let output = directory.path().join("output");
@@ -65,6 +66,7 @@ impl Launcher {
             Launcher::Programs => {
                 let process = Command::new(env!("CARGO_BIN_EXE_nativane-conformance"))
                     .arg(scenario)
+                    .args(fault)
                     .env("NATIVANE_INSPECT", "1")
                     .env("XDG_RUNTIME_DIR", directory.path())
                     .stdin(Stdio::null())

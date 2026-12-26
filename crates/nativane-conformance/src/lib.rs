@@ -8,6 +8,7 @@
 //!
 //! To add a scenario, write a file like the others in `src/scenarios/`, add it
 //! to [`SCENARIOS`], and take what it covers off the list in `src/coverage.rs`.
+//! Next to the value of each property, check an effect that it has.
 
 mod coverage;
 mod driver;
@@ -15,7 +16,7 @@ mod log;
 mod scenarios;
 mod widget;
 
-pub use coverage::{Coverage, differences};
+pub use coverage::{Coverage, differences, no_effect};
 pub use driver::{CallError, Driver, Layout, Transport};
 pub use log::Log;
 pub use scenarios::SCENARIOS;

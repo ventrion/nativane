@@ -57,6 +57,8 @@
 //! [`Headless::run_until_finished`] is a loop for an application that is
 //! operated from outside, through inspection for example.
 
+#[cfg(feature = "fault")]
+pub mod fault;
 mod metrics;
 
 use std::cell::{Cell, RefCell};
@@ -80,6 +82,10 @@ const MAX_TURNS: usize = 100;
 
 /// Makes an application with a headless backend.
 pub fn application() -> Result<(Application, Headless), BackendError> {
+    #[cfg(feature = "fault")]
+    if let Some(fault) = fault::take() {
+        return fault::application(fault);
+    }
     let mut handle = None;
     let app = Application::new(|sink| {
         let (backend, headless) = HeadlessBackend::new(sink);

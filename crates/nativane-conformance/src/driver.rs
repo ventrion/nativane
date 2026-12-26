@@ -16,10 +16,6 @@ use serde_json::json;
 use crate::Log;
 use crate::coverage::{Coverage, action_name};
 
-/// How long the frames may take to be right. A platform may lay out only with
-/// the next picture, and the machine may be busy.
-const PATIENCE: Duration = Duration::from_secs(10);
-
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
 
@@ -51,6 +47,7 @@ pub enum CallError {
 /// A target is an id or a path, as in the inspection.
 pub struct Driver {
     transport: Box<dyn Transport>,
+    patience: Duration,
     capabilities: Vec<String>,
     /// The kind of every id seen so far.
     kinds: BTreeMap<String, String>,
@@ -64,11 +61,13 @@ pub struct Driver {
 
 impl Driver {
     /// A driver for an application that has just started, which must have this
-    /// backend.
+    /// backend. Frames may take as long as `patience` to be right: a platform
+    /// may lay out only with the next picture, and the machine may be busy.
     #[track_caller]
-    pub fn new(transport: Box<dyn Transport>, backend: &str) -> Driver {
+    pub fn new(transport: Box<dyn Transport>, backend: &str, patience: Duration) -> Driver {
         let mut driver = Driver {
             transport,
+            patience,
             capabilities: Vec::new(),
             kinds: BTreeMap::new(),
             lines_read: 0,
@@ -301,7 +300,7 @@ impl Driver {
 
     #[track_caller]
     fn wait_for_issues(&mut self) {
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Instant::now() + self.patience;
         loop {
             let found: Issues = self.call(Call::Issues);
             let lines = found.issues.iter();
@@ -313,9 +312,10 @@ impl Driver {
             if Instant::now() >= deadline {
                 let messages = found.issues.iter().map(|f| f.issue.message.as_str());
                 self.fail(format!(
-                    "the issues: expected {}, got {} (after {PATIENCE:?})\n  {}",
+                    "the issues: expected {}, got {} (after {:?})\n  {}",
                     json!(self.issues),
                     json!(lines),
+                    self.patience,
                     messages.collect::<Vec<_>>().join("\n  ")
                 ));
             }
@@ -330,7 +330,7 @@ impl Driver {
     /// frames from before the action could fit by accident.
     #[track_caller]
     pub fn expect_layout(&mut self, relations: impl Fn(&Layout)) {
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Instant::now() + self.patience;
         loop {
             let layout = Layout::new(&self.tree(), &self.issues);
             relations(&layout);
@@ -340,7 +340,8 @@ impl Driver {
             }
             if Instant::now() >= deadline {
                 self.fail(format!(
-                    "the layout (after {PATIENCE:?}):\n  {}\nthe frames in the window:\n{}",
+                    "the layout (after {:?}):\n  {}\nthe frames in the window:\n{}",
+                    self.patience,
                     differences.join("\n  "),
                     layout.describe()
                 ));

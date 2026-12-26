@@ -15,7 +15,7 @@ workspace = true
 default = ["gtk", "web"]
 gtk = ["nativane/gtk"]
 web = ["nativane/web"]
-headless = ["nativane/headless"]
+headless = ["nativane/headless", "dep:nativane-headless"]
 
 # Starts the applications and runs the scenarios, each as one test.
 [[test]]
@@ -24,6 +24,7 @@ harness = false
 
 [dependencies]
 nativane = { path = "../nativane", default-features = false, features = ["inspect"] }
+nativane-headless = { path = "../nativane-headless", features = ["fault"], optional = true }
 nativane-inspect = { path = "../nativane-inspect" }
 serde.workspace = true
 serde_json = "1.0.157"
