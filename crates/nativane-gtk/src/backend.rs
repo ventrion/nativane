@@ -239,6 +239,11 @@ fn ceil(length: f64) -> i32 {
     round((length - 0.01).ceil().max(0.0)).min(MAX_SIZE)
 }
 
+/// The width of a window that its minimum height was computed for.
+fn minimum_holds_to(window: &Node) -> i32 {
+    ceil(window.frame.width.max(window.min_size.width))
+}
+
 impl Shared {
     fn enter(&self) {
         self.busy.set(self.busy.get() + 1);
@@ -368,8 +373,7 @@ impl Shared {
             // width. At a greater one it may need less, so this is no limit
             // there: else a window that is widened and flattened in one step
             // would keep the old height. The core then says the new minimum.
-            let width = entry.frame.width.max(entry.min_size.width);
-            if orientation == gtk4::Orientation::Vertical && for_size > ceil(width) {
+            if orientation == gtk4::Orientation::Vertical && for_size > minimum_holds_to(entry) {
                 min = 0;
             }
             (min, frame.max(min))
@@ -383,6 +387,8 @@ impl Shared {
     pub fn allocate(&self, role: &Role, width: i32, height: i32) {
         self.allocating.set(self.allocating.get() + 1);
         if role.is_content {
+            // Whether GTK was told no minimum height for this width.
+            let mut was_free = false;
             let is_new = self
                 .nodes
                 .borrow_mut()
@@ -391,6 +397,7 @@ impl Shared {
                     let is_new =
                         e.has_frame && e.reported.replace((width, height)) != Some((width, height));
                     if is_new {
+                        was_free = width > minimum_holds_to(e);
                         // The core does not send this size back.
                         (e.frame.width, e.frame.height) = (width.into(), height.into());
                     }
@@ -405,6 +412,9 @@ impl Shared {
                 // returns, unless a turn or a backend call is under way.
                 if let Err(error) = self.sink.resize(role.node, size) {
                     self.report(error);
+                }
+                if was_free {
+                    self.keep_minimum_height(role.node, height);
                 }
             }
         }
@@ -429,6 +439,24 @@ impl Shared {
             }
         }
         self.allocating.set(self.allocating.get() - 1);
+    }
+
+    /// Has GTK ask for the minimum height of a window again if the window is
+    /// lower than it, because GTK was told none for the new width. The core
+    /// says nothing when the minimum is the one it was before. Only a greater
+    /// width leads here, so a platform that insists on the height is asked
+    /// once.
+    fn keep_minimum_height(&self, window: NodeId, height: i32) {
+        let min = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&window).map(|entry| ceil(entry.min_size.height))
+        };
+        if min.is_some_and(|min| height < min)
+            && let Some(content) = self.host(window)
+        {
+            // GTK does not take a new size request during an allocation.
+            glib::idle_add_local_once(move || content.queue_resize());
+        }
     }
 
     /// Where the children of a node go. Edges are rounded as positions in the

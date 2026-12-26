@@ -649,3 +649,33 @@ fn a_window_widened_and_flattened_at_once_gets_both() {
         }
     });
 }
+
+#[test]
+fn a_minimum_height_that_no_width_changes_holds_after_widening() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(100.0, 120.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        for label in ["One", "Two", "Three"] {
+            let set = [(PropertyId::Text, text(label))];
+            ui.add(column, WidgetKind::Button, &set);
+        }
+        ui.settle();
+        let min = ui.tap.min_sizes.borrow()[&window].height.ceil() as i32;
+        assert!(min > 40);
+
+        // The core has nothing new to say about the minimum: GTK has to be
+        // asked again without that.
+        for [width, height] in [[600, 40], [600, 30], [500, 30]] {
+            ui.resize(window, width, height);
+            wait_until(&format!("{width}x{min}"), || {
+                ui.content_size(window) == [width, min]
+            });
+            ui.settle();
+        }
+        // And it stops there.
+        let layouts = ui.tap.layouts.get();
+        ui.settle();
+        assert_eq!(ui.tap.layouts.get(), layouts);
+    });
+}

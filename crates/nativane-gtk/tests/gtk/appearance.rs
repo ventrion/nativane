@@ -192,3 +192,95 @@ fn a_handler_can_take_a_picture() {
         assert_eq!(button.label().as_deref(), Some("after"));
     });
 }
+
+/// A right-to-left text, which is shown with a mark in front, and the same as
+/// the accessibility API has to have it.
+const HEBREW: (&str, &CStr) = (
+    "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+    c"\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d",
+);
+
+/// Gives a control a right-to-left text, a left-to-right one and none, as a
+/// property. `check` gets the control and the name that the text gives it.
+fn named_by_its_text(
+    kind: WidgetKind,
+    property: PropertyId,
+    check: impl Fn(&gtk4::Widget, Option<&CStr>) + Send + std::panic::UnwindSafe + 'static,
+) {
+    gtk_test(move || {
+        let ui = Ui::new();
+        let window = ui.window(240.0, 160.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let node = ui.add(column, kind, &[]);
+        ui.settle();
+        for (value, name) in [HEBREW, ("abc", c"abc"), HEBREW, ("", c"")] {
+            ui.set(node, property, value);
+            ui.settle();
+            check(&ui.widget(node), (!value.is_empty()).then_some(name));
+        }
+    });
+}
+
+/// The label that a control has built to show a text.
+fn inner_label(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.find(|child| child.is::<gtk4::Label>())
+}
+
+#[test]
+fn the_mark_is_not_in_the_name_of_a_label() {
+    use gtk4::AccessibleProperty::Label;
+    named_by_its_text(WidgetKind::Label, PropertyId::Text, |label, name| {
+        assert!(has(label, Label, name.unwrap_or(c"")));
+    });
+}
+
+#[test]
+fn the_mark_is_not_in_the_name_of_a_button() {
+    use gtk4::AccessibleProperty::Label;
+    // A button is named by its label.
+    named_by_its_text(WidgetKind::Button, PropertyId::Text, |button, name| {
+        let label = inner_label(button).unwrap();
+        assert!(has(&label, Label, name.unwrap_or(c"")));
+    });
+}
+
+#[test]
+fn the_mark_is_not_in_the_name_of_a_checkbox() {
+    use gtk4::AccessibleProperty::Label;
+    named_by_its_text(
+        WidgetKind::Checkbox,
+        PropertyId::Text,
+        |check, name| match name {
+            Some(name) => {
+                assert!(has(check, Label, name));
+                assert!(has(&inner_label(check).unwrap(), Label, name));
+            }
+            None => assert!(!has(check, Label, HEBREW.1) && !has(check, Label, c"abc")),
+        },
+    );
+}
+
+#[test]
+fn the_mark_is_not_in_the_placeholder_of_a_text_input() {
+    use gtk4::AccessibleProperty::{Label, Placeholder};
+    named_by_its_text(
+        WidgetKind::TextInput,
+        PropertyId::Placeholder,
+        |entry, name| {
+            let inner = entry.downcast_ref::<gtk4::Entry>().unwrap().delegate();
+            let inner = inner.and_downcast::<gtk4::Text>().unwrap();
+            let shown = inner_label(inner.upcast_ref());
+            match name {
+                Some(name) => {
+                    assert!(has(entry, Placeholder, name));
+                    assert!(has(&shown.unwrap(), Label, name));
+                }
+                None => {
+                    assert!(!has(entry, Placeholder, HEBREW.1));
+                    assert!(!has(entry, Placeholder, c"abc"));
+                }
+            }
+        },
+    );
+}

@@ -195,7 +195,8 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             }
         }
         PropertyId::Text => {
-            let text = left_to_right(self::text(value));
+            let plain = self::text(value);
+            let text = left_to_right(plain.clone());
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
                 label.set_text(&text);
             } else if let Some(button) = widget.downcast_ref::<gtk4::Button>() {
@@ -205,6 +206,7 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 check.set_label((!text.is_empty()).then_some(text.as_str()));
             }
             keep_left_to_right(widget);
+            name_by_text(widget, &plain);
         }
         PropertyId::Wrap => {
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
@@ -222,9 +224,16 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
         }
         PropertyId::Placeholder => {
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
-                let text = left_to_right(self::text(value));
+                let plain = self::text(value);
+                let text = left_to_right(plain.clone());
                 entry.set_placeholder_text((!text.is_empty()).then_some(text.as_str()));
                 keep_left_to_right(widget);
+                if !plain.is_empty() {
+                    widget.update_property(&[accessible::Property::Placeholder(&plain)]);
+                }
+                if let Some(inner) = entry.delegate().and_downcast::<gtk4::Text>() {
+                    name_by_text(inner.upcast_ref(), &plain);
+                }
             }
         }
         PropertyId::Checked => {
@@ -233,6 +242,22 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             }
         }
         _ => {}
+    }
+}
+
+/// GTK names a control by the text it shows, which may have the mark of
+/// [`left_to_right`] in it. Names it by the text of the application: the
+/// widget, if GTK has named it itself, and the label inside it. A label of the
+/// application is written afterwards, by [`describe`].
+fn name_by_text(widget: &gtk4::Widget, text: &str) {
+    let name = [accessible::Property::Label(text)];
+    let is_check = widget.is::<gtk4::CheckButton>() && !text.is_empty();
+    if widget.is::<gtk4::Label>() || is_check {
+        widget.update_property(&name);
+    }
+    let children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    for label in children.filter(|child| child.is::<gtk4::Label>()) {
+        label.update_property(&name);
     }
 }
 
