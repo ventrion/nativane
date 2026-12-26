@@ -39,6 +39,16 @@ const SET_VALUE_HELP: &str = "\
 A value that starts with `-` goes behind `--`, or it may be taken for an option:
   nativane set-value name -- --help";
 
+const TREE_HELP: &str = "\
+A Window that is `sized-by-platform` asks for another width or height than its
+frame has. In a web page the element with the application decides the size, so
+this is no defect.";
+
+const SCREENSHOT_HELP: &str = "\
+Examples:
+  nativane screenshot -o window.png          the only window
+  nativane screenshot submit -o submit.png   the node `submit`";
+
 /// Look at and operate a running Nativane application.
 #[derive(Debug, Parser)]
 #[command(name = "nativane", version, after_help = HELP)]
@@ -56,8 +66,10 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// All windows with their nodes
+    #[command(after_help = TREE_HELP)]
     Tree,
     /// One node with its subtree and all their properties
+    #[command(after_help = TREE_HELP)]
     Node { target: String },
     /// The defects the application finds in itself; exit code 1 if there are any
     Issues,
@@ -79,6 +91,7 @@ enum Command {
     /// Ask a window to close, like its close button
     Close { target: String },
     /// A PNG picture of a node, or of the only window
+    #[command(after_help = SCREENSHOT_HELP)]
     Screenshot {
         target: Option<String>,
         /// Where to write it; needed if stdout is a terminal

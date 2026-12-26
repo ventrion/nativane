@@ -225,7 +225,7 @@
               "type": "number"
             },
             "required_width": {
-              "description": "The width the text needs.",
+              "description": "The width the text needs. A text that wraps can do with that of its\nlongest word, so this may be less than the actual width.",
               "type": "number"
             },
             "type": {
@@ -410,7 +410,7 @@
               "type": "number"
             },
             "required_width": {
-              "description": "The width the text needs.",
+              "description": "The width the text needs. A text that wraps can do with that of its\nlongest word, so this may be less than the actual width.",
               "type": "number"
             },
             "type": {

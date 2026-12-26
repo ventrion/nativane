@@ -5,7 +5,7 @@ use nativane_core::{NodeId, Observed, PropertyId, Rect, Size, WidgetKind};
 use serde_json::{Value as Json, json};
 
 use nativane_headless::StandIn;
-use nativane_inspect::protocol::MethodResult;
+use nativane_inspect::protocol::{Defect, MethodResult};
 
 use crate::support::Ui;
 
@@ -66,6 +66,39 @@ fn text_clipped() {
             ("main/column[0]/button[0]".to_string(), normal(issue))
         });
         assert_eq!(ui.issues(), Vec::from_iter(issue), "{content:?}");
+    }
+}
+
+/// A text that wraps can do with the width of its longest word, which says
+/// nothing about what to change if the text is only too high.
+#[test]
+fn the_message_about_a_clipped_text_names_what_helps() {
+    for (content, expected) in [
+        (
+            [64.0, 35.0],
+            "At its width of 280 the text needs a height of 35 but the Label is only 20 high: \
+             make it at least 35 high or shorten the text.",
+        ),
+        (
+            [300.0, 20.0],
+            "The text needs a width of 300 but the Label is only 280 wide: make it at least 300 \
+             wide or shorten the text.",
+        ),
+        (
+            [300.0, 35.0],
+            "The text needs 300 x 35 but the Label is 280 x 20: make it at least 300 wide and 35 \
+             high, or shorten the text.",
+        ),
+    ] {
+        let (ui, _, label) = one(WidgetKind::Label, "Hello");
+        show(&ui, label, [0.0, 0.0, 280.0, 20.0], content);
+        let Ok(MethodResult::Issues(issues)) = ui.call("issues", "{}") else {
+            panic!("no issues");
+        };
+        let clipped = issues.issues.iter().map(|found| &found.issue);
+        let clipped = clipped.filter(|issue| matches!(issue.defect, Defect::TextClipped { .. }));
+        let messages: Vec<_> = clipped.map(|issue| issue.message.as_str()).collect();
+        assert_eq!(messages, [expected]);
     }
 }
 

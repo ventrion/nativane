@@ -456,7 +456,8 @@ pub struct Issue {
 pub enum Defect {
     /// The text does not fit into its control.
     TextClipped {
-        /// The width the text needs.
+        /// The width the text needs. A text that wraps can do with that of its
+        /// longest word, so this may be less than the actual width.
         required_width: Pixels,
         /// The height the text needs at the actual width.
         required_height: Pixels,

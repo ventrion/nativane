@@ -235,7 +235,7 @@ fn a_refusal_says_why_and_what_to_do() {
         (&["set-value", "nothing", "x"], &["no node has"]),
         (
             &["screenshot", "--output", "unused.png"],
-            &["(unsupported)"],
+            &["(unsupported)", "`nativane tree`", "tools of the browser"],
         ),
     ];
     for (arguments, expected) in cases {
@@ -889,4 +889,75 @@ fn an_application_that_ends_during_a_request() {
     let output = place.run(&["tree"]);
     assert_eq!(code(&output), 3);
     assert!(err(&output).contains("is ending"), "{}", err(&output));
+}
+
+/// Whoever writes `screenshot picture.png` means the file, not a node.
+#[test]
+fn a_file_in_the_place_of_the_target_is_told_from_a_node() {
+    let place = Place::new();
+    // The headless backend refuses a screenshot before it looks for the node.
+    let _app = FakeApp::start(&place, |request| {
+        let message = format!("no node has the id or path {}", request["params"]["target"]);
+        Err(json!({ "code": -32001, "message": message }))
+    });
+    std::fs::create_dir(place.path().join("some")).unwrap();
+    for (target, expected) in [
+        ("no/such.PNG", Some("--output no/such.PNG")),
+        ("a picture.png", Some("--output 'a picture.png'")),
+        ("some/picture", Some("--output some/picture")),
+        ("nothing", None),
+        ("/nothing", None),
+        ("main/column[7]", None),
+    ] {
+        let output = place.run(&["screenshot", target]);
+        let message = err(&output);
+        assert_eq!(code(&output), 3, "{target}: {message}");
+        assert!(message.contains("no node has"), "{target}: {message}");
+        match expected {
+            Some(expected) => assert!(message.contains(expected), "{target}: {message}"),
+            None => assert!(!message.contains("--output"), "{target}: {message}"),
+        }
+    }
+    let help = out(&place.run(&["screenshot", "--help"]));
+    assert!(help.contains("nativane screenshot -o window.png"), "{help}");
+}
+
+/// In a page the element decides the size, so a frame that differs from what
+/// the application asks for is no defect.
+#[test]
+fn a_window_that_does_not_decide_its_size_is_marked() {
+    let app = |place: &Place, capabilities: Value, width: Value| {
+        let mut root = button("main", "main");
+        root["kind"] = json!("Window");
+        root["frame"] = json!([0, 0, 1280, 720]);
+        root["properties"] = json!({ "width": width });
+        FakeApp::start(place, move |request| {
+            Ok(match request["method"].as_str().unwrap() {
+                "node" => root.clone(),
+                "action" => json!({ "node": root }),
+                _ => json!({ "backend": "fake", "capabilities": capabilities, "roots": [root] }),
+            })
+        })
+    };
+    let mark = "0,0 1280x720  sized-by-platform\n";
+    for (capabilities, width, is_marked) in [
+        (json!(["native_host"]), json!(320), true),
+        (json!(["native_host"]), json!(1280.4), false),
+        (json!(["native_host"]), json!("auto"), false),
+        // The user may have changed it.
+        (json!(["multiple_windows"]), json!(320), false),
+    ] {
+        let place = Place::new();
+        let _app = app(&place, capabilities.clone(), width.clone());
+        for command in [&["tree"] as &[_], &["node", "main"], &["focus", "main"]] {
+            let output = place.run(command);
+            assert_eq!(code(&output), 0, "{}", err(&output));
+            let line = out(&output);
+            assert_eq!(
+                line.ends_with(mark),
+                is_marked,
+                "{capabilities} {width}: {line}"
+            );
+        }
+    }
 }

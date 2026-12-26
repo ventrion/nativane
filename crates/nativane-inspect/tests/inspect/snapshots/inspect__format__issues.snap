@@ -16,7 +16,7 @@ expression: "json(&ui, \"issues\", \"{}\")"
         "required_height": 24,
         "actual_width": 120,
         "actual_height": 24,
-        "message": "The text needs 160 x 24 but the Button is 120 x 24: make it at least 160 wide or shorten the text."
+        "message": "The text needs a width of 160 but the Button is only 120 wide: make it at least 160 wide or shorten the text."
       }
     ]
   }

@@ -16,7 +16,7 @@ expression: text
         "required_height": 24,
         "actual_width": 20,
         "actual_height": 24,
-        "message": "The text needs 56 x 24 but the Button is 20 x 24: make it at least 56 wide or shorten the text."
+        "message": "The text needs a width of 56 but the Button is only 20 wide: make it at least 56 wide or shorten the text."
       },
       {
         "id": "twin",

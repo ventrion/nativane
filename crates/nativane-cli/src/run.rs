@@ -49,8 +49,7 @@ fn targets(client: &mut Client) -> Targets {
     let tree = client
         .call(Call::Tree)
         .and_then(|reply| reply.read::<Tree>());
-    tree.map(|tree| Targets::new(&tree.roots))
-        .unwrap_or_default()
+    tree.map(|tree| Targets::new(&tree)).unwrap_or_default()
 }
 
 fn printed(output: String) -> Done {
@@ -71,7 +70,7 @@ fn tree(cli: &Cli) -> Result<Done, Failure> {
         return Ok(json(&reply));
     }
     let tree: Tree = reply.read().map_err(failure)?;
-    let targets = Targets::new(&tree.roots);
+    let targets = Targets::new(&tree);
     let mut output = String::new();
     for root in &tree.roots {
         text::subtree(&mut output, root, &targets, false);
@@ -264,8 +263,14 @@ fn screenshot(
         None if !cli.json && std::io::stdout().is_terminal() => return Err(for_a_terminal()),
         _ => {}
     }
-    let params = ScreenshotParams { target };
-    let reply = call(&mut connect(cli)?, Call::Screenshot(params))?;
+    let params = ScreenshotParams {
+        target: target.clone(),
+    };
+    let reply = connect(cli)?.call(Call::Screenshot(params));
+    let reply = reply.map_err(|error| match error {
+        ClientError::Refused(error) => no_picture(&error, target.as_deref(), output),
+        error => failure(error),
+    })?;
     if cli.json {
         return Ok(json(&reply));
     }
@@ -353,6 +358,40 @@ fn replaced(file: &Path, existing: Option<&Metadata>) -> std::io::Result<PathBuf
     Ok(name)
 }
 
+/// Why there is no picture, and how to get one.
+fn no_picture(error: &Error, target: Option<&str>, output: Option<&Path>) -> Failure {
+    let reason = error.data.as_ref().and_then(|data| data.reason);
+    if reason == Some(Refusal::Unsupported) {
+        return Failure::failed(format!(
+            "refused (unsupported): {}\n`nativane tree` has the frames and `nativane issues` \
+             checks them. A picture of a web page only comes from the tools of the browser.",
+            text::visible(&error.message)
+        ));
+    }
+    let mut failure = refused(error);
+    if error.code == codes::TARGET_NOT_FOUND
+        && output.is_none()
+        && let Some(file) = target.filter(|target| looks_like_a_file(target))
+    {
+        failure.message += &format!(
+            "\nIf that is the file to write the picture to, give it as --output {}",
+            text::argument(file)
+        );
+    }
+    failure
+}
+
+/// Whether a target that no node has was meant as the file for a picture.
+fn looks_like_a_file(target: &str) -> bool {
+    let file = Path::new(target);
+    let is_picture = file
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    // The root directory is not one: a target may start with a slash.
+    let directory = file.parent().filter(|path| path.parent().is_some());
+    is_picture || directory.is_some_and(Path::is_dir)
+}
+
 fn for_a_terminal() -> Failure {
     Failure::usage("a picture is not for a terminal: name a file with --output <FILE>, or pipe it")
 }
@@ -436,7 +475,7 @@ fn refused(error: &Error) -> Failure {
         ),
         Refusal::Unsupported => (
             "unsupported",
-            "This control or backend cannot do that; `nativane tree` shows the kind of each node.",
+            "This control cannot do that; `nativane tree` shows the kind of each node.",
         ),
         Refusal::NotReady => (
             "not_ready",

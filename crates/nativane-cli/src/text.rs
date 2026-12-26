@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue};
+use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue, Tree};
 use regex_syntax::hir::{Class, ClassUnicode, Hir, HirKind};
 
 /// Whether a character is written as an escape, because it has no visible shape
@@ -67,7 +67,7 @@ pub(crate) fn quoted(text: &str) -> String {
 
 /// A target as a shell takes it back: as it is, in single quotes, or in the
 /// `$'...'` form of bash and zsh if it has unsafe characters.
-fn argument(target: &str) -> String {
+pub(crate) fn argument(target: &str) -> String {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "_-./:,+@%".contains(c);
     if !target.is_empty() && target.chars().all(is_plain) {
         return target.into();
@@ -124,15 +124,21 @@ pub(crate) fn json_line(json: &str) -> String {
     out
 }
 
-/// The ids that name their node alone, by the path of that node. An id is the
-/// shorter and more telling target.
+/// What the tree tells about how to print a single node.
 #[derive(Debug, Default)]
-pub(crate) struct Targets(HashMap<String, String>);
+pub(crate) struct Targets {
+    /// The ids that name their node alone, by the path of that node. An id is
+    /// the shorter and more telling target.
+    ids: HashMap<String, String>,
+    /// Whether the platform shows one window inside something else, such as a
+    /// page, which decides the size of a Window.
+    is_embedded: bool,
+}
 
 impl Targets {
-    pub(crate) fn new(roots: &[Node]) -> Targets {
+    pub(crate) fn new(tree: &Tree) -> Targets {
         let mut nodes = Vec::new();
-        let mut left: Vec<&Node> = roots.iter().collect();
+        let mut left: Vec<&Node> = tree.roots.iter().collect();
         while let Some(node) = left.pop() {
             nodes.push(node);
             left.extend(&node.children);
@@ -155,15 +161,17 @@ impl Targets {
                 && !id.chars().any(is_unsafe)
                 && !is_path
         });
-        Targets(
-            ids.map(|node| (node.path.clone(), node.id.clone()))
-                .collect(),
-        )
+        let ids = ids.map(|node| (node.path.clone(), node.id.clone()));
+        let mut capabilities = tree.capabilities.iter();
+        Targets {
+            ids: ids.collect(),
+            is_embedded: !capabilities.any(|capability| capability == "multiple_windows"),
+        }
     }
 
     /// The target to print for a node.
     pub(crate) fn of(&self, id: &str, path: &str) -> String {
-        match self.0.get(path) {
+        match self.ids.get(path) {
             Some(own) if own == id => argument(id),
             _ => path_argument(path),
         }
@@ -212,8 +220,10 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         let [x, y, width, height]: [Pixels; 4] = frame.into();
         parts.push(format!("{x},{y} {width}x{height}"));
     }
+    let sized_by_platform = targets.is_embedded && has_another_size(node);
     let checked = node.properties.get("checked") == Some(&PropertyValue::Bool(true));
     let states = [
+        (sized_by_platform, "sized-by-platform"),
         (checked, "checked"),
         (node.focused, "focused"),
         (!node.enabled, "disabled"),
@@ -223,6 +233,20 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     let states = states.into_iter().filter(|(is, _)| *is);
     parts.extend(states.map(|(_, state)| state.to_string()));
     parts.join("  ")
+}
+
+/// Whether a Window is not as wide or high as the application asks for.
+fn has_another_size(node: &Node) -> bool {
+    let Some(frame) = node.frame.filter(|_| node.kind == "Window") else {
+        return false;
+    };
+    let [_, _, width, height]: [Pixels; 4] = frame.into();
+    // The tolerance that issues have.
+    let differs = |property, actual: Pixels| match node.properties.get(property) {
+        Some(PropertyValue::Number(asked)) => (asked - actual.0).abs() > 1.0,
+        _ => false,
+    };
+    differs("width", width) || differs("height", height)
 }
 
 fn value(value: &PropertyValue) -> String {

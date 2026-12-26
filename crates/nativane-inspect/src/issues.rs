@@ -105,18 +105,24 @@ fn size(entry: &Entry) -> Option<Issue> {
         return None;
     }
     let (required_width, required_height) = (Pixels(required.width), Pixels(required.height));
-    let remedy = match (too_narrow, too_low) {
+    let kind = entry.kind.name();
+    let message = match (too_narrow, too_low) {
         (true, true) => format!(
-            "make it at least {required_width} wide and {required_height} high, or shorten the text"
+            "The text needs {required_width} x {required_height} but the {kind} is {width} x \
+             {height}: make it at least {required_width} wide and {required_height} high, or \
+             shorten the text."
         ),
-        (true, false) => format!("make it at least {required_width} wide or shorten the text"),
-        (false, _) => format!("make it at least {required_height} high or shorten the text"),
+        (true, false) => format!(
+            "The text needs a width of {required_width} but the {kind} is only {width} wide: make \
+             it at least {required_width} wide or shorten the text."
+        ),
+        // Without the required width: of a text that wraps it is that of the
+        // longest word, and the text would not get lower with it.
+        (false, _) => format!(
+            "At its width of {width} the text needs a height of {required_height} but the {kind} \
+             is only {height} high: make it at least {required_height} high or shorten the text."
+        ),
     };
-    let message = format!(
-        "The text needs {required_width} x {required_height} but the {} is {width} x {height}: \
-         {remedy}.",
-        entry.kind.name()
-    );
     let defect = Defect::TextClipped {
         required_width,
         required_height,
