@@ -142,3 +142,4 @@
 {"id":"01MAT7PH641E1FJT9FZD96GJD4","ts":"2026-12-26T22:31:47.140Z","ticket":"92yn8h","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
 {"id":"01MAT8SP18PN25H1G0KJWSBQQA","ts":"2026-12-26T22:50:58.984Z","ticket":"92yn8h","op":"set","actor":"runner/claude@m2","set":{"status":"done"},"reason":"nativane mcp: six tools over stdio with rmcp, calls in the order of arrival; tried with GTK4 incl. a screenshot"}
 {"id":"01MAT8SXR1KG1A5E86RYB8ZDK4","ts":"2026-12-26T22:51:06.881Z","ticket":"mkxpkd","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
+{"id":"01MAT9KQX59KQQWERZYBSV54K5","ts":"2026-12-26T23:05:12.869Z","ticket":"mkxpkd","op":"set","actor":"runner/claude@m2","set":{"status":"done"},"reason":"NativeHost is focusable: focus goes to its widget or the first thing in it that takes one, on GTK4 and the web, also right after attaching"}
