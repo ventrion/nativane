@@ -178,7 +178,7 @@ impl Headless {
     pub fn run(&self) -> Result<(), TurnError> {
         for _ in 0..MAX_TURNS {
             if !self.0.requested.swap(false, Ordering::SeqCst) {
-                return Ok(());
+                return self.ask_for_minimum_sizes();
             }
             self.0.sink.run_turn()?;
         }
@@ -198,17 +198,28 @@ impl Headless {
                 return Ok(());
             }
             if !is_requested {
+                self.ask_for_minimum_sizes()?;
                 // Returns at once if a request has come in since.
                 thread::park();
             }
         }
     }
 
+    /// Grows the windows that a resize left lower than their minimum size:
+    /// after one that widens a window, the batches need not say it again.
+    fn ask_for_minimum_sizes(&self) -> Result<(), TurnError> {
+        // Fails only if the core cannot take the size, which `resize` reports.
+        self.keep_minimum_sizes().map_err(TurnError::Apply)
+    }
+
     /// The user resizes a window, or a foreign application resizes a root it
-    /// embeds. A window does not get smaller than its minimum size. Frames are
-    /// up to date on return unless the new size changes the minimum size or
-    /// this is called during a turn; [`run`](Self::run) does the rest. Does
-    /// nothing for a node that is not a control without a parent.
+    /// embeds. A window does not get smaller than its minimum size. The minimum
+    /// height holds for the width it was computed at, so a window that is
+    /// widened takes any height and grows afterwards if it has to. Frames are
+    /// up to date on return unless the new size changes the minimum size,
+    /// leaves the window lower than that, or this is called during a turn;
+    /// [`run`](Self::run) does the rest. Does nothing for a node that is not a
+    /// control without a parent.
     pub fn resize(&self, root: NodeId, size: Size) -> Result<(), TurnError> {
         let size = {
             let mut controls = self.0.controls.borrow_mut();
@@ -216,7 +227,13 @@ impl Headless {
                 return Ok(());
             };
             let size = match control.kind {
-                WidgetKind::Window => at_least(size, control.min_size),
+                WidgetKind::Window => {
+                    let mut min = control.min_size;
+                    if size.width > control.frame.width.max(min.width) {
+                        min.height = 0.0;
+                    }
+                    at_least(size, min)
+                }
                 _ => size,
             };
             control.frame.width = size.width;

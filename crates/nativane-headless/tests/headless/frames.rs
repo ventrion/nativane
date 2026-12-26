@@ -709,3 +709,36 @@ fn a_max_below_a_min_does_not_stop_an_item_from_growing() {
     assert_eq!(ui.frame(raised), [0., 0., 0., 50.]);
     assert_eq!(ui.frame(growing), [0., 50., 0., 22.5]);
 }
+
+#[test]
+fn a_window_resized_there_and_back_has_the_frames_it_had() {
+    let ui = Ui::new();
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    let label = ui.add(window, WidgetKind::Label, &[text("abc abc")]);
+    ui.run();
+    let frames = || [ui.frame(window), ui.frame(label)];
+    let first = frames();
+    assert_eq!(ui.size(window), [56., 16.]);
+    // At the smallest width the text has two lines, and the window holds them.
+    ui.headless.resize(window, size(0., 0.)).unwrap();
+    ui.run();
+    assert_eq!(ui.size(window), [24., 32.]);
+    // That height holds for that width only.
+    ui.headless.resize(window, size(56., 16.)).unwrap();
+    ui.run();
+    assert_eq!(frames(), first);
+}
+
+#[test]
+fn a_window_that_is_widened_and_flattened_keeps_its_minimum_height() {
+    let ui = Ui::new();
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    let set = [length(Width, 10.), length(Height, 40.)];
+    ui.add(window, WidgetKind::Column, &set);
+    ui.run();
+    assert_eq!(ui.size(window), [10., 40.]);
+    // Neither the minimum size nor a frame in the window changes.
+    ui.headless.resize(window, size(100., 10.)).unwrap();
+    ui.run();
+    assert_eq!(ui.size(window), [100., 40.]);
+}
