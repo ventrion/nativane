@@ -52,7 +52,47 @@
 //! ```
 //!
 //! A [`State`] is never freed, so do not make one for each row that comes and
-//! goes: keep the data of the rows in one state with a list, or in their nodes.
+//! goes. Keep the data of all rows in one state, with an id for each. A node only
+//! shows values, they cannot be read back from it. So what removes a row changes
+//! both:
+//!
+//! ```
+//! # use std::collections::BTreeMap;
+//! # fn build(ui: nativane::Ui) {
+//! let made = ui.state(0);
+//! // Whether each entry is done, by its id.
+//! let entries = ui.state(BTreeMap::new());
+//! let list = ui.column().gap(4);
+//! let add = move || {
+//!     let id = made.get();
+//!     made.set(id + 1);
+//!     entries.update(|all| {
+//!         all.insert(id, false);
+//!     });
+//!     let row = ui.row().gap(8);
+//!     let done = ui.checkbox().text(format!("Entry {id}"));
+//!     done.on_change(move |is_done| {
+//!         entries.update(|all| {
+//!             all.insert(id, is_done);
+//!         });
+//!     });
+//!     let remove = ui.button().text("Remove").on_click(move || {
+//!         entries.update(|all| {
+//!             all.remove(&id);
+//!         });
+//!         row.destroy();
+//!     });
+//!     list.child(row.child(done).child(remove));
+//! };
+//! let open = entries.map(|all| all.values().filter(|is_done| !**is_done).count());
+//! ui.window().child(
+//!     ui.column()
+//!         .child(ui.label().text(open.map(|open| format!("{open} open"))))
+//!         .child(ui.button().text("Add").on_click(add))
+//!         .child(list),
+//! );
+//! # }
+//! ```
 //!
 //! The line in an error is that of the call. So write
 //! `labels.iter().for_each(|label| label.destroy())`: a method passed by its

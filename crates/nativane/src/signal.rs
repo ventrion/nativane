@@ -228,9 +228,9 @@ fn derive<U: PartialEq + 'static>(
 /// # A state is never freed
 ///
 /// Every state costs a little memory until the program ends, also one that was
-/// made for a row that is long gone. So keep the data of rows in one state with
-/// a list, or in the nodes of the row, and do not make a state for each row
-/// again and again.
+/// made for a row that is long gone. So do not make a state for each row again
+/// and again, but keep the data of all rows in one state. The documentation of
+/// [the crate](crate#changing-the-interface-later) shows how.
 ///
 /// A value is dropped when another one is set, but the last one is not, even
 /// when the application ends. If its `Drop` matters, set another value in
