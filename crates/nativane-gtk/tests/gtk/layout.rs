@@ -538,3 +538,114 @@ fn a_changed_font_is_measured_again() {
         settings.set_gtk_font_name(font.as_deref());
     });
 }
+
+#[test]
+fn a_window_and_its_controls_end_at_the_largest_size() {
+    gtk_test(|| {
+        const LIMIT: i32 = 8_192;
+        let long = "word ".repeat(2000);
+        let huge = (PropertyId::Width, px(100_000.0));
+        let unwrapped = [
+            (PropertyId::Text, text(&long)),
+            (PropertyId::Wrap, false.into()),
+        ];
+        let tall = (PropertyId::Height, px(100_000.0));
+        // A control and its properties, in a window of its natural size or of
+        // a fixed one.
+        let cases = [
+            (WidgetKind::Label, unwrapped.to_vec(), None),
+            (WidgetKind::Label, unwrapped.to_vec(), Some([300, 200])),
+            (WidgetKind::Label, vec![huge.clone()], Some([300, 200])),
+            (
+                WidgetKind::Button,
+                vec![(PropertyId::Text, text(&long))],
+                None,
+            ),
+            (
+                WidgetKind::Checkbox,
+                vec![(PropertyId::Text, text(&long))],
+                None,
+            ),
+            (WidgetKind::TextInput, vec![huge.clone()], Some([300, 200])),
+            (WidgetKind::NativeHost, vec![tall.clone()], Some([300, 200])),
+            (WidgetKind::Column, vec![huge.clone(), tall], None),
+        ];
+        for (kind, set, size) in cases {
+            let ui = Ui::new();
+            let window = match size {
+                Some([width, height]) => ui.window(width.into(), height.into()),
+                None => ui.app.create(WidgetKind::Window).unwrap(),
+            };
+            let column = ui.add(window, WidgetKind::Column, &[]);
+            let node = ui.add(column, kind, &set);
+            ui.settle();
+            let [width, height] = ui.content_size(window);
+            let case = format!("{kind:?} in {size:?}: {width}x{height}");
+            assert_eq!(width.max(height), LIMIT, "{case}");
+            let [.., width, height] = ui.place(window, node);
+            assert!(width.max(height) <= f64::from(LIMIT), "{case}");
+            // What the core computed stays.
+            let [.., width, height] = ui.core_place(node);
+            assert!(width.max(height) > f64::from(LIMIT), "{case}");
+
+            // Also a size that the application asks for later.
+            ui.set(window, PropertyId::Width, px(1_000_000.0));
+            ui.set(window, PropertyId::Height, px(1_000_000.0));
+            ui.settle();
+            let [width, height] = ui.content_size(window);
+            assert!(width.max(height) <= LIMIT, "{case}, then {width}x{height}");
+        }
+
+        // What follows something that large is beyond the window, not an
+        // error.
+        let ui = Ui::new();
+        let window = ui.window(300.0, 200.0);
+        let row = ui.add(window, WidgetKind::Row, &[]);
+        ui.add(row, WidgetKind::Column, &[huge]);
+        let after = ui.add(row, WidgetKind::TextInput, &[]);
+        ui.settle();
+        assert_eq!(ui.content_size(window), [LIMIT, 200]);
+        ui.widget::<gtk4::Entry>(after).grab_focus();
+        ui.settle();
+    });
+}
+
+#[test]
+fn a_window_widened_and_flattened_at_once_gets_both() {
+    gtk_test(|| {
+        // Who resizes, and the height asked for: one that the content fits
+        // into at the new width, and one that it does not.
+        for (by_user, asked) in [(false, 40), (true, 40), (false, 5), (true, 5)] {
+            let ui = Ui::new();
+            let window = ui.window(100.0, 120.0);
+            let column = ui.add(window, WidgetKind::Column, &[]);
+            let words = "several words that take many lines in a narrow window";
+            let label = ui.add(
+                column,
+                WidgetKind::Label,
+                &[(PropertyId::Text, text(words))],
+            );
+            ui.settle();
+            assert!(ui.tap.min_sizes.borrow()[&window].height > 40.0);
+
+            if by_user {
+                ui.resize(window, 600, asked);
+            } else {
+                ui.set(window, PropertyId::Width, px(600.0));
+                ui.set(window, PropertyId::Height, px(asked.into()));
+            }
+            // The height of the text in one line, the minimum at the new width.
+            let expected = [600, asked.max(18)];
+            let case = format!("600x{asked}, by the user: {by_user}");
+            wait_until(&case, || ui.content_size(window) == expected);
+            ui.settle();
+            ui.assert_placed(window, &[column, label]);
+            // And it stops there.
+            let layouts = ui.tap.layouts.get();
+            ui.settle();
+            assert_eq!(ui.tap.layouts.get(), layouts);
+            assert_eq!(ui.content_size(window), expected, "{case}");
+            assert_eq!(ui.tap.min_sizes.borrow()[&window].height.ceil(), 18.0);
+        }
+    });
+}

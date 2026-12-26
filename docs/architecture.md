@@ -207,6 +207,8 @@ Defaults are Nativane's, not the platform's: `align` is `start`, so a button kee
 
 A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
 
+**The largest size of GTK4.** The GTK4 backend gives GTK no width or height above 8,192 logical pixels, neither as the size or the minimum size of a window nor to a control. The frames of the core stay as they are: a control with a larger frame keeps its left and top edge and is cut off where the limit ends, and a window asked to be larger reports the size it gets. GTK does not check what X11 can take, and an X11 error ends the process: a window addresses at most 65,535 device pixels, cairo 32,767, and the pixels of a window that is large in both directions need more memory than the server gives. 8,192 is wider than an 8K screen, and a window of that size in both directions can still be drawn at scale 2.
+
 ### As CSS
 
 | Nativane | CSS |
@@ -221,6 +223,8 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | `width`, `height`, `min_*`, `max_*` | the property of the same name; `auto` is `auto`, and `none` for `max_*` |
 | `visible` false | `display: none` |
 | `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
+
+**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
 
 The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
 
@@ -246,7 +250,7 @@ The `width` and `height` of a Window are the initial content size; `auto` means 
 
 - The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Nothing invisible is measured, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), or until `invalidate_measurements()` says that all are out of date, after a change of fonts or scale.
 - `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
-- `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. It is sent only when it changes, and is zero until then.
+- `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. The height holds for the width it was computed at: where the platform resizes to a greater width in one step, the backend does not apply it, and the next `SetMinSize` gives the height at that width. It is sent only when it changes, and is zero until then.
 - The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back, except as the first frame. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
 
 ## 6. Native hosting

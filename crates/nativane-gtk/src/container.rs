@@ -96,8 +96,17 @@ mod imp {
     impl ObjectImpl for Layout {}
 
     impl LayoutManagerImpl for Layout {
-        fn request_mode(&self, _: &gtk4::Widget) -> gtk4::SizeRequestMode {
-            gtk4::SizeRequestMode::ConstantSize
+        /// The minimum height of a window's content depends on the width that
+        /// GTK asks for.
+        fn request_mode(&self, widget: &gtk4::Widget) -> gtk4::SizeRequestMode {
+            let role = widget
+                .downcast_ref::<super::Container>()
+                .and_then(super::Container::role);
+            if role.is_some_and(|role| role.is_content) {
+                gtk4::SizeRequestMode::HeightForWidth
+            } else {
+                gtk4::SizeRequestMode::ConstantSize
+            }
         }
 
         /// The core computes all layout. GTK is told the frame the container
@@ -107,13 +116,16 @@ mod imp {
             &self,
             widget: &gtk4::Widget,
             orientation: gtk4::Orientation,
-            _: i32,
+            for_size: i32,
         ) -> (i32, i32, i32, i32) {
             let role = widget
                 .downcast_ref::<super::Container>()
                 .and_then(super::Container::role);
             let (min, natural) = role
-                .and_then(|role| Some(role.shared.upgrade()?.request(&role, orientation)))
+                .and_then(|role| {
+                    let shared = role.shared.upgrade()?;
+                    Some(shared.request(&role, orientation, for_size))
+                })
                 .unwrap_or_default();
             (min, natural, -1, -1)
         }

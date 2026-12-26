@@ -222,6 +222,12 @@ fn run_turn(id: u64) {
     }
 }
 
+/// The largest width and height given to GTK, in logical pixels (architecture,
+/// section 5). GTK does not check what X11 can take, and an X11 error ends the
+/// process: a window addresses at most 65,535 device pixels, cairo 32,767, and
+/// the picture of a large window needs more memory than the server gives.
+pub(crate) const MAX_SIZE: i32 = 8_192;
+
 /// An edge in whole pixels, within what GTK's arithmetic can take.
 fn round(edge: f64) -> i32 {
     const LIMIT: f64 = (1 << 26) as f64;
@@ -230,7 +236,7 @@ fn round(edge: f64) -> i32 {
 
 fn ceil(length: f64) -> i32 {
     // The slack is for a sum that the core computed in f32.
-    round((length - 0.01).ceil().max(0.0))
+    round((length - 0.01).ceil().max(0.0)).min(MAX_SIZE)
 }
 
 impl Shared {
@@ -339,8 +345,14 @@ impl Shared {
         nodes.get(&node).and_then(|entry| entry.host.clone())
     }
 
-    /// The minimum and natural size that a container asks GTK for.
-    pub fn request(&self, role: &Role, orientation: gtk4::Orientation) -> (i32, i32) {
+    /// The minimum and natural size that a container asks GTK for. `for_size`
+    /// is the width that GTK asks a height for, or -1.
+    pub fn request(
+        &self,
+        role: &Role,
+        orientation: gtk4::Orientation,
+        for_size: i32,
+    ) -> (i32, i32) {
         let nodes = self.nodes.borrow();
         let Some(entry) = nodes.get(&role.node) else {
             return (0, 0);
@@ -351,7 +363,15 @@ impl Shared {
         };
         let frame = ceil(along(entry.frame.width, entry.frame.height));
         if role.is_content {
-            let min = ceil(along(entry.min_size.width, entry.min_size.height));
+            let mut min = ceil(along(entry.min_size.width, entry.min_size.height));
+            // The core knows the height that the content needs at the current
+            // width. At a greater one it may need less, so this is no limit
+            // there: else a window that is widened and flattened in one step
+            // would keep the old height. The core then says the new minimum.
+            let width = entry.frame.width.max(entry.min_size.width);
+            if orientation == gtk4::Orientation::Vertical && for_size > ceil(width) {
+                min = 0;
+            }
             (min, frame.max(min))
         } else {
             (0, frame)
@@ -368,7 +388,13 @@ impl Shared {
                 .borrow_mut()
                 .get_mut(&role.node)
                 .is_some_and(|e| {
-                    e.has_frame && e.reported.replace((width, height)) != Some((width, height))
+                    let is_new =
+                        e.has_frame && e.reported.replace((width, height)) != Some((width, height));
+                    if is_new {
+                        // The core does not send this size back.
+                        (e.frame.width, e.frame.height) = (width.into(), height.into());
+                    }
+                    is_new
                 });
             if is_new {
                 let size = Size {
@@ -386,15 +412,18 @@ impl Shared {
             if child.should_layout() {
                 // GTK wants to have asked before it allocates.
                 let (min_width, ..) = child.measure(gtk4::Orientation::Horizontal, -1);
-                let width = rectangle.width().max(min_width);
-                let (min_height, ..) = child.measure(gtk4::Orientation::Vertical, width);
+                let width = rectangle.width().max(min_width).min(MAX_SIZE);
+                // GTK takes no width below the minimum for a question.
+                let for_width = width.max(min_width);
+                let (min_height, ..) = child.measure(gtk4::Orientation::Vertical, for_width);
                 // A control with a decoration cannot be smaller than it is. A
                 // Label is only text, which overflows its frame as in CSS.
                 let (width, height) = if child.is::<gtk4::Label>() {
-                    (rectangle.width(), rectangle.height())
+                    (rectangle.width().min(MAX_SIZE), rectangle.height())
                 } else {
                     (width, rectangle.height().max(min_height))
                 };
+                let height = height.min(MAX_SIZE);
                 let place = gtk4::Allocation::new(rectangle.x(), rectangle.y(), width, height);
                 child.size_allocate(&place, -1);
             }
@@ -666,8 +695,8 @@ impl Shared {
         } else {
             let decoration = (window.width() - width, window.height() - height);
             window.set_default_size(
-                round(frame.width) + decoration.0,
-                round(frame.height) + decoration.1,
+                round(frame.width).min(MAX_SIZE) + decoration.0,
+                round(frame.height).min(MAX_SIZE) + decoration.1,
             );
             content.queue_allocate();
         }

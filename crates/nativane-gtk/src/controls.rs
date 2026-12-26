@@ -7,7 +7,7 @@ use gtk4::prelude::*;
 use gtk4::{accessible, glib, pango};
 use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind};
 
-use crate::backend::{Shared, Signal};
+use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
 
 /// The control of a node, and the container for its children if it takes any.
@@ -36,6 +36,7 @@ pub(crate) fn create(
             let window = gtk4::Window::new();
             window.set_title(Some(""));
             let content = container(true);
+            keep_left_to_right(content.upcast_ref());
             // The theme paints the background of a window behind it; with the
             // class, a picture of the content area has it too.
             content.add_css_class("background");
@@ -91,7 +92,44 @@ pub(crate) fn create(
         }
     };
     widget.add_css_class("nativane");
+    // Not the window: its title bar is the platform's and follows the locale.
+    if kind != WidgetKind::Window {
+        keep_left_to_right(&widget);
+    }
     (widget, children)
+}
+
+/// GTK mirrors a widget by its own direction, which is that of the locale
+/// unless it is set, and which children do not inherit. This has to be called
+/// again when a control has built new widgets inside itself.
+fn keep_left_to_right(widget: &gtk4::Widget) {
+    widget.set_direction(gtk4::TextDirection::Ltr);
+    let children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.for_each(|child| keep_left_to_right(&child));
+}
+
+fn is_right_to_left(text: &str) -> bool {
+    pango::find_base_dir(text) == pango::Direction::Rtl
+}
+
+/// A text whose base direction Pango, which takes it from the first letter,
+/// finds to be left to right in every paragraph, as the direction of CSS is.
+/// Right-to-left words are still shaped and ordered as such. A left-to-right
+/// mark, which takes no space, does that.
+fn left_to_right(text: String) -> String {
+    let paragraphs = text.split_inclusive(['\n', '\r', '\u{2029}']);
+    if !paragraphs.clone().any(is_right_to_left) {
+        return text;
+    }
+    let marked = paragraphs.map(|paragraph| {
+        let mark = if is_right_to_left(paragraph) {
+            "\u{200e}"
+        } else {
+            ""
+        };
+        format!("{mark}{paragraph}")
+    });
+    marked.collect()
 }
 
 /// A text as GTK can hold it: without U+0000.
@@ -157,7 +195,7 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             }
         }
         PropertyId::Text => {
-            let text = text(value);
+            let text = left_to_right(self::text(value));
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
                 label.set_text(&text);
             } else if let Some(button) = widget.downcast_ref::<gtk4::Button>() {
@@ -166,6 +204,7 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 // No label at all, so that no room is left beside the box.
                 check.set_label((!text.is_empty()).then_some(text.as_str()));
             }
+            keep_left_to_right(widget);
         }
         PropertyId::Wrap => {
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
@@ -183,8 +222,9 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
         }
         PropertyId::Placeholder => {
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
-                let text = text(value);
+                let text = left_to_right(self::text(value));
                 entry.set_placeholder_text((!text.is_empty()).then_some(text.as_str()));
+                keep_left_to_right(widget);
             }
         }
         PropertyId::Checked => {
@@ -260,8 +300,9 @@ fn widths(widget: &gtk4::Widget) -> (i32, i32) {
 fn height_at(widget: &gtk4::Widget, width: f64) -> i32 {
     let (min, _) = widths(widget);
     // Down, as the allocation may be a fraction narrower than the frame. The
-    // slack is for a width that the core computed in f32.
-    let width = (width + 0.01).floor() as i32;
+    // slack is for a width that the core computed in f32. No control is wider
+    // than `MAX_SIZE`, and Pango would overflow far beyond it.
+    let width = ((width + 0.01).floor() as i32).min(MAX_SIZE);
     match widget.downcast_ref::<gtk4::Label>() {
         Some(label) if label.wraps() && width < min => overflowing_height(label, width, min),
         _ => {
