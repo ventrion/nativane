@@ -32,6 +32,7 @@ The contract is section 8 of the architecture document; ADR 0006 has decided on 
 
 - A binding never handles memory of the library, and there is no function to free anything.
 - A call checks the thread, the application, the generation and the kind each time. ADR 0006 wants that.
-- An exception that leaves a callback ends the process. The [Rust reference](https://doc.rust-lang.org/reference/panic.html#unwinding-across-ffi-boundaries) leaves open what catching one does, and the frames of GTK in between are not made to be unwound.
+- That costs little. Measured on an ARM server with a release build, in nanoseconds for a call from C: 3 for one that does nothing, 105 to set a number, 150 to set a string of 18 bytes. Stripped, the shared library has 1.0 MB with GTK and 0.9 MB headless. Built for size (`opt-level = "z"`, `lto = "fat"`, one codegen unit) it has 0.7 and 0.6 MB, and the calls take 200 and 250.
+- An exception that leaves a callback ends the process. The [Rust reference](https://doc.rust-lang.org/reference/panic.html#unwinding-across-ffi-boundaries) leaves open what catching one does, and the frames of GTK in between are not made to be unwound. For the same reason a panic of the library in a turn ends it with GTK.
 - An application whose thread ends is not released. The callbacks of Python would otherwise run after the interpreter has ended.
 - What keeps old programs running is not checked by a tool yet. With version 1.0 a check has to compare the header with the last one released.

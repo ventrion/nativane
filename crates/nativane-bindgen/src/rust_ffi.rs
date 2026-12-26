@@ -93,7 +93,15 @@ fn function(out: &mut String, function: &Function) {
     let is_plain = matches!(returns, CType::Text | CType::U32) || name == "nva_last_error";
     let (call, prepared) = match is_plain {
         true => (call, prepared),
-        false => (format!("export(c\"{name}\", move || {call})"), prepared),
+        false => {
+            // The handle whose application is told of an error. There is none
+            // yet when one is made.
+            let first = function.parameters.first();
+            let handle = first.filter(|first| matches!(first.ty, CType::App | CType::Node));
+            let handle = handle.map_or("0", |handle| handle.name);
+            let call = format!("export(c\"{name}\", {handle}, move || {call})");
+            (call, prepared)
+        }
     };
     let _ = writeln!(
         out,

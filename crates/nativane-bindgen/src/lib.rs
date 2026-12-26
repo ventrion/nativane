@@ -5,6 +5,7 @@
 
 pub mod c_abi;
 pub mod c_header;
+pub mod c_tests;
 mod error;
 mod model;
 mod parse;

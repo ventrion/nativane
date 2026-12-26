@@ -1,0 +1,586 @@
+/* Every function of the ABI with every wrong handle, and every property with
+   every wrong value. Each such call returns the status that section 8 names,
+   changes nothing, releases its callback once without calling it, and is told to
+   the error handler exactly if the section says so. */
+
+#include <pthread.h>
+
+#include "scene.h"
+
+/* ---- Every function with a handle ---- */
+
+struct target {
+    const char *name;
+    enum { OF_APP, OF_NODE, OF_CHILD } of;
+    /* The only kind that the function takes, or KINDS. */
+    int kind;
+    int has_callback;
+    /* Calls it with this handle and otherwise valid arguments. */
+    nva_status (*call)(uint64_t handle, struct data *data);
+};
+
+/* A valid parent for the functions that also take a child. */
+static nva_node parent;
+
+static void not_called(void *user_data)
+{
+    ((struct data *)user_data)->counts->calls++;
+}
+
+static void plain_not_called(void *user_data, nva_node node)
+{
+    (void)node;
+    not_called(user_data);
+}
+
+static void string_not_called(void *user_data, nva_node node, const char *value, size_t len)
+{
+    (void)node;
+    (void)value;
+    (void)len;
+    not_called(user_data);
+}
+
+static void bool_not_called(void *user_data, nva_node node, nva_bool value)
+{
+    (void)node;
+    (void)value;
+    not_called(user_data);
+}
+
+static void error_not_called(void *user_data, nva_status status, nva_bool is_returned)
+{
+    (void)status;
+    (void)is_returned;
+    not_called(user_data);
+}
+
+#define TARGET(name, ...)                                      \
+    static nva_status call_##name(uint64_t handle, struct data *data) \
+    {                                                          \
+        (void)data;                                            \
+        return name(handle, __VA_ARGS__);                      \
+    }
+#define SET(kind, property, ...) TARGET(nva_##kind##_set_##property, __VA_ARGS__)
+#define BOOL(kind, property) SET(kind, property, 1)
+#define F64(kind, property, min) SET(kind, property, 7)
+#define STRING(kind, property) SET(kind, property, "changed", NVA_STRLEN)
+#define LENGTH(kind, property) SET(kind, property, 7)
+#define INSETS(kind, property, min) SET(kind, property, 7, 7, 7, 7)
+#define ENUM(kind, property, Of) SET(kind, property, first_code(#Of))
+static int32_t first_code(const char *of)
+{
+    for (size_t i = 0; i < COUNT(codes); i++)
+        if (strcmp(codes[i].of, of) == 0)
+            return codes[i].code;
+    return 0;
+}
+EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, ENUM)
+#undef BOOL
+#undef F64
+#undef STRING
+#undef LENGTH
+#undef INSETS
+#undef ENUM
+#undef SET
+
+#define PLAIN(kind, event, property) \
+    TARGET(nva_##kind##_on_##event, plain_not_called, data, data_release)
+#define STRING(kind, event, property) \
+    TARGET(nva_##kind##_on_##event, string_not_called, data, data_release)
+#define BOOL(kind, event, property) \
+    TARGET(nva_##kind##_on_##event, bool_not_called, data, data_release)
+EVERY_EVENT(PLAIN, STRING, BOOL)
+#undef PLAIN
+#undef STRING
+#undef BOOL
+
+#define KIND(kind, Name, children, focusable)                              \
+    static nva_status call_nva_##kind##_new(uint64_t app, struct data *data) \
+    {                                                                      \
+        (void)data;                                                        \
+        return nva_##kind##_new(app) == 0 ? NVA_ERROR_HANDLE : NVA_OK;     \
+    }
+EVERY_KIND(KIND)
+#undef KIND
+
+TARGET(nva_app_post, not_called, data, data_release)
+TARGET(nva_app_on_error, error_not_called, data, data_release)
+TARGET(nva_app_has, NVA_CAPABILITY_SCREENSHOT)
+
+#define ONLY_HANDLE(name)                                             \
+    static nva_status call_##name(uint64_t handle, struct data *data) \
+    {                                                                 \
+        (void)data;                                                   \
+        return name(handle);                                          \
+    }
+ONLY_HANDLE(nva_app_run)
+ONLY_HANDLE(nva_app_destroy)
+ONLY_HANDLE(nva_node_detach)
+ONLY_HANDLE(nva_node_destroy)
+ONLY_HANDLE(nva_node_clear)
+ONLY_HANDLE(nva_node_focus)
+ONLY_HANDLE(nva_node_close)
+
+/* A child that is valid if the parent is. */
+static nva_node child;
+
+static nva_status append_to(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_append(handle, child);
+}
+
+static nva_status append_child(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_append(parent, handle);
+}
+
+static nva_status insert_into(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_insert(handle, child, 0);
+}
+
+static nva_status insert_child(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_insert(parent, handle, 0);
+}
+
+static const struct target targets[] = {
+#define KIND(kind, Name, children, focusable) \
+    {"nva_" #kind "_new", OF_APP, KINDS, 0, call_nva_##kind##_new},
+    EVERY_KIND(KIND)
+#undef KIND
+/* Some entries have a third argument. */
+#define SET(kind, property) \
+    {"nva_" #kind "_set_" #property, OF_NODE, KIND_##kind, 0, call_nva_##kind##_set_##property},
+#define SET_3(kind, property, third) SET(kind, property)
+    EVERY_PROPERTY(SET, SET_3, SET, SET, SET_3, SET_3)
+#undef SET
+#undef SET_3
+#define ON(kind, event, property) \
+    {"nva_" #kind "_on_" #event, OF_NODE, KIND_##kind, 1, call_nva_##kind##_on_##event},
+    EVERY_EVENT(ON, ON, ON)
+#undef ON
+    {"nva_app_run", OF_APP, KINDS, 0, call_nva_app_run},
+    {"nva_app_destroy", OF_APP, KINDS, 0, call_nva_app_destroy},
+    {"nva_app_post", OF_APP, KINDS, 1, call_nva_app_post},
+    {"nva_app_on_error", OF_APP, KINDS, 1, call_nva_app_on_error},
+    {"nva_app_has", OF_APP, KINDS, 0, call_nva_app_has},
+    {"nva_node_append", OF_NODE, KINDS, 0, append_to},
+    {"nva_node_append", OF_CHILD, KINDS, 0, append_child},
+    {"nva_node_insert", OF_NODE, KINDS, 0, insert_into},
+    {"nva_node_insert", OF_CHILD, KINDS, 0, insert_child},
+    {"nva_node_detach", OF_NODE, KINDS, 0, call_nva_node_detach},
+    {"nva_node_destroy", OF_NODE, KINDS, 0, call_nva_node_destroy},
+    {"nva_node_clear", OF_NODE, KINDS, 0, call_nva_node_clear},
+    {"nva_node_focus", OF_NODE, KINDS, 0, call_nva_node_focus},
+    {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
+};
+
+/* Those without a handle. nva_app_new has a test of its own below. */
+static const char *const without_handle[] = {
+    "nva_last_error",  "nva_last_error_message", "nva_last_error_function",
+    "nva_abi_version", "nva_app_new",
+};
+
+static void no_function_is_left_out(void)
+{
+    static const char *const names[] = {
+#define FUNCTION(name) #name,
+        EVERY_FUNCTION(FUNCTION)
+#undef FUNCTION
+    };
+    for (size_t i = 0; i < COUNT(names); i++) {
+        int found = 0;
+        for (size_t j = 0; j < COUNT(targets); j++)
+            found |= strcmp(targets[j].name, names[i]) == 0;
+        for (size_t j = 0; j < COUNT(without_handle); j++)
+            found |= strcmp(without_handle[j], names[i]) == 0;
+        if (!found)
+            fprintf(stderr, "add %s to the targets\n", names[i]);
+        CHECK(found);
+    }
+}
+
+/* ---- One wrong call ---- */
+
+static struct told {
+    int calls, returned;
+    nva_status status;
+} told;
+
+static void count_error(void *user_data, nva_status status, nva_bool is_returned)
+{
+    (void)user_data;
+    told.calls++;
+    told.returned += is_returned;
+    told.status = status;
+}
+
+/* All that can be seen of the application. */
+static char *state(const struct scene *scene)
+{
+    const char *text = nva_test_describe(scene->nodes[KIND_window]);
+    char *copy = malloc(strlen(text) + 1);
+    CHECK(copy != NULL);
+    return strcpy(copy, text);
+}
+
+enum tells { TELLS_NOBODY, TELLS_THE_HANDLER };
+
+static void explain(const char *function, const char *wrong)
+{
+    fprintf(stderr, "in %s with %s:\n", function, wrong);
+}
+
+#define CHECK_CALL(condition)             \
+    do {                                  \
+        if (!(condition))                 \
+            explain(target->name, wrong); \
+        CHECK(condition);                 \
+    } while (0)
+
+static void refuse(const struct target *target, const char *wrong, uint64_t handle,
+                   nva_status expected, enum tells tells)
+{
+    struct counts counts = {0, 0};
+    struct data *data = target->has_callback ? data_new(&counts) : NULL;
+    told = (struct told){0, 0, 0};
+
+    /* Another error than the expected one, to see which one is left. */
+    CHECK(nva_app_new(NVA_ABI_VERSION, "", 0) == 0);
+    nva_status before = nva_last_error();
+    CHECK(before == NVA_ERROR_VALUE);
+
+    nva_status status = target->call(handle, data);
+    /* That of a function that makes something. */
+    if (target->of == OF_APP && strstr(target->name, "_new") != NULL && handle != 0) {
+        CHECK_CALL(status != NVA_OK);
+        status = nva_last_error();
+    }
+    if (status != expected)
+        fprintf(stderr, "returned %d instead of %d\n", (int)status, (int)expected);
+    CHECK_CALL(status == expected);
+    if (handle == 0) {
+        CHECK_CALL(nva_last_error() == before);
+    } else {
+        CHECK_CALL(nva_last_error() == expected);
+        CHECK_CALL(strcmp(nva_last_error_function(), target->name) == 0);
+        CHECK_CALL(nva_last_error_message()[0] != '\0');
+    }
+    CHECK_CALL(counts.calls == 0);
+    CHECK_CALL(counts.releases == target->has_callback);
+    CHECK_CALL(told.calls == (tells == TELLS_THE_HANDLER));
+    if (told.calls != 0)
+        CHECK_CALL(told.returned == 1 && told.status == expected);
+}
+
+/* ---- Handles ---- */
+
+static void every_wrong_handle_is_refused(void)
+{
+    struct scene scene = scene_new(), other = scene_new(), ended = scene_new();
+    CHECK(nva_app_destroy(ended.app) == NVA_OK);
+    CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_on_error(other.app, count_error, NULL, NULL) == NVA_OK);
+    nva_node stale = nva_label_new(scene.app);
+    CHECK(nva_node_destroy(stale) == NVA_OK);
+    /* This may take the place of the other one, but not its handle. */
+    child = nva_label_new(scene.app);
+    CHECK(child != 0 && child != stale);
+    parent = scene.nodes[KIND_column];
+    char *before = state(&scene), *other_before = state(&other);
+
+    const uint64_t never_made[] = {
+        1, 2, 1ull << 44, 1ull << 45, 3ull << 44, 1ull << 46 | 1ull << 45, UINT64_MAX,
+        /* As those of an application that does not exist yet. */
+        scene.app + (1000ull << 46), scene.nodes[KIND_label] + (1000ull << 46),
+    };
+    for (size_t i = 0; i < COUNT(targets); i++) {
+        const struct target *target = &targets[i];
+        refuse(target, "0", 0, NVA_ERROR_HANDLE, TELLS_NOBODY);
+        /* A child that is wrong is told to the application of the parent. */
+        enum tells elsewhere = target->of == OF_CHILD ? TELLS_THE_HANDLER : TELLS_NOBODY;
+        for (size_t j = 0; j < COUNT(never_made); j++)
+            refuse(target, "a random number", never_made[j], NVA_ERROR_HANDLE, elsewhere);
+        if (target->of == OF_APP) {
+            refuse(target, "a node", scene.nodes[KIND_label], NVA_ERROR_HANDLE,
+                   TELLS_THE_HANDLER);
+            refuse(target, "an application that has ended", ended.app, NVA_ERROR_ENDED,
+                   TELLS_NOBODY);
+            continue;
+        }
+        refuse(target, "an application", scene.app, NVA_ERROR_HANDLE, TELLS_THE_HANDLER);
+        refuse(target, "a destroyed node", stale, NVA_ERROR_HANDLE, TELLS_THE_HANDLER);
+        int kind = target->kind == KINDS ? KIND_button : target->kind;
+        refuse(target, "a node of an application that has ended", ended.nodes[kind],
+               NVA_ERROR_ENDED, elsewhere);
+        if (target->of == OF_CHILD)
+            refuse(target, "a node of another application", other.nodes[KIND_label],
+                   NVA_ERROR_OTHER_APPLICATION, TELLS_THE_HANDLER);
+        for (int wrong = 0; target->kind != KINDS && wrong < KINDS; wrong++)
+            if (wrong != target->kind)
+                refuse(target, kinds[wrong].name, scene.nodes[wrong], NVA_ERROR_KIND,
+                       TELLS_THE_HANDLER);
+        if (strcmp(target->name, "nva_node_focus") == 0)
+            for (int wrong = 0; wrong < KINDS; wrong++)
+                if (!kinds[wrong].is_focusable)
+                    refuse(target, kinds[wrong].name, scene.nodes[wrong], NVA_ERROR_KIND,
+                           TELLS_THE_HANDLER);
+    }
+    CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
+    CHECK_TEXT(nva_test_describe(other.nodes[KIND_window]), other_before);
+    CHECK_TEXT(nva_test_describe(child), "Label");
+    free(before);
+    free(other_before);
+
+    /* All that has prevented the start of both. */
+    CHECK_REFUSED(nva_app_run(scene.app), NVA_ERROR_INTERFACE);
+    CHECK(nva_app_destroy(other.app) == NVA_OK);
+}
+
+static void no_node_takes_what_makes_no_tree(void)
+{
+    struct scene scene = scene_new();
+    CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
+    nva_node extra = nva_label_new(scene.app), window = nva_window_new(scene.app);
+    char *before = state(&scene);
+    for (int kind = 0; kind < KINDS; kind++) {
+        /* None takes a Window or itself, and a full one takes nothing. */
+        nva_node node = scene.nodes[kind];
+        CHECK_REFUSED(nva_node_append(node, window), NVA_ERROR_TREE);
+        CHECK_REFUSED(nva_node_append(node, node), NVA_ERROR_TREE);
+        CHECK_REFUSED(nva_node_insert(node, extra, 1000), NVA_ERROR_TREE);
+        if (kinds[kind].children != SIZE_MAX)
+            CHECK_REFUSED(nva_node_append(node, extra), NVA_ERROR_TREE);
+    }
+    CHECK_REFUSED(nva_node_append(scene.nodes[KIND_row], scene.nodes[KIND_column]),
+                  NVA_ERROR_TREE);
+    CHECK_REFUSED(nva_node_detach(window), NVA_ERROR_TREE);
+    CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
+    free(before);
+    CHECK(nva_app_destroy(scene.app) == NVA_OK);
+}
+
+/* A program may forget a handle without any error before. This runs first, as
+   the last error of the thread is there to stay. */
+static void the_handle_0_is_never_told_to_the_application(void)
+{
+    nva_app app = test_app();
+    nva_node window = nva_window_new(app);
+    CHECK(nva_last_error() == NVA_OK);
+    CHECK(nva_app_on_error(app, count_error, NULL, NULL) == NVA_OK);
+    CHECK_REFUSED(nva_node_append(window, 0), NVA_ERROR_HANDLE);
+    CHECK_TEXT(nva_last_error_message(), "the handle is 0");
+    CHECK(told.calls == 0);
+    CHECK(nva_node_close(window) == NVA_OK);
+    CHECK(nva_app_run(app) == NVA_OK);
+}
+
+/* ---- Values ---- */
+
+static const struct scene *of;
+
+/* Checks one wrong value: the call is written out for the message. */
+#define REFUSE_VALUE(node, name, call)                                   \
+    do {                                                                 \
+        char *before_ = malloc(strlen(nva_test_property(node, name)) + 1); \
+        CHECK(before_ != NULL);                                          \
+        strcpy(before_, nva_test_property(node, name));                  \
+        told = (struct told){0, 0, 0};                                   \
+        CHECK_REFUSED(call, NVA_ERROR_VALUE);                            \
+        CHECK(told.calls == 1 && told.returned == 1);                    \
+        CHECK(told.status == NVA_ERROR_VALUE);                           \
+        CHECK_TEXT(nva_test_property(node, name), before_);              \
+        free(before_);                                                   \
+    } while (0)
+
+static void refuse_f64(nva_node node, const char *name, nva_status (*set)(nva_node, double),
+                       double min)
+{
+    const double wrong[] = {NAN, -NAN, INFINITY, -INFINITY, min - 1};
+    CHECK(set(node, 3) == NVA_OK);
+    for (size_t i = 0; i < COUNT(wrong); i++)
+        REFUSE_VALUE(node, name, set(node, wrong[i]));
+}
+
+static void refuse_length(nva_node node, const char *name, nva_status (*set)(nva_node, double))
+{
+    /* NVA_AUTO is this very number, and no other below 0. */
+    const double wrong[] = {NAN,  INFINITY,         -INFINITY,        -2,
+                            -0.5, nextafter(-1, 0), nextafter(-1, -2)};
+    CHECK(set(node, 3) == NVA_OK);
+    for (size_t i = 0; i < COUNT(wrong); i++)
+        REFUSE_VALUE(node, name, set(node, wrong[i]));
+}
+
+static void refuse_insets(nva_node node, const char *name,
+                          nva_status (*set)(nva_node, double, double, double, double), double min)
+{
+    const double wrong[] = {NAN, INFINITY, -INFINITY, min - 1};
+    CHECK(set(node, 1, 2, 3, 4) == NVA_OK);
+    for (size_t i = 0; i < COUNT(wrong); i++)
+        for (int side = 0; side < 4; side++) {
+            double sides[4] = {5, 5, 5, 5};
+            sides[side] = wrong[i];
+            REFUSE_VALUE(node, name, set(node, sides[0], sides[1], sides[2], sides[3]));
+        }
+}
+
+/* Not UTF-8: a lone start and a lone end of a character, one that is too long,
+   half of a pair of UTF-16, and one above the last. */
+static const char *const not_utf8[] = {
+    "a\303", "\251a", "\300\200", "\355\240\200", "\364\220\200\200", "\377",
+};
+
+static void refuse_string(nva_node node, const char *name,
+                          nva_status (*set)(nva_node, const char *, size_t))
+{
+    CHECK(set(node, "before", NVA_STRLEN) == NVA_OK);
+    REFUSE_VALUE(node, name, set(node, NULL, 1));
+    REFUSE_VALUE(node, name, set(node, NULL, NVA_STRLEN));
+    /* As a negative length turns out. */
+    REFUSE_VALUE(node, name, set(node, "text", (size_t)-2));
+    for (size_t i = 0; i < COUNT(not_utf8); i++) {
+        REFUSE_VALUE(node, name, set(node, not_utf8[i], NVA_STRLEN));
+        REFUSE_VALUE(node, name, set(node, not_utf8[i], strlen(not_utf8[i])));
+    }
+    /* A length that cuts a character in two. */
+    REFUSE_VALUE(node, name, set(node, "\303\274", 1));
+}
+
+static const int32_t no_codes[] = {0, 1000, -1, INT32_MIN, INT32_MAX};
+
+static void refuse_enum(nva_node node, const char *name, const char *enumeration,
+                        nva_status (*set)(nva_node, int32_t))
+{
+    for (size_t i = 0; i < COUNT(no_codes); i++)
+        REFUSE_VALUE(node, name, set(node, no_codes[i]));
+    /* Nor one of another enum. */
+    for (size_t i = 0; i < COUNT(codes); i++)
+        if (strcmp(codes[i].of, enumeration) != 0)
+            REFUSE_VALUE(node, name, set(node, codes[i].code));
+}
+
+static void every_wrong_value_is_refused(void)
+{
+    struct scene scene = scene_new();
+    of = &scene;
+    CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
+#define TO(kind, property) of->nodes[KIND_##kind], #property
+/* There is no wrong one. */
+#define BOOL(kind, property)
+#define F64(kind, property, min) refuse_f64(TO(kind, property), nva_##kind##_set_##property, min);
+#define STRING(kind, property) refuse_string(TO(kind, property), nva_##kind##_set_##property);
+#define LENGTH(kind, property) refuse_length(TO(kind, property), nva_##kind##_set_##property);
+#define INSETS(kind, property, min) \
+    refuse_insets(TO(kind, property), nva_##kind##_set_##property, min);
+#define ENUM(kind, property, Of) \
+    refuse_enum(TO(kind, property), #Of, nva_##kind##_set_##property);
+    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, ENUM)
+    for (size_t i = 0; i < COUNT(no_codes); i++)
+        CHECK_REFUSED(nva_app_has(scene.app, no_codes[i]), NVA_ERROR_VALUE);
+    for (size_t i = 0; i < COUNT(codes); i++)
+        if (strcmp(codes[i].of, "Capability") != 0)
+            CHECK_REFUSED(nva_app_has(scene.app, codes[i].code), NVA_ERROR_VALUE);
+
+    struct counts counts = {0, 0};
+    told = (struct told){0, 0, 0};
+    CHECK_REFUSED(nva_app_post(scene.app, NULL, data_new(&counts), data_release),
+                  NVA_ERROR_VALUE);
+    CHECK(counts.releases == 1 && told.calls == 1);
+    CHECK(nva_app_destroy(scene.app) == NVA_OK);
+}
+
+static void no_application_without_a_proper_start(void)
+{
+    static const char *const no_ids[] = {
+        "", "org", "org.", ".org", "org..example", "org.example.1st", "org.example.a b",
+        "org.b\303\274cher",
+    };
+    for (size_t i = 0; i < COUNT(no_ids); i++) {
+        CHECK(nva_app_new(NVA_ABI_VERSION, no_ids[i], NVA_STRLEN) == 0);
+        CHECK(nva_last_error() == NVA_ERROR_VALUE);
+        CHECK_TEXT(nva_last_error_function(), "nva_app_new");
+    }
+    for (size_t i = 0; i < COUNT(not_utf8); i++)
+        CHECK(nva_app_new(NVA_ABI_VERSION, not_utf8[i], NVA_STRLEN) == 0);
+    CHECK(nva_app_new(NVA_ABI_VERSION, NULL, NVA_STRLEN) == 0);
+    CHECK(nva_app_new(NVA_ABI_VERSION, "org.example\0.Test", 17) == 0);
+    CHECK(nva_last_error() == NVA_ERROR_VALUE);
+
+    const uint32_t versions[] = {0, NVA_ABI_VERSION + 1, NVA_ABI_VERSION + (1u << 16), UINT32_MAX};
+    for (size_t i = 0; i < COUNT(versions); i++) {
+        /* Before anything else is looked at. */
+        CHECK(nva_app_new(versions[i], NULL, 1) == 0);
+        CHECK(nva_last_error() == NVA_ERROR_VERSION);
+    }
+}
+
+/* ---- The wrong moment ---- */
+
+static uint64_t right_handle(const struct scene *scene, const struct target *target)
+{
+    if (target->of == OF_APP)
+        return scene->app;
+    if (strcmp(target->name, "nva_node_focus") == 0)
+        return scene->nodes[KIND_button];
+    return scene->nodes[target->kind == KINDS ? KIND_column : target->kind];
+}
+
+static void *call_everything(void *user_data)
+{
+    const struct scene *scene = user_data;
+    for (size_t i = 0; i < COUNT(targets); i++)
+        if (strcmp(targets[i].name, "nva_app_post") != 0)
+            refuse(&targets[i], "a handle of another thread", right_handle(scene, &targets[i]),
+                   NVA_ERROR_THREAD, TELLS_NOBODY);
+    return NULL;
+}
+
+static void another_thread_is_refused(void)
+{
+    struct scene scene = scene_new();
+    CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
+    parent = scene.nodes[KIND_column];
+    child = nva_label_new(scene.app);
+    char *before = state(&scene);
+    pthread_t thread;
+    CHECK(pthread_create(&thread, NULL, call_everything, &scene) == 0);
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
+    free(before);
+    /* None of it has prevented the start. */
+    CHECK(nva_node_close(scene.nodes[KIND_window]) == NVA_OK);
+    CHECK(nva_app_run(scene.app) == NVA_OK);
+}
+
+static void everything_is_refused_after_the_end(void)
+{
+    struct scene scene = scene_new();
+    CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
+    parent = scene.nodes[KIND_column];
+    child = nva_label_new(scene.app);
+    CHECK(nva_node_close(scene.nodes[KIND_window]) == NVA_OK);
+    CHECK(nva_app_run(scene.app) == NVA_OK);
+    for (size_t i = 0; i < COUNT(targets); i++)
+        refuse(&targets[i], "a handle from before the end", right_handle(&scene, &targets[i]),
+               NVA_ERROR_ENDED, TELLS_NOBODY);
+}
+
+int main(void)
+{
+    the_handle_0_is_never_told_to_the_application();
+    no_function_is_left_out();
+    every_wrong_handle_is_refused();
+    no_node_takes_what_makes_no_tree();
+    every_wrong_value_is_refused();
+    no_application_without_a_proper_start();
+    another_thread_is_refused();
+    everything_is_refused_after_the_end();
+    return 0;
+}

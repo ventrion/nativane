@@ -232,11 +232,144 @@ static void another_thread_only_posts(void)
     CHECK(counts.calls == 1);
 }
 
+struct chain {
+    nva_app app;
+    int windows, errors;
+};
+
+static nva_node open_and_close(struct chain *chain);
+
+static void closed(void *user_data, nva_node window)
+{
+    struct chain *chain = user_data;
+    (void)window;
+    /* More than a turn does for work that arises in it. */
+    if (chain->windows < 250)
+        open_and_close(chain);
+}
+
+static nva_node open_and_close(struct chain *chain)
+{
+    nva_node window = nva_window_new(chain->app);
+    chain->windows++;
+    CHECK(nva_window_on_closed(window, closed, chain, NULL) == NVA_OK);
+    CHECK(nva_node_close(window) == NVA_OK);
+    return window;
+}
+
+static void go_on(void *user_data)
+{
+    (void)user_data;
+}
+
+static void turn_failed(void *user_data, nva_status status, nva_bool is_returned)
+{
+    /* No call returns it, so there is no function to name. */
+    CHECK(status == NVA_ERROR_TURN && is_returned == 0);
+    CHECK(nva_last_error() == NVA_ERROR_TURN);
+    CHECK_TEXT(nva_last_error_function(), "");
+    CHECK(nva_last_error_message()[0] != '\0');
+    struct chain *chain = user_data;
+    chain->errors++;
+    /* What is left waits for the next turn, which only this turn does not ask
+       for, as it might fail in the same way for ever. */
+    CHECK(nva_app_post(chain->app, go_on, NULL, NULL) == NVA_OK);
+}
+
+static void a_failed_turn_is_told_and_returned_at_the_end(void)
+{
+    struct chain chain = {test_app(), 0, 0};
+    CHECK(nva_app_on_error(chain.app, turn_failed, &chain, NULL) == NVA_OK);
+    open_and_close(&chain);
+    CHECK_REFUSED(nva_app_run(chain.app), NVA_ERROR_TURN);
+    CHECK(chain.windows == 250 && chain.errors == 2);
+}
+
+static struct work two[2];
+
+static void close_the_first(void *user_data)
+{
+    (void)user_data;
+    /* The other one is not running, but it is there. */
+    CHECK(nva_label_set_text(two[1].label, "second", NVA_STRLEN) == NVA_OK);
+    CHECK(nva_node_close(two[0].window) == NVA_OK);
+}
+
+static void two_applications_live_on_one_thread(void)
+{
+    struct counts counts = {0, 0};
+    for (int i = 0; i < 2; i++) {
+        two[i] = (struct work){&counts, test_app(), 0, 0};
+        two[i].window = nva_window_new(two[i].app);
+        two[i].label = nva_label_new(two[i].app);
+        CHECK(nva_node_append(two[i].window, two[i].label) == NVA_OK);
+    }
+    CHECK(nva_app_post(two[0].app, close_the_first, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_run(two[0].app) == NVA_OK);
+    CHECK_REFUSED(nva_label_set_text(two[0].label, "", 0), NVA_ERROR_ENDED);
+    CHECK_TEXT(nva_test_property(two[1].label, "text"), "String(\"second\")");
+    CHECK(nva_app_post(two[1].app, close_window, &two[1], NULL) == NVA_OK);
+    CHECK(nva_app_run(two[1].app) == NVA_OK);
+    CHECK(counts.calls == 1);
+}
+
+static struct {
+    nva_node windows[3];
+    int asked, closed;
+} three;
+
+static void asked_to_close(void *user_data, nva_node window)
+{
+    (void)user_data;
+    (void)window;
+    three.asked++;
+}
+
+static void one_has_closed(void *user_data, nva_node window)
+{
+    (void)user_data;
+    CHECK(window == three.windows[0] || window == three.windows[1] || window == three.windows[2]);
+    three.closed++;
+}
+
+static void quit(void *user_data)
+{
+    (void)user_data;
+    for (int i = 0; i < 3; i++)
+        CHECK(nva_node_close(three.windows[i]) == NVA_OK);
+}
+
+static void *quit_from_another_thread(void *user_data)
+{
+    CHECK(nva_app_post(*(nva_app *)user_data, quit, NULL, NULL) == NVA_OK);
+    return NULL;
+}
+
+/* As a program does it on Ctrl-C, or for "Quit" in a menu. */
+static void an_application_ends_from_inside(void)
+{
+    nva_app app = test_app();
+    pthread_t thread;
+    for (int i = 0; i < 3; i++) {
+        nva_node window = three.windows[i] = nva_window_new(app);
+        /* This keeps a window open that the user wants to close. */
+        CHECK(nva_window_on_close_requested(window, asked_to_close, NULL, NULL) == NVA_OK);
+        CHECK(nva_window_on_closed(window, one_has_closed, NULL, NULL) == NVA_OK);
+    }
+    CHECK(pthread_create(&thread, NULL, quit_from_another_thread, &app) == 0);
+    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK(three.closed == 3 && three.asked == 0);
+}
+
 int main(void)
 {
     the_header_and_the_library_have_to_fit();
     a_wrong_call_changes_nothing_and_prevents_the_start();
     runs_until_the_window_is_closed();
     another_thread_only_posts();
+    a_failed_turn_is_told_and_returned_at_the_end();
+    two_applications_live_on_one_thread();
+    an_application_ends_from_inside();
     return 0;
 }

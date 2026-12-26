@@ -2,6 +2,7 @@
 //! of the exported one without its prefix.
 
 use std::ffi::c_char;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use nativane_core::{Application, NodeId, UsageError, is_application_id};
 
@@ -60,19 +61,20 @@ pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
 /// The application of a handle, unless a callback is running: its frames may
 /// use what the end of the application frees.
 fn to_end(app: u64) -> Outcome<std::rc::Rc<application::App>> {
-    let app = application::find(handle::to_application(app)?)?;
+    let app = application::of_handle(app)?;
     if callback::is_running() {
         let message = "an application cannot be run or ended in a callback";
-        return Err(Failure::new(status::STATE, message).of(&app));
+        return Err(Failure::new(status::STATE, message));
     }
     Ok(app)
 }
 
 pub(crate) fn app_run(app: u64) -> Outcome<()> {
     let app = to_end(app)?;
-    let result = app.run();
+    let result = catch_unwind(AssertUnwindSafe(|| app.run()));
     app.end();
-    result
+    // `export` makes an error of a panic.
+    result.unwrap_or_else(|panic| resume_unwind(panic))
 }
 
 pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
@@ -81,7 +83,7 @@ pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
 }
 
 pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
-    let poster = application::poster(handle::to_application(app)?)?;
+    let poster = application::poster(app)?;
     if task.is_null() {
         return Err(Failure::new(status::VALUE, "the task is NULL"));
     }
@@ -93,17 +95,17 @@ pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
 }
 
 pub(crate) fn app_on_error(app: u64, handler: Callback<ErrorFn>) -> Outcome<()> {
-    application::find(handle::to_application(app)?)?.on_error(handler);
+    application::of_handle(app)?.on_error(handler);
     Ok(())
 }
 
 pub(crate) fn app_has(app: u64, capability: i32) -> Outcome<bool> {
-    let app = application::find(handle::to_application(app)?)?;
+    let app = application::of_handle(app)?;
     match generated::capability(capability) {
         Some(capability) => Ok(app.core.backend_info().capabilities.contains(&capability)),
         None => {
             let message = format!("there is no capability {capability}");
-            Err(Failure::new(status::VALUE, message).of(&app))
+            Err(Failure::new(status::VALUE, message))
         }
     }
 }

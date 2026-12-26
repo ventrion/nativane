@@ -12,8 +12,17 @@
 /* From the feature `test-support` of the library. Does what a user does:
    "click", "toggle", "submit", "focus", "close" or "type <text>". */
 nva_status nva_test_perform(nva_node node, const char *action);
-/* The value of a property as Rust shows it, until the next call. */
+/* The value of a property as Rust shows it, until the next of these calls. */
 const char *nva_test_property(nva_node node, const char *name);
+/* A node with all that is in it: kind, changed properties, events with a handler,
+   children. */
+const char *nva_test_describe(nva_node node);
+/* The capabilities of the platform as Rust shows them. */
+const char *nva_test_capabilities(nva_app app);
+nva_bool nva_test_is_focused(nva_node node);
+/* A bug in the library, at once or in the next turn. */
+nva_status nva_test_panic(nva_node node);
+nva_status nva_test_panic_in_turn(nva_app app);
 
 #define CHECK(condition)                                                       \
     do {                                                                       \

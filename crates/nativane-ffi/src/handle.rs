@@ -54,6 +54,13 @@ pub(crate) fn to_node(handle: u64) -> Outcome<(u32, NodeId)> {
     }
 }
 
+/// The number of the application that a handle of any type belongs to. `None` if
+/// it has the form of none.
+pub(crate) fn owner(handle: u64) -> Option<u32> {
+    let of_node = || to_node(handle).map(|(application, _)| application);
+    to_application(handle).or_else(|_| of_node()).ok()
+}
+
 fn split(handle: u64) -> Outcome<(u32, u64, u64)> {
     if handle == 0 {
         return Err(Failure::zero_handle());
@@ -100,6 +107,8 @@ mod tests {
             let handle = from_application(application);
             assert_eq!(to_application(handle).unwrap(), application);
             assert_eq!(to_node(handle).unwrap_err().status, status::HANDLE);
+            assert_eq!(owner(handle), Some(application));
+            assert_eq!(owner(from_node(application, node)), Some(application));
         }
     }
 
@@ -108,6 +117,7 @@ mod tests {
         for number in [0, 1, 1 << 60 | 1, u64::MAX, 3 << TYPE] {
             assert!(to_application(number).is_err(), "{number}");
             assert!(to_node(number).is_err(), "{number}");
+            assert_eq!(owner(number), None, "{number}");
         }
     }
 }

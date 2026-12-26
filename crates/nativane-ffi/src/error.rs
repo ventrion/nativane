@@ -5,19 +5,17 @@ use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::rc::Rc;
 
 use nativane_core::{BackendError, InvalidValue, TurnError, UsageError};
 
-use crate::application::App;
+use crate::application::{self, App};
 use crate::generated::status;
+use crate::handle;
 
 /// Why a call has failed.
 pub(crate) struct Failure {
     pub status: i32,
     pub message: String,
-    /// The application whose error handler is told.
-    app: Option<Rc<App>>,
     /// Whether the handle is 0: the call that gave no handle has left the
     /// message that matters.
     is_consequence: bool,
@@ -30,7 +28,6 @@ impl Failure {
         Failure {
             status,
             message: message.into(),
-            app: None,
             is_consequence: false,
         }
     }
@@ -39,12 +36,6 @@ impl Failure {
         let mut failure = Failure::new(status::HANDLE, "the handle is 0");
         failure.is_consequence = true;
         failure
-    }
-
-    /// Tells the application of it, unless it is about another one.
-    pub fn of(mut self, app: &Rc<App>) -> Failure {
-        self.app.get_or_insert_with(|| Rc::clone(app));
-        self
     }
 }
 
@@ -155,10 +146,12 @@ impl Returned for u64 {
     }
 }
 
-/// Runs an exported function: every one that can fail goes through here. What
-/// `body` owns, such as a refused callback, is dropped before the error is told.
+/// Runs an exported function: every one that can fail goes through here. An
+/// error is told to the application that `handle`, the first argument, belongs
+/// to. What `body` owns, such as a refused callback, is dropped before that.
 pub(crate) fn export<T: Returned>(
     function: &'static CStr,
+    handle: u64,
     body: impl FnOnce() -> Outcome<T>,
 ) -> T::Raw {
     let outcome = catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|panic| {
@@ -169,25 +162,31 @@ pub(crate) fn export<T: Returned>(
         Ok(value) => value.succeeded(),
         Err(failure) => {
             let status = failure.status;
-            tell(function, failure, true);
+            // None if it has ended by now, or belongs to another thread.
+            let owner = handle::owner(handle).and_then(|number| application::find(number).ok());
+            tell(function, owner.as_deref(), failure, true);
             T::failed(status)
         }
     }
 }
 
 /// Keeps an error as the last one, and tells the application of it.
-pub(crate) fn tell(function: &'static CStr, failure: Failure, is_returned: bool) {
+pub(crate) fn tell(
+    function: &'static CStr,
+    app: Option<&App>,
+    failure: Failure,
+    is_returned: bool,
+) {
     let Failure {
         status,
         message,
-        app,
         is_consequence,
     } = failure;
     if is_consequence && last_status() != status::OK {
         return;
     }
     let error = LastError::new(status, function, &message);
-    let Some(app) = app else {
+    let Some(app) = app.filter(|_| !is_consequence) else {
         set(error);
         return;
     };

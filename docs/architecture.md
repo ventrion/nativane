@@ -475,21 +475,23 @@ if (nva_app_run(app) != NVA_OK)
 
 `nva_app_run` ends the application in every case, unless the call itself is refused, as in a callback. `nva_app_destroy` ends one that is not to run. After either, everything of the application is released and all its handles are errors. An application whose thread ends without that is not released, because the language of its callbacks may be gone by then.
 
+**Ending from inside.** An application ends when its last window is gone, and in no other way from inside. So for a "Quit" in a menu or for Ctrl-C the program closes each of its windows with `nva_node_close`, in one callback or task. That does not ask the handlers for `close_requested`, but runs those for `closed`; if one of these opens a window, the application goes on. `nva_app_run` then returns `NVA_OK`. The library has no list of the windows, so the program keeps their handles, and drops one when it closes. A signal such as that of Ctrl-C is handled on another thread, which posts the task, because nothing may be called in a signal handler, and a language that defers signals to its own code, as Python does, runs none while the loop waits.
+
 **Errors.** A call that fails changes nothing, except for `nva_app_run`. It returns a negative status, or 0 in place of a handle. The status is for programs. For people, `nva_last_error_message` says what was wrong and `nva_last_error_function` where. They and `nva_last_error` tell of the last call that has failed on this thread; a call that succeeds does not touch them. A text from them is valid until the next call fails on this thread.
 
-A status need not be checked, because each error reaches the program in one more way:
+A status need not be checked, because each error reaches the program in one more way. A handle of the wrong type or kind counts as one of its application:
 
 | Error | Goes to |
 |---|---|
 | a call with a handle of an application, before `nva_app_run` | the error handler, and `nva_app_run` returns the first one as `NVA_ERROR_INTERFACE` |
 | the same later | the error handler |
 | a turn | the error handler, and `nva_app_run` returns the first one when the application has ended |
-| what `nva_app_new` and `nva_app_run` return; a call on another thread or after the end | only the caller |
-| a call with the handle 0 | only the caller, and it leaves the last error as it is, because that is the cause |
+| what `nva_app_new` and `nva_app_run` return; a call on another thread, after the end, or with a number that is no handle | only the caller |
+| a call with the handle 0 | only the caller; if there is a last error, it stays, because that is the cause |
 
 The error handler is set with `nva_app_on_error`. It runs inside the call that has failed, and is told whether this call returns the error as well. A binding that checks each status, to add its type, method and line, ignores those. Without a handler errors are printed to stderr, and so are those that the handler itself causes. So a binding collects the errors of section 10 itself, and does not call `nva_app_run` if there are any.
 
-**Strings** that the program passes are copied before the call returns. NULL is allowed only with the length 0. The library passes strings to a handler with their length, valid until the handler returns, and ends them with a NUL that the length does not count. Nothing that comes from the library is freed by the program.
+**Strings** that the program passes are copied before the call returns. NULL is allowed only with the length 0. A NUL that the length counts is a character like others. The library passes strings to a handler with their length, valid until the handler returns, and ends them with a NUL that the length does not count. Nothing that comes from the library is freed by the program.
 
 **Callbacks.** A callback is a function, a pointer for its own use, which it gets as its first argument, and a release function, which gets the same pointer. Both pointers may be NULL. A handler also gets its node, and then the value of the event.
 
@@ -497,7 +499,7 @@ The error handler is set with `nva_app_on_error`. It runs inside the call that h
 - A call that is refused releases the callback too, before it returns and on its own thread. All other callbacks run and are released on the thread of the application.
 - NULL as a handler takes the present one away.
 - A callback, and also a release function, may make every call but `nva_app_run` and `nva_app_destroy`, with any effect on its own node. While the application ends, all calls with its handles are errors.
-- A callback returns nothing. It has to return: an exception of C++ that leaves it ends the process, and a `longjmp` out of it is undefined. A panic inside the library is `NVA_ERROR_INTERNAL`.
+- A callback returns nothing. It has to return: an exception of C++ that leaves it ends the process, and a `longjmp` out of it is undefined. A panic inside the library is `NVA_ERROR_INTERNAL`, but in a turn with GTK it ends the process, as it cannot pass through the frames of GLib.
 
 **Threads.** On another thread than that of the application, only `nva_app_post` works, and what tells of the last error. If `nva_app_post` succeeds, the task runs in the next turn (section 3), after those posted before it, and may be posted before `nva_app_run`. If the application ends first, the task is released without having run; this is how a program notices. After the end the call fails and releases the task at once. It must not be called in a signal handler. Several applications may exist on one thread, one after the other or at the same time, and on several threads if the platform allows it; GTK allows one thread for the whole process.
 

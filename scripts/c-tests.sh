@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the library of the C ABI with one backend, and compiles and runs the
-# programs in crates/nativane-ffi/tests/c with it.
+# programs in crates/nativane-ffi/tests/c with it. Those in a directory below that
+# has the name of a backend are only for that one.
 #
 #   scripts/c-tests.sh headless|gtk [address]
 #
@@ -35,17 +36,34 @@ if [[ -n $others ]]; then
     exit 1
 fi
 
-flags=(-g -I "$include")
+# And everything of the list is there, whether a program uses it or not.
+declared=$(sed -n 's/.*FUNCTION(\(nva_[a-z0-9_]*\)).*/\1/p' "$tests/every.h" | sort)
+exported=$(nm -D --defined-only "$library/libnativane_ffi.so" |
+    awk '$3 ~ /^nva_/ && $3 !~ /^nva_test_/ { print $3 }' | sort)
+if ! diff <(echo "$declared") <(echo "$exported") >&2; then
+    echo 'the library exports other functions (>) than the header declares (<)' >&2
+    exit 1
+fi
+
+flags=(-g -I "$include" "-D${backend^^}")
 [[ -z $sanitizer ]] || flags+=("-fsanitize=$sanitizer" -fno-omit-frame-pointer)
 
 "${CXX:-c++}" -std=c++17 "${warnings[@]}" -I "$include" -x c++ -fsyntax-only "$tests/header.c"
 export LSAN_OPTIONS=suppressions=$root/$tests/leaks.supp:print_suppressions=0
 count=0
-for source in "$tests"/*.c; do
+shopt -s nullglob
+for source in "$tests"/*.c "$tests/$backend"/*.c; do
     program=$library/$(basename "$source" .c)
-    "${CC:-cc}" -std=c11 "${warnings[@]}" "${flags[@]}" -D_POSIX_C_SOURCE=200809L \
-        "$source" -o "$program" -L "$library" -lnativane_ffi -lm -pthread \
-        -Wl,-rpath,"$library"
+    # Only for a program that uses GTK itself. As system headers, which may have
+    # warnings.
+    gtk_flags=() gtk_libs=()
+    if [[ $source == */gtk/* ]]; then
+        read -ra gtk_flags < <(pkg-config --cflags gtk4 | sed 's/-I/-isystem /g')
+        read -ra gtk_libs < <(pkg-config --libs gtk4)
+    fi
+    "${CC:-cc}" -std=c11 "${warnings[@]}" "${flags[@]}" "${gtk_flags[@]}" \
+        -D_POSIX_C_SOURCE=200809L "$source" -o "$program" -L "$library" -lnativane_ffi \
+        "${gtk_libs[@]}" -lm -pthread -Wl,-rpath,"$library"
     echo "running $(basename "$program")"
     # A window that never closes ends here.
     timeout --kill-after=5 60 "$program"

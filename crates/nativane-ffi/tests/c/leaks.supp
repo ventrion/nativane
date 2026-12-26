@@ -1,2 +1,4 @@
 # fontconfig keeps what it has read until the process ends.
 leak:libfontconfig.so
+# So does Mesa with what GTK asks of it when it opens the display.
+leak:libgallium

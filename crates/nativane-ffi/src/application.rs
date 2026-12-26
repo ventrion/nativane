@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use nativane_core::{Application, Poster};
+use nativane_core::{Application, NodeId, Poster};
 
 use crate::callback::{Callback, ErrorFn};
 use crate::error::{self, Failure, Outcome};
@@ -82,7 +82,7 @@ pub(crate) fn create(id: String) -> Outcome<u32> {
     let weak = Rc::downgrade(&app);
     app.platform.on_error(move |error| {
         if let Some(app) = weak.upgrade() {
-            error::tell(c"", Failure::from(error).of(&app), false);
+            error::tell(c"", Some(&app), Failure::from(error), false);
         }
     });
     posters().insert(number, poster);
@@ -105,8 +105,20 @@ pub(crate) fn find(number: u32) -> Outcome<Rc<App>> {
     })
 }
 
+/// The application of a handle, on the thread that has made it.
+pub(crate) fn of_handle(handle: u64) -> Outcome<Rc<App>> {
+    find(handle::to_application(handle)?)
+}
+
+/// The same for the handle of a node.
+pub(crate) fn of_node(handle: u64) -> Outcome<(Rc<App>, NodeId)> {
+    let (number, node) = handle::to_node(handle)?;
+    Ok((find(number)?, node))
+}
+
 /// The way into an application from any thread.
-pub(crate) fn poster(number: u32) -> Outcome<Poster> {
+pub(crate) fn poster(handle: u64) -> Outcome<Poster> {
+    let number = handle::to_application(handle)?;
     let poster = posters().get(&number).cloned();
     poster.ok_or_else(|| gone(number))
 }

@@ -91,17 +91,17 @@ extern "C" fn nva_abi_version() -> u32 {
 unsafe extern "C" fn nva_app_new(abi_version: u32, id: *const c_char, id_len: usize) -> u64 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let id = unsafe { crate::text::Text::new(id, id_len) };
-    export(c"nva_app_new", move || by_hand::app_new(abi_version, id))
+    export(c"nva_app_new", 0, move || by_hand::app_new(abi_version, id))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_app_run(app: u64) -> i32 {
-    export(c"nva_app_run", move || by_hand::app_run(app))
+    export(c"nva_app_run", app, move || by_hand::app_run(app))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_app_destroy(app: u64) -> i32 {
-    export(c"nva_app_destroy", move || by_hand::app_destroy(app))
+    export(c"nva_app_destroy", app, move || by_hand::app_destroy(app))
 }
 
 #[unsafe(no_mangle)]
@@ -113,7 +113,7 @@ unsafe extern "C" fn nva_app_post(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let task = unsafe { Callback::new(task, user_data, release) };
-    export(c"nva_app_post", move || by_hand::app_post(app, task))
+    export(c"nva_app_post", app, move || by_hand::app_post(app, task))
 }
 
 #[unsafe(no_mangle)]
@@ -125,58 +125,62 @@ unsafe extern "C" fn nva_app_on_error(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_app_on_error", move || {
+    export(c"nva_app_on_error", app, move || {
         by_hand::app_on_error(app, handler)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_app_has(app: u64, capability: i32) -> i32 {
-    export(c"nva_app_has", move || by_hand::app_has(app, capability))
+    export(c"nva_app_has", app, move || {
+        by_hand::app_has(app, capability)
+    })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_append(parent: u64, child: u64) -> i32 {
-    export(c"nva_node_append", move || {
+    export(c"nva_node_append", parent, move || {
         by_hand::node_append(parent, child)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_insert(parent: u64, child: u64, index: usize) -> i32 {
-    export(c"nva_node_insert", move || {
+    export(c"nva_node_insert", parent, move || {
         by_hand::node_insert(parent, child, index)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_detach(node: u64) -> i32 {
-    export(c"nva_node_detach", move || by_hand::node_detach(node))
+    export(c"nva_node_detach", node, move || by_hand::node_detach(node))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_destroy(node: u64) -> i32 {
-    export(c"nva_node_destroy", move || by_hand::node_destroy(node))
+    export(c"nva_node_destroy", node, move || {
+        by_hand::node_destroy(node)
+    })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_clear(node: u64) -> i32 {
-    export(c"nva_node_clear", move || by_hand::node_clear(node))
+    export(c"nva_node_clear", node, move || by_hand::node_clear(node))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_focus(node: u64) -> i32 {
-    export(c"nva_node_focus", move || by_hand::node_focus(node))
+    export(c"nva_node_focus", node, move || by_hand::node_focus(node))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_close(node: u64) -> i32 {
-    export(c"nva_node_close", move || by_hand::node_close(node))
+    export(c"nva_node_close", node, move || by_hand::node_close(node))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_window_new(app: u64) -> u64 {
-    export(c"nva_window_new", move || {
+    export(c"nva_window_new", app, move || {
         node::create(app, WidgetKind::Window)
     })
 }
@@ -185,14 +189,14 @@ extern "C" fn nva_window_new(app: u64) -> u64 {
 unsafe extern "C" fn nva_window_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_window_set_id", move || {
+    export(c"nva_window_set_id", node, move || {
         node::set_string(WidgetKind::Window, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_window_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_window_set_visible", move || {
+    export(c"nva_window_set_visible", node, move || {
         node::set_bool(WidgetKind::Window, PropertyId::Visible, node, value)
     })
 }
@@ -205,7 +209,7 @@ unsafe extern "C" fn nva_window_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_window_set_accessible_label", move || {
+    export(c"nva_window_set_accessible_label", node, move || {
         node::set_string(WidgetKind::Window, PropertyId::AccessibleLabel, node, value)
     })
 }
@@ -218,7 +222,7 @@ unsafe extern "C" fn nva_window_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_window_set_accessible_description", move || {
+    export(c"nva_window_set_accessible_description", node, move || {
         node::set_string(
             WidgetKind::Window,
             PropertyId::AccessibleDescription,
@@ -236,21 +240,21 @@ unsafe extern "C" fn nva_window_set_title(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_window_set_title", move || {
+    export(c"nva_window_set_title", node, move || {
         node::set_string(WidgetKind::Window, PropertyId::Title, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_window_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_window_set_width", move || {
+    export(c"nva_window_set_width", node, move || {
         node::set_length(WidgetKind::Window, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_window_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_window_set_height", move || {
+    export(c"nva_window_set_height", node, move || {
         node::set_length(WidgetKind::Window, PropertyId::Height, node, value)
     })
 }
@@ -264,7 +268,7 @@ unsafe extern "C" fn nva_window_on_close_requested(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_window_on_close_requested", move || {
+    export(c"nva_window_on_close_requested", node, move || {
         node::on_event(WidgetKind::Window, EventKind::CloseRequested, node, handler)
     })
 }
@@ -278,14 +282,14 @@ unsafe extern "C" fn nva_window_on_closed(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_window_on_closed", move || {
+    export(c"nva_window_on_closed", node, move || {
         node::on_event(WidgetKind::Window, EventKind::Closed, node, handler)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_new(app: u64) -> u64 {
-    export(c"nva_column_new", move || {
+    export(c"nva_column_new", app, move || {
         node::create(app, WidgetKind::Column)
     })
 }
@@ -294,14 +298,14 @@ extern "C" fn nva_column_new(app: u64) -> u64 {
 unsafe extern "C" fn nva_column_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_column_set_id", move || {
+    export(c"nva_column_set_id", node, move || {
         node::set_string(WidgetKind::Column, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_column_set_visible", move || {
+    export(c"nva_column_set_visible", node, move || {
         node::set_bool(WidgetKind::Column, PropertyId::Visible, node, value)
     })
 }
@@ -314,7 +318,7 @@ unsafe extern "C" fn nva_column_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_column_set_accessible_label", move || {
+    export(c"nva_column_set_accessible_label", node, move || {
         node::set_string(WidgetKind::Column, PropertyId::AccessibleLabel, node, value)
     })
 }
@@ -327,7 +331,7 @@ unsafe extern "C" fn nva_column_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_column_set_accessible_description", move || {
+    export(c"nva_column_set_accessible_description", node, move || {
         node::set_string(
             WidgetKind::Column,
             PropertyId::AccessibleDescription,
@@ -339,77 +343,77 @@ unsafe extern "C" fn nva_column_set_accessible_description(
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_column_set_enabled", move || {
+    export(c"nva_column_set_enabled", node, move || {
         node::set_bool(WidgetKind::Column, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_width", move || {
+    export(c"nva_column_set_width", node, move || {
         node::set_length(WidgetKind::Column, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_height", move || {
+    export(c"nva_column_set_height", node, move || {
         node::set_length(WidgetKind::Column, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_min_width", move || {
+    export(c"nva_column_set_min_width", node, move || {
         node::set_length(WidgetKind::Column, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_min_height", move || {
+    export(c"nva_column_set_min_height", node, move || {
         node::set_length(WidgetKind::Column, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_max_width", move || {
+    export(c"nva_column_set_max_width", node, move || {
         node::set_length(WidgetKind::Column, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_max_height", move || {
+    export(c"nva_column_set_max_height", node, move || {
         node::set_length(WidgetKind::Column, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_grow", move || {
+    export(c"nva_column_set_grow", node, move || {
         node::set_f64(WidgetKind::Column, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_shrink", move || {
+    export(c"nva_column_set_shrink", node, move || {
         node::set_f64(WidgetKind::Column, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_column_set_align_self", move || {
+    export(c"nva_column_set_align_self", node, move || {
         node::set_enum(WidgetKind::Column, PropertyId::AlignSelf, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_gap(node: u64, value: f64) -> i32 {
-    export(c"nva_column_set_gap", move || {
+    export(c"nva_column_set_gap", node, move || {
         node::set_f64(WidgetKind::Column, PropertyId::Gap, node, value)
     })
 }
@@ -422,7 +426,7 @@ extern "C" fn nva_column_set_padding(
     bottom: f64,
     left: f64,
 ) -> i32 {
-    export(c"nva_column_set_padding", move || {
+    export(c"nva_column_set_padding", node, move || {
         node::set_insets(
             WidgetKind::Column,
             PropertyId::Padding,
@@ -437,35 +441,37 @@ extern "C" fn nva_column_set_padding(
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_align(node: u64, value: i32) -> i32 {
-    export(c"nva_column_set_align", move || {
+    export(c"nva_column_set_align", node, move || {
         node::set_enum(WidgetKind::Column, PropertyId::Align, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_column_set_justify(node: u64, value: i32) -> i32 {
-    export(c"nva_column_set_justify", move || {
+    export(c"nva_column_set_justify", node, move || {
         node::set_enum(WidgetKind::Column, PropertyId::Justify, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_new(app: u64) -> u64 {
-    export(c"nva_row_new", move || node::create(app, WidgetKind::Row))
+    export(c"nva_row_new", app, move || {
+        node::create(app, WidgetKind::Row)
+    })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nva_row_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_row_set_id", move || {
+    export(c"nva_row_set_id", node, move || {
         node::set_string(WidgetKind::Row, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_row_set_visible", move || {
+    export(c"nva_row_set_visible", node, move || {
         node::set_bool(WidgetKind::Row, PropertyId::Visible, node, value)
     })
 }
@@ -478,7 +484,7 @@ unsafe extern "C" fn nva_row_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_row_set_accessible_label", move || {
+    export(c"nva_row_set_accessible_label", node, move || {
         node::set_string(WidgetKind::Row, PropertyId::AccessibleLabel, node, value)
     })
 }
@@ -491,7 +497,7 @@ unsafe extern "C" fn nva_row_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_row_set_accessible_description", move || {
+    export(c"nva_row_set_accessible_description", node, move || {
         node::set_string(
             WidgetKind::Row,
             PropertyId::AccessibleDescription,
@@ -503,84 +509,84 @@ unsafe extern "C" fn nva_row_set_accessible_description(
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_row_set_enabled", move || {
+    export(c"nva_row_set_enabled", node, move || {
         node::set_bool(WidgetKind::Row, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_width", move || {
+    export(c"nva_row_set_width", node, move || {
         node::set_length(WidgetKind::Row, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_height", move || {
+    export(c"nva_row_set_height", node, move || {
         node::set_length(WidgetKind::Row, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_min_width", move || {
+    export(c"nva_row_set_min_width", node, move || {
         node::set_length(WidgetKind::Row, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_min_height", move || {
+    export(c"nva_row_set_min_height", node, move || {
         node::set_length(WidgetKind::Row, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_max_width", move || {
+    export(c"nva_row_set_max_width", node, move || {
         node::set_length(WidgetKind::Row, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_max_height", move || {
+    export(c"nva_row_set_max_height", node, move || {
         node::set_length(WidgetKind::Row, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_grow", move || {
+    export(c"nva_row_set_grow", node, move || {
         node::set_f64(WidgetKind::Row, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_shrink", move || {
+    export(c"nva_row_set_shrink", node, move || {
         node::set_f64(WidgetKind::Row, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_row_set_align_self", move || {
+    export(c"nva_row_set_align_self", node, move || {
         node::set_enum(WidgetKind::Row, PropertyId::AlignSelf, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_gap(node: u64, value: f64) -> i32 {
-    export(c"nva_row_set_gap", move || {
+    export(c"nva_row_set_gap", node, move || {
         node::set_f64(WidgetKind::Row, PropertyId::Gap, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_padding(node: u64, top: f64, right: f64, bottom: f64, left: f64) -> i32 {
-    export(c"nva_row_set_padding", move || {
+    export(c"nva_row_set_padding", node, move || {
         node::set_insets(
             WidgetKind::Row,
             PropertyId::Padding,
@@ -595,21 +601,21 @@ extern "C" fn nva_row_set_padding(node: u64, top: f64, right: f64, bottom: f64, 
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_align(node: u64, value: i32) -> i32 {
-    export(c"nva_row_set_align", move || {
+    export(c"nva_row_set_align", node, move || {
         node::set_enum(WidgetKind::Row, PropertyId::Align, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_row_set_justify(node: u64, value: i32) -> i32 {
-    export(c"nva_row_set_justify", move || {
+    export(c"nva_row_set_justify", node, move || {
         node::set_enum(WidgetKind::Row, PropertyId::Justify, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_new(app: u64) -> u64 {
-    export(c"nva_label_new", move || {
+    export(c"nva_label_new", app, move || {
         node::create(app, WidgetKind::Label)
     })
 }
@@ -618,14 +624,14 @@ extern "C" fn nva_label_new(app: u64) -> u64 {
 unsafe extern "C" fn nva_label_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_label_set_id", move || {
+    export(c"nva_label_set_id", node, move || {
         node::set_string(WidgetKind::Label, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_label_set_visible", move || {
+    export(c"nva_label_set_visible", node, move || {
         node::set_bool(WidgetKind::Label, PropertyId::Visible, node, value)
     })
 }
@@ -638,7 +644,7 @@ unsafe extern "C" fn nva_label_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_label_set_accessible_label", move || {
+    export(c"nva_label_set_accessible_label", node, move || {
         node::set_string(WidgetKind::Label, PropertyId::AccessibleLabel, node, value)
     })
 }
@@ -651,7 +657,7 @@ unsafe extern "C" fn nva_label_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_label_set_accessible_description", move || {
+    export(c"nva_label_set_accessible_description", node, move || {
         node::set_string(
             WidgetKind::Label,
             PropertyId::AccessibleDescription,
@@ -663,70 +669,70 @@ unsafe extern "C" fn nva_label_set_accessible_description(
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_label_set_enabled", move || {
+    export(c"nva_label_set_enabled", node, move || {
         node::set_bool(WidgetKind::Label, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_width", move || {
+    export(c"nva_label_set_width", node, move || {
         node::set_length(WidgetKind::Label, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_height", move || {
+    export(c"nva_label_set_height", node, move || {
         node::set_length(WidgetKind::Label, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_min_width", move || {
+    export(c"nva_label_set_min_width", node, move || {
         node::set_length(WidgetKind::Label, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_min_height", move || {
+    export(c"nva_label_set_min_height", node, move || {
         node::set_length(WidgetKind::Label, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_max_width", move || {
+    export(c"nva_label_set_max_width", node, move || {
         node::set_length(WidgetKind::Label, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_max_height", move || {
+    export(c"nva_label_set_max_height", node, move || {
         node::set_length(WidgetKind::Label, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_grow", move || {
+    export(c"nva_label_set_grow", node, move || {
         node::set_f64(WidgetKind::Label, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_label_set_shrink", move || {
+    export(c"nva_label_set_shrink", node, move || {
         node::set_f64(WidgetKind::Label, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_label_set_align_self", move || {
+    export(c"nva_label_set_align_self", node, move || {
         node::set_enum(WidgetKind::Label, PropertyId::AlignSelf, node, value)
     })
 }
@@ -735,21 +741,21 @@ extern "C" fn nva_label_set_align_self(node: u64, value: i32) -> i32 {
 unsafe extern "C" fn nva_label_set_text(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_label_set_text", move || {
+    export(c"nva_label_set_text", node, move || {
         node::set_string(WidgetKind::Label, PropertyId::Text, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_label_set_wrap(node: u64, value: i32) -> i32 {
-    export(c"nva_label_set_wrap", move || {
+    export(c"nva_label_set_wrap", node, move || {
         node::set_bool(WidgetKind::Label, PropertyId::Wrap, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_new(app: u64) -> u64 {
-    export(c"nva_button_new", move || {
+    export(c"nva_button_new", app, move || {
         node::create(app, WidgetKind::Button)
     })
 }
@@ -758,14 +764,14 @@ extern "C" fn nva_button_new(app: u64) -> u64 {
 unsafe extern "C" fn nva_button_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_button_set_id", move || {
+    export(c"nva_button_set_id", node, move || {
         node::set_string(WidgetKind::Button, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_button_set_visible", move || {
+    export(c"nva_button_set_visible", node, move || {
         node::set_bool(WidgetKind::Button, PropertyId::Visible, node, value)
     })
 }
@@ -778,7 +784,7 @@ unsafe extern "C" fn nva_button_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_button_set_accessible_label", move || {
+    export(c"nva_button_set_accessible_label", node, move || {
         node::set_string(WidgetKind::Button, PropertyId::AccessibleLabel, node, value)
     })
 }
@@ -791,7 +797,7 @@ unsafe extern "C" fn nva_button_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_button_set_accessible_description", move || {
+    export(c"nva_button_set_accessible_description", node, move || {
         node::set_string(
             WidgetKind::Button,
             PropertyId::AccessibleDescription,
@@ -803,70 +809,70 @@ unsafe extern "C" fn nva_button_set_accessible_description(
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_button_set_enabled", move || {
+    export(c"nva_button_set_enabled", node, move || {
         node::set_bool(WidgetKind::Button, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_width", move || {
+    export(c"nva_button_set_width", node, move || {
         node::set_length(WidgetKind::Button, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_height", move || {
+    export(c"nva_button_set_height", node, move || {
         node::set_length(WidgetKind::Button, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_min_width", move || {
+    export(c"nva_button_set_min_width", node, move || {
         node::set_length(WidgetKind::Button, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_min_height", move || {
+    export(c"nva_button_set_min_height", node, move || {
         node::set_length(WidgetKind::Button, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_max_width", move || {
+    export(c"nva_button_set_max_width", node, move || {
         node::set_length(WidgetKind::Button, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_max_height", move || {
+    export(c"nva_button_set_max_height", node, move || {
         node::set_length(WidgetKind::Button, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_grow", move || {
+    export(c"nva_button_set_grow", node, move || {
         node::set_f64(WidgetKind::Button, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_button_set_shrink", move || {
+    export(c"nva_button_set_shrink", node, move || {
         node::set_f64(WidgetKind::Button, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_button_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_button_set_align_self", move || {
+    export(c"nva_button_set_align_self", node, move || {
         node::set_enum(WidgetKind::Button, PropertyId::AlignSelf, node, value)
     })
 }
@@ -875,7 +881,7 @@ extern "C" fn nva_button_set_align_self(node: u64, value: i32) -> i32 {
 unsafe extern "C" fn nva_button_set_text(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_button_set_text", move || {
+    export(c"nva_button_set_text", node, move || {
         node::set_string(WidgetKind::Button, PropertyId::Text, node, value)
     })
 }
@@ -889,14 +895,14 @@ unsafe extern "C" fn nva_button_on_click(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_button_on_click", move || {
+    export(c"nva_button_on_click", node, move || {
         node::on_event(WidgetKind::Button, EventKind::Click, node, handler)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_new(app: u64) -> u64 {
-    export(c"nva_text_input_new", move || {
+    export(c"nva_text_input_new", app, move || {
         node::create(app, WidgetKind::TextInput)
     })
 }
@@ -909,14 +915,14 @@ unsafe extern "C" fn nva_text_input_set_id(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_text_input_set_id", move || {
+    export(c"nva_text_input_set_id", node, move || {
         node::set_string(WidgetKind::TextInput, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_text_input_set_visible", move || {
+    export(c"nva_text_input_set_visible", node, move || {
         node::set_bool(WidgetKind::TextInput, PropertyId::Visible, node, value)
     })
 }
@@ -929,7 +935,7 @@ unsafe extern "C" fn nva_text_input_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_text_input_set_accessible_label", move || {
+    export(c"nva_text_input_set_accessible_label", node, move || {
         node::set_string(
             WidgetKind::TextInput,
             PropertyId::AccessibleLabel,
@@ -947,82 +953,86 @@ unsafe extern "C" fn nva_text_input_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_text_input_set_accessible_description", move || {
-        node::set_string(
-            WidgetKind::TextInput,
-            PropertyId::AccessibleDescription,
-            node,
-            value,
-        )
-    })
+    export(
+        c"nva_text_input_set_accessible_description",
+        node,
+        move || {
+            node::set_string(
+                WidgetKind::TextInput,
+                PropertyId::AccessibleDescription,
+                node,
+                value,
+            )
+        },
+    )
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_text_input_set_enabled", move || {
+    export(c"nva_text_input_set_enabled", node, move || {
         node::set_bool(WidgetKind::TextInput, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_width", move || {
+    export(c"nva_text_input_set_width", node, move || {
         node::set_length(WidgetKind::TextInput, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_height", move || {
+    export(c"nva_text_input_set_height", node, move || {
         node::set_length(WidgetKind::TextInput, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_min_width", move || {
+    export(c"nva_text_input_set_min_width", node, move || {
         node::set_length(WidgetKind::TextInput, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_min_height", move || {
+    export(c"nva_text_input_set_min_height", node, move || {
         node::set_length(WidgetKind::TextInput, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_max_width", move || {
+    export(c"nva_text_input_set_max_width", node, move || {
         node::set_length(WidgetKind::TextInput, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_max_height", move || {
+    export(c"nva_text_input_set_max_height", node, move || {
         node::set_length(WidgetKind::TextInput, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_grow", move || {
+    export(c"nva_text_input_set_grow", node, move || {
         node::set_f64(WidgetKind::TextInput, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_text_input_set_shrink", move || {
+    export(c"nva_text_input_set_shrink", node, move || {
         node::set_f64(WidgetKind::TextInput, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_text_input_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_text_input_set_align_self", move || {
+    export(c"nva_text_input_set_align_self", node, move || {
         node::set_enum(WidgetKind::TextInput, PropertyId::AlignSelf, node, value)
     })
 }
@@ -1035,7 +1045,7 @@ unsafe extern "C" fn nva_text_input_set_value(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_text_input_set_value", move || {
+    export(c"nva_text_input_set_value", node, move || {
         node::set_string(WidgetKind::TextInput, PropertyId::Value, node, value)
     })
 }
@@ -1048,7 +1058,7 @@ unsafe extern "C" fn nva_text_input_set_placeholder(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_text_input_set_placeholder", move || {
+    export(c"nva_text_input_set_placeholder", node, move || {
         node::set_string(WidgetKind::TextInput, PropertyId::Placeholder, node, value)
     })
 }
@@ -1062,7 +1072,7 @@ unsafe extern "C" fn nva_text_input_on_change(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_text_input_on_change", move || {
+    export(c"nva_text_input_on_change", node, move || {
         node::on_string(WidgetKind::TextInput, EventKind::Change, node, handler)
     })
 }
@@ -1076,14 +1086,14 @@ unsafe extern "C" fn nva_text_input_on_submit(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_text_input_on_submit", move || {
+    export(c"nva_text_input_on_submit", node, move || {
         node::on_event(WidgetKind::TextInput, EventKind::Submit, node, handler)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_new(app: u64) -> u64 {
-    export(c"nva_checkbox_new", move || {
+    export(c"nva_checkbox_new", app, move || {
         node::create(app, WidgetKind::Checkbox)
     })
 }
@@ -1092,14 +1102,14 @@ extern "C" fn nva_checkbox_new(app: u64) -> u64 {
 unsafe extern "C" fn nva_checkbox_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_checkbox_set_id", move || {
+    export(c"nva_checkbox_set_id", node, move || {
         node::set_string(WidgetKind::Checkbox, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_checkbox_set_visible", move || {
+    export(c"nva_checkbox_set_visible", node, move || {
         node::set_bool(WidgetKind::Checkbox, PropertyId::Visible, node, value)
     })
 }
@@ -1112,7 +1122,7 @@ unsafe extern "C" fn nva_checkbox_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_checkbox_set_accessible_label", move || {
+    export(c"nva_checkbox_set_accessible_label", node, move || {
         node::set_string(
             WidgetKind::Checkbox,
             PropertyId::AccessibleLabel,
@@ -1130,82 +1140,86 @@ unsafe extern "C" fn nva_checkbox_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_checkbox_set_accessible_description", move || {
-        node::set_string(
-            WidgetKind::Checkbox,
-            PropertyId::AccessibleDescription,
-            node,
-            value,
-        )
-    })
+    export(
+        c"nva_checkbox_set_accessible_description",
+        node,
+        move || {
+            node::set_string(
+                WidgetKind::Checkbox,
+                PropertyId::AccessibleDescription,
+                node,
+                value,
+            )
+        },
+    )
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_checkbox_set_enabled", move || {
+    export(c"nva_checkbox_set_enabled", node, move || {
         node::set_bool(WidgetKind::Checkbox, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_width", move || {
+    export(c"nva_checkbox_set_width", node, move || {
         node::set_length(WidgetKind::Checkbox, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_height", move || {
+    export(c"nva_checkbox_set_height", node, move || {
         node::set_length(WidgetKind::Checkbox, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_min_width", move || {
+    export(c"nva_checkbox_set_min_width", node, move || {
         node::set_length(WidgetKind::Checkbox, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_min_height", move || {
+    export(c"nva_checkbox_set_min_height", node, move || {
         node::set_length(WidgetKind::Checkbox, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_max_width", move || {
+    export(c"nva_checkbox_set_max_width", node, move || {
         node::set_length(WidgetKind::Checkbox, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_max_height", move || {
+    export(c"nva_checkbox_set_max_height", node, move || {
         node::set_length(WidgetKind::Checkbox, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_grow", move || {
+    export(c"nva_checkbox_set_grow", node, move || {
         node::set_f64(WidgetKind::Checkbox, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_checkbox_set_shrink", move || {
+    export(c"nva_checkbox_set_shrink", node, move || {
         node::set_f64(WidgetKind::Checkbox, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_checkbox_set_align_self", move || {
+    export(c"nva_checkbox_set_align_self", node, move || {
         node::set_enum(WidgetKind::Checkbox, PropertyId::AlignSelf, node, value)
     })
 }
@@ -1218,14 +1232,14 @@ unsafe extern "C" fn nva_checkbox_set_text(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_checkbox_set_text", move || {
+    export(c"nva_checkbox_set_text", node, move || {
         node::set_string(WidgetKind::Checkbox, PropertyId::Text, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_checkbox_set_checked(node: u64, value: i32) -> i32 {
-    export(c"nva_checkbox_set_checked", move || {
+    export(c"nva_checkbox_set_checked", node, move || {
         node::set_bool(WidgetKind::Checkbox, PropertyId::Checked, node, value)
     })
 }
@@ -1239,14 +1253,14 @@ unsafe extern "C" fn nva_checkbox_on_change(
 ) -> i32 {
     // SAFETY: the caller passes a callback as section 8 defines it.
     let handler = unsafe { Callback::new(handler, user_data, release) };
-    export(c"nva_checkbox_on_change", move || {
+    export(c"nva_checkbox_on_change", node, move || {
         node::on_bool(WidgetKind::Checkbox, EventKind::Change, node, handler)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_new(app: u64) -> u64 {
-    export(c"nva_native_host_new", move || {
+    export(c"nva_native_host_new", app, move || {
         node::create(app, WidgetKind::NativeHost)
     })
 }
@@ -1259,14 +1273,14 @@ unsafe extern "C" fn nva_native_host_set_id(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_native_host_set_id", move || {
+    export(c"nva_native_host_set_id", node, move || {
         node::set_string(WidgetKind::NativeHost, PropertyId::Id, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_visible(node: u64, value: i32) -> i32 {
-    export(c"nva_native_host_set_visible", move || {
+    export(c"nva_native_host_set_visible", node, move || {
         node::set_bool(WidgetKind::NativeHost, PropertyId::Visible, node, value)
     })
 }
@@ -1279,7 +1293,7 @@ unsafe extern "C" fn nva_native_host_set_accessible_label(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_native_host_set_accessible_label", move || {
+    export(c"nva_native_host_set_accessible_label", node, move || {
         node::set_string(
             WidgetKind::NativeHost,
             PropertyId::AccessibleLabel,
@@ -1297,82 +1311,86 @@ unsafe extern "C" fn nva_native_host_set_accessible_description(
 ) -> i32 {
     // SAFETY: the caller passes a string as section 8 defines it.
     let value = unsafe { crate::text::Text::new(value, value_len) };
-    export(c"nva_native_host_set_accessible_description", move || {
-        node::set_string(
-            WidgetKind::NativeHost,
-            PropertyId::AccessibleDescription,
-            node,
-            value,
-        )
-    })
+    export(
+        c"nva_native_host_set_accessible_description",
+        node,
+        move || {
+            node::set_string(
+                WidgetKind::NativeHost,
+                PropertyId::AccessibleDescription,
+                node,
+                value,
+            )
+        },
+    )
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_enabled(node: u64, value: i32) -> i32 {
-    export(c"nva_native_host_set_enabled", move || {
+    export(c"nva_native_host_set_enabled", node, move || {
         node::set_bool(WidgetKind::NativeHost, PropertyId::Enabled, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_width(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_width", move || {
+    export(c"nva_native_host_set_width", node, move || {
         node::set_length(WidgetKind::NativeHost, PropertyId::Width, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_height(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_height", move || {
+    export(c"nva_native_host_set_height", node, move || {
         node::set_length(WidgetKind::NativeHost, PropertyId::Height, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_min_width(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_min_width", move || {
+    export(c"nva_native_host_set_min_width", node, move || {
         node::set_length(WidgetKind::NativeHost, PropertyId::MinWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_min_height(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_min_height", move || {
+    export(c"nva_native_host_set_min_height", node, move || {
         node::set_length(WidgetKind::NativeHost, PropertyId::MinHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_max_width(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_max_width", move || {
+    export(c"nva_native_host_set_max_width", node, move || {
         node::set_length(WidgetKind::NativeHost, PropertyId::MaxWidth, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_max_height(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_max_height", move || {
+    export(c"nva_native_host_set_max_height", node, move || {
         node::set_length(WidgetKind::NativeHost, PropertyId::MaxHeight, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_grow(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_grow", move || {
+    export(c"nva_native_host_set_grow", node, move || {
         node::set_f64(WidgetKind::NativeHost, PropertyId::Grow, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_shrink(node: u64, value: f64) -> i32 {
-    export(c"nva_native_host_set_shrink", move || {
+    export(c"nva_native_host_set_shrink", node, move || {
         node::set_f64(WidgetKind::NativeHost, PropertyId::Shrink, node, value)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn nva_native_host_set_align_self(node: u64, value: i32) -> i32 {
-    export(c"nva_native_host_set_align_self", move || {
+    export(c"nva_native_host_set_align_self", node, move || {
         node::set_enum(WidgetKind::NativeHost, PropertyId::AlignSelf, node, value)
     })
 }

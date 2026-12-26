@@ -1,7 +1,5 @@
 //! What a node of a kind can do: one function for each type of a value.
 
-use std::rc::Rc;
-
 use nativane_core::{Event, EventKind, Insets, Length, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::application::{self, App};
@@ -14,14 +12,13 @@ use crate::text::Text;
 /// `NVA_AUTO`
 const AUTO: f64 = -1.0;
 
-/// Does something with a node, and tells its application of an error.
+/// Does something with a node.
 pub(crate) fn with_node<T>(
     handle: u64,
     call: impl FnOnce(&App, NodeId) -> Outcome<T>,
 ) -> Outcome<T> {
-    let (number, node) = handle::to_node(handle)?;
-    let app = application::find(number)?;
-    call(&app, node).map_err(|failure| failure.of(&app))
+    let (app, node) = application::of_node(handle)?;
+    call(&app, node)
 }
 
 /// The same with a node of one kind.
@@ -41,11 +38,8 @@ fn with_kind(
 }
 
 pub(crate) fn create(app: u64, kind: WidgetKind) -> Outcome<u64> {
-    let app: Rc<App> = application::find(handle::to_application(app)?)?;
-    match app.core.create(kind) {
-        Ok(node) => Ok(handle::from_node(app.number, node)),
-        Err(error) => Err(Failure::from(error).of(&app)),
-    }
+    let app = application::of_handle(app)?;
+    Ok(handle::from_node(app.number, app.core.create(kind)?))
 }
 
 fn set(
