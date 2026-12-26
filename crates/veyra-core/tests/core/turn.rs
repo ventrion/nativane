@@ -545,3 +545,35 @@ fn a_callback_after_a_turn_runs_turns_and_passes_their_errors_on() {
     drop(harness);
     assert_eq!(poster.post_after_turn(|_| Ok(())), Err(ApplicationGone));
 }
+
+/// Otherwise a tool that waits for the application to settle would take the
+/// requests of others for the application's own.
+#[test]
+fn a_callback_that_waits_for_another_does_not_ask_for_a_turn() {
+    let (harness, ..) = with_button();
+    let app = &harness.app;
+    let poster = app.poster();
+    let (sender, seen) = std::sync::mpsc::channel();
+    let others = poster.clone();
+    let callback = move |app: &veyra_core::Application| {
+        for _ in 0..2 {
+            let sender = sender.clone();
+            let other = move |_: &_| {
+                sender.send(()).unwrap();
+                Ok(())
+            };
+            others.post_after_turn(other).unwrap();
+            assert!(!app.is_turn_requested());
+            assert_eq!(app.run_turn(), Ok(()));
+            assert!(!app.is_turn_requested());
+        }
+        Ok(())
+    };
+    poster.post_after_turn(callback).unwrap();
+    // The others are not forgotten.
+    for (count, is_left) in [(0, true), (1, true), (1, false)] {
+        harness.turn();
+        assert_eq!(seen.try_iter().count(), count);
+        assert_eq!(app.is_turn_requested(), is_left);
+    }
+}

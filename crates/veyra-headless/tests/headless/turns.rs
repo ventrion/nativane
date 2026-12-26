@@ -7,7 +7,7 @@ use std::rc::Rc;
 use veyra_core::PropertyId::{Height, Padding, Text, Value, Visible, Width};
 use veyra_core::{
     Action, ActionError, Application, CaptureError, EventKind, InputError, Insets, NodeId, Op,
-    PropertyId, TurnError, WidgetKind,
+    Poster, PropertyId, TurnError, WidgetKind,
 };
 use veyra_headless::HeadlessBackend;
 
@@ -487,6 +487,30 @@ fn the_loop_waits_for_requests_and_ends_with_the_last_window() {
     });
     headless.run_until_finished().unwrap();
     other.join().unwrap();
+    assert!(app.is_finished());
+}
+
+/// Whoever asks for a turn in every turn is no reason to stop, nor to miss the
+/// end.
+#[test]
+fn the_loop_goes_on_for_as_long_as_turns_are_requested() {
+    /// A callback that posts itself for ever, and closes the window at 1000.
+    fn post(poster: Poster, window: NodeId, count: usize) {
+        let next = poster.clone();
+        let callback = move |app: &Application| {
+            if count == 1000 {
+                app.close(window).unwrap();
+            }
+            post(next, window, count + 1);
+        };
+        let _ = poster.post(callback);
+    }
+    let (app, headless) = veyra_headless::application().unwrap();
+    let window = app.create(WidgetKind::Window).unwrap();
+    post(app.poster(), window, 0);
+    // This one has to come to an end.
+    assert_eq!(headless.run(), Err(TurnError::Unsettled));
+    assert_eq!(headless.run_until_finished(), Ok(()));
     assert!(app.is_finished());
 }
 

@@ -26,7 +26,10 @@ impl Poster {
         callback: impl FnOnce(&Application) + Send + 'static,
     ) -> Result<(), ApplicationGone> {
         let callback: Callback = Box::new(callback);
-        self.add(callback, |waiting| &mut waiting.callbacks)
+        self.add(callback, |waiting, callback| {
+            waiting.callbacks.push(callback);
+            true
+        })
     }
 
     /// Has the UI thread run `callback` right after a turn, when none is under
@@ -39,7 +42,9 @@ impl Poster {
     /// also if the turn has failed. The error the callback returns becomes that
     /// of the turn it follows, unless that has one of its own, so a callback
     /// that runs turns should return their error for the platform's loop to
-    /// handle.
+    /// handle. While one callback runs, the others that wait do not request a
+    /// turn, so [`Application::is_turn_requested`] tells it whether the
+    /// application itself has settled.
     ///
     /// Fails, and drops the callback, if the application no longer exists.
     pub fn post_after_turn(
@@ -47,26 +52,33 @@ impl Poster {
         callback: impl FnOnce(&Application) -> Result<(), TurnError> + Send + 'static,
     ) -> Result<(), ApplicationGone> {
         let callback: AfterTurn = Box::new(callback);
-        self.add(callback, |waiting| &mut waiting.after_turn)
+        self.add(callback, |waiting, callback| {
+            waiting.after_turn.push_back(callback);
+            // Otherwise `end_after_turn` requests the turn.
+            !waiting.is_after_turn
+        })
     }
 
-    fn add<T, L: Extend<T>>(
+    /// `add` returns whether the callback needs a turn to be requested.
+    fn add<T>(
         &self,
         callback: T,
-        list: impl FnOnce(&mut Waiting) -> &mut L,
+        add: impl FnOnce(&mut Waiting, T) -> bool,
     ) -> Result<(), ApplicationGone> {
-        {
+        let needs_turn = {
             let mut waiting = self.0.lock();
             match waiting.as_mut() {
-                Some(waiting) => list(waiting).extend([callback]),
+                Some(waiting) => add(waiting, callback),
                 None => {
                     // The callback's own `Drop` may post again.
                     drop(waiting);
                     return Err(ApplicationGone);
                 }
             }
+        };
+        if needs_turn {
+            self.0.request_turn();
         }
-        self.0.request_turn();
         Ok(())
     }
 }
@@ -76,6 +88,8 @@ impl Poster {
 pub(crate) struct Waiting {
     callbacks: Vec<Callback>,
     after_turn: VecDeque<AfterTurn>,
+    /// Whether one of `after_turn` is running, which may run turns.
+    is_after_turn: bool,
 }
 
 /// What the UI thread and other threads share.
@@ -126,14 +140,26 @@ impl Shared {
             .unwrap_or_default()
     }
 
-    /// The next callback to run after a turn.
-    pub fn take_after_turn(&self) -> Option<AfterTurn> {
-        self.lock().as_mut()?.after_turn.pop_front()
+    /// The next callback to run after a turn. `None` after a turn that such a
+    /// callback runs, which leaves the others to the outer turn.
+    pub fn start_after_turn(&self) -> Option<AfterTurn> {
+        let mut waiting = self.lock();
+        let waiting = waiting.as_mut().filter(|w| !w.is_after_turn)?;
+        let callback = waiting.after_turn.pop_front()?;
+        waiting.is_after_turn = true;
+        Some(callback)
     }
 
-    pub fn has_after_turn(&self) -> bool {
-        let waiting = self.lock();
-        waiting.as_ref().is_some_and(|w| !w.after_turn.is_empty())
+    /// The callback from [`start_after_turn`](Self::start_after_turn) has
+    /// ended. Requests a turn for the next one.
+    pub fn end_after_turn(&self) {
+        let is_waiting = self.lock().as_mut().is_some_and(|waiting| {
+            waiting.is_after_turn = false;
+            !waiting.after_turn.is_empty()
+        });
+        if is_waiting {
+            self.request_turn();
+        }
     }
 
     /// The application no longer exists.

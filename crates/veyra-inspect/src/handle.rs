@@ -11,7 +11,9 @@ use crate::protocol::{
 use crate::snapshot::Snapshot;
 
 /// How many turns a request waits for the application to settle. An
-/// application may post to itself for ever, which is no error.
+/// application may post to itself for ever, which is no error. The requests of
+/// other clients do not count, as they ask for no turn while this one is
+/// carried out.
 const MAX_TURNS: usize = 100;
 
 /// What came of a request.

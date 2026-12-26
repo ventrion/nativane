@@ -52,9 +52,6 @@ pub(crate) struct Inner {
     pub layout: LayoutState,
     pub shared: Arc<Shared>,
     pub in_turn: Cell<bool>,
-    /// Whether a callback of [`Poster::post_after_turn`] is running, which
-    /// may run turns.
-    pub after_turn: Cell<bool>,
     /// How many recomputations of derived signals are under way, nested.
     pub recomputing: Cell<usize>,
     in_backend: Cell<Option<Caller>>,
@@ -90,7 +87,6 @@ impl Application {
             layout: LayoutState::default(),
             shared: Arc::new(Shared::new(requester)),
             in_turn: Cell::new(false),
-            after_turn: Cell::new(false),
             recomputing: Cell::new(0),
             in_backend: Cell::new(None),
             refused: Cell::new(false),

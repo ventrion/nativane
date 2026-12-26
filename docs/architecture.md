@@ -98,13 +98,13 @@ pub enum InputEvent {
 4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
 5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not.
 6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
-7. **One UI thread.** Everything runs on the thread that created the application. Another thread may only hand it work: `post(callback)` runs the callback in the next turn, and `post_after_turn(callback)`, for tools such as the inspection, right after a turn, so that it may run turns itself.
+7. **One UI thread.** Everything runs on the thread that created the application. Another thread may only hand it work: `post(callback)` runs the callback in the next turn, and `post_after_turn(callback)`, for tools such as the inspection, right after a turn, so that it may run turns itself. While such a callback runs, others that wait for their turn do not request one: it sees a request only if the application has something to do.
 
 ### What a backend does
 
 It must:
 
-- own the platform's loop, or connect to it: run one turn for each request, handle the error the turn returns, and leave the loop when `is_finished()` is true after a turn. The core never owns a loop;
+- own the platform's loop, or connect to it: run one turn for each request, handle the error the turn returns, and leave the loop when `is_finished()` is true after a turn, even if another one is requested. Requests may follow each other without end, for example while clients of the inspection keep asking; that is no error. The core never owns a loop;
 - return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
 - write every spec default explicitly at `Create` where the platform's own differs;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
