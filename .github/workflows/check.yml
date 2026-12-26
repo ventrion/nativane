@@ -1,0 +1,86 @@
+# The three parts of scripts/check.sh as parallel jobs.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal \
+            --component clippy,rustfmt --target wasm32-unknown-unknown
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: core-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: core-${{ runner.os }}-
+      - run: scripts/check.sh core
+
+  gtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VEYRA_GTK_CACHE_DIR: ${{ github.workspace }}/../gtk-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.VEYRA_GTK_CACHE_DIR }}
+          key: gtk-${{ runner.os }}-${{ hashFiles('containers/gtk/Containerfile', '**/Cargo.lock') }}
+          restore-keys: gtk-${{ runner.os }}-
+      # The script builds the container image; Rust comes from the image.
+      - run: scripts/check.sh gtk
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VEYRA_PLAYWRIGHT_WITH_DEPS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal \
+            --component clippy --target wasm32-unknown-unknown
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/ms-playwright
+            target
+          key: web-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'scripts/web/package-lock.json') }}
+          restore-keys: web-${{ runner.os }}-
+      - run: scripts/check.sh web

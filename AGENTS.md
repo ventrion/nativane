@@ -18,6 +18,10 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 
 `scripts/check.sh` runs everything. `scripts/check.sh <part>` runs one part: `core`, `gtk` or `web`. GTK builds and tests run in the container that the script starts, because GTK4 is not expected on the host.
 
+The host needs Rust with the `wasm32-unknown-unknown` target, Node with npm, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
+
+The browser tests of `veyra-web` are Playwright specs in `crates/veyra-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
+
 Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.
 
 ## Tickets and branches

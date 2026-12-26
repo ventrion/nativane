@@ -1,0 +1,8 @@
+{
+  "name": "veyra-browser-tests",
+  "private": true,
+  "description": "Runs the browser tests of veyra-web. See scripts/check.sh.",
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}
