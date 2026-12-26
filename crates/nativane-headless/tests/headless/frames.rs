@@ -7,7 +7,7 @@ use nativane_core::PropertyId::{
 };
 use nativane_core::{Align, AlignSelf, Insets, Justify, Value, WidgetKind};
 
-use crate::support::{Set, Ui, length, number, size, text};
+use crate::support::{Set, Ui, length, number, px, size, text};
 
 /// Two nodes in a container that is the content of a window of 200 x 100.
 struct Case {
@@ -741,4 +741,19 @@ fn a_window_that_is_widened_and_flattened_keeps_its_minimum_height() {
     ui.headless.resize(window, size(100., 10.)).unwrap();
     ui.run();
     assert_eq!(ui.size(window), [100., 40.]);
+}
+
+#[test]
+fn a_root_told_its_size_again_keeps_its_own() {
+    let ui = Ui::new();
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    ui.set(column, Width, px(10.));
+    ui.set(column, Height, px(10.));
+    ui.app.add_root(column).unwrap();
+    ui.run();
+    for _ in 0..2 {
+        ui.headless.resize(column, size(100., 50.)).unwrap();
+        ui.run();
+        assert_eq!(ui.frame(column), [0., 0., 10., 10.]);
+    }
 }

@@ -297,7 +297,12 @@ impl Engine {
         }
         entry.root.size = Some(size);
         if entry.root.is_open {
-            entry.frame = Some(rect([0.0; 2], size));
+            // The frame of a root that is no Window is its own size, which may
+            // differ from the area. It then has to be sent again, also if the
+            // area is as large as before.
+            let reported = Some(rect([0.0; 2], size));
+            self.is_stale |= entry.frame != reported;
+            entry.frame = reported;
         } else {
             // The `width` and `height` of a root that is no Window are not
             // about the content area, unless they change later.
