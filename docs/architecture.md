@@ -39,7 +39,7 @@ Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite numbe
 
 Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
-A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput and Checkbox. A NativeHost is not, because what it contains takes the focus.
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
@@ -298,11 +298,14 @@ A NativeHost is a leaf in the layout and contains at most one platform widget. A
 - **Styles:** on the web the element stays in the document of the page and is shown through a slot, so the page's style sheets apply to it. What it inherits, such as the font, comes from Nativane. A height in a style sheet, or that of its content, is its natural height and gives way to the frame, unless it is a `min-height` or a `max-height`; a width in a style sheet is its natural width, and stays. An absolute position is one in the frame.
 - **Hidden, disabled, moved:** the host keeps its widget. With `enabled` false, on the host or above it, the user cannot reach the widget with the pointer or the keyboard: GTK makes it insensitive, which also changes how its controls look, and the web makes it `inert`, which does not. Moving does not take the widget out of the host, so a page in it stays; a browser loads an `<iframe>` anew when it is detached and attached again.
 - **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions. The order inside is the widget's. A widget with nothing to focus is passed over. The host counts as focused while the focus is inside it. A widget that goes with the focus leaves it to nobody, and so does one whose host is hidden, disabled or out of the tree (section 3); a browser does not do that for an `<iframe>`, so the web backend does. An `<iframe>` takes the focus itself, so it is not passed over. Letting the focus out again is up to the widget: a WebKitGTK `WebView` needs the application's help ([acceptance-m1.md](acceptance-m1.md)).
+- **Giving the focus:** `focus` and the action `focus` give it to the widget, or, if that takes none, to the first thing in it that does. If the focus is inside the host already, it stays where it is. An empty host and one with nothing to focus cannot take it, nor can one that is hidden or disabled: for the application that is no error and nothing happens, the inspection refuses and says why.
+  - With GTK the order is that of the widget tree. What is hidden, insensitive or `can-focus` false is passed over with all that is in it. A widget goes into the host from the main loop, so a focus given before that, as in the turn that attaches it, follows once GTK has it, also while the interface is built. A `focus` on another node in between wins, and so does the user: in a window that has been shown, nothing happens if the focus has gone to another widget meanwhile.
+  - On the web each element is asked in the order in which it is shown, open shadow roots and slots included, until one takes the focus, also one that Tab does not reach (`tabindex="-1"`). A custom element with `delegatesFocus` passes it on itself, and an `<iframe>` takes it. Not found is what is in a closed shadow root without `delegatesFocus`, and what an element makes only later, such as a custom element that is not defined yet.
 - **Events:** events inside the hosted widget belong to the application, not to Nativane.
 - **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
 - **Inspection:** the host appears in the tree with the platform type name of its content. An extension may add its own details.
 
-The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width and a natural size; it does not report `native_host`.
+The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width, a natural size and whether it takes the focus; it does not report `native_host`.
 
 The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window. It is not built yet.
 
@@ -460,7 +463,7 @@ The suite is the crate `nativane-conformance`. A scenario has a name, the capabi
 | capability | a scenario that needs it has passed |
 | value of an enum, other than the default, once for each property | a check has read it |
 
-A new entry of the spec fails the suite until a scenario covers it. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there.
+A new entry of the spec fails the suite until a scenario covers it. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there. The action `focus` of a NativeHost counts only with `native_host`, as it needs a widget.
 
 **Effects.** Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, the focus or an event. The suite makes sure of it: when all scenarios have passed on the headless backend, it breaks that backend for each covered property of each kind in turn, in two ways: it ignores the property, or it applies it only as it creates the control and ignores every later change. Either way at least one scenario that has read the property must fail. So a property needs a scenario that changes it; all properties can change at runtime. For each covered value of an enum it also breaks the backend so that it ignores a change to this value, which some scenario that has read it must notice. This backend does the layout itself, like the web, so that neither a right frame nor a `frame_mismatch` of the core gives the defect away. A property without an effect that inspection shows on the headless backend is in the list `NO_EFFECT` with the reason, and fails if a scenario notices it after all. An event needs no such test: it is covered only by a line in the `Log` that its handler has written.
 

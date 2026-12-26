@@ -99,6 +99,7 @@ fn a_native_host_names_its_content() {
             width: 40.0,
             height: 30.0,
         },
+        takes_focus: false,
     };
     ui.headless.attach(map, content).unwrap();
     let params = r#"{"target":"map"}"#;

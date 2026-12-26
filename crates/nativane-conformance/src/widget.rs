@@ -3,17 +3,20 @@
 //!
 //! - `put_into(host, width, height)` puts one into the host whose natural size
 //!   this is.
+//! - `put_field_into(host)` puts one in that holds a text field, which takes
+//!   the focus, unlike that of `put_into`.
 //! - `take_out_of(host)` takes it out again.
 //!
 //! Without the capability `native_host` they do nothing.
 
-pub(crate) use platform::{put_into, take_out_of};
+pub(crate) use platform::{put_field_into, put_into, take_out_of};
 
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 mod platform {
     use nativane::NativeHost;
     use nativane::gtk::HostContent;
-    use nativane::gtk::gtk4::DrawingArea;
+    use nativane::gtk::gtk4::prelude::*;
+    use nativane::gtk::gtk4::{Box, DrawingArea, Entry, Orientation};
 
     pub(crate) fn put_into(host: NativeHost, width: u16, height: u16) {
         let area = DrawingArea::builder()
@@ -21,6 +24,13 @@ mod platform {
             .content_height(height.into())
             .build();
         host.content(&area);
+    }
+
+    /// In a Box, so that the widget itself takes none.
+    pub(crate) fn put_field_into(host: NativeHost) {
+        let around = Box::new(Orientation::Vertical, 0);
+        around.append(&Entry::new());
+        host.content(&around);
     }
 
     pub(crate) fn take_out_of(host: NativeHost) {
@@ -50,6 +60,19 @@ mod platform {
         }
     }
 
+    /// In a `div`, so that the element itself takes none.
+    pub(crate) fn put_field_into(host: NativeHost) {
+        let content = || {
+            let document = web_sys::window()?.document()?;
+            let element = document.create_element("div").ok()?;
+            element.set_inner_html("<input aria-label='Field'>");
+            Some(element)
+        };
+        if let Some(element) = content() {
+            host.content(&element);
+        }
+    }
+
     pub(crate) fn take_out_of(host: NativeHost) {
         host.remove_content();
     }
@@ -63,6 +86,8 @@ mod platform {
     use nativane::NativeHost;
 
     pub(crate) fn put_into(_: NativeHost, _: u16, _: u16) {}
+
+    pub(crate) fn put_field_into(_: NativeHost) {}
 
     pub(crate) fn take_out_of(_: NativeHost) {}
 }

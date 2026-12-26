@@ -10,13 +10,46 @@
 
 use std::cell::Cell;
 
-use nativane_core::{BackendError, InputSink, NodeId, UsageError};
+use nativane_core::{ActionError, BackendError, InputSink, NodeId, UsageError};
 use wasm_bindgen::JsCast;
-use web_sys::{Document, Element, HtmlElement, Node, ShadowRoot};
+use web_sys::{Document, Element, HtmlElement, HtmlSlotElement, Node, ShadowRoot, SvgElement};
 
 use crate::backend::{create_element, failed};
 
 const SLOT_PREFIX: &str = "nv-host-";
+
+/// What an element shows: its shadow tree if it has an open one, for a slot
+/// what is assigned to it, and else its children. This is the order of Tab,
+/// apart from positive values of `tabindex`.
+fn shown_in(element: &Element) -> Vec<Element> {
+    let first = match element.shadow_root() {
+        Some(shadow) => shadow.first_element_child(),
+        None => {
+            if let Some(slot) = element.dyn_ref::<HtmlSlotElement>() {
+                let assigned = slot.assigned_nodes();
+                if assigned.length() > 0 {
+                    let assigned = assigned.iter().map(|e| e.dyn_into::<Element>());
+                    return assigned.filter_map(Result::ok).collect();
+                }
+            }
+            element.first_element_child()
+        }
+    };
+    std::iter::successors(first, Element::next_element_sibling).collect()
+}
+
+/// Asks the browser to focus an element, which does nothing if it does not
+/// take the focus.
+fn try_to_focus(element: &Element) {
+    // Fails only if code of the page throws.
+    let _ = if let Some(element) = element.dyn_ref::<HtmlElement>() {
+        element.focus()
+    } else if let Some(element) = element.dyn_ref::<SvgElement>() {
+        element.focus()
+    } else {
+        return;
+    };
+}
 
 /// The content of all NativeHosts of an application.
 pub(crate) struct Hosts {
@@ -82,6 +115,27 @@ impl Hosts {
         let active = self.active_element();
         let content = self.content(node);
         content.is_some_and(|content| content.contains(active.as_deref()) && active.is_some())
+    }
+
+    /// Gives the focus to the content, or to the first thing in it that takes
+    /// it, unless it is inside it already. The browser says what takes it:
+    /// each element is asked in turn. A custom element with `delegatesFocus`
+    /// passes it on itself; what is in a closed shadow root without that is
+    /// not found.
+    pub fn give_focus(&self, node: NodeId) -> Result<(), ActionError> {
+        let Some(content) = self.content(node) else {
+            return Err(ActionError::Failed("the NativeHost is empty".to_owned()));
+        };
+        let mut waiting = vec![content];
+        while !self.is_focused(node) {
+            let Some(element) = waiting.pop() else {
+                let reason = "nothing in the NativeHost takes the focus";
+                return Err(ActionError::Failed(reason.to_owned()));
+            };
+            waiting.extend(shown_in(&element).into_iter().rev());
+            try_to_focus(&element);
+        }
+        Ok(())
     }
 
     /// The focused element as the tree around the application sees it.

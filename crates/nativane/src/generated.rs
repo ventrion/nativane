@@ -1665,6 +1665,14 @@ impl NativeHost {
         *self
     }
 
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> NativeHost {
+        self.0.focus();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use

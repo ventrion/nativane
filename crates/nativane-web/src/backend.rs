@@ -1025,6 +1025,7 @@ impl Backend for WebBackend {
                     return Err(ActionError::Failed("it did not take the focus".to_owned()));
                 }
             }
+            (Action::Focus, WidgetKind::NativeHost, _) => page.hosts.give_focus(node)?,
             // No element stands for a close button.
             (Action::Close, WidgetKind::Window, _) => page.input.close_requested(node),
             _ => return Err(ActionError::Unsupported),

@@ -695,14 +695,10 @@ fn events_inside_the_widget_belong_to_the_application() {
         assert_eq!(ui.take_events(), []);
 
         // Nor does the inspection operate it.
-        for action in [Action::Click, Action::Focus, Action::Submit] {
+        for action in [Action::Click, Action::Submit] {
             let result = ui.app.perform(form.host, &action);
             assert_eq!(result, Err(ActionError::Unsupported));
         }
-        assert_eq!(
-            ui.app.focus(form.host),
-            Err(UsageError::NotFocusable(WidgetKind::NativeHost))
-        );
     });
 }
 
@@ -1624,4 +1620,157 @@ fn idle(app: &nativane_core::Application) {
     let idle = Rc::clone(&is_idle);
     glib::idle_add_local_once(move || idle.set(true));
     wait_until("an idle loop", || is_idle.get());
+}
+
+fn entry_in_box() -> (gtk4::Box, gtk4::Entry) {
+    let around = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    around.append(&gtk4::Label::new(Some("Name")));
+    let entry = gtk4::Entry::new();
+    around.append(&entry);
+    (around, entry)
+}
+
+/// The window's focus is on this widget or inside it.
+#[track_caller]
+fn assert_focus_in(form: &Form, widget: &impl IsA<gtk4::Widget>) {
+    let window = form.ui.gtk_window(form.window);
+    let focus = gtk4::prelude::GtkWindowExt::focus(&window);
+    let widget = widget.upcast_ref::<gtk4::Widget>();
+    assert!(
+        focus
+            .as_ref()
+            .is_some_and(|focus| focus == widget || focus.is_ancestor(widget)),
+        "the focus is on {focus:?}"
+    );
+}
+
+#[test]
+fn a_host_gives_the_focus_to_its_widget_or_into_it() {
+    gtk_test(|| {
+        let form = form();
+        let ui = &form.ui;
+        let (around, entry) = entry_in_box();
+        form.attach(&around);
+        ui.settle();
+        ui.app.focus(form.host).unwrap();
+        ui.settle();
+        assert_focus_in(&form, &entry);
+        assert!(form.is_focused(form.host));
+
+        // It stays where it is.
+        let second = gtk4::Entry::new();
+        around.append(&second);
+        ui.settle();
+        second.grab_focus();
+        ui.app.perform(form.host, &Action::Focus).unwrap();
+        assert_focus_in(&form, &second);
+
+        let area = area(10, 10);
+        area.set_focusable(true);
+        form.attach(&area);
+        ui.settle();
+        ui.app.perform(form.host, &Action::Focus).unwrap();
+        assert_focus_in(&form, &area);
+    });
+}
+
+#[test]
+fn a_host_without_anything_to_focus_refuses_it() {
+    gtk_test(|| {
+        let form = form();
+        let ui = &form.ui;
+        ui.settle();
+        ui.app.focus(form.before).unwrap();
+        ui.settle();
+        let refused = |reason: &str| {
+            let result = ui.app.perform(form.host, &Action::Focus);
+            assert_eq!(result, Err(ActionError::Failed(reason.into())));
+            // For the application it is no error.
+            ui.app.focus(form.host).unwrap();
+            ui.settle();
+            assert!(form.is_focused(form.before));
+        };
+        refused("the NativeHost is empty");
+        let nothing = "nothing in the NativeHost takes the focus";
+        let label = gtk4::Label::new(Some("text"));
+        form.attach(&label);
+        ui.settle();
+        refused(nothing);
+        // What is hidden or insensitive takes none, itself or in the widget.
+        for widget_itself in [true, false] {
+            for hides in [true, false] {
+                let (around, entry) = entry_in_box();
+                let off: gtk4::Widget = if widget_itself {
+                    around.clone().upcast()
+                } else {
+                    entry.clone().upcast()
+                };
+                if hides {
+                    off.set_visible(false);
+                } else {
+                    off.set_sensitive(false);
+                }
+                form.attach(&around);
+                ui.settle();
+                refused(nothing);
+            }
+        }
+    });
+}
+
+#[test]
+fn the_focus_waits_for_a_widget_that_is_not_in_yet() {
+    gtk_test(|| {
+        // Asked for while the interface is built, before anything is shown.
+        let form = form();
+        let (around, entry) = entry_in_box();
+        form.attach(&around);
+        form.ui.app.focus(form.host).unwrap();
+        form.ui.settle();
+        assert_focus_in(&form, &entry);
+
+        // In one turn, with the window shown. The widget that had the focus
+        // may go with it, or none was there.
+        for replaces in [true, false] {
+            if !replaces {
+                drop(form.detach());
+                form.ui.settle();
+            }
+            let (around, entry) = entry_in_box();
+            form.attach(&around);
+            form.ui.app.focus(form.host).unwrap();
+            form.ui.app.run_turn().unwrap();
+            assert!(around.parent().is_none(), "GTK has the widget already");
+            form.ui.settle();
+            assert_focus_in(&form, &entry);
+        }
+    });
+}
+
+#[test]
+fn a_later_focus_wins_over_one_that_waits_for_the_widget() {
+    gtk_test(|| {
+        let form = form();
+        let ui = &form.ui;
+        ui.settle();
+        // By the application, and by the user.
+        for by_user in [false, true] {
+            drop(form.detach());
+            ui.settle();
+            ui.app.focus(form.before).unwrap();
+            ui.settle();
+            let (around, _entry) = entry_in_box();
+            form.attach(&around);
+            ui.app.focus(form.host).unwrap();
+            ui.app.run_turn().unwrap();
+            if by_user {
+                assert!(ui.widget::<gtk4::Widget>(form.after).grab_focus());
+            } else {
+                ui.app.focus(form.after).unwrap();
+                ui.app.run_turn().unwrap();
+            }
+            ui.settle();
+            assert!(form.is_focused(form.after), "by the user: {by_user}");
+        }
+    });
 }

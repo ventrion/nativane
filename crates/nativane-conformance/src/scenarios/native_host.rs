@@ -2,6 +2,7 @@
 
 use nativane::Ui;
 use nativane::untyped::{Capability, PropertyId};
+use nativane_inspect::protocol::{ActionKind, Refusal};
 
 use crate::{Driver, Log, Scenario, widget};
 
@@ -19,6 +20,14 @@ pub const HOSTED_WIDGET: Scenario = Scenario {
     needs: &[Capability::NativeHost],
     build: build_hosted,
     check: check_hosted,
+};
+
+/// The focus goes into a widget, given by inspection and by the application.
+pub const FOCUSED_HOST: Scenario = Scenario {
+    name: "focused_host",
+    needs: &[Capability::NativeHost],
+    build: build_focused,
+    check: check_focused,
 };
 
 fn build_empty(ui: Ui) {
@@ -48,6 +57,10 @@ fn check_empty(ui: &mut Driver) {
         at.equal("top of the label", at.top("below"), at.bottom("grown"));
     });
     ui.expect_issues(&["empty: zero_size"]);
+
+    // There is nothing to give the focus to.
+    ui.expect_refused("sized", ActionKind::Focus, Refusal::Failed);
+    ui.expect_nobody_focused();
 }
 
 fn build_hosted(ui: Ui) {
@@ -101,4 +114,61 @@ fn check_hosted(ui: &mut Driver) {
     ui.expect_content("natural", true);
     ui.expect_layout(|at| at.size("natural", [90.0, 50.0]));
     ui.expect_issues(&[]);
+}
+
+fn build_focused(ui: Ui) {
+    let log = Log::new(ui);
+    // Asked for while the interface is built.
+    let first = ui.native_host().id("first");
+    widget::put_field_into(first);
+    first.focus();
+    let late = ui.native_host().id("late");
+    let plain = ui.native_host().id("plain");
+    widget::put_into(plain, 120, 40);
+    let off = ui.native_host().id("off").enabled(false);
+    widget::put_field_into(off);
+    let hidden = ui.native_host().id("hidden").visible(false);
+    widget::put_field_into(hidden);
+    // The widget and the focus in one turn.
+    let open = move || {
+        log.event("open", "click");
+        widget::put_field_into(late);
+        late.focus();
+    };
+    // The application may ask where there is nothing to focus.
+    let ask = move || {
+        log.event("ask", "click");
+        plain.focus();
+        off.focus();
+    };
+    ui.window().id("main").child(
+        ui.column()
+            .child(ui.button().id("open").text("Open").on_click(open))
+            .child(ui.button().id("ask").text("Ask").on_click(ask))
+            .child(first)
+            .child(late)
+            .child(plain)
+            .child(off)
+            .child(hidden)
+            .child(log.label()),
+    );
+}
+
+fn check_focused(ui: &mut Driver) {
+    ui.expect_focused("first", true);
+
+    ui.click("open", &["open.click"]);
+    ui.expect_focused("late", true);
+    ui.expect_focused("first", false);
+
+    ui.focus("first", &[]);
+    ui.expect_focused("late", false);
+    // It is there already.
+    ui.focus("first", &[]);
+
+    ui.expect_refused("plain", ActionKind::Focus, Refusal::Failed);
+    ui.expect_refused("off", ActionKind::Focus, Refusal::Disabled);
+    ui.expect_refused("hidden", ActionKind::Focus, Refusal::Hidden);
+    ui.click("ask", &["ask.click"]);
+    ui.expect_focused("first", true);
 }

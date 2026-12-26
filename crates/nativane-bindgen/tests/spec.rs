@@ -571,7 +571,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
     let spec = Spec::parse(NATIVANE).unwrap();
     let marked = spec.kinds.iter().filter(|kind| kind.focusable);
     let marked: Vec<_> = marked.map(|kind| kind.name.as_str()).collect();
-    assert_eq!(marked, ["Button", "TextInput", "Checkbox"]);
+    assert_eq!(marked, ["Button", "TextInput", "Checkbox", "NativeHost"]);
 }
 
 /// The compiler checks the rest, and the tests of `nativane` what it does.

@@ -153,6 +153,8 @@ pub struct StandIn {
     /// The size it has if nothing says otherwise. The height is the same at
     /// every width.
     pub natural: Size,
+    /// Whether it takes the focus, or something in it does.
+    pub takes_focus: bool,
 }
 
 /// The state of one control.
@@ -284,6 +286,10 @@ impl Headless {
     /// node is no NativeHost of this application.
     pub fn attach(&self, host: NodeId, content: StandIn) -> Result<(), UsageError> {
         self.0.sink.check_host(host)?;
+        let same = self.0.contents.borrow().get(&host) == Some(&content);
+        if !same {
+            self.drop_focus_of(host);
+        }
         self.0.contents.borrow_mut().insert(host, content);
         self.0.sink.invalidate_measurement(host);
         Ok(())
@@ -292,6 +298,7 @@ impl Headless {
     /// Takes the stand-in out of a NativeHost and returns it, if it has one.
     pub fn detach(&self, host: NodeId) -> Result<Option<StandIn>, UsageError> {
         self.0.sink.check_host(host)?;
+        self.drop_focus_of(host);
         let content = self.0.contents.borrow_mut().remove(&host);
         self.0.sink.invalidate_measurement(host);
         Ok(content)
@@ -554,6 +561,13 @@ impl Headless {
         })
     }
 
+    /// A content that goes takes the focus with it.
+    fn drop_focus_of(&self, host: NodeId) {
+        if self.0.focus.get() == Some(host) {
+            self.0.focus.set(None);
+        }
+    }
+
     /// Takes the focus from a control that cannot have it any more.
     fn check_focus(&self) {
         let Some(node) = self.0.focus.get() else {
@@ -731,13 +745,23 @@ impl Backend for HeadlessBackend {
                 headless.write(node, PropertyId::Value, value.clone());
             }
             (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
-            (
-                Action::Focus,
-                WidgetKind::Button
-                | WidgetKind::TextInput
-                | WidgetKind::Checkbox
-                | WidgetKind::NativeHost,
-            ) => headless.0.focus.set(Some(node)),
+            (Action::Focus, WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox) => {
+                headless.0.focus.set(Some(node))
+            }
+            (Action::Focus, WidgetKind::NativeHost) => {
+                let contents = headless.0.contents.borrow();
+                let reason = match contents.get(&node) {
+                    None => "the NativeHost is empty",
+                    Some(content) if !content.takes_focus => {
+                        "nothing in the NativeHost takes the focus"
+                    }
+                    Some(_) => {
+                        headless.0.focus.set(Some(node));
+                        return Ok(());
+                    }
+                };
+                return Err(ActionError::Failed(reason.into()));
+            }
             (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
             _ => return Err(ActionError::Unsupported),
         }

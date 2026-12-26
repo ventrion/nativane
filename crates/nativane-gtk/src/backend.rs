@@ -84,6 +84,8 @@ pub(crate) struct Shared {
     /// How many methods of [`Backend`] are running, `perform` not counted, and
     /// how many NativeHosts are being settled.
     busy: Cell<u32>,
+    /// A NativeHost that gets the focus once GTK has its content.
+    awaited_focus: RefCell<Option<AwaitedFocus>>,
     /// NativeHosts whose content has changed, see [`Host::settle`].
     pub unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
@@ -157,6 +159,7 @@ impl GtkBackend {
             nodes: RefCell::default(),
             prepared: RefCell::default(),
             busy: Cell::new(0),
+            awaited_focus: RefCell::default(),
             unsettled: RefCell::default(),
             held: RefCell::default(),
             writing: Cell::new(None),
@@ -267,6 +270,54 @@ fn run_turn(id: u64) {
     }
 }
 
+/// The focus that waits for the widget of a NativeHost.
+struct AwaitedFocus {
+    node: NodeId,
+    /// What had the focus when it was asked for, in a window that the user had
+    /// seen.
+    before: Option<Option<glib::WeakRef<gtk4::Widget>>>,
+}
+
+/// Puts the focus into the content of a NativeHost, or leaves it if it is there.
+fn give_focus_into(host: &Host) -> Result<(), ActionError> {
+    let content = host.shown();
+    let window = host.root().and_downcast::<gtk4::Window>();
+    let focus = window.and_then(|window| gtk4::prelude::GtkWindowExt::focus(&window));
+    let is_focused = content.as_ref().is_some_and(|content| {
+        focus.is_some_and(|focus| focus == *content || focus.is_ancestor(content))
+    });
+    if is_focused || content.is_some_and(|content| grab_focus_in(&content)) {
+        return Ok(());
+    }
+    let reason = "nothing in the NativeHost takes the focus";
+    Err(ActionError::Failed(reason.into()))
+}
+
+/// Gives the focus to a widget, or to the first one in it that takes it. GTK
+/// does not look into a container such as a `GtkBox` by itself, and moving the
+/// focus as Tab does needs a layout, which there is none yet in the first turn.
+fn grab_focus_in(widget: &gtk4::Widget) -> bool {
+    // What Tab passes over, with all that is in it.
+    let is_reachable = widget.is_visible()
+        && widget.is_child_visible()
+        && widget.is_sensitive()
+        && widget.can_focus();
+    if !is_reachable {
+        return false;
+    }
+    if widget.grab_focus() {
+        return true;
+    }
+    let mut next = widget.first_child();
+    while let Some(child) = next {
+        if grab_focus_in(&child) {
+            return true;
+        }
+        next = child.next_sibling();
+    }
+    false
+}
+
 /// The largest width and height given to GTK, in logical pixels (architecture,
 /// section 5). GTK does not check what X11 can take, and an X11 error ends the
 /// process: a window addresses at most 65,535 device pixels, cairo 32,767, and
@@ -368,6 +419,58 @@ impl Shared {
             // The content could not be measured before.
             self.sink.invalidate_measurement(node);
         }
+        self.give_awaited_focus();
+    }
+
+    /// Gives the focus to the content of a NativeHost, unless it is inside it
+    /// already. It waits for a widget that GTK does not have yet.
+    fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
+        if host.content().is_none() {
+            return Err(ActionError::Failed("the NativeHost is empty".into()));
+        }
+        if host.shown().is_some() {
+            return give_focus_into(host);
+        }
+        let window = host.root().and_downcast::<gtk4::Window>();
+        // One that has not been laid out is not shown to the user yet, and GTK
+        // gives it a focus by itself.
+        let before = window.filter(|window| window.width() > 0).map(|window| {
+            let focus = gtk4::prelude::GtkWindowExt::focus(&window);
+            focus.map(|focus| focus.downgrade())
+        });
+        self.awaited_focus
+            .replace(Some(AwaitedFocus { node, before }));
+        Ok(())
+    }
+
+    /// The focus that was asked for before GTK had the widget, unless the user
+    /// has moved it meanwhile.
+    fn give_awaited_focus(&self) {
+        let Some(awaited) = self.awaited_focus.take() else {
+            return;
+        };
+        let Some(host) = self.content_host(awaited.node) else {
+            return;
+        };
+        if host.content().is_some() && host.shown().is_none() {
+            self.awaited_focus.replace(Some(awaited));
+            return;
+        }
+        let Some(window) = host.root().and_downcast::<gtk4::Window>() else {
+            return;
+        };
+        let now = gtk4::prelude::GtkWindowExt::focus(&window);
+        let has_moved = awaited.before.is_some_and(|before| {
+            // To nobody is what happens to a widget that goes.
+            now.is_some() && now != before.and_then(|before| before.upgrade())
+        });
+        if has_moved || !host.is_mapped() || !host.is_sensitive() {
+            return;
+        }
+        // There may be nothing in it to focus, which is no error.
+        let _ = self.busy(|| give_focus_into(&host));
+        self.outdate(awaited.node);
+        self.draw_if_wanted(awaited.node);
     }
 
     /// Does something from the main loop, if the backend still exists then.
@@ -1097,6 +1200,11 @@ impl Shared {
                     entry.emit_activate();
                 });
             }
+            Action::Focus if widget.is::<Host>() => {
+                if let Some(host) = widget.downcast_ref::<Host>() {
+                    self.focus_host(node, host)?;
+                }
+            }
             Action::Focus if button.is_some() || check.is_some() || entry.is_some() => {
                 if !widget.grab_focus() {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
@@ -1241,6 +1349,10 @@ impl Backend for GtkBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         // Not busy: what the control says now is what the user would say.
         self.0.flush();
+        // The last one counts.
+        if matches!(action, Action::Focus) {
+            self.0.awaited_focus.take();
+        }
         self.0.act(node, action)?;
         self.0.outdate(node);
         Ok(())

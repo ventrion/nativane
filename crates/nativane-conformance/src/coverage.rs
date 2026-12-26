@@ -143,13 +143,17 @@ fn spec(capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
                 entries.action(name, *action);
             }
         }
-        if kind.is_focusable() {
-            entries.action(name, ActionKind::Focus);
-        }
     }
+    let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
     let mut impossible = Coverage::default();
+    for kind in WidgetKind::ALL.iter().filter(|kind| kind.is_focusable()) {
+        // A NativeHost takes the focus only with something in it.
+        let can = *kind != WidgetKind::NativeHost || has(Capability::NativeHost);
+        let list = if can { &mut entries } else { &mut impossible };
+        list.action(kind.name(), ActionKind::Focus);
+    }
     for capability in Capability::ALL {
-        let is_there = capabilities.iter().any(|name| name == capability.name());
+        let is_there = has(*capability);
         let list = if is_there {
             &mut entries
         } else {
@@ -224,6 +228,12 @@ mod tests {
         assert!(is_there("action Button.focus") && !is_there("action Label.focus"));
         assert!(is_there("value align.center") && !is_there("value align.start"));
         assert!(!is_there("capability screenshot"));
+        assert!(!is_there("action NativeHost.focus"));
+        assert!(
+            spec(&["native_host".into()])
+                .0
+                .contains("action NativeHost.focus")
+        );
         assert!(
             spec(&["screenshot".into()])
                 .0

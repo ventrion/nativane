@@ -141,6 +141,7 @@ fn build(
             type_name: "box".to_owned(),
             min_width: natural.width,
             natural,
+            takes_focus: false,
         };
         headless.attach(node, content)?;
     }

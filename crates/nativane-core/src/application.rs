@@ -207,6 +207,8 @@ impl Application {
     ///
     /// Without effect if the user could not focus the node either by then,
     /// because it is gone, not shown or not enabled, or if the platform refuses.
+    /// A NativeHost passes the focus on to its widget, and refuses it if it is
+    /// empty or nothing in it takes the focus.
     pub fn focus(&self, node: NodeId) -> Result<(), UsageError> {
         let kind = self.kind(node)?;
         if !kind.is_focusable() {

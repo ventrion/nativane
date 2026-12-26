@@ -325,4 +325,5 @@ events = [
 name = "NativeHost"
 doc = "Hosts one platform widget supplied by the application."
 children = "none"
+focusable = true
 groups = ["common", "control", "item"]
