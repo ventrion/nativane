@@ -18,13 +18,13 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 
 `scripts/check.sh` runs everything. `scripts/check.sh <part>` runs one part: `core`, `gtk` or `web`. GTK builds and tests run in the container that the script starts, because GTK4 is not expected on the host.
 
-The host needs Rust with the `wasm32-unknown-unknown` target, Node with npm, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
+The host needs Rust with the targets `wasm32-unknown-unknown`, `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`, Node with npm, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
 
 A `gtk` or `web` part that runs no test fails, and so does one whose sources declare a test that is not built. The `#[test]`s of `nativane-web` run natively, on the host: a test that only makes sense in a browser is a Playwright spec, not a `#[wasm_bindgen_test]`. Cargo runs with `--locked`, so commit `Cargo.lock` with every dependency change.
 
 The browser tests of `nativane-web` are Playwright specs in `crates/nativane-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
 
-The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this; `gtk` and `web` run its examples with the real backends.
+The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this on the host, and type-checks it with all features for macOS and Windows together with `nativane-core`, `nativane-headless`, `nativane-inspect` and `nativane-cli`; `gtk` and `web` run its examples with the real backends.
 
 CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.
 

@@ -19,6 +19,9 @@ logs=$root/target/check
 parts=(core gtk web)
 limit=${NATIVANE_CHECK_TIMEOUT:-900}
 cd "$root"
+# A check run gains little from incremental builds, whose caches take up to 1 GB.
+# The script sets this again when it runs inside the GTK container.
+export CARGO_INCREMENTAL=0
 
 usage() {
     echo "usage: scripts/check.sh [core|gtk|web]" >&2
@@ -81,6 +84,19 @@ gtk_tests_ran() {
     some_tests_ran "$1" && all_tests_built "$1" crates/nativane-gtk
 }
 
+# Type-checks the portable crates for a platform that this host does not run.
+check_target() {
+    local target=$1 status libdir
+    cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
+        -p nativane-cli -p nativane --all-targets --all-features --target "$target" && return
+    status=$?
+    # Asks rustc and not rustup, which not every installation of Rust has.
+    if libdir=$(rustc --print target-libdir --target "$target") && [[ ! -d $libdir ]]; then
+        echo "the Rust target $target is not installed: rustup target add $target" >&2
+    fi
+    return "$status"
+}
+
 skip_without_crate() {
     if [[ ! -f $root/crates/$1/Cargo.toml ]]; then
         echo "[$part] skipped: crates/$1 does not exist yet" | tee "$logs/$part/skipped"
@@ -103,6 +119,8 @@ steps_core() {
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
+    step macos-check check_target aarch64-apple-darwin
+    step windows-check check_target x86_64-pc-windows-msvc
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     # Alone and without its tests, the command gets no more of that crate than
@@ -190,7 +208,15 @@ wasm_bindgen_version() {
 install_wasm_bindgen() {
     local version=$1 into=$2
     [[ -x $into/bin/wasm-bindgen ]] && return
-    cargo install wasm-bindgen-cli --version "=$version" --locked --root "$into"
+    # The build takes several hundred MB and is of no use after the install. It
+    # has a directory of its own, so two runs at the same time cannot remove
+    # each other's.
+    (
+        mkdir -p "$into" && build=$(mktemp -d "$into/build.XXXXXX") || exit
+        trap 'rm -rf "$build"' EXIT
+        CARGO_TARGET_DIR=$build cargo install wasm-bindgen-cli \
+            --version "=$version" --locked --root "$into"
+    )
 }
 
 build_wasm() {
