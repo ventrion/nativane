@@ -1,0 +1,358 @@
+//! The hand-written value types.
+
+use std::num::NonZeroU64;
+
+use crate::{EnumId, EnumValue, PropertyId};
+
+/// A value that a value type or a property does not allow.
+#[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
+pub enum InvalidValue {
+    /// A length in pixels must be finite and not negative.
+    #[error("a length must be a finite number >= 0, not {0}")]
+    Length(f64),
+    /// Each side of insets must be finite.
+    #[error("each side of insets must be a finite number, not {0}")]
+    Insets(f64),
+    /// The value is not of the property's type, or of another enum.
+    #[error("property \"{property}\" takes {expected:?}, not {found:?}")]
+    WrongType {
+        /// Name of the property.
+        property: &'static str,
+        /// The property's type.
+        expected: ValueType,
+        /// The type of the value.
+        found: ValueType,
+    },
+    /// A number of the value is infinite or NaN.
+    #[error("property \"{property}\" takes finite numbers, not {value}")]
+    NotFinite {
+        /// Name of the property.
+        property: &'static str,
+        /// The offending number.
+        value: f64,
+    },
+    /// A number of the value is smaller than the property allows.
+    #[error("property \"{property}\" takes numbers >= {min}, not {value}")]
+    BelowMin {
+        /// Name of the property.
+        property: &'static str,
+        /// The offending number.
+        value: f64,
+        /// The smallest allowed number.
+        min: f64,
+    },
+}
+
+impl PropertyId {
+    /// Whether a node may hold `value` in this property.
+    pub fn check(self, value: &Value) -> Result<(), InvalidValue> {
+        let property = self.name();
+        let (expected, found) = (self.value_type(), value.value_type());
+        if expected != found {
+            return Err(InvalidValue::WrongType {
+                property,
+                expected,
+                found,
+            });
+        }
+        let (numbers, min) = match value {
+            Value::F64(number) => (vec![*number], self.min()),
+            Value::Length(length) => (length.as_px().into_iter().collect(), Some(0.0)),
+            Value::Insets(i) => (vec![i.top, i.right, i.bottom, i.left], self.min()),
+            Value::Bool(_) | Value::String(_) | Value::Enum(_) => return Ok(()),
+        };
+        for value in numbers {
+            if !value.is_finite() {
+                return Err(InvalidValue::NotFinite { property, value });
+            }
+            if let Some(min) = min.filter(|min| value < *min) {
+                return Err(InvalidValue::BelowMin {
+                    property,
+                    value,
+                    min,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The value as a node stores it, whoever sets it. A TextInput has one
+    /// line, so CR and LF go from its `value` and `placeholder`.
+    pub(crate) fn normalize(self, value: Value) -> Value {
+        match value {
+            Value::String(mut text)
+                if matches!(self, PropertyId::Value | PropertyId::Placeholder) =>
+            {
+                text.retain(|character| !matches!(character, '\r' | '\n'));
+                Value::String(text)
+            }
+            value => value,
+        }
+    }
+}
+
+/// `auto`, or a finite number of logical pixels that is not negative.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Length(Option<f64>);
+
+impl Length {
+    /// Decided by the layout.
+    pub const AUTO: Length = Length(None);
+
+    /// A fixed number of logical pixels.
+    pub fn px(pixels: f64) -> Result<Length, InvalidValue> {
+        if pixels.is_finite() && pixels >= 0.0 {
+            Ok(Length(Some(pixels)))
+        } else {
+            Err(InvalidValue::Length(pixels))
+        }
+    }
+
+    /// The number of pixels, or `None` for `auto`.
+    pub const fn as_px(self) -> Option<f64> {
+        self.0
+    }
+
+    /// For defaults the generator has already validated.
+    // The generator emits this for every default that is not `auto`.
+    #[allow(dead_code)]
+    pub(crate) const fn from_spec(pixels: f64) -> Length {
+        Length(Some(pixels))
+    }
+}
+
+/// Distances from the four edges of a rectangle, all finite.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Insets {
+    top: f64,
+    right: f64,
+    bottom: f64,
+    left: f64,
+}
+
+impl Insets {
+    /// Insets in the order of CSS.
+    pub fn new(top: f64, right: f64, bottom: f64, left: f64) -> Result<Insets, InvalidValue> {
+        match [top, right, bottom, left]
+            .into_iter()
+            .find(|side| !side.is_finite())
+        {
+            Some(side) => Err(InvalidValue::Insets(side)),
+            None => Ok(Insets::from_spec(top, right, bottom, left)),
+        }
+    }
+
+    /// The same distance on all four sides.
+    pub fn uniform(all: f64) -> Result<Insets, InvalidValue> {
+        Insets::new(all, all, all, all)
+    }
+
+    /// Distance from the top edge.
+    pub const fn top(self) -> f64 {
+        self.top
+    }
+
+    /// Distance from the right edge.
+    pub const fn right(self) -> f64 {
+        self.right
+    }
+
+    /// Distance from the bottom edge.
+    pub const fn bottom(self) -> f64 {
+        self.bottom
+    }
+
+    /// Distance from the left edge.
+    pub const fn left(self) -> f64 {
+        self.left
+    }
+
+    /// For numbers already known to be finite.
+    pub(crate) const fn from_spec(top: f64, right: f64, bottom: f64, left: f64) -> Insets {
+        Insets {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+}
+
+/// A width and a height in logical pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Size {
+    /// Width.
+    pub width: f64,
+    /// Height.
+    pub height: f64,
+}
+
+/// A rectangle in logical pixels, such as the frame of a node.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    /// Left edge.
+    pub x: f64,
+    /// Top edge.
+    pub y: f64,
+    /// Width.
+    pub width: f64,
+    /// Height.
+    pub height: f64,
+}
+
+/// The handle of a node: a slot index and the generation of that slot, in 64
+/// bits that are never all zero. It goes stale when the node is destroyed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct NodeId(NonZeroU64);
+
+impl NodeId {
+    /// The handle for a slot. Returns `None` if both parts are zero.
+    pub const fn new(index: u32, generation: u32) -> Option<NodeId> {
+        NodeId::from_u64((generation as u64) << 32 | index as u64)
+    }
+
+    /// The handle a number stands for. Zero is never a handle.
+    pub const fn from_u64(raw: u64) -> Option<NodeId> {
+        match NonZeroU64::new(raw) {
+            Some(raw) => Some(NodeId(raw)),
+            None => None,
+        }
+    }
+
+    /// The handle as a number, for interfaces such as the C ABI.
+    pub const fn to_u64(self) -> NonZeroU64 {
+        self.0
+    }
+
+    /// The slot index.
+    pub const fn index(self) -> u32 {
+        self.0.get() as u32
+    }
+
+    /// The generation of the slot.
+    pub const fn generation(self) -> u32 {
+        (self.0.get() >> 32) as u32
+    }
+}
+
+impl From<NonZeroU64> for NodeId {
+    fn from(raw: NonZeroU64) -> Self {
+        NodeId(raw)
+    }
+}
+
+impl From<NodeId> for NonZeroU64 {
+    fn from(id: NodeId) -> Self {
+        id.0
+    }
+}
+
+/// The type of a [`Value`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ValueType {
+    /// `bool`
+    Bool,
+    /// `f64`
+    F64,
+    /// `string`
+    String,
+    /// `length`
+    Length,
+    /// `insets`
+    Insets,
+    /// One of the enums of the spec.
+    Enum(EnumId),
+}
+
+/// The value of a property or of an event payload.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// A `bool`.
+    Bool(bool),
+    /// An `f64`.
+    F64(f64),
+    /// A `string`.
+    String(String),
+    /// A `length`.
+    Length(Length),
+    /// `insets`.
+    Insets(Insets),
+    /// A value of one of the enums of the spec.
+    Enum(EnumValue),
+}
+
+impl Value {
+    /// The type of this value.
+    pub const fn value_type(&self) -> ValueType {
+        match self {
+            Value::Bool(_) => ValueType::Bool,
+            Value::F64(_) => ValueType::F64,
+            Value::String(_) => ValueType::String,
+            Value::Length(_) => ValueType::Length,
+            Value::Insets(_) => ValueType::Insets,
+            Value::Enum(value) => ValueType::Enum(value.id()),
+        }
+    }
+}
+
+impl From<bool> for Value {
+    fn from(value: bool) -> Self {
+        Value::Bool(value)
+    }
+}
+
+impl From<f64> for Value {
+    fn from(value: f64) -> Self {
+        Value::F64(value)
+    }
+}
+
+impl From<String> for Value {
+    fn from(value: String) -> Self {
+        Value::String(value)
+    }
+}
+
+impl From<&str> for Value {
+    fn from(value: &str) -> Self {
+        Value::String(value.to_owned())
+    }
+}
+
+impl From<Length> for Value {
+    fn from(value: Length) -> Self {
+        Value::Length(value)
+    }
+}
+
+impl From<Insets> for Value {
+    fn from(value: Insets) -> Self {
+        Value::Insets(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The public constructors cannot build these, `check` refuses them anyway.
+    #[test]
+    fn check_does_not_rely_on_the_constructors() {
+        let length = Value::Length(Length::from_spec(-1.0));
+        assert!(matches!(
+            PropertyId::Width.check(&length),
+            Err(InvalidValue::BelowMin {
+                property: "width",
+                ..
+            })
+        ));
+        let insets = Value::Insets(Insets::from_spec(0.0, f64::INFINITY, 0.0, 0.0));
+        assert!(matches!(
+            PropertyId::Padding.check(&insets),
+            Err(InvalidValue::NotFinite {
+                property: "padding",
+                ..
+            })
+        ));
+    }
+}

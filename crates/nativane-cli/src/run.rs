@@ -1,0 +1,493 @@
+//! What each subcommand does.
+
+use std::error::Error as _;
+use std::fs::{File, Metadata, Permissions};
+use std::io::{ErrorKind, IsTerminal, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use nativane_inspect::Directory;
+use nativane_inspect::client::{self, App, Client, ClientError, Reply};
+use nativane_inspect::protocol::{
+    ActionKind, ActionParams, ActionResult, Call, Error, Issues, Node, NodeParams, PropertyValue,
+    Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+};
+
+use crate::text::{self, Targets};
+use crate::{Cli, Command, Done, Failure, ISSUES_FOUND};
+
+pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
+    match &cli.command {
+        Command::Tree => tree(cli),
+        Command::Node { target } => node(cli, target),
+        Command::Issues => issues(cli),
+        Command::Click { target } => act(cli, target, ActionKind::Click),
+        Command::SetValue { target, value } => set_value(cli, target, value),
+        Command::Toggle { target } => act(cli, target, ActionKind::Toggle),
+        Command::Submit { target } => act(cli, target, ActionKind::Submit),
+        Command::Focus { target } => act(cli, target, ActionKind::Focus),
+        Command::Close { target } => act(cli, target, ActionKind::Close),
+        Command::Screenshot {
+            target,
+            output,
+            force,
+        } => screenshot(cli, target.clone(), output.as_deref(), *force),
+    }
+}
+
+fn connect(cli: &Cli) -> Result<Client, Failure> {
+    client::connect(&Directory::default_path(), cli.pid).map_err(failure)
+}
+
+fn call(client: &mut Client, call: Call) -> Result<Reply, Failure> {
+    client.call(call).map_err(failure)
+}
+
+/// The ids that can be printed as targets. Without the tree, as when the
+/// application is just ending, nodes are named by their paths.
+fn targets(client: &mut Client) -> Targets {
+    let tree = client
+        .call(Call::Tree)
+        .and_then(|reply| reply.read::<Tree>());
+    tree.map(|tree| Targets::new(&tree)).unwrap_or_default()
+}
+
+fn printed(output: String) -> Done {
+    Done {
+        output: output.into_bytes(),
+        ..Done::default()
+    }
+}
+
+/// The result as the application has sent it.
+fn json(reply: &Reply) -> Done {
+    printed(text::json_line(reply.json()))
+}
+
+fn tree(cli: &Cli) -> Result<Done, Failure> {
+    let reply = call(&mut connect(cli)?, Call::Tree)?;
+    if cli.json {
+        return Ok(json(&reply));
+    }
+    let tree: Tree = reply.read().map_err(failure)?;
+    let targets = Targets::new(&tree);
+    let mut output = String::new();
+    for root in &tree.roots {
+        text::subtree(&mut output, root, &targets, false);
+    }
+    let mut done = printed(output);
+    let outdated = tree.roots.iter().filter(|root| root.outdated);
+    let windows: Vec<_> = outdated
+        .map(|root| targets.of(&root.id, &root.path))
+        .collect();
+    if !windows.is_empty() {
+        done.add_note(outdated_note(&windows.join(", ")));
+    }
+    Ok(done)
+}
+
+/// What to do about an answer from before the last change.
+fn outdated_note(shown: &str) -> String {
+    format!(
+        "the platform has not drawn {shown} since the last change, so what is said of its \
+         frames, focus and issues may be from before it. Is the window minimized, or on another \
+         workspace? Show it and ask again."
+    )
+}
+
+fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
+    let mut client = connect(cli)?;
+    let params = NodeParams {
+        target: target.into(),
+    };
+    let reply = call(&mut client, Call::Node(params))?;
+    if cli.json {
+        return Ok(json(&reply));
+    }
+    let node: Node = reply.read().map_err(failure)?;
+    let mut output = String::new();
+    text::subtree(&mut output, &node, &targets(&mut client), true);
+    let mut done = printed(output);
+    if node.outdated {
+        done.add_note(outdated_note(&text::visible(target)));
+    }
+    Ok(done)
+}
+
+fn issues(cli: &Cli) -> Result<Done, Failure> {
+    let mut client = connect(cli)?;
+    let reply = call(&mut client, Call::Issues)?;
+    let found: Issues = reply.read().map_err(failure)?;
+    let mut done = if cli.json {
+        json(&reply)
+    } else if found.issues.is_empty() {
+        Done {
+            note: Some("no issues".into()),
+            ..Done::default()
+        }
+    } else {
+        let targets = targets(&mut client);
+        let lines = found.issues.iter();
+        printed(lines.map(|issue| text::issue(issue, &targets)).collect())
+    };
+    if !found.outdated.is_empty() && !cli.json {
+        let windows = found.outdated.iter().map(|path| text::path_argument(path));
+        done.add_note(outdated_note(&windows.collect::<Vec<_>>().join(", ")));
+    }
+    if !found.issues.is_empty() {
+        done.code = ISSUES_FOUND;
+    }
+    Ok(done)
+}
+
+fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
+    let (done, _) = perform(cli, &mut connect(cli)?, target, action, None)?;
+    Ok(done)
+}
+
+fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
+    let mut client = connect(cli)?;
+    let params = NodeParams {
+        target: target.into(),
+    };
+    let reply = call(&mut client, Call::Node(params))?;
+    let node: Node = reply.read().map_err(failure)?;
+    if node.kind == "Checkbox" {
+        return set_checked(cli, &mut client, target, value, &node, &reply);
+    }
+    let value = Some(Scalar::String(value.into()));
+    let (done, _) = perform(cli, &mut client, target, ActionKind::SetValue, value)?;
+    Ok(done)
+}
+
+/// No control takes `set_value` for a check mark: a user can only toggle it, so
+/// that is done if it is not as wanted.
+fn set_checked(
+    cli: &Cli,
+    client: &mut Client,
+    target: &str,
+    value: &str,
+    node: &Node,
+    reply: &Reply,
+) -> Result<Done, Failure> {
+    let Ok(wanted) = value.parse::<bool>() else {
+        return Err(Failure::usage(format!(
+            "a Checkbox takes `true` or `false`, not {}",
+            text::quoted(value)
+        )));
+    };
+    let state = |checked| if checked { "checked" } else { "unchecked" };
+    if wanted != is_checked(node) {
+        let (mut done, after) = perform(cli, client, target, ActionKind::Toggle, None)?;
+        // The state may have changed between the look at it and the toggle.
+        if let Some(after) = after
+            && is_checked(&after) != wanted
+        {
+            done.code = crate::FAILED;
+            done.add_note(format!(
+                "{} is {}, not as asked: something else has changed it, or the application has \
+                 set it back. Look at it before you try again.",
+                text::visible(target),
+                state(!wanted)
+            ));
+        }
+        return Ok(done);
+    }
+    // Nothing to do. The JSON has the form of the result of an action.
+    let mut done = if cli.json {
+        printed(text::json_line(&format!("{{\"node\":{}}}", reply.json())))
+    } else {
+        printed(text::line(node, &targets(client), false) + "\n")
+    };
+    done.add_note(format!(
+        "{} is {} already",
+        text::visible(target),
+        state(wanted)
+    ));
+    Ok(done)
+}
+
+fn is_checked(node: &Node) -> bool {
+    node.properties.get("checked") == Some(&PropertyValue::Bool(true))
+}
+
+fn perform(
+    cli: &Cli,
+    client: &mut Client,
+    target: &str,
+    action: ActionKind,
+    value: Option<Scalar>,
+) -> Result<(Done, Option<Node>), Failure> {
+    let params = ActionParams {
+        target: target.into(),
+        action,
+        value,
+    };
+    let reply = call(client, Call::Action(params))?;
+    let result: ActionResult = reply.read().map_err(failure)?;
+    let mut done = match &result.node {
+        _ if cli.json => json(&reply),
+        Some(node) => printed(text::line(node, &targets(client), false) + "\n"),
+        None => Done {
+            note: Some(format!("{} is gone", text::visible(target))),
+            ..Done::default()
+        },
+    };
+    if !cli.json && result.node.as_ref().is_some_and(|node| node.outdated) {
+        done.add_note(outdated_note(&text::visible(target)));
+    }
+    if let Some(error) = &result.turn_error {
+        done.code = crate::FAILED;
+        done.add_note(format!(
+            "the action was performed, but the application reported a problem: {}",
+            text::visible(error)
+        ));
+    }
+    Ok((done, result.node))
+}
+
+fn screenshot(
+    cli: &Cli,
+    target: Option<String>,
+    output: Option<&Path>,
+    force: bool,
+) -> Result<Done, Failure> {
+    // Before the application is asked, which may take a while.
+    match output {
+        Some(_) if cli.json => {
+            return Err(Failure::usage(
+                "--json prints the result, so it cannot be used with --output",
+            ));
+        }
+        Some(file) if !force && file.symlink_metadata().is_ok() => return Err(exists(file)),
+        None if !cli.json && std::io::stdout().is_terminal() => return Err(for_a_terminal()),
+        _ => {}
+    }
+    let params = ScreenshotParams {
+        target: target.clone(),
+    };
+    let reply = connect(cli)?.call(Call::Screenshot(params));
+    let reply = reply.map_err(|error| match error {
+        ClientError::Refused(error) => no_picture(&error, target.as_deref(), output),
+        error => failure(error),
+    })?;
+    if cli.json {
+        return Ok(json(&reply));
+    }
+    let picture: Screenshot = reply.read().map_err(failure)?;
+    let mut done = Done::default();
+    if picture.outdated {
+        done.add_note(
+            "the platform has not drawn the window since the last change, so the picture is from \
+             before it. Is the window minimized, or on another workspace? Show it and ask again."
+                .into(),
+        );
+    }
+    let Some(file) = output else {
+        done.output = picture.png;
+        return Ok(done);
+    };
+    match save(file, &picture.png, force) {
+        Ok(true) => Ok(done),
+        Ok(false) => Err(for_a_terminal()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(exists(file)),
+        Err(error) => Err(Failure::failed(format!(
+            "cannot write {}: {error}",
+            file.display()
+        ))),
+    }
+}
+
+/// Writes a file whole or not at all: into a temporary one next to it, which
+/// then takes its name, and is removed if that does not happen. Without `force`
+/// only if nothing has the name, not even a dangling link.
+///
+/// With `force` a link stays and the file that it points to is replaced, which
+/// keeps its mode. What is no file is written to as it is. Says `false`, and
+/// writes nothing, if that is a terminal.
+fn save(file: &Path, content: &[u8], force: bool) -> std::io::Result<bool> {
+    let existing = match force.then(|| file.metadata()) {
+        Some(Ok(metadata)) => Some(metadata),
+        Some(Err(error)) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => None,
+    };
+    if existing.as_ref().is_some_and(|found| !found.is_file()) {
+        // Neither created nor truncated: it is there, and has no length.
+        let mut there = File::options().write(true).open(file)?;
+        if there.is_terminal() {
+            return Ok(false);
+        }
+        there.write_all(content)?;
+        return Ok(true);
+    }
+    let file = if force {
+        replaced(file, existing.as_ref())?
+    } else {
+        file.into()
+    };
+    let mode = existing.map(|found| found.permissions());
+    let directory = file.parent().filter(|path| !path.as_os_str().is_empty());
+    let mut temporary = tempfile::Builder::new()
+        // Less the umask, as for any new file.
+        .permissions(mode.clone().unwrap_or(Permissions::from_mode(0o666)))
+        .tempfile_in(directory.unwrap_or(Path::new(".")))?;
+    if let Some(mode) = mode {
+        // All of it, also what the umask has taken, before there is content.
+        temporary.as_file().set_permissions(mode)?;
+    }
+    temporary.write_all(content)?;
+    let renamed = if force {
+        temporary.persist(&file)
+    } else {
+        temporary.persist_noclobber(&file)
+    };
+    renamed.map(|_| true).map_err(|error| error.error)
+}
+
+/// The name of the file to replace: where the links end that start at this name.
+fn replaced(file: &Path, existing: Option<&Metadata>) -> std::io::Result<PathBuf> {
+    if existing.is_some() {
+        return file.canonicalize();
+    }
+    // Nothing is there, so a link points to a name that is still free. A chain
+    // that does not end has failed to be looked at already.
+    let mut name = file.to_path_buf();
+    while let Ok(target) = name.read_link() {
+        name = name.parent().unwrap_or(Path::new("")).join(target);
+    }
+    Ok(name)
+}
+
+/// Why there is no picture, and how to get one.
+fn no_picture(error: &Error, target: Option<&str>, output: Option<&Path>) -> Failure {
+    let reason = error.data.as_ref().and_then(|data| data.reason);
+    if reason == Some(Refusal::Unsupported) {
+        return Failure::failed(format!(
+            "refused (unsupported): {}\n`nativane tree` has the frames and `nativane issues` \
+             checks them. A picture of a web page only comes from the tools of the browser.",
+            text::visible(&error.message)
+        ));
+    }
+    let mut failure = refused(error);
+    if error.code == codes::TARGET_NOT_FOUND
+        && output.is_none()
+        && let Some(file) = target.filter(|target| looks_like_a_file(target))
+    {
+        failure.message += &format!(
+            "\nIf that is the file to write the picture to, give it as --output {}",
+            text::argument(file)
+        );
+    }
+    failure
+}
+
+/// Whether a target that no node has was meant as the file for a picture.
+fn looks_like_a_file(target: &str) -> bool {
+    let file = Path::new(target);
+    let is_picture = file
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    // The root directory is not one: a target may start with a slash.
+    let directory = file.parent().filter(|path| path.parent().is_some());
+    is_picture || directory.is_some_and(Path::is_dir)
+}
+
+fn for_a_terminal() -> Failure {
+    Failure::usage("a picture is not for a terminal: name a file with --output <FILE>, or pipe it")
+}
+
+fn exists(file: &Path) -> Failure {
+    Failure::usage(format!(
+        "{} exists already; add --force to overwrite it",
+        file.display()
+    ))
+}
+
+fn failure(error: ClientError) -> Failure {
+    match error {
+        ClientError::NoApplication { .. } => Failure::failed(format!(
+            "{error}\nAn application can be inspected if it runs with NATIVANE_INSPECT=1 and is \
+             built with the inspection feature."
+        )),
+        ClientError::Several(apps) => several(&apps),
+        ClientError::Refused(error) => refused(&error),
+        ClientError::Connection(cause)
+            if matches!(
+                cause.kind(),
+                ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+            ) =>
+        {
+            Failure::failed(format!(
+                "the application closed the connection before it answered: it may have ended. \
+                 An action may still have taken effect. ({cause})"
+            ))
+        }
+        error => {
+            let causes = std::iter::successors(error.source(), |&cause| cause.source());
+            let causes: String = causes.map(|cause| format!(": {cause}")).collect();
+            Failure::failed(text::visible(&format!("{error}{causes}")))
+        }
+    }
+}
+
+fn several(apps: &[App]) -> Failure {
+    let mut message = "several applications are running, choose one with --pid <PID>:".to_string();
+    for app in apps {
+        message += &format!("\n  {}", app.pid);
+        if let Some(name) = &app.name {
+            message += &format!("  {}", text::visible(name));
+        }
+        for title in &app.titles {
+            message += &format!("  {}", text::quoted(title));
+        }
+        if !app.answers {
+            message += "  (does not answer)";
+        }
+    }
+    Failure::usage(message)
+}
+
+/// The application's own words, and what to do about them.
+fn refused(error: &Error) -> Failure {
+    let data = error.data.clone().unwrap_or_default();
+    let message = text::visible(&error.message);
+    if error.code == codes::TARGET_AMBIGUOUS && !data.paths.is_empty() {
+        let paths = data.paths.iter().map(|path| text::path_argument(path));
+        let paths: Vec<_> = paths.collect();
+        return Failure::failed(format!(
+            "{message}\nUse one of these targets:\n  {}",
+            paths.join("\n  ")
+        ));
+    }
+    let Some(reason) = data.reason else {
+        return Failure::failed(message);
+    };
+    let (reason, advice) = match reason {
+        Refusal::Hidden => (
+            "hidden",
+            "The node or a parent is not shown. Do what shows it first; `nativane tree` marks \
+             what is hidden.",
+        ),
+        Refusal::Disabled => (
+            "disabled",
+            "Do what enables it first, such as filling in what is required; `nativane tree` \
+             marks what is disabled.",
+        ),
+        Refusal::Unsupported => (
+            "unsupported",
+            "This control cannot do that; `nativane tree` shows the kind of each node.",
+        ),
+        Refusal::NotReady => (
+            "not_ready",
+            "The application has not settled, or the platform has not drawn the window yet. Show \
+             the window if it is minimized or on another workspace, and try again. Look at the \
+             application's output if it stays so.",
+        ),
+        Refusal::Failed => (
+            "failed",
+            "The platform failed. Look at the application's output, and at `nativane tree` for \
+             the state it is in now.",
+        ),
+    };
+    Failure::failed(format!("refused ({reason}): {message}\n{advice}"))
+}

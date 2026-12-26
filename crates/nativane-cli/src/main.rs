@@ -1,0 +1,215 @@
+//! `nativane`: the command-line client of the inspection, section 7 of the
+//! architecture document.
+//!
+//! Results go to stdout, everything else to stderr. The command never prompts,
+//! because agents run it without a terminal.
+
+// Without a transport the arguments are parsed, but nothing reads them.
+#![cfg_attr(not(unix), allow(dead_code))]
+
+#[cfg(unix)]
+mod run;
+mod text;
+
+use std::io::{ErrorKind, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+/// `issues` has found some.
+const ISSUES_FOUND: u8 = 1;
+/// The command line has to change.
+const WRONG_USAGE: u8 = 2;
+/// Anything else that did not succeed.
+const FAILED: u8 = 3;
+
+const HELP: &str = "\
+The application must run with NATIVANE_INSPECT=1 and be built with the inspection
+feature. A target is the id or the path of a node, as `nativane tree` prints it.
+
+Exit codes:
+  0  success
+  1  issues found (`issues` only)
+  2  wrong usage: the command line has to change, also to choose with --pid
+     among several applications
+  3  failed: no application, no such node, a refused action or any other error";
+
+const SET_VALUE_HELP: &str = "\
+A value that starts with `-` goes behind `--`, or it may be taken for an option:
+  nativane set-value name -- --help";
+
+const TREE_HELP: &str = "\
+A Window that is `sized-by-platform` asks for another width or height than its
+frame has. In a web page the element with the application decides the size, so
+this is no defect.";
+
+const SCREENSHOT_HELP: &str = "\
+Examples:
+  nativane screenshot -o window.png          the only window
+  nativane screenshot submit -o submit.png   the node `submit`";
+
+/// Look at and operate a running Nativane application.
+#[derive(Debug, Parser)]
+#[command(name = "nativane", version, after_help = HELP)]
+struct Cli {
+    /// The application to use, by process id; needed if several are running
+    #[arg(long, global = true, value_name = "PID")]
+    pid: Option<u32>,
+    /// Print the result of the protocol as JSON on one line
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// All windows with their nodes
+    #[command(after_help = TREE_HELP)]
+    Tree,
+    /// One node with its subtree and all their properties
+    #[command(after_help = TREE_HELP)]
+    Node { target: String },
+    /// The defects the application finds in itself; exit code 1 if there are any
+    Issues,
+    /// Click a control
+    Click { target: String },
+    /// Replace the content of a control; `true` or `false` for a Checkbox
+    #[command(after_help = SET_VALUE_HELP)]
+    SetValue {
+        target: String,
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
+    /// Change a check mark to the other state
+    Toggle { target: String },
+    /// Confirm an input, like the Enter key
+    Submit { target: String },
+    /// Give a node the keyboard focus
+    Focus { target: String },
+    /// Ask a window to close, like its close button
+    Close { target: String },
+    /// A PNG picture of a node, or of the only window
+    #[command(after_help = SCREENSHOT_HELP)]
+    Screenshot {
+        target: Option<String>,
+        /// Where to write it; needed if stdout is a terminal
+        #[arg(long, short, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Overwrite the file if it exists
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
+}
+
+/// A command that has done its work.
+#[derive(Debug, Default)]
+struct Done {
+    /// The result, for stdout.
+    output: Vec<u8>,
+    /// What else there is to say, for stderr.
+    note: Option<String>,
+    /// The exit code.
+    code: u8,
+}
+
+impl Done {
+    /// Adds a line to what goes to stderr.
+    fn add_note(&mut self, line: String) {
+        let note = self.note.take().map(|note| note + "\n");
+        self.note = Some(note.unwrap_or_default() + &line);
+    }
+}
+
+/// Why a command has not done its work.
+#[derive(Debug)]
+struct Failure {
+    code: u8,
+    message: String,
+}
+
+impl Failure {
+    fn usage(message: impl Into<String>) -> Failure {
+        Failure {
+            code: WRONG_USAGE,
+            message: message.into(),
+        }
+    }
+
+    fn failed(message: impl Into<String>) -> Failure {
+        Failure {
+            code: FAILED,
+            message: message.into(),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+mod run {
+    use super::{Cli, Done, Failure};
+
+    pub(super) fn run(_: &Cli) -> Result<Done, Failure> {
+        Err(Failure::failed(
+            "applications cannot be inspected from this system yet: there is no transport for it",
+        ))
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        // Also `--help` and `--version`.
+        Err(error) => {
+            let error = if error.use_stderr() {
+                harmless(error)
+            } else {
+                error
+            };
+            // There is nobody to tell that the message cannot be written.
+            let _ = error.print();
+            let code = if error.use_stderr() { WRONG_USAGE } else { 0 };
+            return ExitCode::from(code);
+        }
+    };
+    match run::run(&cli) {
+        Ok(done) => {
+            if let Err(error) = write(&done.output) {
+                say(&format!("cannot write the result: {error}"));
+                return ExitCode::from(FAILED);
+            }
+            if let Some(note) = done.note {
+                say(&note);
+            }
+            ExitCode::from(done.code)
+        }
+        Err(failure) => {
+            say(&failure.message);
+            ExitCode::from(failure.code)
+        }
+    }
+}
+
+/// The error without what the arguments that it repeats could do to a terminal.
+/// clap writes them as they are, so it reads the command line a second time,
+/// with the arguments written out as all text of an application is.
+fn harmless(error: clap::Error) -> clap::Error {
+    let written = std::env::args_os().map(|argument| text::visible(&argument.to_string_lossy()));
+    // Only an argument that is not UTF-8 can be accepted now, and clap does not
+    // repeat one that it refuses for that.
+    Cli::try_parse_from(written).err().unwrap_or(error)
+}
+
+/// Writes to stdout. A reader that has had enough, as `head` has, is no error.
+fn write(bytes: &[u8]) -> std::io::Result<()> {
+    let mut output = std::io::stdout().lock();
+    match output.write_all(bytes).and_then(|()| output.flush()) {
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
+        result => result,
+    }
+}
+
+/// Writes to stderr, without the panic of `eprintln!` if that is closed.
+fn say(message: &str) {
+    let _ = writeln!(std::io::stderr(), "nativane: {message}");
+}

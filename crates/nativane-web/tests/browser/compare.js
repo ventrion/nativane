@@ -1,0 +1,644 @@
+// Compares the core's layout with Chromium's, in one page: random trees from a
+// seed, built once through the core with the headless backend
+// (examples/compare.rs) and once as the CSS of the architecture document,
+// section 5. Also compares the core's layout with its own after resizes. Used
+// by compare.spec.js.
+//
+// A tree is `[kind, properties, ...children]` with the names of the API spec,
+// and starts at a Window or at a `Root`: a content area of exactly the size the
+// host reports for a root that is no Window.
+import init, { core_layout, core_resized } from '/pkg/compare.js';
+import initFixture, { Fixture } from '/pkg/fixture.js';
+
+export const load = () => Promise.all([init(), initFixture()]);
+
+// LayoutUnit of Chromium is 1/64 px, and every level may be off by one.
+const TOLERANCE = 0.1;
+
+// ---------------------------------------------------------------- the CSS ----
+
+// The table "As CSS", written here and not taken from the web backend.
+const EVERY_NODE = 'box-sizing:border-box;margin:0;padding:0;border:0;overflow:visible;position:static;';
+const ALIGN = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' };
+const ALIGN_SELF = { auto: 'auto', ...ALIGN };
+const JUSTIFY = { start: 'flex-start', center: 'center', end: 'flex-end', space_between: 'space-between' };
+
+const px = (value) => `${value}px`;
+
+function cssOf(kind, properties) {
+  let css = EVERY_NODE;
+  const {
+    width, height, min_width, min_height, max_width, max_height,
+    grow = 0, shrink = 1, align_self = 'auto', visible = true,
+    gap = 0, padding = [0, 0, 0, 0], align = 'start', justify = 'start', wrap = true,
+  } = properties;
+  if (kind === 'Column' || kind === 'Row') {
+    css += `display:flex;flex-direction:${kind.toLowerCase()};flex-wrap:nowrap;`;
+    css += `gap:${px(gap)};padding:${padding.map(px).join(' ')};`;
+    css += `align-items:${ALIGN[align]};justify-content:${JUSTIFY[justify]};`;
+  } else {
+    css += 'display:block;';
+  }
+  css += `flex-grow:${grow};flex-shrink:${shrink};flex-basis:auto;align-self:${ALIGN_SELF[align_self]};`;
+  const sizes = { width, height, 'min-width': min_width, 'min-height': min_height };
+  for (const [name, value] of Object.entries(sizes)) css += `${name}:${value === undefined ? 'auto' : px(value)};`;
+  for (const [name, value] of Object.entries({ 'max-width': max_width, 'max-height': max_height })) {
+    css += `${name}:${value === undefined ? 'none' : px(value)};`;
+  }
+  if (kind === 'Label') css += `white-space:${wrap ? 'pre-wrap' : 'pre'};overflow-wrap:normal;${FONT}`;
+  if (!visible) css += 'display:none;';
+  return css;
+}
+
+// ------------------------------------------------------- the text metric ----
+
+// That of the headless backend: a character is 8 wide and a line 16 high. No
+// glyph has a width of its own at size 0, so the spacing is all there is.
+const FONT = 'font:0px/16px monospace;letter-spacing:8px;word-spacing:0;';
+
+/** The content of a leaf that is no Label: a box of the size the metric gives. */
+function controlSize(kind, { text = '' }) {
+  const line = [...text].length * 8;
+  switch (kind) {
+    case 'Button':
+      return [line + 16, 24];
+    case 'TextInput':
+      return [160, 24];
+    case 'Checkbox':
+      return [text === '' ? 16 : 24 + line, 16];
+    case 'NativeHost':
+      return [32, 32];
+    default:
+      return null;
+  }
+}
+
+function element([kind, properties, ...children]) {
+  const node = document.createElement('div');
+  node.style.cssText = cssOf(kind, properties);
+  if (kind === 'Label') {
+    const { text = '' } = properties;
+    node.textContent = text;
+    // As section 5 says: a browser gives such a line no height.
+    if (text === '' || text.endsWith('\n')) {
+      const mark = node.appendChild(document.createElement('span'));
+      mark.style.letterSpacing = '0';
+      mark.textContent = '\u200b';
+    }
+  }
+  const size = controlSize(kind, properties);
+  if (size) {
+    // The border and padding of a control are a part of its size.
+    const { control_padding: padding = 0, control_border: border = 0 } = properties;
+    let control = node;
+    // As section 5 says: such a control fills an element without them, which is
+    // the item of the layout.
+    if (kind === 'Button' || kind === 'TextInput') {
+      node.style.display = properties.visible === false ? 'none' : 'flex';
+      node.style.flexDirection = 'column';
+      control = node.appendChild(document.createElement('div'));
+      control.style.cssText = `${EVERY_NODE}flex:1 1 auto;min-width:0;min-height:0`;
+    }
+    control.style.padding = px(padding);
+    control.style.border = `${px(border)} solid`;
+    const [width, height] = size.map((side) => side - 2 * (padding + border));
+    const content = control.appendChild(document.createElement('div'));
+    content.style.cssText = `width:${px(width)};height:${px(height)}`;
+  }
+  node.append(...children.map(element));
+  return node;
+}
+
+// ------------------------------------------------------------ comparison ----
+
+const same = (a, b) =>
+  a === null || b === null ? a === b : a.every((value, i) => Math.abs(value - b[i]) <= TOLERANCE);
+
+/** The content area of a Window with its child, and the nodes in the order of the tree. */
+function area([, , ...children]) {
+  const box = document.createElement('div');
+  box.style.cssText = `${EVERY_NODE}position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;`;
+  const nodes = [box];
+  for (const child of children) {
+    const node = element(child);
+    // The child of a Window fills it.
+    const fills = child[1].height === undefined ? 1 : 0;
+    node.style.alignSelf = 'auto';
+    node.style.flexGrow = fills;
+    node.style.flexShrink = fills;
+    box.append(node);
+    const collect = (of) => {
+      nodes.push(of);
+      for (const inner of of.children) if (inner.dataset.node) collect(inner);
+    };
+    mark(node, child);
+    collect(node);
+  }
+  return { box, nodes };
+}
+
+// Tells the elements of nodes from those of their content.
+function mark(node, [, , ...children]) {
+  node.dataset.node = 'true';
+  const inner = [...node.children].slice(node.children.length - children.length);
+  children.forEach((child, index) => mark(inner[index], child));
+}
+
+/**
+ * Lays out each tree in both engines. Returns for each the lines that differ,
+ * or null.
+ */
+export function compare(trees) {
+  const cases = trees.map((tree) => {
+    const core = core_layout(tree);
+    return { tree, core: [...core], ...area(tree) };
+  });
+  const root = document.body.appendChild(document.createElement('div'));
+  root.append(...cases.map((c) => c.box));
+
+  // The sizes of the Windows, each step for all trees, so that the page is laid
+  // out only once for it.
+  const step = (width, height, read) => {
+    cases.forEach((c) => {
+      c.box.style.width = width(c);
+      c.box.style.height = height(c);
+    });
+    cases.forEach((c) => read(c, c.box.getBoundingClientRect()));
+  };
+  const auto = () => 'auto';
+  step(() => 'max-content', auto, (c, rect) => { c.width = c.tree[1].width ?? rect.width; });
+  step(() => 'min-content', auto, (c, rect) => { c.minWidth = rect.width; });
+  step((c) => px(c.width), auto, (c, rect) => { c.height = c.tree[1].height ?? rect.height; });
+  step((c) => px(Math.max(c.width, c.minWidth)), auto, (c, rect) => {
+    c.minHeight = rect.height;
+    // A Window is not smaller than its minimum.
+    if (c.tree[0] === 'Window') {
+      c.width = Math.max(c.width, c.minWidth);
+      c.height = Math.max(c.height, c.minHeight);
+    }
+  });
+  cases.forEach((c) => {
+    c.box.style.width = px(c.width);
+    c.box.style.height = px(c.height);
+  });
+
+  const results = cases.map((c) => {
+    // A Root has no node for its area.
+    if (c.tree[0] === 'Root') c.core = [0, 0, c.width, c.height, ...c.core];
+    if (c.core.length !== c.nodes.length * 4 + 2) throw new Error(`not the same nodes: ${JSON.stringify(c.tree)}`);
+    const chromium = [];
+    for (const [index, node] of c.nodes.entries()) {
+      if (index === 0) chromium.push([0, 0, c.width, c.height]);
+      else if (node.getClientRects().length === 0) chromium.push(null);
+      else {
+        const rect = node.getBoundingClientRect();
+        const parent = node.parentElement.getBoundingClientRect();
+        chromium.push([rect.x - parent.x, rect.y - parent.y, rect.width, rect.height]);
+      }
+    }
+    const core = chromium.map((_, index) => {
+      const frame = [...c.core.slice(index * 4, index * 4 + 4)];
+      return frame.some(Number.isNaN) ? null : frame;
+    });
+    core.push([...c.core.slice(-2)]);
+    chromium.push([c.minWidth, c.minHeight]);
+    if (core.every((frame, i) => same(frame, chromium[i]))) return null;
+    return { core, chromium };
+  });
+  root.remove();
+  return results;
+}
+
+/** A difference as text: the tree, and both frames of every node. */
+export function describe(tree, { core, chromium }, [left, right] = ['core', 'chromium']) {
+  const names = [];
+  const name = ([kind, , ...children], depth) => {
+    names.push(`${'  '.repeat(depth)}${kind}`);
+    children.forEach((child) => name(child, depth + 1));
+  };
+  name(tree[0] === 'Root' ? ['area', {}, ...tree.slice(2)] : tree, 0);
+  names.push('minimum size');
+  const show = (frame) => (frame ? frame.map((value) => +value.toFixed(3)).join(' ') : '-');
+  const lines = names.map((node, i) => {
+    const [ours, theirs] = [show(core[i]), show(chromium[i])];
+    return `  ${node.padEnd(24)} ${left} ${ours.padEnd(22)} ${ours === theirs ? '' : `${right} ${theirs}`}`;
+  });
+  return `${JSON.stringify(tree)}\n${lines.join('\n')}`;
+}
+
+// ------------------------------------------------------------- generator ----
+
+// mulberry32: small, and the same everywhere.
+function random(seed) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const below = (n) => Math.floor(next() * n);
+  return {
+    below,
+    between: (low, high) => low + below(high - low + 1),
+    chance: (p) => next() < p,
+    of: (values) => values[below(values.length)],
+  };
+}
+
+const FACTORS = [0, 0.1, 0.25, 0.3, 0.5, 0.7, 1, 1, 1, 2, 3, 10];
+const ALIGNS = ['start', 'center', 'end', 'stretch'];
+const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
+const LEAVES = ['Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'NativeHost'];
+
+// Words and spaces, which is all the headless backend breaks at.
+function text(r, breaks) {
+  const word = () => 'abcdefghij'.slice(0, r.between(1, r.chance(0.1) ? 10 : 5));
+  let result = r.chance(0.05) ? ' '.repeat(r.between(1, 3)) : '';
+  for (let words = r.between(0, 8); words > 0; words--) {
+    result += word();
+    if (words > 1) result += breaks && r.chance(0.08) ? '\n' : ' '.repeat(r.chance(0.1) ? r.between(2, 4) : 1);
+  }
+  if (r.chance(0.08)) result += ' '.repeat(r.between(1, 3));
+  if (breaks && r.chance(0.05)) result += '\n';
+  return result;
+}
+
+// Mostly whole pixels, sometimes quarters.
+const length = (r, high) => r.between(0, high) + (r.chance(0.05) ? r.of([0.25, 0.5, 0.75]) : 0);
+
+function item(r) {
+  const properties = {};
+  if (r.chance(0.06)) properties.visible = false;
+  for (const name of ['width', 'height']) if (r.chance(0.15)) properties[name] = length(r, 200);
+  for (const name of ['min_width', 'min_height']) if (r.chance(0.12)) properties[name] = length(r, 120);
+  for (const name of ['max_width', 'max_height']) if (r.chance(0.12)) properties[name] = length(r, 200);
+  if (r.chance(0.35)) properties.grow = r.of(FACTORS);
+  if (r.chance(0.3)) properties.shrink = r.of(FACTORS);
+  if (r.chance(0.2)) properties.align_self = r.of(ALIGNS);
+  if (r.chance(0.1)) limit(r, properties, r.of(['width', 'height']));
+  return properties;
+}
+
+// Often 0 or below 1, which is where taking an item out of a line shows.
+const LIMIT_FACTORS = [0, 0, 0.1, 0.25, 0.5, 1, 2];
+
+/**
+ * A size and both limits in any order, so often ones that contradict each
+ * other, with factors that act on them.
+ */
+function limit(r, properties, side) {
+  for (const name of [side, `min_${side}`, `max_${side}`]) if (r.chance(0.8)) properties[name] = length(r, 150);
+  for (const name of ['grow', 'shrink']) properties[name] = r.of(LIMIT_FACTORS);
+}
+
+/**
+ * The border and padding of a control, which the core does not know of. Of each
+ * at most 8 px on a side, so that they fit into every natural size.
+ */
+function decorate(r, properties) {
+  properties.control_padding = length(r, 5);
+  properties.control_border = r.between(0, 2);
+}
+
+/**
+ * A single line of such items. In the deeper trees of `node` too few lines have
+ * two of them and space to share.
+ */
+function line(r) {
+  const [kind, side] = r.of([['Row', 'width'], ['Column', 'height']]);
+  const items = [];
+  for (let count = r.between(2, 4); count > 0; count--) {
+    const properties = r.chance(0.3) ? { text: text(r, true) } : {};
+    let leaf = properties.text === undefined ? 'Column' : 'Label';
+    if (r.chance(0.25)) {
+      leaf = r.of(['Button', 'TextInput']);
+      decorate(r, properties);
+      if (leaf === 'TextInput') delete properties.text;
+    }
+    limit(r, properties, side);
+    items.push([leaf, properties]);
+  }
+  return ['Window', { [side]: r.between(20, 400) }, [kind, {}, ...items]];
+}
+
+function node(r, depth, budget) {
+  const properties = item(r);
+  if (depth >= 5 || budget.nodes <= 0 || (depth > 0 && r.chance(0.15 + 0.15 * depth))) {
+    const kind = r.of(LEAVES);
+    if (kind === 'Label') {
+      properties.text = text(r, true);
+      if (r.chance(0.15)) properties.wrap = false;
+    } else if (kind === 'Button' || kind === 'Checkbox') {
+      properties.text = r.chance(0.2) ? '' : text(r, false);
+    }
+    if (kind === 'Button' || kind === 'TextInput') decorate(r, properties);
+    return [kind, properties];
+  }
+  if (r.chance(0.5)) properties.align = r.of(ALIGNS);
+  if (r.chance(0.4)) properties.justify = r.of(JUSTIFIES);
+  if (r.chance(0.4)) properties.gap = length(r, 20);
+  if (r.chance(0.3)) properties.padding = [0, 0, 0, 0].map(() => length(r, r.chance(0.1) ? 80 : 20));
+  const children = [];
+  for (let count = r.between(depth === 0 ? 1 : 0, 5); count > 0 && budget.nodes > 0; count--) {
+    budget.nodes--;
+    children.push(node(r, depth + 1, budget));
+  }
+  return [r.chance(0.5) ? 'Row' : 'Column', properties, ...children];
+}
+
+export function generate(seed, index) {
+  const r = random(Math.imul(seed, 0x9e3779b1) + index);
+  if (r.chance(0.25)) return line(r);
+  const content = node(r, 0, { nodes: 30 });
+  // A host may give any size; a Window is not smaller than its content allows.
+  if (r.chance(0.25)) return ['Root', { width: r.between(0, 400), height: r.between(0, 400) }, content];
+  const window = {};
+  if (r.chance(0.75)) window.width = r.between(20, 400);
+  if (r.chance(0.4)) window.height = r.between(20, 400);
+  return ['Window', window, content];
+}
+
+// ------------------------------------------------------------- shrinking ----
+
+/** How much there is to a tree; every step of shrinking lowers it. */
+function weight([, properties, ...children]) {
+  let sum = 1000;
+  for (const value of Object.values(properties)) {
+    sum += 100;
+    if (typeof value === 'number') sum += value === Math.round(value) ? Math.min(value, 90) / 10 : 20;
+    if (typeof value === 'string') sum += value.length;
+    if (Array.isArray(value)) sum += value.reduce((a, b) => a + (b ? 10 + b / 10 : 0), 0);
+  }
+  return children.reduce((total, child) => total + weight(child), sum);
+}
+
+/** Trees that are one step simpler. */
+function* simpler([kind, properties, ...children]) {
+  // The top of a tree has to stay, and a Root keeps its size and its child.
+  const isTop = kind === 'Window' || kind === 'Root';
+  if (!isTop) {
+    // One of the children in place of the node.
+    for (const child of children) yield child;
+    if (kind !== 'Column' && kind !== 'Row') {
+      if (kind !== 'Label') yield ['Label', omit(properties, 'text')];
+      yield ['Column', omit(properties, 'text', 'wrap')];
+    }
+  }
+  if (kind !== 'Root') {
+    for (let i = 0; i < children.length; i++) {
+      yield [kind, properties, ...children.slice(0, i), ...children.slice(i + 1)];
+    }
+    for (const name of Object.keys(properties)) yield [kind, omit(properties, name), ...children];
+  }
+  for (const [name, value] of Object.entries(properties)) {
+    for (const less of smaller(name, value)) yield [kind, { ...properties, [name]: less }, ...children];
+  }
+  for (let i = 0; i < children.length; i++) {
+    for (const child of simpler(children[i])) {
+      yield [kind, properties, ...children.slice(0, i), child, ...children.slice(i + 1)];
+    }
+  }
+}
+
+const omit = (properties, ...names) =>
+  Object.fromEntries(Object.entries(properties).filter(([name]) => !names.includes(name)));
+
+function* smaller(name, value) {
+  if (typeof value === 'number') {
+    yield* [0, 1, 8, 10, 50, 100, Math.round(value / 2), Math.floor(value / 10) * 10, value - 1];
+  } else if (name === 'text') {
+    const words = value.split(' ');
+    if (words.length > 1) {
+      yield words.slice(1).join(' ');
+      yield words.slice(0, -1).join(' ');
+    }
+    yield value.slice(1);
+    yield value.slice(0, -1);
+    yield value.replace('\n', ' ');
+    yield value.replace(/[b-j]/, 'a');
+  } else if (Array.isArray(value)) {
+    for (let i = 0; i < 4; i++) {
+      for (const side of [0, Math.floor(value[i] / 2), value[i] - 1]) {
+        yield value.map((old, j) => (i === j ? side : old));
+      }
+    }
+  }
+}
+
+/**
+ * The smallest tree found that still differs, or still is what `wanted` finds.
+ * `differences` says for each of some trees what differs, or null.
+ */
+export function shrink(tree, wanted = violation, differences = compare) {
+  let size = weight(tree);
+  search: for (;;) {
+    const candidates = [];
+    for (const candidate of simpler(tree)) {
+      const less = weight(candidate);
+      const valid = less < size && numbersAreValid(candidate);
+      if (valid) candidates.push([candidate, less]);
+    }
+    for (let at = 0; at < candidates.length; at += 50) {
+      const batch = candidates.slice(at, at + 50);
+      const found = differences(batch.map(([candidate]) => candidate))
+        .findIndex((difference, i) => difference && wanted(batch[i][0]));
+      if (found >= 0) {
+        [tree, size] = batch[found];
+        continue search;
+      }
+    }
+    return tree;
+  }
+}
+
+const numbersAreValid = ([, properties, ...children]) =>
+  Object.values(properties).every((value) =>
+    (Array.isArray(value) ? value : [value]).every((v) => typeof v !== 'number' || v >= 0)) &&
+  children.every(numbersAreValid) &&
+  children.every(([kind]) => kind !== 'Window' && kind !== 'Root');
+
+// ------------------------------------------------------------ exclusions ----
+
+// Steps of the lengths that leave no threshold where it was, both exact in the
+// 1/64 px of Chromium.
+const NUDGES = [0.125, 0.25];
+const LENGTHS = ['width', 'height', 'min_width', 'min_height', 'max_width', 'max_height', 'gap'];
+
+/**
+ * The tree with every length a little larger, the sizes of its area included.
+ * Not every node by the same, so that no proportion stays as it was.
+ */
+function nudged([kind, properties, ...children], [width, height], by) {
+  let count = 0;
+  const move = ([kind, properties, ...children]) => {
+    const more = by * (1 + (count++ % 3));
+    const moved = { ...properties };
+    for (const name of LENGTHS) if (name in moved) moved[name] += more;
+    if (moved.padding) moved.padding = moved.padding.map((side) => side + more);
+    return [kind, moved, ...children.map(move)];
+  };
+  return [kind, { ...properties, width: width + by, height: height + by }, ...children.map(move)];
+}
+
+/**
+ * Whether a difference is the one section 5 leaves open: a size that rounding
+ * puts on one side of a threshold or the other. It is gone when every length is
+ * a little larger, which a difference in the rules of the two is not.
+ */
+export function isRounding(tree, difference) {
+  const [, , width, height] = difference.core[0];
+  return compare(NUDGES.map((by) => nudged(tree, [width, height], by))).every((left) => left === null);
+}
+
+/** The difference of a tree that section 5 does not allow, or null. */
+function violation(tree) {
+  const [difference] = compare([tree]);
+  return difference && !isRounding(tree, difference) ? difference : null;
+}
+
+/**
+ * Compares `count` trees of a seed. Returns how many differ, in all and by
+ * rounding only, and the smallest ones of the first `report` of each,
+ * described.
+ */
+export function run(seed, count, report) {
+  const differing = [];
+  const rounding = [];
+  for (let from = 0; from < count; from += 100) {
+    const trees = [];
+    for (let index = from; index < Math.min(from + 100, count); index++) trees.push(generate(seed, index));
+    compare(trees).forEach((difference, i) => {
+      if (!difference) return;
+      (isRounding(trees[i], difference) ? rounding : differing).push(trees[i]);
+    });
+  }
+  const smallest = (list, wanted) =>
+    list
+      .slice(0, report)
+      .map((tree) => shrink(tree, wanted))
+      .sort((a, b) => weight(a) - weight(b))
+      .map((tree) => describe(tree, compare([tree])[0]));
+  return {
+    differ: differing.length,
+    rounding: rounding.length,
+    smallest: smallest(differing, violation),
+    smallestRounding: smallest(rounding, (tree) => {
+      const [difference] = compare([tree]);
+      return isRounding(tree, difference);
+    }),
+  };
+}
+
+// ---------------------------------------------------------------- resizes ----
+
+/**
+ * Sizes to give a tree before its first one again: wide, any, and then the
+ * smallest, so that the way back is one to a greater width.
+ */
+function sizes(seed, index) {
+  const r = random(Math.imul(seed, 0x2545f491) + index);
+  return [1000, 1000, r.between(0, 400), r.between(0, 400), 0, 0];
+}
+
+/**
+ * What differs in a tree once it has other sizes and then its first one again,
+ * or null.
+ */
+function resized(tree, others) {
+  const frames = core_resized(tree, Float64Array.from(others));
+  const length = frames.length / 3;
+  const frame = (from) => {
+    const values = [...frames.subarray(from, from + 4)];
+    return Number.isNaN(values[0]) ? null : values;
+  };
+  const layout = (start) => {
+    const list = [];
+    for (let at = start; at < start + length - 2; at += 4) list.push(frame(at));
+    // A Root has no node for its area.
+    if (tree[0] === 'Root') list.unshift([0, 0, tree[1].width, tree[1].height]);
+    list.push([...frames.subarray(start + length - 2, start + length)]);
+    return list;
+  };
+  // Right after the way back, and after the same size once more.
+  for (const start of [length, 2 * length]) {
+    const differs = frames.subarray(0, length).some((value, i) => !Object.is(value, frames[start + i]));
+    if (differs) return { core: layout(0), chromium: layout(start) };
+  }
+  return null;
+}
+
+/**
+ * Lays out `count` trees of a seed, gives each other sizes and then its first
+ * one again. Returns how many differ from their first layout then, and the
+ * smallest ones of the first `report`, described.
+ */
+export function runResized(seed, count, report) {
+  const differing = [];
+  for (let index = 0; index < count; index++) {
+    const tree = generate(seed, index);
+    const others = sizes(seed, index);
+    if (resized(tree, others)) differing.push({ tree, others });
+  }
+  const smallest = differing.slice(0, report).map(({ tree, others }) => {
+    const of = (trees) => trees.map((tree) => resized(tree, others));
+    const small = shrink(tree, () => true, of);
+    return `sizes ${others}: ${describe(small, resized(small, others), ['first', 'then'])}`;
+  });
+  return { differ: differing.length, smallest };
+}
+
+// ------------------------------------------------------- the web backend ----
+
+/** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
+function containersOnly([kind, properties, ...children]) {
+  if (['Window', 'Column', 'Row'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  const { text, wrap, control_padding, control_border, ...item } = properties;
+  const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
+  return ['Column', { min_width, min_height, ...item }];
+}
+
+/**
+ * Lays out the containers of random trees with the web backend itself, in an
+ * element of the size the core chooses. Returns how many were compared, and the
+ * first tree that differs, described.
+ */
+export async function runWeb(seed, count) {
+  const cases = [];
+  for (let index = 0; cases.length < count; index++) {
+    const tree = generate(seed, index);
+    if (tree[0] !== 'Window') continue;
+    const containers = containersOnly(tree);
+    const core = [...core_layout(containers)];
+    const element = document.body.appendChild(document.createElement('div'));
+    element.style.cssText = `position:absolute;left:0;top:0;width:${px(core[2])};height:${px(core[3])}`;
+    const app = new Fixture(element);
+    const nodes = [];
+    const build = ([kind, properties, ...children]) => {
+      const node = app.create(kind);
+      nodes.push(node);
+      for (const [name, value] of Object.entries(properties)) app.set(node, name, value);
+      for (const child of children) app.append(node, build(child));
+      return node;
+    };
+    build(containers);
+    cases.push({ tree: containers, core, element, app, nodes });
+  }
+  await new Promise((resolve) => setTimeout(resolve));
+  let failed = null;
+  for (const { tree, core, element, app, nodes } of cases) {
+    // The Window is the element of the page.
+    const theirs = nodes.map((node, i) => (i === 0 ? core.slice(0, 4) : [...app.observe(node)].slice(0, 4)));
+    const ours = nodes.map((_, i) => core.slice(i * 4, i * 4 + 4));
+    const frame = (values) => (values.length === 0 || Number.isNaN(values[0]) ? null : values);
+    const difference = { core: ours.map(frame), chromium: theirs.map(frame) };
+    const differs = difference.core.some((a, i) => !same(a, difference.chromium[i]));
+    app.unmount();
+    element.remove();
+    if (differs) {
+      failed ??= describe(tree, { core: [...difference.core, null], chromium: [...difference.chromium, null] });
+    }
+  }
+  return { compared: cases.length, failed };
+}

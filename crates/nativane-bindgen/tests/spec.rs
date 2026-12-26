@@ -1,0 +1,611 @@
+//! The spec model through its public interface.
+
+#![allow(clippy::unwrap_used)]
+
+use nativane_bindgen::{Default, Spec, SpecError, Type, rust_binding, rust_core};
+
+const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
+
+const SMALL: &str = r#"
+[[enum]]
+name = "Align"
+doc = "d"
+values = [{ name = "start", doc = "d" }]
+
+[[property]]
+name = "gap"
+type = "f64"
+default = 0
+doc = "d"
+
+[[property]]
+name = "padding"
+type = "insets"
+default = 0
+doc = "d"
+
+[[group]]
+name = "box"
+doc = "d"
+properties = ["gap"]
+
+[[event]]
+name = "click"
+doc = "d"
+
+[[kind]]
+name = "Button"
+doc = "d"
+children = "none"
+groups = ["box"]
+properties = ["padding"]
+events = [{ name = "click" }]
+"#;
+
+/// The error for `SMALL` with `from` replaced by `to`.
+fn error(from: &str, to: &str) -> String {
+    assert!(SMALL.contains(from), "{from}");
+    Spec::parse(&SMALL.replacen(from, to, 1))
+        .unwrap_err()
+        .to_string()
+}
+
+/// The default of a property of type `ty` written as `default`.
+fn default_of(ty: &str, default: &str) -> Result<Default, SpecError> {
+    let text = format!(
+        "[[enum]]\nname = \"Align\"\ndoc = \"d\"\nvalues = [{{ name = \"start\", doc = \"d\" }}]\n\
+         [[property]]\nname = \"p\"\ndoc = \"d\"\ntype = \"{ty}\"\ndefault = {default}\n"
+    );
+    Spec::parse(&text).map(|spec| spec.properties[0].default.clone())
+}
+
+#[test]
+fn a_valid_spec_parses() {
+    let spec = Spec::parse(SMALL).unwrap();
+    let kind = &spec.kinds[0];
+    assert_eq!(
+        spec.kind_properties(kind).collect::<Vec<_>>(),
+        ["gap", "padding"]
+    );
+    assert_eq!(spec.properties[0].ty, Type::F64);
+    assert_eq!(spec.properties[1].default, Default::Insets([0.0; 4]));
+}
+
+#[test]
+fn unknown_names_are_errors_that_name_the_entry() {
+    assert_eq!(
+        error("type = \"f64\"", "type = \"int\""),
+        "property \"gap\": unknown type \"int\""
+    );
+    assert_eq!(
+        error("groups = [\"box\"]", "groups = [\"row\"]"),
+        "kind \"Button\": unknown group \"row\""
+    );
+    assert_eq!(
+        error("properties = [\"gap\"]", "properties = [\"size\"]"),
+        "group \"box\": unknown property \"size\""
+    );
+    assert_eq!(
+        error("{ name = \"click\" }", "{ name = \"tap\" }"),
+        "kind \"Button\": unknown event \"tap\""
+    );
+    assert_eq!(
+        error(
+            "{ name = \"click\" }",
+            "{ name = \"click\", payload = { name = \"v\", doc = \"d\", type = \"Nope\" } }"
+        ),
+        "kind \"Button\", event \"click\", payload \"v\": unknown type \"Nope\""
+    );
+}
+
+#[test]
+fn duplicate_names_are_errors_that_name_the_entry() {
+    assert_eq!(
+        error("name = \"padding\"", "name = \"gap\""),
+        "property \"gap\": duplicate name"
+    );
+    assert_eq!(
+        error("properties = [\"padding\"]", "properties = [\"gap\"]"),
+        "kind \"Button\", property \"gap\": duplicate name"
+    );
+    assert_eq!(
+        error(
+            "[{ name = \"click\" }]",
+            "[{ name = \"click\" }, { name = \"click\" }]"
+        ),
+        "kind \"Button\", event \"click\": duplicate name"
+    );
+    assert_eq!(
+        error(
+            "values = [{ name = \"start\", doc = \"d\" }]",
+            "values = [{ name = \"start\", doc = \"d\" }, { name = \"start\", doc = \"d\" }]"
+        ),
+        "enum \"Align\", value \"start\": duplicate name"
+    );
+}
+
+#[test]
+fn names_and_docs_are_checked() {
+    assert!(error("name = \"gap\"", "name = \"Gap\"").starts_with("property \"Gap\":"));
+    assert!(error("name = \"gap\"", "name = \"a_1\"").starts_with("property \"a_1\":"));
+    assert!(error("name = \"Align\"", "name = \"Value\"").starts_with("enum \"Value\":"));
+    assert!(error("doc = \"d\"", "doc = \"\"").starts_with("enum \"Align\":"));
+}
+
+#[test]
+fn defaults_are_checked_against_the_type() {
+    for (ty, default) in [
+        ("bool", "1"),
+        ("f64", "\"1\""),
+        ("f64", "inf"),
+        ("f64", "nan"),
+        ("string", "false"),
+        ("length", "-1"),
+        ("length", "\"wide\""),
+        ("insets", "[1, 2, 3]"),
+        ("insets", "[1, 2, 3, inf]"),
+        ("Align", "0"),
+    ] {
+        let error = default_of(ty, default).unwrap_err();
+        assert!(
+            matches!(&error, SpecError::DefaultMismatch { entry, .. } if entry == "property \"p\""),
+            "{ty} = {default}: {error}"
+        );
+    }
+    assert_eq!(
+        default_of("length", "2").unwrap(),
+        Default::Length(Some(2.0))
+    );
+    assert_eq!(
+        default_of("insets", "[1, 2, 3, 4]").unwrap(),
+        Default::Insets([1.0, 2.0, 3.0, 4.0])
+    );
+    assert_eq!(
+        default_of("Align", "\"middle\"").unwrap_err().to_string(),
+        "property \"p\": enum \"Align\" has no value \"middle\""
+    );
+}
+
+/// The table of "First widget set" in the architecture document.
+#[test]
+fn the_spec_holds_the_first_widget_set() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let common = "id visible accessible_label accessible_description";
+    let widget = format!(
+        "{common} enabled width height min_width min_height max_width max_height \
+         grow shrink align_self"
+    );
+    let expected = [
+        (
+            "Window",
+            common,
+            "title width height",
+            "close_requested closed",
+        ),
+        ("Column", &widget, "gap padding align justify", ""),
+        ("Row", &widget, "gap padding align justify", ""),
+        ("Label", &widget, "text wrap", ""),
+        ("Button", &widget, "text", "click"),
+        ("TextInput", &widget, "value placeholder", "change submit"),
+        ("Checkbox", &widget, "text checked", "change"),
+        ("NativeHost", &widget, "", ""),
+    ];
+    assert_eq!(spec.kinds.len(), expected.len());
+    for (kind, (name, shared, own, events)) in spec.kinds.iter().zip(expected) {
+        assert_eq!(kind.name, name);
+        let properties: Vec<_> = shared
+            .split_whitespace()
+            .chain(own.split_whitespace())
+            .collect();
+        assert_eq!(
+            spec.kind_properties(kind).collect::<Vec<_>>(),
+            properties,
+            "{name}"
+        );
+        let actual: Vec<_> = kind.events.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(actual.join(" "), events, "{name}");
+    }
+    let defaults: Vec<_> = spec
+        .properties
+        .iter()
+        .map(|p| (p.name.as_str(), p.default.clone(), p.min))
+        .collect();
+    let text = |name| (name, Default::String(String::new()), None);
+    let yes = |name| (name, Default::Bool(true), None);
+    let auto = |name| (name, Default::Length(None), None);
+    let value = |name, value: &str| (name, Default::Enum(value.to_owned()), None);
+    assert_eq!(
+        defaults,
+        [
+            text("id"),
+            yes("visible"),
+            text("accessible_label"),
+            text("accessible_description"),
+            yes("enabled"),
+            auto("width"),
+            auto("height"),
+            auto("min_width"),
+            auto("min_height"),
+            auto("max_width"),
+            auto("max_height"),
+            ("grow", Default::F64(0.0), Some(0.0)),
+            ("shrink", Default::F64(1.0), Some(0.0)),
+            value("align_self", "auto"),
+            text("title"),
+            ("gap", Default::F64(0.0), Some(0.0)),
+            ("padding", Default::Insets([0.0; 4]), Some(0.0)),
+            value("align", "start"),
+            value("justify", "start"),
+            text("text"),
+            yes("wrap"),
+            text("value"),
+            text("placeholder"),
+            ("checked", Default::Bool(false), None),
+        ]
+    );
+    let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        capabilities,
+        ["multiple_windows", "screenshot", "native_host"]
+    );
+}
+
+#[test]
+fn generation_is_deterministic() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let first = rust_core::generate(&spec).unwrap();
+    assert!(first.starts_with("// @generated by nativane-bindgen"));
+    assert_eq!(
+        rust_core::generate(&Spec::parse(NATIVANE).unwrap()).unwrap(),
+        first
+    );
+}
+
+#[test]
+fn every_list_refuses_a_duplicate_name() {
+    let twice = |entry: &str| {
+        Spec::parse(&format!("{entry}{entry}"))
+            .unwrap_err()
+            .to_string()
+    };
+    for (entry, expected) in [
+        (
+            "[[capability]]\nname = \"c\"\ndoc = \"d\"\n",
+            "capability \"c\"",
+        ),
+        (
+            "[[enum]]\nname = \"E\"\ndoc = \"d\"\nvalues = [{ name = \"v\", doc = \"d\" }]\n",
+            "enum \"E\"",
+        ),
+        (
+            "[[group]]\nname = \"g\"\ndoc = \"d\"\nproperties = []\n",
+            "group \"g\"",
+        ),
+        ("[[event]]\nname = \"e\"\ndoc = \"d\"\n", "event \"e\""),
+        (
+            "[[kind]]\nname = \"K\"\ndoc = \"d\"\nchildren = \"none\"\n",
+            "kind \"K\"",
+        ),
+    ] {
+        assert_eq!(twice(entry), format!("{expected}: duplicate name"));
+    }
+}
+
+#[test]
+fn an_empty_enum_and_a_doc_of_several_lines_are_refused() {
+    assert_eq!(
+        error(
+            "values = [{ name = \"start\", doc = \"d\" }]",
+            "values = []"
+        ),
+        "enum \"Align\": an enum needs at least one value"
+    );
+    assert_eq!(
+        error("doc = \"d\"", "doc = \"one\\ntwo\""),
+        "enum \"Align\": the doc text must be one non-empty line"
+    );
+}
+
+#[test]
+fn min_is_checked() {
+    assert_eq!(
+        error("default = 0\ndoc", "default = -1\nmin = 0\ndoc"),
+        "property \"gap\": the default must not be less than 0"
+    );
+    assert_eq!(
+        error(
+            "type = \"insets\"\ndefault = 0",
+            "type = \"insets\"\ndefault = [0, 0, -1, 0]\nmin = 0"
+        ),
+        "property \"padding\": the default must not be less than 0"
+    );
+    for bad in ["default = 0\nmin = inf", "default = 0\nmin = \"0\""] {
+        assert!(error("default = 0", bad).starts_with("property \"gap\": only f64"));
+    }
+    assert!(
+        error(
+            "type = \"f64\"\ndefault = 0",
+            "type = \"bool\"\ndefault = true\nmin = 0"
+        )
+        .starts_with("property \"gap\": only f64")
+    );
+}
+
+#[test]
+fn affects_size_is_a_bool() {
+    let marked = SMALL.replacen("default = 0", "default = 0\naffects_size = true", 1);
+    let spec = Spec::parse(&marked).unwrap();
+    assert!(spec.properties[0].affects_size);
+    assert!(!spec.properties[1].affects_size);
+    let text = error("default = 0", "default = 0\naffects_size = \"yes\"");
+    assert!(text.contains("affects_size"), "{text}");
+}
+
+#[test]
+fn the_properties_that_change_a_leafs_size_are_marked() {
+    let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
+    let marked = spec.properties.iter().filter(|p| p.affects_size);
+    let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
+    assert_eq!(marked, ["text", "wrap"]);
+}
+
+#[test]
+fn an_edit_event_takes_its_payload_from_a_property_of_the_kind() {
+    let linked = |property: &str| {
+        SMALL.replace(
+            "{ name = \"click\" }",
+            &format!("{{ name = \"click\", property = \"{property}\" }}"),
+        )
+    };
+    let spec = Spec::parse(&linked("gap")).unwrap();
+    let payload = spec.kinds[0].events[0].payload.as_ref().unwrap();
+    assert_eq!(
+        (
+            payload.name.as_str(),
+            &payload.ty,
+            payload.property.as_deref()
+        ),
+        ("gap", &Type::F64, Some("gap"))
+    );
+    assert_eq!(
+        Spec::parse(&linked("size")).unwrap_err().to_string(),
+        "kind \"Button\", event \"click\": unknown property \"size\""
+    );
+    let other = linked("gap").replace("groups = [\"box\"]", "");
+    assert_eq!(
+        Spec::parse(&other).unwrap_err().to_string(),
+        "kind \"Button\", event \"click\": the kind has no property \"gap\""
+    );
+    assert_eq!(
+        error(
+            "{ name = \"click\" }",
+            "{ name = \"click\", property = \"gap\", \
+             payload = { name = \"v\", doc = \"d\", type = \"f64\" } }"
+        ),
+        "kind \"Button\", event \"click\": give either a payload or a property, not both"
+    );
+}
+
+#[test]
+fn a_name_that_becomes_a_keyword_is_refused() {
+    assert!(error("name = \"gap\"", "name = \"self\"").starts_with("property \"self\":"));
+    assert!(
+        error("name = \"start\"", "name = \"self\"").starts_with("enum \"Align\", value \"self\":")
+    );
+    assert!(error("name = \"Button\"", "name = \"Self\"").starts_with("kind \"Self\":"));
+}
+
+/// The names a crate exports, read from its `lib.rs` and other sources.
+fn exports(sources: &[&str]) -> Vec<String> {
+    fn names(source: &str, out: &mut Vec<String>) {
+        for item in syn::parse_file(source).unwrap().items {
+            let (visibility, name) = match &item {
+                syn::Item::Enum(i) => (&i.vis, &i.ident),
+                syn::Item::Struct(i) => (&i.vis, &i.ident),
+                syn::Item::Trait(i) => (&i.vis, &i.ident),
+                syn::Item::Type(i) => (&i.vis, &i.ident),
+                // What is in it has the module in its path, and hides nothing.
+                syn::Item::Mod(i) => (&i.vis, &i.ident),
+                syn::Item::Use(i) if matches!(i.vis, syn::Visibility::Public(_)) => {
+                    used(&i.tree, out);
+                    continue;
+                }
+                _ => continue,
+            };
+            if matches!(visibility, syn::Visibility::Public(_)) {
+                out.push(name.to_string());
+            }
+        }
+    }
+    fn used(tree: &syn::UseTree, out: &mut Vec<String>) {
+        match tree {
+            syn::UseTree::Path(path) => {
+                if matches!(*path.tree, syn::UseTree::Glob(_)) {
+                    assert_eq!(path.ident, "generated", "teach this test about this glob");
+                } else {
+                    used(&path.tree, out);
+                }
+            }
+            syn::UseTree::Name(name) => out.push(name.ident.to_string()),
+            syn::UseTree::Rename(rename) => out.push(rename.rename.to_string()),
+            syn::UseTree::Group(group) => group.items.iter().for_each(|tree| used(tree, out)),
+            syn::UseTree::Glob(_) => panic!("teach this test about this glob"),
+        }
+    }
+
+    let mut out = Vec::new();
+    sources.iter().for_each(|source| names(source, &mut out));
+    out
+}
+
+#[test]
+fn an_enum_may_not_take_the_name_of_a_type_of_the_core() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let exports = exports(&[
+        include_str!("../../nativane-core/src/lib.rs"),
+        include_str!("../../nativane-core/src/generated.rs"),
+    ]);
+    assert!(exports.iter().any(|name| name == "NodeId"));
+    assert!(exports.iter().any(|name| name == "WidgetKind"));
+    for name in exports {
+        if spec.enums.iter().any(|e| e.name == name) {
+            continue;
+        }
+        let error = error("name = \"Align\"", &format!("name = \"{name}\""));
+        assert!(
+            error.starts_with(&format!("enum \"{name}\": the name must be")),
+            "{error}"
+        );
+    }
+}
+
+/// The methods of the types of a source file, traits left out.
+fn methods(source: &str, of: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in syn::parse_file(source).unwrap().items {
+        let syn::Item::Impl(item) = item else {
+            continue;
+        };
+        let is_wanted = match &*item.self_ty {
+            syn::Type::Path(path) => path.path.is_ident(of),
+            _ => false,
+        };
+        if item.trait_.is_none() && is_wanted {
+            out.extend(item.items.into_iter().filter_map(|item| match item {
+                syn::ImplItem::Fn(method) => Some(method.sig.ident.to_string()),
+                _ => None,
+            }));
+        }
+    }
+    out
+}
+
+/// The binding exports its generated types with a glob, which an export by
+/// name would hide without a word.
+#[test]
+fn a_kind_or_enum_may_not_take_a_name_of_the_binding() {
+    let exports = exports(&[include_str!("../../nativane/src/lib.rs")]);
+    assert!(exports.iter().any(|name| name == "Ui"));
+    // Modules are in lower case.
+    let types = exports
+        .iter()
+        .filter(|name| name.starts_with(char::is_uppercase));
+    for name in types.map(String::as_str).chain(["Align"]) {
+        let error = error("name = \"Button\"", &format!("name = \"{name}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{name}\": the name must be")),
+            "{error}"
+        );
+        if name != "Align" {
+            let error = self::error("name = \"Align\"", &format!("name = \"{name}\""));
+            assert!(
+                error.starts_with(&format!("enum \"{name}\": the name must be")),
+                "{error}"
+            );
+        }
+    }
+}
+
+/// A kind becomes a method of `Ui`, a property one of its kinds.
+#[test]
+fn a_method_of_the_binding_may_not_have_a_keyword_as_its_name() {
+    let expected = "the name must be one that is not a keyword of Rust, as a method gets it";
+    for name in ["type", "match", "box", "gen"] {
+        let refused = error("name = \"gap\"", &format!("name = \"{name}\""));
+        assert_eq!(refused, format!("property \"{name}\": {expected}"));
+        let kind = name[..1].to_uppercase() + &name[1..];
+        let refused = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert_eq!(refused, format!("kind \"{kind}\": {expected}"));
+    }
+}
+
+#[test]
+fn a_property_may_not_take_the_name_of_a_fixed_method() {
+    // All that a kind can have.
+    let full = SMALL
+        .replace(
+            "children = \"none\"",
+            "children = \"any\"\nfocusable = true",
+        )
+        .replace("name = \"box\"", "name = \"item\"")
+        .replace("groups = [\"box\"]", "groups = [\"item\"]")
+        .replace("name = \"click\"", "name = \"closed\"");
+    let source = rust_binding::generate(&Spec::parse(&full).unwrap()).unwrap();
+    let mut fixed = methods(&source, "Button");
+    assert_eq!(fixed.len(), 12, "{fixed:?}");
+    fixed.retain(|name| name != "gap" && name != "padding");
+    let others = ["clone", "eq", "on_submit", "content", "remove_content"];
+    fixed.extend(others.map(String::from));
+    for name in fixed {
+        let error = error("name = \"gap\"", &format!("name = \"{name}\""));
+        assert_eq!(
+            error,
+            format!(
+                "property \"{name}\": the name must be one that no other method of a typed \
+                 handle has, nor one that begins with `on_`"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_kind_may_not_take_the_name_of_a_fixed_method() {
+    let mut fixed = methods(include_str!("../../nativane/src/ui.rs"), "Ui");
+    assert!(fixed.iter().any(|name| name == "application"));
+    fixed.extend(["clone", "eq"].map(String::from));
+    for method in fixed {
+        let words = method.split('_');
+        let kind: String = words
+            .map(|word| word[..1].to_uppercase() + &word[1..])
+            .collect();
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn the_kinds_that_can_take_the_focus_are_marked() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let marked = spec.kinds.iter().filter(|kind| kind.focusable);
+    let marked: Vec<_> = marked.map(|kind| kind.name.as_str()).collect();
+    assert_eq!(marked, ["Button", "TextInput", "Checkbox"]);
+}
+
+/// The compiler checks the rest, and the tests of `nativane` what it does.
+#[test]
+fn the_binding_has_only_the_methods_that_fit_a_kind() {
+    let methods = |spec: &str, kind: &str| {
+        let source = rust_binding::generate(&Spec::parse(spec).unwrap()).unwrap();
+        assert!(source.starts_with("// @generated by nativane-bindgen"));
+        methods(&source, kind).join(" ")
+    };
+    // It is not in the group `item`, so it is a root like a Window.
+    assert_eq!(methods(SMALL, "Button"), "gap padding on_click node_id");
+    let focusable = SMALL.replacen(
+        "children = \"none\"",
+        "children = \"any\"\nfocusable = true",
+        1,
+    );
+    assert_eq!(
+        methods(&focusable, "Button"),
+        "gap padding on_click child children insert clear focus node_id"
+    );
+    let item = SMALL.replacen("name = \"box\"", "name = \"item\"", 1);
+    let item = item.replacen("groups = [\"box\"]", "groups = [\"item\"]", 1);
+    assert_eq!(
+        methods(&item, "Button"),
+        "gap padding on_click detach destroy node_id"
+    );
+    assert_eq!(
+        methods(NATIVANE, "Window"),
+        "id visible accessible_label accessible_description title width height \
+         on_close_requested on_closed child close node_id"
+    );
+    assert_eq!(
+        methods(NATIVANE, "Ui"),
+        "window column row label button text_input checkbox native_host"
+    );
+}

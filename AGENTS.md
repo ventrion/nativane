@@ -1,0 +1,41 @@
+# Working on Nativane
+
+Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/architecture.md](docs/architecture.md) for the contracts, [docs/adr/](docs/adr/) for the reasons.
+
+## Rules
+
+- The architecture document is the source of truth for behaviour, `spec/nativane.toml` for the API. A change to either is made on purpose, in the same change as the code, and named in the hand-back. Do not invent platform-specific behaviour.
+- `nativane-core` has no OS, GUI or browser dependency and builds for `wasm32-unknown-unknown`.
+- Never edit generated files. Change the spec or the generator and run `cargo xtask gen`.
+- Use the terms from CONTEXT.md in code, documentation and messages, not the ones listed under _Avoid_.
+- Invalid use of the API returns an error. Library code does not panic, and does not use `unwrap` or `expect` outside tests except where a comment proves it cannot fail.
+- `unsafe` needs a `// SAFETY:` comment and belongs in `nativane-ffi` or a backend.
+- Prefer an established library to hand-written parsing, layout or encoding.
+- A new dependency needs a reason in the hand-back. Its licence must be permissive and compatible with Apache-2.0, the licence of this project.
+- Test behaviour through the public interface. Every bug fix starts with a failing test.
+
+## Checks
+
+`scripts/check.sh` runs everything. `scripts/check.sh <part>` runs one part: `core`, `gtk` or `web`. GTK builds and tests run in the container that the script starts, because GTK4 is not expected on the host.
+
+The host needs Rust with the targets `wasm32-unknown-unknown`, `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`, Node with npm, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
+
+A `gtk` or `web` part that runs no test fails, and so does one whose sources declare a test that is not built. The `#[test]`s of `nativane-web` run natively, on the host: a test that only makes sense in a browser is a Playwright spec, not a `#[wasm_bindgen_test]`. Cargo runs with `--locked`, so commit `Cargo.lock` with every dependency change.
+
+The browser tests of `nativane-web` are Playwright specs in `crates/nativane-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
+
+`scripts/run-example.sh gtk|web <example>` builds an example of `nativane`, starts it in the GTK container under the virtual display or as a page in headless Chromium, and prints the `nativane` command that reaches it. `scripts/run-example.sh stop` ends it, and starting it again shows a change of the source.
+
+The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this on the host, and type-checks it with all features for macOS and Windows together with `nativane-core`, `nativane-headless`, `nativane-inspect` and `nativane-cli`; `gtk` and `web` run its examples with the real backends.
+
+The conformance suite, `nativane-conformance`, runs in all three parts with the backend of each; section 9 of the architecture document says how to add a scenario. Without a screen, `cargo test -p nativane-conformance --no-default-features --features headless` runs it in a second, and `-- <name>` runs one scenario. A new entry of the API spec fails the suite until a scenario covers it.
+
+CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.
+
+The format of the inspection protocol has snapshots and a published schema. After an intended change, run `INSTA_UPDATE=always UPDATE_SCHEMA=1 cargo test -p nativane-inspect` and read the difference.
+
+Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.
+
+## Tickets and branches
+
+Tickets live in `.rohrpost/`. The orchestrating session is the only one that changes them. Work happens on one branch per ticket, in its own worktree under `.worktrees/`. Commit messages say what changed and why.

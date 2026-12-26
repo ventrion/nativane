@@ -1,0 +1,459 @@
+#!/usr/bin/env bash
+# Runs the project's checks.
+#
+#   scripts/check.sh                  all parts, at the same time
+#   scripts/check.sh core|gtk|web     one part
+#
+# Environment:
+#   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 900)
+#   NATIVANE_GTK_CACHE_DIR   keep the container's cargo caches in this directory
+#                         instead of named volumes (used by CI)
+#   NATIVANE_PLAYWRIGHT_WITH_DEPS
+#                         also install the browser's system packages; needs
+#                         root or passwordless sudo, so only CI sets it
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script=$root/scripts/check.sh
+logs=$root/target/check
+parts=(core gtk web)
+limit=${NATIVANE_CHECK_TIMEOUT:-900}
+cd "$root"
+# A check run gains little from incremental builds, whose caches take up to 1 GB.
+# The script sets this again when it runs inside the GTK container.
+export CARGO_INCREMENTAL=0
+
+usage() {
+    echo "usage: scripts/check.sh [core|gtk|web]" >&2
+    exit 2
+}
+
+# ---------------------------------------------------------------- steps -----
+
+# step <name> <command...>: runs a command with its output in a log file and
+# ends the part at the first failure. Reads $part.
+step() {
+    local name=$1 log=$logs/$part/$1.log start=$SECONDS
+    shift
+    echo "$name" > "$logs/$part/current"
+    if "$@" > "$log" 2>&1; then
+        echo "[$part] $name: ok ($((SECONDS - start))s)"
+    else
+        local status=$?
+        echo "[$part] $name: FAILED ($((SECONDS - start))s)"
+        exit "$status"
+    fi
+}
+
+# Fails on a Cargo.lock that does not match the manifests, before any command
+# (cargo fmt among them) gets the chance to rewrite it.
+check_lock_file() {
+    cargo metadata --locked --format-version 1 > /dev/null
+}
+
+# The counts in a log of cargo test: tests that ran, and tests that the test
+# binaries contain (ran or ignored). Documentation tests, which cargo runs
+# last, are not counted.
+test_counts() {
+    awk '/Doc-tests/ { exit }
+         /^test result:/ { ran += $4 + $6; ignored += $8 }
+         END { print ran + 0, ran + ignored + 0 }' "$1"
+}
+
+some_tests_ran() {
+    local ran listed
+    read -r ran listed < <(test_counts "$1")
+    echo "$ran tests ran"
+    ((ran > 0)) || { echo "no test ran" >&2; return 1; }
+}
+
+# Fails when the sources of a crate declare more tests than its test binaries
+# contain: those behind a cfg or feature, or written for wasm only, never run.
+all_tests_built() {
+    local ran listed declared
+    read -r ran listed < <(test_counts "$1")
+    declared=$({ grep -rhE --include='*.rs' \
+        '^[[:space:]]*#\[(test|wasm_bindgen_test)\b' "$2" || true; } | wc -l)
+    echo "$declared tests declared in $2, $listed in its test binaries"
+    ((listed >= declared)) && return
+    echo "some tests in $2 never run (cfg, feature or #[wasm_bindgen_test])" >&2
+    return 1
+}
+
+gtk_tests_ran() {
+    some_tests_ran "$1" && all_tests_built "$1" crates/nativane-gtk
+}
+
+# The conformance suite without a screen. It always has the inspection.
+conformance_headless=(-p nativane-conformance --no-default-features --features headless)
+
+# Type-checks the portable crates for a platform that this host does not run.
+check_target() {
+    local target=$1 status libdir
+    cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
+        -p nativane-cli -p nativane --all-targets --all-features --target "$target" \
+        && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
+        && return
+    status=$?
+    # Asks rustc and not rustup, which not every installation of Rust has.
+    if libdir=$(rustc --print target-libdir --target "$target") && [[ ! -d $libdir ]]; then
+        echo "the Rust target $target is not installed: rustup target add $target" >&2
+    fi
+    return "$status"
+}
+
+skip_without_crate() {
+    if [[ ! -f $root/crates/$1/Cargo.toml ]]; then
+        echo "[$part] skipped: crates/$1 does not exist yet" | tee "$logs/$part/skipped"
+        exit 0
+    fi
+}
+
+steps_core() {
+    skip_without_crate nativane-core
+    local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
+        --exclude nativane-conformance)
+    # By default the binding needs the backend of the target, so GTK4 on Linux.
+    local binding=(-p nativane --no-default-features --features "headless inspect")
+    step lock-file check_lock_file
+    step format cargo fmt --all --check
+    step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
+    step test cargo test --locked "${others[@]}"
+    step tests-ran some_tests_ran "$logs/core/test.log"
+    step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
+    step binding-test cargo test --locked "${binding[@]}"
+    step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
+        --all-targets -- -D warnings
+    step conformance cargo test --locked "${conformance_headless[@]}"
+    step conformance-ran some_tests_ran "$logs/core/conformance.log"
+    step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
+        --target wasm32-unknown-unknown
+    step macos-check check_target aarch64-apple-darwin
+    step windows-check check_target x86_64-pc-windows-msvc
+    # The command line tool must not depend on the core.
+    step inspect-client cargo check --locked -p nativane-inspect --no-default-features
+    # Alone and without its tests, the command gets no more of that crate than
+    # it asks for, so it does not compile if it uses the application's side.
+    step cli-client cargo check --locked -p nativane-cli
+    step generated cargo --locked xtask gen --check
+}
+
+# The GTK container of this checkout. Sets the caller's $image, and $home and
+# $build, the volumes or directories with cargo's home and target directory.
+gtk_container() {
+    local hash checkout
+    hash=$(sha256sum containers/gtk/Containerfile | cut -c1-16)
+    image=localhost/nativane-gtk-check:$hash
+    # Build output is per checkout: cargo compares file times, so two
+    # worktrees sharing one target directory could reuse each other's builds.
+    checkout=$(printf '%s' "$root" | sha256sum | cut -c1-8)
+
+    # One cargo home for all checkouts, so that they also share cargo's lock.
+    home=nativane-cargo-home
+    build=nativane-gtk-target-$checkout
+    if [[ -n ${NATIVANE_GTK_CACHE_DIR:-} ]]; then
+        local cache
+        mkdir -p "$NATIVANE_GTK_CACHE_DIR"/{home,target}
+        cache=$(cd "$NATIVANE_GTK_CACHE_DIR" && pwd)
+        home=$cache/home build=$cache/target
+    fi
+}
+
+build_gtk_image() {
+    podman build --tag "$1" --file containers/gtk/Containerfile containers/gtk
+}
+
+# Runs on the host: builds the image if needed and starts the container.
+steps_gtk() {
+    skip_without_crate nativane-gtk
+
+    local image home build
+    gtk_container
+    if ! podman image exists "$image"; then
+        step image build_gtk_image "$image"
+    fi
+
+    # Root in a rootless container is the calling user, so files created in
+    # the checkout belong to that user. label=disable instead of relabelling
+    # the checkout for SELinux.
+    echo container > "$logs/$part/current"
+    local status=0
+    podman run --rm --init \
+        --name "${NATIVANE_GTK_CONTAINER:?}" \
+        --timeout "$limit" \
+        --security-opt label=disable \
+        --volume "$root:/work" \
+        --volume "$home:/cargo" \
+        --volume "$build:/target" \
+        --env CARGO_HOME=/cargo \
+        --env CARGO_TARGET_DIR=/target \
+        ${CARGO_BUILD_JOBS:+--env CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
+        --workdir /work \
+        "$image" \
+        dbus-run-session -- \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
+        /work/scripts/check.sh __steps gtk-inside \
+        2> >(tee "$logs/$part/container.log" >&2) || status=$?
+    exit "$status"
+}
+
+# Runs in the container, under the virtual display.
+steps_gtk_inside() {
+    step lock-file check_lock_file
+    step format cargo fmt -p nativane-gtk --check
+    step clippy cargo clippy --locked -p nativane-gtk --all-targets -- -D warnings
+    step test-build cargo test --locked -p nativane-gtk --no-run
+    # A window that never closes ends here, long before the part's limit.
+    step test timeout --kill-after=10 300 cargo test --locked -p nativane-gtk
+    step tests-ran gtk_tests_ran "$logs/gtk/test.log"
+    # The examples of the binding, each started and operated once.
+    step binding-clippy cargo clippy --locked -p nativane --features inspect \
+        --all-targets -- -D warnings
+    step binding-test-build cargo test --locked -p nativane --features inspect --no-run
+    step binding-test timeout --kill-after=10 120 \
+        cargo test --locked -p nativane --features inspect --test examples
+    step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
+    step conformance-clippy cargo clippy --locked -p nativane-conformance \
+        --all-targets -- -D warnings
+    step conformance-build cargo test --locked -p nativane-conformance --no-run
+    step conformance timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-conformance --test conformance
+    step conformance-ran some_tests_ran "$logs/gtk/conformance.log"
+}
+
+wasm_bindgen_version() {
+    local id
+    id=$(cargo pkgid --locked wasm-bindgen) || return
+    echo "${id##*[@#]}" > "$logs/web/wasm-bindgen-version"
+}
+
+# The wasm-bindgen command must have exactly the version of the library in
+# Cargo.lock. It is installed below the target directory, not on the system.
+install_wasm_bindgen() {
+    local version=$1 into=$2
+    [[ -x $into/bin/wasm-bindgen ]] && return
+    # The build takes several hundred MB and is of no use after the install. It
+    # has a directory of its own, so two runs at the same time cannot remove
+    # each other's.
+    (
+        mkdir -p "$into" && build=$(mktemp -d "$into/build.XXXXXX") || exit
+        trap 'rm -rf "$build"' EXIT
+        CARGO_TARGET_DIR=$build cargo install wasm-bindgen-cli \
+            --version "=$version" --locked --root "$into"
+    )
+}
+
+build_wasm() {
+    cargo build --locked -p nativane-web -p nativane --target wasm32-unknown-unknown \
+        --lib --examples \
+        --message-format=json-render-diagnostics > "$logs/web/artifacts.json"
+}
+
+# JavaScript bindings for every .wasm file of nativane-web (library and
+# examples) and for the examples of nativane.
+bind_wasm() {
+    local bindgen=$1 out=$2 artifacts wasm
+    artifacts=$(node scripts/web/wasm-artifacts.js \
+        "$root/crates/nativane-web/Cargo.toml" "$root/crates/nativane/Cargo.toml" \
+        < "$logs/web/artifacts.json") || return
+    if [[ -z $artifacts ]]; then
+        echo "no .wasm file was built: nativane-web needs a cdylib library or example" >&2
+        return 1
+    fi
+    rm -rf "$out"
+    while IFS= read -r wasm; do
+        "$bindgen" --target web --out-dir "$out" "$wasm" || return
+    done <<< "$artifacts"
+}
+
+install_node_modules() {
+    local stamp=scripts/web/node_modules/.nativane-lock-hash hash
+    hash=$(cat scripts/web/package.json scripts/web/package-lock.json | sha256sum | cut -d' ' -f1)
+    [[ -f $stamp && $(< "$stamp") == "$hash" ]] && return
+    (cd scripts/web && npm ci --no-audit --no-fund) || return
+    echo "$hash" > "$stamp"
+}
+
+# Downloads into the user's Playwright cache; a no-op when already there.
+# Browsers of other projects in that cache are left alone.
+install_browser() {
+    (cd scripts/web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx --no-install playwright install \
+        ${NATIVANE_PLAYWRIGHT_WITH_DEPS:+--with-deps} --only-shell chromium)
+}
+
+browser_tests() {
+    local report=$1/browser-results.json
+    rm -f "$report"
+    (cd scripts/web \
+        && NODE_PATH=$PWD/node_modules \
+            NATIVANE_WEB_TESTS=$root/crates/nativane-web/tests/browser \
+            NATIVANE_WEB_PKG=$1/pkg \
+            NATIVANE_WEB_OUTPUT=$1/test-results \
+            NATIVANE_WEB_REPORT=$report \
+            npx --no-install playwright test) || return
+    # Playwright succeeds when every test is skipped.
+    node -e '
+        const { stats } = require(process.argv[1]);
+        if (stats.expected + stats.unexpected + stats.flaky === 0) {
+            console.error("no browser test ran");
+            process.exit(1);
+        }' "$report"
+}
+
+# The application under test as a page, next to the others. Not built with them,
+# as it would switch on the inspection in the examples too.
+conformance_page() {
+    local bindgen=$1 out=$2
+    cargo build --locked -p nativane-conformance --target wasm32-unknown-unknown --bins || return
+    "$bindgen" --target web --out-dir "$out/pkg" \
+        "$out/wasm32-unknown-unknown/debug/nativane-conformance.wasm"
+}
+
+# The example whose spec asks the inspection for its issues, built once more.
+signup_page() {
+    local bindgen=$1 out=$2
+    cargo build --locked -p nativane --features inspect --target wasm32-unknown-unknown \
+        --example signup || return
+    "$bindgen" --target web --out-dir "$out/pkg" \
+        "$out/wasm32-unknown-unknown/debug/examples/signup.wasm"
+}
+
+# The checks run here, on the host; only the applications are in the browser.
+conformance_tests() {
+    NATIVANE_WEB_PKG=$1/pkg \
+        NATIVANE_WEB_TESTS=$root/crates/nativane-web/tests/browser \
+        timeout --kill-after=10 120 \
+        cargo test --locked "${conformance_headless[@]}" --test conformance
+}
+
+steps_web() {
+    skip_without_crate nativane-web
+    # An own target directory, so that this part does not wait for the build
+    # lock of the core part when both run at the same time.
+    local out=${CARGO_TARGET_DIR:-$root/target}
+    [[ $out == /* ]] || out=$root/$out
+    out=$out/web
+    export CARGO_TARGET_DIR=$out
+
+    step lock-file check_lock_file
+    step clippy cargo clippy --locked -p nativane-web --target wasm32-unknown-unknown \
+        --all-targets -- -D warnings
+    step binding-clippy cargo clippy --locked -p nativane --features inspect \
+        --target wasm32-unknown-unknown --lib --examples -- -D warnings
+    step test cargo test --locked -p nativane-web
+    step tests-built all_tests_built "$logs/web/test.log" crates/nativane-web
+    step wasm-build build_wasm
+
+    local version bindgen
+    step wasm-bindgen-version wasm_bindgen_version
+    version=$(< "$logs/web/wasm-bindgen-version")
+    bindgen=$out/tools/wasm-bindgen-$version
+    step wasm-bindgen-install install_wasm_bindgen "$version" "$bindgen"
+    step wasm-bindings bind_wasm "$bindgen/bin/wasm-bindgen" "$out/pkg"
+    step conformance-clippy cargo clippy --locked -p nativane-conformance \
+        --target wasm32-unknown-unknown --lib --bins -- -D warnings
+    step conformance-page conformance_page "$bindgen/bin/wasm-bindgen" "$out"
+    step signup-page signup_page "$bindgen/bin/wasm-bindgen" "$out"
+    step conformance-build cargo test --locked "${conformance_headless[@]}" --no-run
+    step npm install_node_modules
+    step browser install_browser
+    step browser-tests browser_tests "$out"
+    step conformance conformance_tests "$out"
+    step conformance-ran some_tests_ran "$logs/web/conformance.log"
+}
+
+# ---------------------------------------------------------------- parts -----
+
+report_failure() {
+    local part=$1 status=$2 start=$3 name log reason
+    name=$(cat "$logs/$part/current" 2> /dev/null || echo start)
+    log=$logs/$part/$name.log
+    [[ -s $log ]] || log=$logs/$part/output.log
+    reason="exit status $status"
+    if ((SECONDS - start >= limit)); then
+        reason="timed out after ${limit}s"
+    elif ((status == 124)); then
+        reason="timed out"
+    fi
+    echo "---- $part failed at step '$name' ($reason); last 40 lines:"
+    tail -n 40 "$log" 2> /dev/null || true
+    echo "---- full log: $log"
+}
+
+# Runs one part under its hard time limit and records the outcome.
+run_part() {
+    local part=$1 start=$SECONDS status=0 container=nativane-gtk-check-$$
+    rm -rf "${logs:?}/$part"
+    mkdir -p "$logs/$part"
+
+    # timeout puts the part in its own process group, so a signal to this
+    # script has to be passed on. The container is removed by name because it
+    # is not a child of this shell.
+    NATIVANE_GTK_CONTAINER=$container \
+        timeout --kill-after=15 "$limit" "$script" __steps "$part" \
+        > >(tee "$logs/$part/output.log") 2>&1 &
+    local child=$!
+    trap 'kill -TERM "$child" 2> /dev/null; [[ $part != gtk ]] || podman rm --force --ignore "$container" > /dev/null 2>&1; exit 130' INT TERM
+    wait "$child" || status=$?
+    trap - INT TERM
+
+    if ((status != 0)); then
+        [[ $part != gtk ]] || podman rm --force --ignore "$container" > /dev/null 2>&1 || true
+        report_failure "$part" "$status" "$start" > "$logs/$part/report"
+    fi
+    echo "$((SECONDS - start))" > "$logs/$part/seconds"
+    return "$status"
+}
+
+run_all() {
+    # Three builds at once: share the processors between them.
+    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-$((($(nproc) + 2) / 3))}
+    local part pids=() failed=0
+    for part in "${parts[@]}"; do
+        run_part "$part" &
+        pids+=($!)
+    done
+    trap 'kill -TERM "${pids[@]}" 2> /dev/null; wait; exit 130' INT TERM
+    local results=()
+    for i in "${!parts[@]}"; do
+        if wait "${pids[$i]}"; then results+=(ok); else results+=(FAILED) failed=1; fi
+    done
+
+    for part in "${parts[@]}"; do
+        [[ ! -f $logs/$part/report ]] || { echo; cat "$logs/$part/report"; }
+    done
+    echo
+    echo "Summary"
+    for i in "${!parts[@]}"; do
+        part=${parts[$i]}
+        local result=${results[$i]}
+        [[ ! -f $logs/$part/skipped ]] || result="skipped (crate does not exist yet)"
+        printf '  %-5s %4ss  %s\n' "$part" "$(cat "$logs/$part/seconds")" "$result"
+    done
+    return "$failed"
+}
+
+# scripts/run-example.sh takes the functions above with `source`.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
+case ${1:-} in
+    __steps)
+        case ${2:-} in
+            core) part=core; steps_core ;;
+            gtk) part=gtk; steps_gtk ;;
+            gtk-inside) part=gtk; steps_gtk_inside ;;
+            web) part=web; steps_web ;;
+            *) usage ;;
+        esac
+        ;;
+    core | gtk | web)
+        (($# == 1)) || usage
+        status=0
+        run_part "$1" || status=$?
+        [[ ! -f $logs/$1/report ]] || cat "$logs/$1/report"
+        exit "$status"
+        ;;
+    "") run_all ;;
+    *) usage ;;
+esac

@@ -1,0 +1,184 @@
+//! The model of the API spec. All lists keep the order of the spec.
+
+/// The whole API spec.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    /// Features a backend may or may not have.
+    pub capabilities: Vec<Capability>,
+    /// The enums properties and payloads may use.
+    pub enums: Vec<Enum>,
+    /// Every property, defined once and referenced by groups and kinds.
+    pub properties: Vec<Property>,
+    /// Named lists of properties that several kinds share.
+    pub groups: Vec<Group>,
+    /// Every event.
+    pub events: Vec<Event>,
+    /// The widget kinds.
+    pub kinds: Vec<Kind>,
+}
+
+impl Spec {
+    /// The names of all properties of `kind`: those of its groups, then its own.
+    pub fn kind_properties<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a str> {
+        kind.groups
+            .iter()
+            .filter_map(|name| self.groups.iter().find(|group| group.name == *name))
+            .flat_map(|group| &group.properties)
+            .chain(&kind.properties)
+            .map(String::as_str)
+    }
+}
+
+/// A named feature of a backend.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Capability {
+    /// Name in snake_case.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+}
+
+/// A closed set of named values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Enum {
+    /// Name in PascalCase.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+    /// The values, at least one.
+    pub values: Vec<EnumValue>,
+}
+
+/// One value of an [`Enum`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnumValue {
+    /// Name in snake_case.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+}
+
+/// The type of a property or an event payload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Type {
+    /// `bool`
+    Bool,
+    /// `f64`
+    F64,
+    /// `string`, UTF-8.
+    String,
+    /// `length`: `auto` or logical pixels.
+    Length,
+    /// `insets`: four numbers.
+    Insets,
+    /// The enum of this name.
+    Enum(String),
+}
+
+/// The default of a property, already checked against its type.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Default {
+    /// Default of a `bool`.
+    Bool(bool),
+    /// Default of an `f64`, finite.
+    F64(f64),
+    /// Default of a `string`.
+    String(String),
+    /// Default of a `length`: `None` is `auto`, otherwise finite and not negative.
+    Length(Option<f64>),
+    /// Default of `insets`: top, right, bottom, left, all finite.
+    Insets([f64; 4]),
+    /// Name of the default value of the property's enum.
+    Enum(String),
+}
+
+/// A typed, named value on a node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Property {
+    /// Name in snake_case.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+    /// The type of the value.
+    pub ty: Type,
+    /// The value of a new node.
+    pub default: Default,
+    /// The smallest allowed number, for `f64` and `insets`.
+    pub min: Option<f64>,
+    /// Whether the value changes the natural size of a leaf.
+    pub affects_size: bool,
+}
+
+/// A named list of properties.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    /// Name in snake_case.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+    /// Property names.
+    pub properties: Vec<String>,
+}
+
+/// Something a node reports to the application.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// Name in snake_case.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+}
+
+/// How many children a widget kind takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Children {
+    /// A leaf.
+    None,
+    /// Exactly one child.
+    One,
+    /// Any number of children.
+    Any,
+}
+
+/// A widget kind.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kind {
+    /// Name in PascalCase.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+    /// How many children it takes.
+    pub children: Children,
+    /// Whether its control can take the keyboard focus.
+    pub focusable: bool,
+    /// Names of the property groups it has.
+    pub groups: Vec<String>,
+    /// Names of its properties outside those groups.
+    pub properties: Vec<String>,
+    /// The events it emits.
+    pub events: Vec<KindEvent>,
+}
+
+/// An event as one widget kind emits it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KindEvent {
+    /// Name of the [`Event`].
+    pub name: String,
+    /// The value the event carries, if any.
+    pub payload: Option<Payload>,
+}
+
+/// The value an event carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Payload {
+    /// Name in snake_case.
+    pub name: String,
+    /// One line of documentation.
+    pub doc: String,
+    /// The type of the value.
+    pub ty: Type,
+    /// The property this value is the new content of, if the event reports a
+    /// user edit. Name, doc and type are then those of the property.
+    pub property: Option<String>,
+}

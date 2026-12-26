@@ -1,0 +1,185 @@
+//! Turns the difference between the tree and the backend's mirror into ops.
+
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
+use crate::tree::Tree;
+use crate::{NodeId, Op, PropertyId};
+
+impl Tree {
+    /// The ops that make the mirror equal to the tree, and from now on counts
+    /// them as sent. The properties in `held` are left for a later call.
+    ///
+    /// The order makes every op valid. Moved nodes leave their old parent
+    /// first, so that it can be destroyed, and the links that remain are part
+    /// of the new tree too. So no insertion can form a cycle on the way, or
+    /// give a Window a second child.
+    pub fn take_ops(&mut self, held: &[(NodeId, PropertyId)]) -> Vec<Op> {
+        let unsent = mem::take(&mut self.unsent);
+        let destroyed: Vec<_> = mem::take(&mut self.destroyed)
+            .into_iter()
+            .map(|node| (node.node, node.children))
+            .collect();
+        let destroyed_children: HashMap<NodeId, &[NodeId]> = destroyed
+            .iter()
+            .map(|(node, children)| (*node, children.as_slice()))
+            .collect();
+        let is_destroyed = |node: &NodeId| destroyed_children.contains_key(node);
+
+        let mut ops = Vec::new();
+        let mut inserts = Vec::new();
+        for &parent in &unsent {
+            let Some(node) = self.nodes.get_mut(parent) else {
+                continue;
+            };
+            let Some(old) = node.sent.children.take() else {
+                continue;
+            };
+            let kept = unmoved(&old, &node.children);
+            let gone = old
+                .into_iter()
+                .filter(|child| !kept.contains(child) && !is_destroyed(child));
+            ops.extend(gone.map(|child| Op::Remove { parent, child }));
+            let added = node.children.iter().enumerate();
+            let added = added.filter(|(_, child)| !kept.contains(child));
+            inserts.extend(added.map(|(index, &child)| Op::Insert {
+                parent,
+                child,
+                index,
+            }));
+        }
+        for (parent, children) in &destroyed {
+            let survivors = children.iter().filter(|child| !is_destroyed(child));
+            ops.extend(survivors.map(|&child| Op::Remove {
+                parent: *parent,
+                child,
+            }));
+        }
+
+        let nodes = destroyed.iter().map(|(node, _)| *node);
+        let in_order = children_first(nodes, &destroyed_children);
+        ops.extend(in_order.into_iter().map(|node| Op::Destroy { node }));
+
+        for id in unsent {
+            let Some(node) = self.nodes.get_mut(id) else {
+                continue;
+            };
+            node.sent.queued = false;
+            if !mem::replace(&mut node.sent.created, true) {
+                let kind = node.kind();
+                ops.push(Op::Create { node: id, kind });
+            }
+            for (property, old) in mem::take(&mut node.sent.properties) {
+                if held.contains(&(id, property)) {
+                    node.sent.properties.push((property, old));
+                    continue;
+                }
+                let value = node.value(property);
+                if value != old {
+                    ops.push(Op::Set {
+                        node: id,
+                        property,
+                        value,
+                    });
+                }
+            }
+            if !node.sent.properties.is_empty() {
+                node.sent.queued = true;
+                self.unsent.push(id);
+            }
+        }
+
+        ops.extend(inserts);
+        ops
+    }
+}
+
+/// The given nodes, each after its children.
+fn children_first(
+    nodes: impl Iterator<Item = NodeId>,
+    children: &HashMap<NodeId, &[NodeId]>,
+) -> Vec<NodeId> {
+    let mut done = HashSet::new();
+    let mut order = Vec::new();
+    for node in nodes {
+        let mut waiting = vec![(node, false)];
+        while let Some((node, children_done)) = waiting.pop() {
+            // Children that are not in the map survive.
+            let Some(children) = children.get(&node).filter(|_| !done.contains(&node)) else {
+                continue;
+            };
+            if children_done {
+                done.insert(node);
+                order.push(node);
+            } else {
+                waiting.push((node, true));
+                waiting.extend(children.iter().rev().map(|child| (*child, false)));
+            }
+        }
+    }
+    order
+}
+
+/// The children that can stay in place while others are removed and inserted:
+/// as many as possible, because a control that moves may lose its focus. That
+/// is a longest common subsequence of the two lists, or, as every child occurs
+/// once, a longest increasing sequence of old positions.
+fn unmoved(old: &[NodeId], new: &[NodeId]) -> HashSet<NodeId> {
+    if old == new {
+        return new.iter().copied().collect();
+    }
+    let old_positions: HashMap<NodeId, usize> = old.iter().copied().zip(0..).collect();
+    // An entry is a child, its old position and the entry before it in the
+    // longest sequence that ends with it. `ends[n]` is the entry that ends a
+    // sequence of n + 1 children with the smallest old position.
+    let mut entries: Vec<(NodeId, usize, Option<usize>)> = Vec::new();
+    let mut ends: Vec<usize> = Vec::new();
+    for child in new {
+        let Some(&position) = old_positions.get(child) else {
+            continue;
+        };
+        let length = ends.partition_point(|&end| entries[end].1 < position);
+        let before = length.checked_sub(1).map(|shorter| ends[shorter]);
+        match ends.get_mut(length) {
+            Some(end) => *end = entries.len(),
+            None => ends.push(entries.len()),
+        }
+        entries.push((*child, position, before));
+    }
+    let mut kept = HashSet::new();
+    let mut next = ends.last().copied();
+    while let Some(entry) = next {
+        let (child, _, before) = entries[entry];
+        kept.insert(child);
+        next = before;
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept(old: &[u32], new: &[u32]) -> Vec<u32> {
+        let ids = |list: &[u32]| -> Vec<NodeId> {
+            list.iter()
+                .map(|index| NodeId::new(*index, 1).unwrap())
+                .collect()
+        };
+        let kept = unmoved(&ids(old), &ids(new));
+        let mut kept: Vec<u32> = kept.into_iter().map(NodeId::index).collect();
+        kept.sort_unstable();
+        kept
+    }
+
+    #[test]
+    fn only_the_children_that_must_move_do() {
+        assert_eq!(kept(&[1, 2, 3], &[1, 2, 3]), [1, 2, 3]);
+        assert_eq!(kept(&[1, 2, 3, 4], &[2, 3, 4, 1]), [2, 3, 4]);
+        assert_eq!(kept(&[1, 2, 3, 4], &[4, 1, 2, 3]), [1, 2, 3]);
+        assert_eq!(kept(&[1, 2, 3], &[9, 3, 8]), [3]);
+        assert_eq!(kept(&[], &[1]), []);
+        assert_eq!(kept(&[1], &[]), []);
+        assert_eq!(kept(&[1, 2, 3], &[3, 2, 1]).len(), 1);
+    }
+}

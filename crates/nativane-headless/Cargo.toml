@@ -1,0 +1,21 @@
+[package]
+name = "nativane-headless"
+description = "The deterministic reference backend of Nativane"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A backend that is broken on purpose, for the conformance suite.
+fault = []
+
+[dependencies]
+nativane-core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

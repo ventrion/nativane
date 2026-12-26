@@ -1,0 +1,15 @@
+//! The GTK backend through its public interface, with real windows on a
+//! display. GTK runs on one thread: each test hands its body to it, and any
+//! warning or critical message that GTK logs fails the test.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod appearance;
+mod direction;
+mod drawing;
+mod input;
+mod layout;
+mod lifecycle;
+mod native_host;
+mod support;
+mod x11;

@@ -1,0 +1,501 @@
+//! The application's handle to the core.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::ops::ControlFlow;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::event::Handler;
+use crate::layout::LayoutState;
+use crate::post::Shared;
+use crate::signals::Graph;
+use crate::tree::{Obstacle, Tree};
+use crate::turn::Work;
+use crate::{
+    Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Event,
+    EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, Rect, UsageError, Value,
+    WidgetKind,
+};
+
+/// A running application: its tree, its handlers and its backend.
+///
+/// This is a handle; clones refer to the same application. It belongs to the
+/// thread that created it, the UI thread. Other threads use a
+/// [`poster`](Self::poster).
+///
+/// ```compile_fail
+/// fn needs_send<T: Send>() {}
+/// needs_send::<nativane_core::Application>();
+/// ```
+///
+/// Changes take effect in the tree at once, and on the screen in the next
+/// turn, which any change requests by itself. Every method may be called from
+/// a handler, whatever it does to the node the handler belongs to.
+///
+/// A handler that holds a clone of this handle keeps the application alive
+/// until its node is destroyed or the handler is removed. When the last
+/// window has closed, only nodes without a root can still do that.
+#[derive(Clone)]
+pub struct Application {
+    pub(crate) inner: Rc<Inner>,
+}
+
+/// Nothing in here stays borrowed while application code runs. That includes
+/// dropping handlers and callbacks, whose captured values may have a `Drop`
+/// that calls the application.
+pub(crate) struct Inner {
+    pub tree: RefCell<Tree>,
+    pub signals: RefCell<Graph>,
+    pub queue: RefCell<VecDeque<Work>>,
+    backend: RefCell<Box<dyn Backend>>,
+    pub info: BackendInfo,
+    pub layout: LayoutState,
+    pub shared: Arc<Shared>,
+    pub in_turn: Cell<bool>,
+    /// How many recomputations of derived signals are under way, nested.
+    pub recomputing: Cell<usize>,
+    in_backend: Cell<Option<Caller>>,
+    /// The node that gets the keyboard focus at the end of the turn.
+    pub focus: Cell<Option<NodeId>>,
+    /// Whether a turn was refused, so that its request has to be repeated.
+    pub refused: Cell<bool>,
+    /// From [`Application::watch`].
+    watchers: RefCell<Vec<Watcher>>,
+}
+
+type Watcher = Box<dyn FnMut(&Application, Moment) -> ControlFlow<()>>;
+
+/// When a callback of [`Application::watch`] is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// A turn has ended, also with an error. The tree is what the backend has
+    /// been given, and the platform may not show it yet.
+    Turn,
+    /// A root has become [current](Application::is_current). The platform shows
+    /// what the last turn has sent, but the tree may have changed since: an
+    /// application that changes something for every picture is always one
+    /// ahead.
+    Drawn,
+}
+
+/// On whose behalf the backend is being called.
+#[derive(Clone, Copy, PartialEq)]
+enum Caller {
+    /// `perform`, which causes input.
+    User,
+    /// Anything else, which must not.
+    Core,
+}
+
+impl Application {
+    /// Creates an application with the backend that `build` returns. The sink
+    /// is the backend's connection to the application.
+    pub fn new<B: Backend + 'static>(
+        build: impl FnOnce(InputSink) -> Result<B, BackendError>,
+    ) -> Result<Application, BackendError> {
+        let sink = InputSink::new();
+        let backend = build(sink.clone())?;
+        let info = backend.info();
+        let requester = backend.turn_requester();
+        let inner = Rc::new(Inner {
+            tree: RefCell::new(Tree::new()),
+            signals: RefCell::new(Graph::new()),
+            queue: RefCell::default(),
+            backend: RefCell::new(Box::new(backend)),
+            info,
+            layout: LayoutState::default(),
+            shared: Arc::new(Shared::new(requester)),
+            in_turn: Cell::new(false),
+            recomputing: Cell::new(0),
+            in_backend: Cell::new(None),
+            focus: Cell::new(None),
+            refused: Cell::new(false),
+            watchers: RefCell::default(),
+        });
+        sink.connect(&inner);
+        Ok(Application { inner })
+    }
+
+    /// Creates a node with the defaults of the API spec. A Window is a root at
+    /// once; any other node is not shown until it is inserted into a parent or
+    /// becomes a root.
+    pub fn create(&self, kind: WidgetKind) -> Result<NodeId, UsageError> {
+        let one_window = !self
+            .inner
+            .info
+            .capabilities
+            .contains(&Capability::MultipleWindows);
+        self.change(|tree| {
+            if one_window && kind == WidgetKind::Window && tree.has_window() {
+                return Err(UsageError::MissingCapability(Capability::MultipleWindows));
+            }
+            tree.create(kind)
+        })
+    }
+
+    /// Sets a property. This never emits an event. A [bound](Self::bind)
+    /// property no longer follows its signals.
+    ///
+    /// If the user has edited the same property and the turn has not handled
+    /// that input yet, the edit replaces the value set here, and `change` is
+    /// emitted as usual.
+    pub fn set(
+        &self,
+        node: NodeId,
+        property: PropertyId,
+        value: impl Into<Value>,
+    ) -> Result<(), UsageError> {
+        let value = value.into();
+        let effect = self.change(|tree| {
+            tree.set(node, property, value)?;
+            Ok(tree.bind(node, property, None))
+        })?;
+        self.unbind(effect);
+        Ok(())
+    }
+
+    /// Makes `child` a child of `parent`, so that it is at `index` afterwards.
+    /// A child that has a parent, the same or another one, is moved and keeps
+    /// its platform control.
+    pub fn insert(&self, parent: NodeId, child: NodeId, index: usize) -> Result<(), UsageError> {
+        self.change(|tree| tree.insert(parent, child, Some(index)))
+    }
+
+    /// The same as [`insert`](Self::insert) after all other children.
+    pub fn append(&self, parent: NodeId, child: NodeId) -> Result<(), UsageError> {
+        self.change(|tree| tree.insert(parent, child, None))
+    }
+
+    /// Takes a node with its subtree away from its parent, or from the roots.
+    /// It stays alive, is not shown, and can be inserted again. Does nothing
+    /// if the node has no parent and is no root. A Window cannot be detached.
+    pub fn detach(&self, node: NodeId) -> Result<(), UsageError> {
+        self.change(|tree| tree.detach(node))
+    }
+
+    /// Makes a node without a parent a root, for a backend that shows it
+    /// inside a foreign application. A Window always is one.
+    pub fn add_root(&self, node: NodeId) -> Result<(), UsageError> {
+        self.change(|tree| tree.add_root(node))
+    }
+
+    /// Destroys a node with its subtree. Their handles go stale, their
+    /// handlers and effects are dropped, and no event is emitted, not even `closed` for a
+    /// Window; see [`close`](Self::close) for that.
+    pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
+        // Dropped here, after the tree has been released.
+        let removed = self.change(|tree| tree.destroy(node))?;
+        let effects = removed.iter().flat_map(|node| node.effects.iter().copied());
+        let _effects = self.inner.signals.borrow_mut().remove_effects(effects);
+        Ok(())
+    }
+
+    /// Closes a Window: its `closed` handler runs in the current or next turn,
+    /// and then the window is destroyed with its subtree. Until then
+    /// everything in it can still be used, and closing it again does nothing.
+    pub fn close(&self, window: NodeId) -> Result<(), UsageError> {
+        if self.change(|tree| tree.start_closing(window))? {
+            self.inner.enqueue(Work::Closed(window));
+        }
+        Ok(())
+    }
+
+    /// Gives a node the keyboard focus at the end of the current or next turn,
+    /// when its control shows all changes. So a node that was just created can
+    /// be focused at once. The last call before that counts.
+    ///
+    /// Without effect if the user could not focus the node either by then,
+    /// because it is gone, not shown or not enabled, or if the platform refuses.
+    pub fn focus(&self, node: NodeId) -> Result<(), UsageError> {
+        let kind = self.kind(node)?;
+        if !kind.is_focusable() {
+            return Err(UsageError::NotFocusable(kind));
+        }
+        self.inner.focus.set(Some(node));
+        self.inner.request_turn();
+        Ok(())
+    }
+
+    /// Sets the handler for an event of a node, in place of the previous one.
+    /// A node has at most one handler per event.
+    ///
+    /// Handlers run in a turn, one after the other and never inside another.
+    /// A handler may replace or remove itself: it is dropped after it returns.
+    pub fn set_handler(
+        &self,
+        node: NodeId,
+        event: EventKind,
+        handler: impl FnMut(&Event) + 'static,
+    ) -> Result<(), UsageError> {
+        // Lives until the tree has been released, also if it is refused.
+        let handler: Handler = Rc::new(RefCell::new(handler));
+        let _old = self.change(|tree| tree.set_handler(node, event, Some(&handler)))?;
+        Ok(())
+    }
+
+    /// Removes the handler for an event of a node, if there is one.
+    pub fn remove_handler(&self, node: NodeId, event: EventKind) -> Result<(), UsageError> {
+        let _old = self.change(|tree| tree.set_handler(node, event, None))?;
+        Ok(())
+    }
+
+    /// The nodes without a parent that are shown, in the order in which they
+    /// became roots.
+    pub fn roots(&self) -> Vec<NodeId> {
+        self.inner.tree.borrow().roots().to_vec()
+    }
+
+    /// The kind of a node.
+    pub fn kind(&self, node: NodeId) -> Result<WidgetKind, UsageError> {
+        Ok(self.inner.tree.borrow().node(node)?.kind())
+    }
+
+    /// The parent of a node, if it has one.
+    pub fn parent(&self, node: NodeId) -> Result<Option<NodeId>, UsageError> {
+        Ok(self.inner.tree.borrow().node(node)?.parent())
+    }
+
+    /// The children of a node, in order.
+    pub fn children(&self, node: NodeId) -> Result<Vec<NodeId>, UsageError> {
+        Ok(self.inner.tree.borrow().node(node)?.children.clone())
+    }
+
+    /// The current value of a property.
+    pub fn property(&self, node: NodeId, property: PropertyId) -> Result<Value, UsageError> {
+        let tree = self.inner.tree.borrow();
+        let node = tree.node(node)?;
+        node.check_property(property)?;
+        Ok(node.value(property))
+    }
+
+    /// Whether a node has a handler for an event.
+    pub fn has_handler(&self, node: NodeId, event: EventKind) -> Result<bool, UsageError> {
+        let tree = self.inner.tree.borrow();
+        let node = tree.node(node)?;
+        node.check_event(event)?;
+        Ok(node.handler(event).is_some())
+    }
+
+    /// Whether the last root is gone. An application that never had one is not
+    /// finished.
+    pub fn is_finished(&self) -> bool {
+        self.inner.tree.borrow().is_finished()
+    }
+
+    /// Whether a turn has been requested and has not started yet. `false` after
+    /// a turn means that the application has settled, or that the turn ended
+    /// with [`TurnError::Unsettled`](crate::TurnError::Unsettled).
+    pub fn is_turn_requested(&self) -> bool {
+        self.inner.shared.is_turn_requested()
+    }
+
+    /// The way for other threads to run something on the UI thread.
+    pub fn poster(&self) -> Poster {
+        Poster(Arc::clone(&self.inner.shared))
+    }
+
+    /// What the backend is and can do.
+    pub fn backend_info(&self) -> &BackendInfo {
+        &self.inner.info
+    }
+
+    /// What the platform really shows for a node, see [`Backend::observe`].
+    /// `None` also if no turn has sent the node yet.
+    pub fn observe(&self, node: NodeId) -> Result<Option<Observed>, UsageError> {
+        if !self.inner.tree.borrow().node(node)?.sent.created {
+            return Ok(None);
+        }
+        let observed = self
+            .inner
+            .with_backend(Caller::Core, |backend| backend.observe(node));
+        Ok(observed.flatten())
+    }
+
+    /// Whether the platform shows a root as the last turn has sent it, see
+    /// [`Backend::is_current`]. Until then [`observe`](Self::observe) may tell
+    /// of what it showed before.
+    pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
+        if !self.inner.tree.borrow().node(root)?.sent.created {
+            return Ok(true);
+        }
+        let is_current = self
+            .inner
+            .with_backend(Caller::Core, |backend| backend.is_current(root));
+        Ok(is_current.unwrap_or(false))
+    }
+
+    /// Has the platform draw a root that is not
+    /// [current](Self::is_current), see [`Backend::request_drawing`]. Ask
+    /// `is_current` afterwards, and [`watch`](Self::watch) for it to become so.
+    /// That may never happen, for example while the user has minimized the
+    /// window, so whoever waits needs a limit of its own.
+    pub fn request_drawing(&self, root: NodeId) -> Result<(), UsageError> {
+        if self.inner.tree.borrow().node(root)?.sent.created {
+            self.inner
+                .with_backend(Caller::Core, |backend| backend.request_drawing(root));
+        }
+        Ok(())
+    }
+
+    /// Calls `callback` at every [`Moment`] until it returns `Break`. For
+    /// tools such as the inspection, which look at what the platform shows.
+    ///
+    /// It must neither run a turn nor change the application, and should not
+    /// hold a clone of it, which would keep the application alive. It is
+    /// dropped with the application.
+    pub fn watch(&self, callback: impl FnMut(&Application, Moment) -> ControlFlow<()> + 'static) {
+        self.inner.watchers.borrow_mut().push(Box::new(callback));
+    }
+
+    pub(crate) fn notify(&self, moment: Moment) {
+        // Not borrowed while they run, as one may add another.
+        let mut watchers = self.inner.watchers.take();
+        watchers.retain_mut(|watcher| watcher(self, moment).is_continue());
+        let added = self.inner.watchers.replace(watchers);
+        self.inner.watchers.borrow_mut().extend(added);
+    }
+
+    /// The platform's name for the type of the widget in a NativeHost, see
+    /// [`Backend::content_type`]. `None` also if no turn has sent the node yet.
+    pub fn content_type(&self, node: NodeId) -> Result<Option<String>, UsageError> {
+        if !self.inner.tree.borrow().node(node)?.sent.created {
+            return Ok(None);
+        }
+        let name = self
+            .inner
+            .with_backend(Caller::Core, |backend| backend.content_type(node));
+        Ok(name.flatten())
+    }
+
+    /// The frame that the core's layout has computed for a node, relative to
+    /// its parent; for a root the size of its content area. The platform may
+    /// show another one, see [`observe`](Self::observe).
+    ///
+    /// `None` with [`LayoutMode::Platform`](crate::LayoutMode::Platform), and
+    /// for a node that was not laid out yet. One that has become invisible
+    /// keeps its last frame.
+    pub fn computed_frame(&self, node: NodeId) -> Result<Option<Rect>, UsageError> {
+        self.inner.tree.borrow().node(node)?;
+        Ok(self.inner.layout.frame(node))
+    }
+
+    /// Does what the user would do, through the platform control. The effect
+    /// arrives as input, so it is complete after the next turn. An action the
+    /// user could not perform is an error, and so is any action while changes
+    /// wait for a turn, because the control does not show them yet.
+    pub fn perform(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        {
+            let tree = self.inner.tree.borrow();
+            tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
+            match tree.obstacle(node) {
+                Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
+                Some(Obstacle::Disabled) => return Err(ActionError::Disabled),
+                None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
+                    return Err(ActionError::NotReady);
+                }
+                None => {}
+            }
+        }
+        self.inner
+            .with_backend(Caller::User, |backend| backend.perform(node, action))
+            .unwrap_or(Err(ActionError::NotReady))
+    }
+
+    /// A picture of a node, see [`Backend::capture`].
+    pub fn capture(&self, node: NodeId) -> Result<Image, CaptureError> {
+        match self.inner.tree.borrow().node(node) {
+            Err(_) => return Err(CaptureError::StaleNode(node)),
+            Ok(state) if !state.sent.created => return Err(CaptureError::NotReady),
+            Ok(_) => {}
+        }
+        self.inner
+            .with_backend(Caller::Core, |backend| backend.capture(node))
+            .unwrap_or(Err(CaptureError::NotReady))
+    }
+
+    /// Changes the tree and makes sure that a turn follows.
+    pub(crate) fn change<T>(
+        &self,
+        change: impl FnOnce(&mut Tree) -> Result<T, UsageError>,
+    ) -> Result<T, UsageError> {
+        let (result, has_unsent) = {
+            let mut tree = self.inner.tree.borrow_mut();
+            (change(&mut tree), tree.has_unsent())
+        };
+        if has_unsent {
+            self.inner.request_turn();
+        }
+        result
+    }
+}
+
+impl Inner {
+    /// Adds work to the current turn, or requests one.
+    pub fn enqueue(&self, work: Work) {
+        self.queue.borrow_mut().push_back(work);
+        self.request_turn();
+    }
+
+    /// A turn under way continues until nothing is left, so it needs no other.
+    pub fn request_turn(&self) {
+        if !self.in_turn.get() {
+            self.shared.request_turn();
+        }
+    }
+
+    /// Whether input pushed now cannot come from the user.
+    pub fn is_echo(&self) -> bool {
+        self.in_backend.get() == Some(Caller::Core)
+    }
+
+    /// Whether a call to the backend is under way.
+    pub fn is_backend_busy(&self) -> bool {
+        self.in_backend.get().is_some()
+    }
+
+    pub fn call_backend<T>(&self, call: impl FnOnce(&mut dyn Backend) -> T) -> Option<T> {
+        self.with_backend(Caller::Core, call)
+    }
+
+    /// Returns `None` inside another call to the backend.
+    fn with_backend<T>(
+        &self,
+        caller: Caller,
+        call: impl FnOnce(&mut dyn Backend) -> T,
+    ) -> Option<T> {
+        let result = {
+            let mut backend = self.backend.try_borrow_mut().ok()?;
+            self.in_backend.set(Some(caller));
+            // Also when a panic unwinds that a binding catches.
+            let _reset = OnDrop(|| self.in_backend.set(None));
+            call(backend.as_mut())
+        };
+        if !self.in_turn.get() {
+            self.repeat_refused_turn();
+        }
+        Some(result)
+    }
+
+    /// A platform may run its loop inside a call, a modal dialog for example.
+    /// The turn it asked for then was refused, but is still due.
+    pub fn repeat_refused_turn(&self) {
+        if self.refused.take() {
+            self.shared.repeat_request();
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.shared.close();
+    }
+}
+
+pub(crate) struct OnDrop<F: FnMut()>(pub F);
+
+impl<F: FnMut()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}

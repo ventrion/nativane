@@ -1,0 +1,480 @@
+# Architecture
+
+This document is the contract between the core, the backends, the bindings and the tools. If code and this document disagree, one of them is a bug: fix it, do not work around it. Terms are defined in [CONTEXT.md](../CONTEXT.md); the reasons behind the decisions are in [adr/](adr/).
+
+## 1. Shape
+
+```
+application (Rust, Python, Go, C++, C#, TypeScript)
+      │  generated binding
+      ▼
+  C ABI / wasm interface
+      ▼
+  nativane-core      tree · properties · turn loop · signals · layout · issues
+      │  Backend trait: ops down, input events up
+      ▼
+  headless │ GTK4 │ web │ AppKit │ Win32
+```
+
+The objective is the same behaviour on every platform, not the same pixels.
+
+| Crate | Holds | May depend on |
+|---|---|---|
+| `nativane-bindgen` | API spec model, validation, code generators | nothing of ours |
+| `nativane-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
+| `nativane-headless` | deterministic reference backend | core |
+| `nativane-gtk`, `nativane-web` | one platform each | core, that platform's crates |
+| `nativane-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
+| `nativane` | the Rust binding, picks the backend for the target | core, backends, inspect |
+| `nativane-conformance` | scenarios, run against each backend | `nativane`, inspect |
+| `nativane-cli` | the `nativane` command | inspect (protocol client) |
+
+`nativane-core` and `nativane-inspect` must build for `wasm32-unknown-unknown`.
+
+## 2. API spec
+
+`spec/nativane.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
+
+Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), and an event that reports a user edit names the property it updates, whose new value it carries.
+
+Capabilities: `multiple_windows`, `screenshot`, `native_host`.
+
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput and Checkbox. A NativeHost is not, because what it contains takes the focus.
+
+A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
+
+### First widget set
+
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window also has `enabled` (true) and the item properties of section 5.
+
+| Kind | Children | Properties (default) | Events |
+|---|---|---|---|
+| Window | exactly one | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
+| Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
+| Label | none | `text` (""), `wrap` (true) | |
+| Button | none | `text` ("") | `click` |
+| TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
+| Checkbox | none | `text` (""), `checked` (false) | `change(checked: bool)` |
+| NativeHost | none (hosts one platform widget) | | |
+
+Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
+
+## 3. Core and backend
+
+The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event. `observe` and `capture` look at the control for inspection and platform layout only.
+
+```rust
+pub trait Backend {
+    fn info(&self) -> BackendInfo;                 // name, capabilities, layout mode
+    fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync>;
+    fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
+    fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
+    fn observe(&self, node: NodeId) -> Option<Observed>;
+    fn is_current(&self, root: NodeId) -> bool;    // whether the platform shows the last batch
+    fn request_drawing(&mut self, root: NodeId);   // calls InputSink::drawn when it does
+    fn content_type(&self, node: NodeId) -> Option<String>; // of a NativeHost, section 6
+    fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+    fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
+}
+
+pub enum Op {
+    Create { node: NodeId, kind: WidgetKind },
+    Set { node: NodeId, property: PropertyId, value: Value },
+    Insert { parent: NodeId, child: NodeId, index: usize },
+    Remove { parent: NodeId, child: NodeId },
+    Destroy { node: NodeId },
+    SetFrame { node: NodeId, frame: Rect },
+    SetMinSize { node: NodeId, size: Size },       // roots only
+}
+
+pub enum InputEvent {
+    Edit { node: NodeId, value: Value },           // the property is the one in EventSignature
+    Click { node: NodeId },
+    Submit { node: NodeId },
+    CloseRequested { node: NodeId },
+}
+```
+
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), and `drawn()` for a platform that draws later. The documentation of these types in `nativane-core` is part of the contract and has the details.
+
+1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
+2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
+3. **User edits.** For a value the user changed, the core stores the value from the input event, does not send it back as an op, and then emits `change`. A TextInput has one line, so the core removes line breaks (CR and LF) from its `value` and `placeholder`, whether the application, the user or an action sets them. If an edit held some, the core does send the value without them back, the control applies it by rule 5, and `change` carries it, if it differs from what the core had. A browser turns a pasted inner line break into a space before the core sees it, while GTK gives the break to the core, which removes it.
+4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
+5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not. When it writes a different value, a caret that was at the end of the old content goes to the end of the new one. Any other caret stays as many characters (code points) from the start as it was, or goes to the end of a new content that is shorter than that. CR and LF before the caret do not count, as the core has removed them from what it writes. A selection collapses to the caret. This holds for the control that has the focus. Without the focus the caret may go to the end, because in some browsers setting a selection takes the focus.
+6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
+7. **One UI thread.** Everything runs on the thread that created the application. Another thread may only hand it work: `post(callback)` runs the callback in the next turn, and `post_after_turn(callback)`, for tools such as the inspection, right after a turn, so that it may run turns itself. While such a callback runs, others that wait do not request a turn, so that it can tell whether the application has settled. A request that was already on its way may still arrive and costs one more turn.
+
+### What a backend does
+
+It must:
+
+- own the platform's loop, or connect to it: run one turn for each request, handle the error the turn returns, and leave the loop when `is_finished()` is true after a turn, even if another one is requested. Requests may follow each other without end, for example while clients of the inspection keep asking; that is no error. The core never owns a loop;
+- return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
+- write every spec default explicitly at `Create` where the platform's own differs;
+- take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
+- keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
+- leave the window open when the user asks to close it, and push `CloseRequested`;
+- compare the text of a text control before it applies one (rule 5);
+- know whether the platform shows a root as the backend has left it. A platform may lay out and draw with its next picture, so after `apply`. `is_current(root)` is false from the change until then, and true for a root of which nothing is shown. After `request_drawing(root)` the backend has the platform draw the root, also if it sees no reason to, and calls `InputSink::drawn()` once the root is current. What it cannot know, such as a change that the widget in a NativeHost makes by itself, it settles by one more picture. It does not wait for the picture, and does not ask the platform again and again. On a platform that lays out when it is asked for a frame, such as a browser, a root is always current;
+- hold real input that arrives during one of its methods, except `perform`, and push it after the method has returned. An input method may commit its text because `apply` hides or removes the control, or the platform may run a nested loop. For an edit, it pushes the content the control has by then.
+
+It must not:
+
+- run a turn or call application code from a platform callback or from its own methods, or run the platform's loop in them to wait for something;
+- push input that the user did not cause. The core refuses all input pushed during any method except `perform`, because it cannot tell real input from an echo there, and it cannot recognize an echo that the platform delivers later;
+- push an input event of its own from `perform`, if the control stays silent;
+- panic, or return an error from `apply` for something it can recover from.
+
+An input event whose value the property does not allow, or that does not fit the node's kind, is a bug in the backend. It changes nothing, and the turn returns an error.
+
+### Tree
+
+A Window is a root from its creation and never a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
+
+A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `nativane-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
+
+Inserting a node that has a parent moves it. Destroying a node destroys its subtree and emits nothing. A node has at most one handler per event.
+
+Hiding or disabling a node covers its subtree. The core drops clicks and submits that were already queued for a node that is no longer shown or enabled, but still stores a user edit, because the control shows it.
+
+A handle consists of a slot and its generation. A slot whose generations have run out is not used again, so an old handle never becomes valid.
+
+**Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
+
+A node that moves within its window keeps the focus. One that is destroyed, detached, hidden or disabled, itself or with a node around it, loses it, and nobody inherits it: no other control may get what the user types next. An application that knows a better place calls `focus`. A platform may remember the focus of a window that is hidden as a whole.
+
+**Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
+
+### Turn
+
+A turn runs these steps until nothing is pending:
+
+1. Take one piece of work, and handle it: an input event (update the core's value, call its handler), a window to close, or a posted callback.
+2. Settle signals (section 4).
+3. Send the collected ops as one batch.
+4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
+
+Then it gives the focus, if `focus` was called. Input that this causes is handled in the same turn.
+
+A batch holds the difference between the tree and what was sent before, not the history of calls. A node that came and went, or a value that was changed back, does not show up in it, and a batch is never empty.
+
+No internal borrow is held while application code runs, so a handler may call any API, including destroying its own node. An event for a node destroyed earlier in the turn is dropped. A turn inside a turn, a recomputation (section 4) or a method of the backend is refused with an error; if the platform's loop asked for it, the core requests it again afterwards.
+
+**Requests.** Every change outside a turn, every input event and every posted callback requests a turn. A callback posted during a turn runs in the next one.
+
+**Fast typing.** While an edit waits in the queue, the control shows it already. The core therefore holds back a change of the same property until it has handled the edit, instead of overwriting what the user typed. So an edit wins over a value that the application set before the edit was handled; the application learns of it through `change`.
+
+**Limit.** A turn that does not settle within 100 rounds stops and reports an error instead of hanging. One round handles one piece of work, and what was already waiting when the turn began does not count.
+
+**Errors.** An error ends the turn. The tree stays valid and complete, and what was not handled stays queued.
+
+| Error | State afterwards |
+|---|---|
+| Invalid input | The input was dropped. Another turn is requested if work is left. |
+| Invalid size | A measurement that is NaN, infinite or negative counts as zero; the frames are still sent. Another turn is requested if work is left. |
+| `apply` failed | The core counts the batch as sent and never repeats it, as it cannot know what was applied. The mirror may be wrong from now on, so the application should normally end. Another turn is requested if work is left. |
+| Not settled | The mirror is up to date, except for a change that is held back because an edit of the same property is still queued. The next turn continues, but is not requested, because it would only repeat the error. |
+
+## 4. Signals
+
+The core orders updates, the host language holds the values (ADR 0005).
+
+The core knows **sources**, **derived signals** and **effects**, each with its dependencies named at creation. A dependency exists before what depends on it, so there are no cycles. Signals and effects have handles like nodes: a stale one is an error.
+
+| `Application` | |
+|---|---|
+| `create_source()` | The host stores the value. |
+| `source_changed(source)` | The value changes. The host calls this first and stores the value only if it succeeds; no application code runs inside the call. |
+| `create_derived(deps, recompute)` | `recompute` returns whether the value changed. It runs at once, and again when a dependency has changed. |
+| `create_effect(node, deps, run)` | `run` runs in the next settle step, and in each one after a dependency has changed. It ends with the node, or by `release_effect`. |
+| `bind(node, property, deps, value)` | The property follows signals: `value` returns its value, at once and in each settle step after a dependency has changed. |
+| `refresh(signal)` | Brings a derived signal up to date before the host reads it. |
+| `release_signal(signal)` | Gives the handle up. The signal lives on while a derived signal or an effect depends on it. |
+
+A **settle step** (step 2 of a turn) recomputes the affected derived signals in dependency order, once for each change, then runs the affected effects, in the order of their creation. "Unchanged" stops the propagation. A signal that `refresh` has brought up to date is not computed again.
+
+**Recomputations only compute.** While one runs, `source_changed` is refused. Side effects belong in effects. Everything else a handler may do, a recomputation may do too.
+
+**Effects** may do whatever a handler may, and change sources. A round is one settle step: the derived signals and effects affected when it starts. What an effect changes is recomputed before the next effect reads it, in the same step if that one is waiting there, so none sees old and new state at once; effects affected only by the change run in the next round. A chain of effects that each change the source of the next takes at most a round per link, and an endless one ends with the turn's error. An effect created while settling runs in the next round, and no ops are sent until then, except in the last round of a turn that does not settle.
+
+**Bound properties.** After a turn that settles, a bound property has the value that its `value` returns, less the line breaks that a TextInput does not take (section 3); the signal keeps them. So `value` also runs after the user has edited the property: an edit that the application takes over into the signal stays, any other is undone, and a handler can correct what was entered. `value` may return nothing, which leaves the property as it is. The host checks the values and reports invalid ones, because the core has nobody to tell in a turn. A property follows what the last `bind` gave it, until `set` or the end of the node.
+
+**Panics.** A recomputation that panics leaves its signal stale, to be computed again. An effect that panics is not repeated until a dependency changes, and neither is the `value` of a bound property. If it ran because of an edit, that edit stands until it runs again.
+
+A change outside a turn requests one if anything depends on it, and `perform` is refused until it has run.
+
+**Rust.** `nativane` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`. Setting an equal value does nothing, and `get` is always current. The methods of a property bind it (section 10). A `State` is `Copy` and never freed (ADR 0010); a derived signal lives as long as a handle or anything that depends on it. No handle keeps the application alive. There is no method for an effect; `signal_id` gives the core's handle, with which tools and tests create one.
+
+## 5. Layout
+
+Layout follows CSS flexbox with `box-sizing: border-box` (ADR 0003). Backends state their mode:
+
+- **Core layout** (headless, GTK4, AppKit, Win32): the core computes frames with Taffy and asks the backend to `measure` leaf nodes.
+- **Platform layout** (web): the browser lays out the equivalent CSS, and the backend reports frames through `observe`.
+
+### Properties
+
+Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto).
+`align`: start, center, end, stretch. `align_self`: auto (follow the container's `align`) or one of those. `justify`: start, center, end, space_between.
+
+Defaults are Nativane's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
+
+A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
+
+**The largest size of GTK4.** The GTK4 backend gives GTK no width or height above 8,192 logical pixels, neither as the size or the minimum size of a window nor to a control. The frames of the core stay as they are: a control with a larger frame keeps its left and top edge and is cut off where the limit ends, and a window asked to be larger reports the size it gets. GTK does not check what X11 can take, and an X11 error ends the process: a window addresses at most 65,535 device pixels, cairo 32,767, and the pixels of a window that is large in both directions need more memory than the server gives. 8,192 is wider than an 8K screen, and a window of that size in both directions can still be drawn at scale 2.
+
+### As CSS
+
+| Nativane | CSS |
+|---|---|
+| every node | `box-sizing: border-box; margin: 0; border: 0; overflow: visible; position: static` |
+| Column, Row | `display: flex; flex-direction: column` or `row; flex-wrap: nowrap` |
+| `gap`, `padding` | `gap`, `padding`, in px |
+| `align` | `align-items: flex-start \| center \| flex-end \| stretch` |
+| `justify` | `justify-content: flex-start \| center \| flex-end \| space-between` |
+| `align_self` | `align-self: auto \| flex-start \| center \| flex-end \| stretch` |
+| `grow`, `shrink` | `flex-grow`, `flex-shrink`; `flex-basis: auto` |
+| `width`, `height`, `min_*`, `max_*` | the property of the same name; `auto` is `auto`, and `none` for `max_*` |
+| `visible` false | `display: none` |
+| `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
+
+**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
+
+The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
+
+`border: 0` does not apply to the decoration of a leaf control, such as the border of a button. The control keeps what its platform gives it, as a part of its natural size, which shrinks and grows like the rest of it. CSS shares the space of a line by the size of the content box, so on the web the item of the layout for a Button or TextInput is an element without border and padding that the control fills. Where this is smaller than the border and padding of the control, the control is as large as these and sticks out of it.
+
+**Automatic width.** Where neither `width`, `stretch` nor `grow` and `shrink` decide the width of a node, it is that of CSS `fit-content`: `max(min-content, min(available, max-content))`. So a Row or Column ends at the space it has, and its content shrinks or wraps. A text that has to wrap is as wide as that space, not as its longest line. The automatic height is what the content needs at the final width; the available space does not limit it.
+
+**Text of a Label.**
+
+- Every space counts, also several in a row and those at the beginning.
+- A line break `\n` starts a new line, also at the end of the text and with `wrap` false.
+- With `wrap`, a line may also end where the Unicode line breaking rules allow it, for example after a space; the headless backend knows only spaces. Spaces that do not fit at the end of a line take no space there and do not move to the next.
+- A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
+- An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
+
+**Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px, so their frames agree to within a tenth of a pixel, not to the bit. Only where a size lies within a few such steps of a threshold may the two come down on different sides of it and differ by more:
+
+- A text that is about as wide as its Label wraps in one and not in the other.
+- With `grow` or `shrink` factors below 1, a share that ends exactly on a `min_*` or `max_*` size, or on zero, may count as beyond it. Where the factors of the other items add up to less than 1, this changes how the rest of the line is divided.
+- With such factors, limits that fill a line exactly may not all hold. At the smallest width of a Row, where this is the normal case, the core sees to it that they do.
+
+For that it lays out such a Row, one at its smallest width with a `shrink` between 0 and 1, 1/1024 px narrower, and a Row inside it may be narrowed once more. A frame in them can therefore be off by up to 0.002 px: 23.999 where CSS has 24. A backend that measures a text at such a width must give it the height it has at the whole width, or it wraps; the headless and GTK4 backends allow 0.01 px.
+
+A test compares random trees in both and shows each case (`crates/nativane-web/tests/browser/compare.spec.js`).
+
+### Roots
+
+A root is a Window, or a node made one with `add_root`. It has a content area: a `display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start` box without padding. The child of a Window, or a root that is no Window, is the only item in it and fills it: its `grow`, `shrink` and `align_self` have no effect, and it is laid out with `align-self: auto` and `flex-grow` and `flex-shrink` 1 if its `height` is auto and 0 if not. Its `width`, `height` and limits apply, so it may be smaller than the area, at the top left, or overflow it.
+
+The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. The first frame settles the size, so it stays open while the Window is invisible, and a size the backend reports for a Window before it has no effect. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with the size the backend has reported for it, also if that was before `add_root`, or else with its natural size.
+
+On the web an application is an element in the page, and that element decides the size: the backend ignores `width` and `height` of a Window. A page switches an application off with `inert` on a container of it; the user can then not operate it, and `perform` refuses as for a node that is not shown. The `disabled` attribute of a `<fieldset>` around it does nothing, as the browser does not carry it into the backend's shadow root.
+
+### Core layout
+
+- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Nothing invisible is measured, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
+- The frames follow from the tree and the sizes of the roots alone, not from what was shown before. A test resizes random trees there and back.
+- `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
+- `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. The height holds for the width it was computed at: where the platform resizes to a greater width in one step, the backend does not apply it there and, if the root ends up lower than the height of the last `SetMinSize` after the layout at that width, changed or not, asks the platform for that height once. It is sent only when it changes, and is zero until then.
+- The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back, except as the first frame. A root that is no Window and is not as large as its area gets its own frame again after such a report, also if the size is the one it had. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
+
+## 6. Native hosting
+
+A NativeHost is a leaf in the layout and contains at most one platform widget. Attaching is backend-specific API (`nativane-gtk` takes a `gtk::Widget`, `nativane-web` a DOM `Element`), so the core never sees a platform type.
+
+- **Attaching** works from the moment the node exists, also before the turn that creates its control, and at any time after that: in a handler, or in an event of the widget itself. Each backend has two functions, `attach(application, node, widget)` and `detach(application, node)`, which returns the widget. Whether there is one is the capability `native_host`. Without it, and for an application of another backend, they are an error.
+- **Ownership:** the host holds one strong reference from attach until detach or destruction; the backend has no other. The application may keep one too. Destroying the node, or the end of the application, leaves the widget without a parent, as it came. What was destroyed before a turn is released with the next one.
+- **When:** what the content of a host is changes at once, everywhere. The widgets of the platform may follow a little later. With GTK they always do, with the next iteration of the main loop, because GTK does not bear it inside some of its signals that a widget gets or loses its parent: a widget that `detach` returns, or that the end of the application releases, still has its parent until then. It can already be attached to another host, and an application that needs it free at once can take it out of its parent itself. After `attach`, an `unparent` by the application before that iteration does nothing and the widget still goes in; `detach` takes it back. The web backend does everything at once.
+- **Replacing:** attaching while occupied detaches the previous widget first. Attaching the widget that is there already does nothing. If code that runs because a widget comes or goes attaches another one, that one stays.
+- **Refused**, with an error and no change: a widget that already has a parent and one that the host is inside of; with GTK also a window, a popover and the control of a node, on the web an element of another document.
+- **Taken away:** an application that takes the widget out of the host with the means of the platform (`unparent`, `remove()`) has detached it.
+- **Size:** the widget's own natural size, unless item properties say otherwise. It is measured like every other leaf: the `min-content` width, the `max-content` width, and the height at a width. A widget whose width depends on its height is not supported. It receives its frame like any other node. An empty host has the size zero.
+- **Changes of the size:** when the widget asks for another size, the layout follows without the application. GTK tells the backend, which asks for a turn; a browser lays out by itself.
+- **Limits:** the largest size of GTK4 (section 5) limits the control of the host, not what the widget does inside it. GTK gives no widget less than its minimum size, so a widget in a smaller frame sticks out of it.
+- **Direction:** the widget has the direction of the platform or the page, not the left-to-right rule of section 5.
+- **Styles:** on the web the element stays in the document of the page and is shown through a slot, so the page's style sheets apply to it. What it inherits, such as the font, comes from Nativane. A height in a style sheet, or that of its content, is its natural height and gives way to the frame, unless it is a `min-height` or a `max-height`; a width in a style sheet is its natural width, and stays. An absolute position is one in the frame.
+- **Hidden, disabled, moved:** the host keeps its widget. With `enabled` false, on the host or above it, the user cannot reach the widget with the pointer or the keyboard: GTK makes it insensitive, which also changes how its controls look, and the web makes it `inert`, which does not. Moving does not take the widget out of the host, so a page in it stays; a browser loads an `<iframe>` anew when it is detached and attached again.
+- **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions. The order inside is the widget's. A widget with nothing to focus is passed over. The host counts as focused while the focus is inside it. A widget that goes with the focus leaves it to nobody, and so does one whose host is hidden, disabled or out of the tree (section 3); a browser does not do that for an `<iframe>`, so the web backend does. An `<iframe>` takes the focus itself, so it is not passed over. Letting the focus out again is up to the widget: a WebKitGTK `WebView` needs the application's help ([acceptance-m1.md](acceptance-m1.md)).
+- **Events:** events inside the hosted widget belong to the application, not to Nativane.
+- **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
+- **Inspection:** the host appears in the tree with the platform type name of its content. An extension may add its own details.
+
+The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width and a natural size; it does not report `native_host`.
+
+The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window. It is not built yet.
+
+## 7. Inspection
+
+Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. A request has the members `jsonrpc`, `id`, `method` and `params` and no others, and `params` may be left out if the method needs none. An `id` is a string or a whole number of up to 64 bits, written without fraction or exponent; with any other the request is refused with -32600 and `id` null. A number that no 64-bit float holds, such as `1e999`, is meant to make the whole message unreadable: -32700 and `id` null. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `nativane_inspect::protocol`, and a test keeps it up to date.
+
+| Method | Result |
+|---|---|
+| `tree` | all roots with their nodes, the backend with its capabilities, and the program's name |
+| `node {target}` | one node with its subtree |
+| `issues` | all issues in the application, each with the `id`, `path` and `kind` of its node |
+| `action {target, action, value?}` | performs the action; `node` as it is afterwards, `null` if it is gone |
+| `screenshot {target?}` | `png` in Base64, if the backend has the capability; without a target the only root |
+
+```json
+{
+  "id": "submit", "path": "main/column[0]/button[1]", "kind": "Button",
+  "visible": true, "enabled": true, "focused": false,
+  "frame": [20, 180, 120, 32], "window_frame": [20, 180, 120, 32],
+  "properties": { "text": "Submit application" },
+  "issues": [
+    { "type": "text_clipped", "required_width": 142, "required_height": 32,
+      "actual_width": 120, "actual_height": 32, "message": "The text needs ..." }
+  ],
+  "children": []
+}
+```
+
+A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
+
+`visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
+
+**Drawing.** An answer tells of what the platform shows after the last turn. A platform such as GTK lays out and draws only with its next picture, so the answer waits for that: `tree` and `issues` for the picture of every window, `node`, `action` and `screenshot` for that of the window with the node. This holds from the first request on. Several requests can wait at once, and each answers with the application as it is by then: after a change by another request, or by the application, it waits for the picture of that, and if its node is gone, it says so. An application that changes something for every picture is answered with one of the next pictures, together with the tree of the turn that the picture shows.
+
+A picture may not come, because the window is minimized or on another workspace. After one second the answer comes with what there is, and with the member `outdated`: `true` at each node in `roots` whose window has not been drawn since the last change, at the node in the answer of `node` and `action`, and in that of `screenshot`; for `issues` the list of the paths of such windows. The frames, the focus and the picture may then be from before the change, and issues about frames may be wrong. Without the member they are not. The tree and the properties are never outdated. A window that has been drawn since the last change is not waited for, nor is one that is hidden by the application, whose nodes have no frame. A window that has never been drawn has no picture, and `screenshot` refuses with `not_ready`.
+
+**Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
+
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
+
+**Turns.** Every request first runs the turns that are pending. An action is then performed, and answered when no turn is requested any more, or after 100 turns. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
+
+The errors also reach the platform's loop. It gets the first with the turn that the request follows and, if there are two, the second with a turn of its own. A turn has one error, so either is dropped if it arrives with a turn that has already failed by itself, and the loop does not get the second if the application ends first. The client is told all the same.
+
+**Errors.** Besides those of JSON-RPC (-32700, -32600 to -32603):
+
+| Code | Meaning |
+|---|---|
+| -32001 | no node has the target |
+| -32002 | the target fits several nodes: `data.paths` |
+| -32003 | the application cannot do this: `data.reason` is `hidden`, `disabled`, `unsupported`, `not_ready` or `failed` |
+| -32004 | no answer in time; the message says whether the request may still take effect |
+| -32005 | the application is ending |
+| -32006, -32007 | message too long, too many clients |
+
+**Issues.** Only nodes that are shown have issues. A defect is reported once.
+
+| Type | When |
+|---|---|
+| `text_clipped` | the content of a Label, Button, TextInput or Checkbox is more than one pixel larger than its frame |
+| `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out |
+| `zero_size` | a control (Button, TextInput, Checkbox), a Label with a text or a NativeHost is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
+| `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
+| `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
+| `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
+
+**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. There is no TCP listener. On the web the transport is a function of the page, below. Elsewhere it is the Unix socket `<pid>.sock`:
+
+- It is in `$XDG_RUNTIME_DIR/nativane`, or in `nativane-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
+- Applications and clients refuse a directory whose path is not absolute, as an empty or relative `TMPDIR` gives, that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
+- It is removed when the server is dropped, which answers the requests that still wait for the application with -32005. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
+
+The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client or for a picture, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer, and of those 1 s for the platform to draw.
+
+**On the web.** `window.__nativane__(message)` takes one message as a string and returns a promise of the response, also a string, for whoever controls the page, such as Playwright. The promise is never rejected: what is not a string or not JSON is answered with -32700.
+
+- A page has no environment, so its global variable `NATIVANE_INSPECT` takes the place of the variable. The function exists only in builds with the feature, and only if the variable is `1` when the application starts. An address, a form or stored data cannot switch it on. Only a script of the page can, and such a script can already do everything in the page that the inspection could.
+- The function belongs to one application. If the name is taken when an application with inspection starts, the start fails.
+- It is taken off the page when the application ends. Requests that wait then, and those of a caller that has kept the function, are answered with -32005.
+
+### The command
+
+`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close` and `screenshot [target] [--output <file>]`. It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
+
+- With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
+- By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
+- A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back.
+- A Window whose frame is not as wide or high as it asks for has the state `sized-by-platform` if the backend is without `multiple_windows`: the platform decides that size (section 5), and it is no defect.
+- An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
+- Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
+- `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
+- `set-value` on a Checkbox takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark otherwise; if it is not as asked afterwards, the command fails and does not try again.
+- `screenshot` writes the PNG to the file or to stdout, never to a terminal, overwrites a file only with `--force`, and writes it whole or not at all. A file that is overwritten keeps its mode; of a symbolic link, the file that it points to is overwritten and the link stays; what is no regular file, such as a pipe or a device, is written to as it is, and never if it is a terminal. If no node has the target and it looks like a file, the message says how to name the file.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | `issues` has found issues |
+| 2 | wrong usage: the command line has to change, also to choose among several applications |
+| 3 | failed: no application, no such node, a refused action, a `turn_error` or any other error |
+
+On Windows there is no transport yet; the command says so.
+
+## 8. C ABI
+
+To be implemented after the first milestone, but the core must not prevent it (ADR 0006):
+
+- One typed function per property and event, generated, prefix `nva_`.
+- Handles are 64-bit generational numbers. Zero is never valid.
+- Every call returns a status code. Details are available from a last-error call. Panics never cross the boundary.
+- Strings are UTF-8 pointer and length, copied by the callee.
+- A callback is a function pointer, a user-data pointer and a release function, which is called exactly once.
+
+## 9. Conformance
+
+A scenario builds a UI with the `nativane` crate, drives it only through inspection and checks only what inspection reports. The same scenarios run on every backend. A backend may not skip a scenario except through a missing capability. Geometry checks compare relations (order, containment, equal widths, gaps), or exact numbers only where all sizes are set explicitly, with a tolerance of one pixel.
+
+The suite is the crate `nativane-conformance`. A scenario has a name, the capabilities it needs, a function that builds the UI and a check. The UI runs in the application under test, one program that is told which scenario to build: by its argument, or on the web by `?scenario=` in the address. The check runs in the test `conformance`, outside the application, and reaches it only through the socket or `window.__nativane__`. It is the same Rust code for every backend, and neither it nor the UI can tell which one it is.
+
+**Adding a scenario.** Write a file like the others in `src/scenarios/`, or one more scenario in one of them, and add it to `SCENARIOS`. Handlers write to the `Log`, a hidden Label, and every method of the `Driver` that acts names the events it expects there, in order. An event that no check has named, an issue that no check has expected, or a line of output that starts with `nativane` fails the scenario.
+
+**Coverage.** Every property, event, action and capability of the API spec must be covered. It is not declared but recorded while the checks run:
+
+| Entry | Covered when |
+|---|---|
+| property | a check has read a value that is not the default |
+| event | the handler has run after an action |
+| action | it was performed |
+| capability | a scenario that needs it has passed |
+| value of an enum, other than the default, once for each property | a check has read it |
+
+A new entry of the spec fails the suite until a scenario covers it. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there.
+
+**Effects.** Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, the focus or an event. The suite makes sure of it: when all scenarios have passed on the headless backend, it breaks that backend for each covered property of each kind in turn, in two ways: it ignores the property, or it applies it only as it creates the control and ignores every later change. Either way at least one scenario that has read the property must fail. So a property needs a scenario that changes it; all properties can change at runtime. For each covered value of an enum it also breaks the backend so that it ignores a change to this value, which some scenario that has read it must notice. This backend does the layout itself, like the web, so that neither a right frame nor a `frame_mismatch` of the core gives the defect away. A property without an effect that inspection shows on the headless backend is in the list `NO_EFFECT` with the reason, and fails if a scenario notices it after all. An event needs no such test: it is covered only by a line in the `Log` that its handler has written.
+
+**Window size.** A platform that shows one window inside something else, such as a page, decides its size (section 5). So the suite compares `width` and `height` of a Window only in a scenario that needs `multiple_windows`.
+
+**Waiting.** An action is answered after its turns, so its events and the properties are compared once. So are frames and issues, because an answer tells of what the platform shows after the last turn (section 7). Only one that is `outdated` does not count: on a busy machine a picture may take longer than an answer waits for it, and the driver then asks again, up to a limit. A `frame_mismatch` that no check has expected fails a check of frames, as they could fit by accident. The scenarios `answers` and `window_answers` ask right after one change after the other, as often as the variable `NATIVANE_TRIES` says.
+
+**A failure** names the backend, the scenario, the line of the check, and what was expected and found.
+
+## 10. Bindings
+
+A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`.
+
+**Generated and written by hand.** Everything that follows from the spec is generated: one type for each widget kind, and on it a method or property for each property and event, with the documentation of the spec. Written by hand are the start of an application, signals, the conversion of values, and the few operations below.
+
+**Nodes.** An object `ui` makes nodes, one method for each kind: `ui.text_input()`. The node exists at once. What comes back is a typed handle, and it is the only type for that kind: the call that builds an interface and the one that changes it later are the same. There is no separate builder, and no description that is compared with the last one.
+
+| On a handle | For |
+|---|---|
+| the name of a property | every property; takes a value or a signal |
+| `on_` and the name of an event | every event; the handler gets the payload as its type, or nothing |
+| `child` | kinds with children |
+| `children`, `insert`, `clear` | kinds with any number of children |
+| `focus` | kinds that are `focusable` |
+| `close` | kinds with the event `closed` |
+| `detach`, `destroy` | kinds of the group `item`; only these can be a child |
+
+A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), but not replaced by another. In a typed language, a property, event or child that a kind does not have, and a value of the wrong type, do not compile.
+
+**Values.** A number stands for a length in pixels and for insets that are equal on all sides. No other conversion guesses: a number is not a text. A language without overloading, such as Go, may need a second name for a property that takes a signal, or a parameter without a type, and the same for the type of `ui.state(value)`.
+
+**Signals.** `ui.state(value)` makes a state, `set` and `update` change it, and `map` and `combine` derive a signal from it. A property that is given a signal is bound (section 4), and one that is given a value is set, and no longer follows a signal. State goes one way: a property follows its signal, and the handler of `change` sets it. So a text input that is bound needs such a handler, or it cannot be edited.
+
+**Handlers** return nothing. They have no parameter for the application or the node, because they take the handles they need with them. In Rust, `ui`, nodes and states are `Copy` for that reason, and in return every state costs a little memory until the program ends, so the data of rows that come and go belongs in one state for all of them (ADR 0010). In a language that counts references, a handle must not keep the application alive, or handlers form a cycle. A node that is never put into another one, or was taken out with `detach`, keeps its handlers and what they hold until it is destroyed or the application ends.
+
+**Errors.** The methods of nodes and signals return no error, so that an interface can be written without a check in every line. The errors are collected instead, each with the type and the method (`Column.gap`, `State.set`) and, where the language can tell, the line of the call. While the interface is built, they are all returned at once by `run`, and nothing is shown. Later ones go to the error handler of the application, or are printed. Those of calls that the error handler itself makes, or that come after the end of the application, are always printed. An error comes from a call or from a later value of a signal. A node or signal that could not be made can be used without further errors, as the first one is reported already. Such a signal has the value computed once from its inputs, and never changes; `combine` with a signal of another application gives one.
+
+**Widgets of the platform.** On the handle of a NativeHost, `content` takes a widget and `remove_content` takes it away again (section 6). The first is named and works like a property: it returns the handle, a second call replaces the widget, and an error is collected with its line. It is not called `attach`, because `detach` already takes the node itself out of its parent. The type of the widget is the platform's, so the two are not generated, and they exist only where the backend does: a binding has a module for each platform with them and with the library of the platform that the backend uses, so that both have the same version. In Rust these are `nativane::gtk` and `nativane::web`, each with a trait `HostContent` and a re-export of `gtk4` or `web_sys`. The rest of an interface stays portable.
+
+**Start.** An application has an id, such as `org.example.Notes`, and a function that builds its interface. `run` takes both. The function may fail with an error of the application, which `run` returns as well. The application does not name the backend: the target decides, and the way the binding is built (in Rust, cargo features). `run` returns when the last window has closed, except where the platform owns the loop, as a browser does. There it returns at once, so code after it is not portable, and the documentation of every binding says so. An interface without a window is an error, since it would never end.
+
+A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.

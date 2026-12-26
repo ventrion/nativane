@@ -1,1 +1,4 @@
 .agents/
+.worktrees/
+target/
+.rohrpost/.lock

@@ -1,0 +1,111 @@
+//! The sizes of the headless controls: the table in the crate documentation.
+
+use nativane_core::{MeasureRequest, PropertyId, Size, Value, WidgetKind};
+
+use crate::{Properties, StandIn};
+
+const CHARACTER: f64 = 8.0;
+const LINE: f64 = 16.0;
+const BUTTON_PADDING: [f64; 2] = [8.0, 4.0];
+const TEXT_INPUT: Size = Size {
+    width: 160.0,
+    height: 24.0,
+};
+const CHECK_BOX: f64 = 16.0;
+const CHECK_SPACING: f64 = 8.0;
+
+/// How much smaller than a line a width may be and still hold it. The core
+/// adds and subtracts lengths as `f32`.
+const ROUNDING: f64 = 0.01;
+
+/// The answer to `measure` for the stand-in in a NativeHost.
+pub(crate) fn measure_content(content: &StandIn, request: MeasureRequest) -> Size {
+    let width = match request {
+        MeasureRequest::MinContent => content.min_width.min(content.natural.width),
+        MeasureRequest::MaxContent | MeasureRequest::Width(_) => content.natural.width,
+    };
+    Size {
+        width,
+        height: content.natural.height,
+    }
+}
+
+/// The answer to `measure` for any other leaf.
+pub(crate) fn measure(kind: WidgetKind, properties: &Properties, request: MeasureRequest) -> Size {
+    let limit = match request {
+        MeasureRequest::MinContent => Some(0.0),
+        MeasureRequest::MaxContent => None,
+        MeasureRequest::Width(width) => Some(width),
+    };
+    natural(kind, properties, limit)
+}
+
+/// The size of a leaf's content and decoration, with a text that may wrap
+/// wrapped to `limit`. Zero for a container and an empty NativeHost.
+pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f64>) -> Size {
+    let text = match properties.get(&PropertyId::Text) {
+        Some(Value::String(text)) => text.as_str(),
+        _ => "",
+    };
+    match kind {
+        WidgetKind::Label => {
+            let wraps = properties.get(&PropertyId::Wrap) != Some(&Value::Bool(false));
+            // How many characters fit; a huge limit saturates.
+            let limit = limit
+                .filter(|_| wraps)
+                .map(|width| ((width + ROUNDING) / CHARACTER) as usize);
+            let (characters, lines) = lines(text, limit);
+            Size {
+                width: characters as f64 * CHARACTER,
+                height: lines as f64 * LINE,
+            }
+        }
+        WidgetKind::Button => Size {
+            width: line_width(text) + 2.0 * BUTTON_PADDING[0],
+            height: LINE + 2.0 * BUTTON_PADDING[1],
+        },
+        WidgetKind::TextInput => TEXT_INPUT,
+        WidgetKind::Checkbox => Size {
+            width: if text.is_empty() {
+                CHECK_BOX
+            } else {
+                CHECK_BOX + CHECK_SPACING + line_width(text)
+            },
+            height: LINE,
+        },
+        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost => {
+            Size::default()
+        }
+    }
+}
+
+fn line_width(text: &str) -> f64 {
+    text.chars().count() as f64 * CHARACTER
+}
+
+/// The length of the longest line, in characters, and the number of lines.
+/// Lines end at `\n` and, to stay within `limit`, after spaces, which then
+/// count for neither line. A longer word gets a line of its own.
+fn lines(text: &str, limit: Option<usize>) -> (usize, usize) {
+    let (mut longest, mut count) = (0, 0);
+    for paragraph in text.split('\n') {
+        // The line so far, and its length without the spaces at its end.
+        let (mut line, mut end) = (0, 0);
+        count += 1;
+        for part in paragraph.split_inclusive(' ') {
+            let word = part.trim_end_matches(' ').chars().count();
+            if word > 0 {
+                if line > 0 && limit.is_some_and(|limit| line + word > limit) {
+                    longest = longest.max(end);
+                    count += 1;
+                    line = 0;
+                }
+                end = line + word;
+            }
+            line += part.chars().count();
+        }
+        // Spaces at the end of a paragraph count as far as they fit.
+        longest = longest.max(limit.map_or(line, |limit| line.min(limit)).max(end));
+    }
+    (longest, count)
+}

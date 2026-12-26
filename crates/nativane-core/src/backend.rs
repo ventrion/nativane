@@ -1,0 +1,419 @@
+//! The interface between the core and one platform.
+
+use crate::{Capability, NodeId, PropertyId, Rect, Size, Value, WidgetKind};
+
+/// Mirrors the core's tree onto one platform's controls.
+///
+/// The core owns all state. A backend creates, changes and destroys platform
+/// controls as it is told, and reports what the user does. It never decides
+/// state, and the core never reads state back from a control, except for
+/// inspection.
+///
+/// # Life of a backend
+///
+/// [`Application::new`](crate::Application::new) builds the backend and gives
+/// it an [`InputSink`](crate::InputSink). From then on:
+///
+/// 1. The core asks for turns through [`turn_requester`](Self::turn_requester).
+/// 2. The platform's loop, which the backend or its caller owns, answers each
+///    request with [`InputSink::run_turn`](crate::InputSink::run_turn) and
+///    handles the error it may return.
+/// 3. After each turn it asks
+///    [`InputSink::is_finished`](crate::InputSink::is_finished) and ends when
+///    the application has.
+///
+/// All methods are called on the thread that created the application, and
+/// never one inside another.
+///
+/// # Input
+///
+/// Platform callbacks push an [`InputEvent`](crate::InputEvent) into the sink,
+/// which also requests the turn. They must not call application code or run a
+/// turn themselves.
+///
+/// Only the user causes input. When a method of this trait makes a platform
+/// control fire its signals, the backend must block or filter them. The one
+/// exception is [`perform`](Self::perform), whose purpose is to act like the
+/// user. The core reports input pushed during any other method as
+/// [`InputError::Echo`](crate::InputError::Echo). It cannot recognize an echo
+/// that a platform delivers later, so filtering that is up to the backend
+/// alone.
+///
+/// Real input can arrive during such a call too: an input method commits its
+/// text because the control is hidden or removed, or the platform runs a
+/// nested loop. The core cannot tell this from an echo and refuses it, so the
+/// backend must hold it and push it after the call has returned, for example
+/// from an idle callback of the platform's loop. For an edit, push the content
+/// that the control has by then, as the call may have replaced it. If the node
+/// is gone by then, there is nothing to push.
+///
+/// Input for a control that the backend has made insensitive or invisible
+/// needs no special care: the core drops what no longer applies.
+///
+/// # Showing the changes
+///
+/// A platform may lay out and draw later than `apply`, with its next picture
+/// for example. Only the backend knows when that has happened, so it answers
+/// [`is_current`](Self::is_current), and calls
+/// [`InputSink::drawn`](crate::InputSink::drawn) when a root has become
+/// current that somebody waits for. Nothing in the core waits for it; the
+/// inspection does, so that it reports no frames from before a change.
+///
+/// # What the backend can rely on
+///
+/// - Every node passed to a method was created by an earlier `Create` and not
+///   destroyed since.
+/// - The kind of a node never changes, and every property and value sent fits
+///   the kind and has passed [`PropertyId::check`].
+/// - Handles are never used twice. Use the whole [`NodeId`] as the key, not
+///   only its index, which is reused.
+pub trait Backend {
+    /// What this backend is and can do. The answer never changes.
+    fn info(&self) -> BackendInfo;
+
+    /// A function that makes the platform's loop run a turn soon.
+    ///
+    /// The core calls this method once, right after construction, and the
+    /// function whenever a turn is due, from any thread. Requests are
+    /// coalesced: the function is not called again before the requested turn
+    /// has started. It must return without running the turn itself, and must
+    /// not lose a request, because the core does not repeat it.
+    ///
+    /// The function cannot hold the sink, which belongs to the UI thread. Let
+    /// it wake something there that does: a task that receives from a channel,
+    /// or a callback that finds the sink in a thread-local variable.
+    fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync>;
+
+    /// Carries out `ops` in their order. See [`Op`] for what each one means.
+    ///
+    /// A batch is never empty. It takes the mirror from one valid tree to the
+    /// next; nothing in between should become visible to the user.
+    ///
+    /// An error ends the turn and reaches the caller of `run_turn`. The core
+    /// counts the batch as sent and does not repeat any of it, so return an
+    /// error only for what the backend cannot recover from. Do not panic.
+    fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
+
+    /// The answer to a question about the size of a leaf node's control, in
+    /// logical pixels, finite and not negative.
+    ///
+    /// The backend says what the content needs, and the core decides what it
+    /// gets, by the rules of CSS. The width of a text that wraps is
+    /// `max(MinContent, min(available, MaxContent))`: one that has to wrap is
+    /// as wide as the space it has, not as its longest line, and one with a
+    /// word that does not fit overflows. The core applies this rule, to every
+    /// leaf and container, so a backend must not limit an answer itself. The
+    /// core then asks for the height at the width it decided. How a text
+    /// breaks into lines is defined in section 5 of the architecture document.
+    ///
+    /// The core computes in `f32`, so a width in a question may be smaller
+    /// than an earlier answer by a rounding error. A platform whose text would
+    /// then wrap should answer with widths rounded up to whole pixels.
+    ///
+    /// Called only with [`LayoutMode::Core`], after `apply`: during a turn,
+    /// or out of [`InputSink::resize`](crate::InputSink::resize). Only nodes
+    /// that take no children are measured, and none that is invisible or
+    /// inside an invisible one. The core keeps the answers until a
+    /// property changes that the API spec marks as changing the size
+    /// ([`PropertyId::affects_size`]), or until
+    /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements)
+    /// or, for this node alone,
+    /// [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
+    /// A size that is not finite or negative ends the turn with
+    /// [`TurnError::InvalidSize`](crate::TurnError::InvalidSize). The
+    /// answer is about the content and the control's own decoration only. The
+    /// core itself applies the properties `width`, `height`, `min_width` and
+    /// so on.
+    fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
+
+    /// What the platform really shows for a node, or `None` if it does not
+    /// show it, for example because it is invisible or has no root.
+    ///
+    /// Used by inspection, and with [`LayoutMode::Platform`] the only source
+    /// of frames. While the root of the node is not
+    /// [current](Self::is_current), this is what the platform showed before.
+    fn observe(&self, node: NodeId) -> Option<Observed>;
+
+    /// Whether the platform shows a root as `apply` and `perform` have made it:
+    /// everything they have changed is laid out and drawn, at the size that the
+    /// platform has given the root in the end.
+    ///
+    /// Always `true` on a platform that lays out as soon as somebody asks for a
+    /// frame, and for a root of which there is nothing to show: one that is
+    /// invisible, or that is no window and embedded nowhere. `false` for a
+    /// window that the platform has not drawn yet, or does not draw because it
+    /// is minimized, covered or on another workspace, once something in it has
+    /// changed. A widget of the application that is still on its way into a
+    /// NativeHost makes its root `false` as well.
+    fn is_current(&self, root: NodeId) -> bool;
+
+    /// Somebody waits for a root to be [current](Self::is_current). If it is
+    /// not, the backend has the platform draw it, also if nothing else would
+    /// lead to that, and calls [`InputSink::drawn`](crate::InputSink::drawn)
+    /// when it is, but not out of this method.
+    ///
+    /// A backend that cannot know whether something has changed, such as the
+    /// widget of the application in a NativeHost, counts the root as not
+    /// current here, and draws it once more.
+    ///
+    /// It must neither wait nor try again and again: a window that the platform
+    /// does not draw just does not become current.
+    fn request_drawing(&mut self, root: NodeId);
+
+    /// The platform's name for the type of the widget that a NativeHost holds,
+    /// such as `GtkDrawingArea` or the tag of an element, for inspection.
+    /// `None` if it holds nothing, and for a node of any other kind. It does
+    /// not matter whether the node is shown.
+    fn content_type(&self, node: NodeId) -> Option<String>;
+
+    /// Does to the platform control what the user would do, so that the real
+    /// signal path runs and ends in an [`InputEvent`](crate::InputEvent). That
+    /// event is the only effect; the backend must not push one of its own
+    /// where the control stays silent.
+    ///
+    /// The core has already checked that the node and its ancestors are
+    /// visible and enabled, and that `apply` has received every change.
+    ///
+    /// The core also calls this itself, with [`Action::Focus`] at the end of a
+    /// turn, when the application has asked for the focus.
+    fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+
+    /// A picture of a node with its subtree, as the platform has drawn it last;
+    /// see [`is_current`](Self::is_current). It does not wait for the next one:
+    /// if there is none yet, that is [`CaptureError::NotReady`]. For a Window
+    /// it is the content area, for another node the part of that at its frame,
+    /// with what is behind the node. Returns [`CaptureError::Unsupported`] without
+    /// the capability `screenshot`.
+    fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
+}
+
+/// One change the core asks a backend to make to its mirror.
+///
+/// The core sends the difference between the tree and the mirror, not the
+/// history of calls: a node that came and went, or a value that was changed
+/// and changed back, does not show up.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    /// Make the control for a new node. It has no parent, no children, and the
+    /// default of the API spec in every property of its kind. Write every
+    /// default explicitly where the platform's own differs; the core sends
+    /// only what differs from the spec.
+    ///
+    /// A Window is a root from the start. Any other node is shown only once it
+    /// is inserted, or once the application embeds it through an API of the
+    /// backend.
+    Create {
+        /// The new node.
+        node: NodeId,
+        /// Its kind.
+        kind: WidgetKind,
+    },
+    /// Change a property. A batch has at most one `Set` per node and property,
+    /// and the value differs from the one the mirror has.
+    ///
+    /// For the text of a TextInput, compare with the control's content
+    /// nevertheless, and touch the control only if it differs, so that the
+    /// caret and an ongoing input-method composition survive.
+    Set {
+        /// The node.
+        node: NodeId,
+        /// The property, one of the node's kind.
+        property: PropertyId,
+        /// The new value.
+        value: Value,
+    },
+    /// Put `child`, which has no parent, among the children of `parent`, so
+    /// that it is at `index` afterwards. The index is not larger than the
+    /// number of children so far.
+    Insert {
+        /// The parent, whose kind takes children.
+        parent: NodeId,
+        /// The node to insert.
+        child: NodeId,
+        /// Its position, counted from 0.
+        index: usize,
+    },
+    /// Take `child` away from its parent, and keep its control and its whole
+    /// subtree: it is inserted elsewhere later in the batch, or in a later
+    /// one, or destroyed without having been inserted again.
+    Remove {
+        /// The parent so far.
+        parent: NodeId,
+        /// The node to remove.
+        child: NodeId,
+    },
+    /// Destroy the control and forget the node. Its children have been
+    /// destroyed or removed before. If it still has a parent, take it away
+    /// from there first; there is no `Remove` for it.
+    Destroy {
+        /// The node.
+        node: NodeId,
+    },
+    /// Move and size the control. Only with [`LayoutMode::Core`], and always
+    /// in a batch of its own, with `SetMinSize`, that follows the changes the
+    /// layout is based on.
+    ///
+    /// A control has the frame 0, 0, 0, 0 until the first one, and keeps its
+    /// frame until the next, also when it is moved to another parent. An
+    /// invisible node gets none.
+    ///
+    /// For a root the frame is the size of its content area, at the origin.
+    /// The first one says which size to open with, a later one that the
+    /// application asks for another size by changing `width` or `height`.
+    /// Ignore these two properties of a Window themselves. If the platform
+    /// does not take the size, report the real one with
+    /// [`InputSink::resize`](crate::InputSink::resize). Every root gets a
+    /// first one, even if the platform reported this very size before.
+    ///
+    /// All four numbers are finite, whatever the application asks for: the
+    /// core limits every length to 33,554,432 pixels.
+    SetFrame {
+        /// The node.
+        node: NodeId,
+        /// The rectangle, relative to the parent.
+        frame: Rect,
+    },
+    /// The smallest useful content area of a root: the `min-content` width of
+    /// CSS, and the height the content needs at the current width. Use it to
+    /// limit how far the user can resize a window. Content that refuses to
+    /// shrink, with `shrink` 0 for example, may still overflow at this width.
+    /// Only with [`LayoutMode::Core`], only for visible roots, and only when it
+    /// changes; it is zero until then. It comes before the root's `SetFrame`
+    /// in its batch.
+    SetMinSize {
+        /// The root.
+        node: NodeId,
+        /// The smallest size.
+        size: Size,
+    },
+}
+
+/// What a backend is and can do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackendInfo {
+    /// A short lower-case name, such as `gtk4`.
+    pub name: &'static str,
+    /// The capabilities it has.
+    pub capabilities: &'static [Capability],
+    /// Who computes the layout.
+    pub layout: LayoutMode,
+}
+
+/// Who computes the frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayoutMode {
+    /// The core. It calls [`Backend::measure`] and sends [`Op::SetFrame`] and
+    /// [`Op::SetMinSize`].
+    Core,
+    /// The platform, from the layout properties. It never gets either.
+    Platform,
+}
+
+/// A question about the size of a leaf.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MeasureRequest {
+    /// The narrowest width the content can adapt to: that of the longest word
+    /// for a text that wraps, and the same as for `MaxContent` if nothing
+    /// adapts. The height does not matter.
+    MinContent,
+    /// The width the content takes if nothing limits it: a text breaks only
+    /// where it contains a line break. The height does not matter.
+    MaxContent,
+    /// The height the content needs in this width, in logical pixels. The
+    /// width of the answer does not matter.
+    Width(f64),
+}
+
+/// What the platform really shows for a node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Observed {
+    /// The rectangle relative to the parent. For a root it is the content
+    /// area, at the origin.
+    pub frame: Rect,
+    /// The rectangle relative to the content area of the root.
+    pub window_frame: Rect,
+    /// The size the content needs in order to be shown completely, at the
+    /// current width if it wraps. Larger than the frame means clipped.
+    pub content_size: Size,
+    /// Whether the node has the keyboard focus.
+    pub focused: bool,
+}
+
+/// A simulated user operation on a node.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Activate it, like a click with the pointer.
+    Click,
+    /// Replace the content, as typing would.
+    SetValue(Value),
+    /// Change a check mark to the other state.
+    Toggle,
+    /// Confirm the input, like the Enter key.
+    Submit,
+    /// Give it the keyboard focus.
+    Focus,
+    /// Ask to close the window, like its close button.
+    Close,
+}
+
+/// Why an action was not performed.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ActionError {
+    /// The node was destroyed.
+    #[error("node {0:?} does not exist (any more)")]
+    StaleNode(NodeId),
+    /// The backend cannot act at this moment: the tree has changes that no turn
+    /// has sent yet, or the call came out of another call to the backend.
+    #[error("the backend cannot act on the node before the next turn")]
+    NotReady,
+    /// The node or an ancestor is invisible, or it does not belong to a root.
+    /// On the web also if the page has made the application inert.
+    #[error("the node is not shown")]
+    Hidden,
+    /// The node or an ancestor is disabled.
+    #[error("the node is disabled")]
+    Disabled,
+    /// The control has no such operation. For the backend to return.
+    #[error("the control does not support this action")]
+    Unsupported,
+    /// Anything else. For the backend to return.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// A picture as a PNG file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    /// The content of the file.
+    pub png: Vec<u8>,
+}
+
+/// Why there is no picture.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum CaptureError {
+    /// The node was destroyed.
+    #[error("node {0:?} does not exist (any more)")]
+    StaleNode(NodeId),
+    /// No turn has sent the node yet, the platform has not drawn it yet, or the
+    /// call came out of another call to the backend.
+    #[error("the platform has not drawn the node yet")]
+    NotReady,
+    /// The backend does not have the capability `screenshot`.
+    #[error("the backend cannot take screenshots")]
+    Unsupported,
+    /// Anything else. For the backend to return.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// A failure of the platform that the backend cannot recover from.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct BackendError(String);
+
+impl BackendError {
+    /// An error with a message for the developer.
+    pub fn new(message: impl Into<String>) -> Self {
+        BackendError(message.into())
+    }
+}

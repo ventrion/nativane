@@ -1,0 +1,182 @@
+//! What can go wrong when the core is used, or misused.
+
+use crate::{
+    BackendError, Capability, EffectId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId,
+    SignalId, Size, WidgetKind,
+};
+
+/// A call the application may not make. It changed nothing.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum UsageError {
+    /// The handle's node was destroyed, or never existed.
+    #[error("node {0:?} does not exist (any more)")]
+    StaleNode(NodeId),
+    /// The kind does not have the property.
+    #[error("a {} has no property \"{}\"", kind.name(), property.name())]
+    NoSuchProperty {
+        /// The node's kind.
+        kind: WidgetKind,
+        /// The property.
+        property: PropertyId,
+    },
+    /// The property does not allow the value.
+    #[error(transparent)]
+    InvalidValue(#[from] InvalidValue),
+    /// The kind does not emit the event.
+    #[error("a {} has no event \"{}\"", kind.name(), event.name())]
+    NoSuchEvent {
+        /// The node's kind.
+        kind: WidgetKind,
+        /// The event.
+        event: EventKind,
+    },
+    /// The parent takes no children, or the child is always a root.
+    #[error("a {} cannot be a child of a {}", child.name(), parent.name())]
+    InvalidParent {
+        /// The kind of the intended parent.
+        parent: WidgetKind,
+        /// The kind of the intended child.
+        child: WidgetKind,
+    },
+    /// The parent takes one child and has it.
+    #[error("a {} takes only one child", .0.name())]
+    SecondChild(WidgetKind),
+    /// The node would become its own ancestor.
+    #[error("a node cannot be inserted into itself or its own subtree")]
+    Cycle,
+    /// The tree would get more levels than [`MAX_DEPTH`](crate::MAX_DEPTH).
+    #[error("a tree cannot have more than {} levels", crate::MAX_DEPTH)]
+    TooDeep,
+    /// There is no such position among the children.
+    #[error("index {index} is past the end of {len} children")]
+    IndexOutOfRange {
+        /// The index given.
+        index: usize,
+        /// The number of other children, which is the largest valid index.
+        len: usize,
+    },
+    /// A node with a parent cannot be a root.
+    #[error("the node has a parent, so it cannot be a root")]
+    HasParent,
+    /// This kind is a root for as long as it exists.
+    #[error("a {} is always a root", .0.name())]
+    AlwaysRoot(WidgetKind),
+    /// The control of this kind never takes the keyboard focus.
+    #[error("a {} cannot take the keyboard focus", .0.name())]
+    NotFocusable(WidgetKind),
+    /// Only a NativeHost holds a platform widget.
+    #[error("a {} cannot host a platform widget", .0.name())]
+    NotAHost(WidgetKind),
+    /// A NativeHost cannot hold this platform widget, for the reason given.
+    #[error("the widget cannot be hosted: {0}")]
+    InvalidContent(&'static str),
+    /// The backend does not have the capability the call needs: a second
+    /// Window without `multiple_windows`, or a platform widget without
+    /// `native_host`.
+    #[error("the backend does not have the capability \"{}\"", .0.name())]
+    MissingCapability(Capability),
+    /// Handles are 32-bit slots, and all of them are taken.
+    #[error("there are too many nodes")]
+    TooManyNodes,
+    /// The handle's signal was released, or never existed.
+    #[error("signal {0:?} does not exist (any more)")]
+    StaleSignal(SignalId),
+    /// The handle's effect was released, or never existed.
+    #[error("effect {0:?} does not exist (any more)")]
+    StaleEffect(EffectId),
+    /// Only a source can be changed; a derived signal is computed.
+    #[error("signal {0:?} is derived, so it cannot be changed")]
+    NotASource(SignalId),
+    /// A derived signal is being recomputed, which must not change a source.
+    #[error("a source cannot be changed while a derived signal is recomputed")]
+    Recomputing,
+    /// Signals and nodes of different applications cannot be combined.
+    #[error("the signals or nodes belong to different applications")]
+    OtherApplication,
+    /// Handles are 32-bit slots, and all of them are taken.
+    #[error("there are too many signals")]
+    TooManySignals,
+    /// Handles are 32-bit slots, and all of them are taken.
+    #[error("there are too many effects")]
+    TooManyEffects,
+    /// Something that does not keep the application alive was used after it.
+    #[error("the application no longer exists")]
+    ApplicationGone,
+}
+
+/// Why a turn ended early.
+///
+/// Whatever the reason, the tree is valid, holds everything the application
+/// did, and can be used further. Input that was not handled yet stays queued.
+/// Except after [`Unsettled`](Self::Unsettled) the core has requested another
+/// turn if anything is left to do.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum TurnError {
+    /// A turn was run from inside a turn, a recomputation or a call to the
+    /// backend. Nothing
+    /// happened, and the turn under way continues.
+    #[error("a turn cannot run inside a turn, a recomputation or a call to the backend")]
+    Reentrant,
+    /// Handlers kept causing new events, or effects new changes of signals.
+    /// The backend is up to date with the
+    /// tree, except for properties with a user edit among the remaining
+    /// events: their changes are held back until it is handled. The next turn
+    /// continues with what is left, but the core
+    /// does not request it, because that would only repeat this error.
+    #[error("the turn did not settle within {} rounds", crate::turn::MAX_ROUNDS)]
+    Unsettled,
+    /// The backend reported impossible input, which is a bug in the backend.
+    /// The input was dropped and changed nothing.
+    #[error("the backend reported invalid input")]
+    Input(#[from] InputError),
+    /// [`Backend::apply`](crate::Backend::apply) failed. The core counts the
+    /// whole batch as sent and never repeats it, because it cannot know which
+    /// part was applied. The mirror may differ from the tree from now on, so
+    /// unless the backend knows better, the application should end.
+    #[error("the backend could not apply a change")]
+    Apply(#[source] BackendError),
+    /// The backend measured a node, or reported the size of a root, as a size
+    /// that is not finite or is negative, which is a bug in the backend. Such
+    /// a measurement counts as zero, such a report is ignored.
+    #[error("the backend gave node {node:?} the size {size:?}")]
+    InvalidSize {
+        /// The node.
+        node: NodeId,
+        /// What the backend said.
+        size: Size,
+    },
+}
+
+/// Input that a correct backend never reports.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum InputError {
+    /// Nodes of this kind do not have such input.
+    #[error("a {} does not have the input {event:?}", kind.name())]
+    WrongKind {
+        /// The input.
+        event: InputEvent,
+        /// The node's kind.
+        kind: WidgetKind,
+    },
+    /// The edited property does not allow the value.
+    #[error("the user edit {event:?} has an invalid value")]
+    InvalidValue {
+        /// The input.
+        event: InputEvent,
+        /// What is wrong with the value.
+        source: InvalidValue,
+    },
+    /// The input was pushed while the backend carried out a call other than
+    /// `perform`. So the user did not cause it: it is an echo of the call,
+    /// which the backend must filter out.
+    #[error("{event:?} is an echo of a call to the backend, not user input")]
+    Echo {
+        /// The input.
+        event: InputEvent,
+    },
+}
+
+/// The application a [`Poster`](crate::Poster) belongs to no longer exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the application no longer exists")]
+pub struct ApplicationGone;

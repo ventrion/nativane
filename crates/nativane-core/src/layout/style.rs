@@ -1,0 +1,207 @@
+//! The style that Taffy gets for the properties of a node: the table "As CSS"
+//! in section 5 of the architecture document.
+
+use taffy::prelude as tf;
+use taffy::{MaybeResolve, ResolveOrZero};
+
+use crate::{Align, AlignSelf, EnumValue, Justify, Length, PropertyId, Value, WidgetKind};
+
+/// No length is larger, so that no sum of lengths leaves the range of `f32`.
+/// Browsers have such a limit too, of the same magnitude.
+pub(super) const MAX_LENGTH: f64 = 33_554_432.0;
+
+/// The same for `grow` and `shrink`, which are multiplied with lengths.
+const MAX_FACTOR: f64 = 1e20;
+
+/// Taffy computes in `f32`.
+pub(super) fn pixels(length: f64) -> f32 {
+    length.min(MAX_LENGTH) as f32
+}
+
+/// The number of a `length`, `None` for `auto`.
+pub(super) fn px(value: &Value) -> Option<f32> {
+    match value {
+        Value::Length(length) => Length::as_px(*length).map(pixels),
+        _ => None,
+    }
+}
+
+fn factor(value: &Value) -> f32 {
+    match value {
+        Value::F64(number) => number.min(MAX_FACTOR) as f32,
+        _ => 0.0,
+    }
+}
+
+/// The style of a node before its properties: every default of Nativane, and of
+/// CSS where Nativane has no property, written out. That of a Window is the style
+/// of a content area.
+pub(super) fn base(kind: WidgetKind) -> tf::Style {
+    let direction = match kind {
+        WidgetKind::Row => tf::FlexDirection::Row,
+        WidgetKind::Window
+        | WidgetKind::Column
+        | WidgetKind::Label
+        | WidgetKind::Button
+        | WidgetKind::TextInput
+        | WidgetKind::Checkbox
+        | WidgetKind::NativeHost => tf::FlexDirection::Column,
+    };
+    let auto = tf::Size {
+        width: tf::LengthPercentageAuto::auto(),
+        height: tf::LengthPercentageAuto::auto(),
+    };
+    tf::Style {
+        display: tf::Display::Flex,
+        box_sizing: tf::BoxSizing::BorderBox,
+        overflow: taffy::Point {
+            x: taffy::Overflow::Visible,
+            y: taffy::Overflow::Visible,
+        },
+        size: tf::Size::auto(),
+        min_size: auto,
+        max_size: auto,
+        margin: tf::Rect::zero(),
+        padding: tf::Rect::zero(),
+        border: tf::Rect::zero(),
+        gap: tf::Size::zero(),
+        flex_direction: direction,
+        flex_wrap: tf::FlexWrap::NoWrap,
+        flex_basis: tf::Dimension::auto(),
+        flex_grow: 0.0,
+        flex_shrink: 1.0,
+        align_items: match kind {
+            WidgetKind::Window => tf::AlignItems::STRETCH,
+            _ => tf::AlignItems::FLEX_START,
+        },
+        align_self: None,
+        justify_content: tf::JustifyContent::FLEX_START,
+        ..tf::Style::default()
+    }
+}
+
+/// The sums of the horizontal and of the vertical padding.
+pub(super) fn padding(style: &tf::Style) -> [f32; 2] {
+    let padding = style.padding.resolve_or_zero(None, |_, _| 0.0);
+    [padding.left + padding.right, padding.top + padding.bottom]
+}
+
+/// The pixels of a `min_*` or `max_*`, `None` for `auto`.
+pub(super) fn limit(limit: tf::LengthPercentageAuto) -> Option<f32> {
+    limit.maybe_resolve(None, |_, _| 0.0)
+}
+
+/// No border box is smaller than its padding. Taffy 0.17 keeps that for the
+/// flex base size, but not for an item that shrinks to a `min_*` or `max_*`
+/// below it.
+pub(super) fn floor_at_padding(style: &mut tf::Style) {
+    let [width, height] = padding(style);
+    for size in [&mut style.min_size, &mut style.max_size] {
+        let floor = |bound: &mut tf::LengthPercentageAuto, least: f32| {
+            if let Some(px) = limit(*bound) {
+                *bound = tf::LengthPercentageAuto::length(px.max(least));
+            }
+        };
+        floor(&mut size.width, width);
+        floor(&mut size.height, height);
+    }
+    let floor = |size: &mut tf::Dimension, least: f32| {
+        if !size.is_auto() {
+            *size = tf::Dimension::length(size.value().max(least));
+        }
+    };
+    floor(&mut style.size.width, width);
+    floor(&mut style.size.height, height);
+}
+
+/// Writes one property into the style.
+pub(super) fn set(style: &mut tf::Style, property: PropertyId, value: &Value) {
+    let size = || px(value).map_or(tf::Dimension::auto(), tf::Dimension::length);
+    let bound = || {
+        px(value).map_or(
+            tf::LengthPercentageAuto::auto(),
+            tf::LengthPercentageAuto::length,
+        )
+    };
+    match property {
+        PropertyId::Visible => {
+            style.display = if *value == Value::Bool(false) {
+                tf::Display::None
+            } else {
+                tf::Display::Flex
+            };
+        }
+        PropertyId::Width => style.size.width = size(),
+        PropertyId::Height => style.size.height = size(),
+        PropertyId::MinWidth => style.min_size.width = bound(),
+        PropertyId::MinHeight => style.min_size.height = bound(),
+        PropertyId::MaxWidth => style.max_size.width = bound(),
+        PropertyId::MaxHeight => style.max_size.height = bound(),
+        PropertyId::Grow => style.flex_grow = factor(value),
+        PropertyId::Shrink => style.flex_shrink = factor(value),
+        PropertyId::AlignSelf => {
+            style.align_self = match value {
+                Value::Enum(EnumValue::AlignSelf(align)) => match align {
+                    AlignSelf::Auto => None,
+                    AlignSelf::Start => Some(tf::AlignSelf::FLEX_START),
+                    AlignSelf::Center => Some(tf::AlignSelf::CENTER),
+                    AlignSelf::End => Some(tf::AlignSelf::FLEX_END),
+                    AlignSelf::Stretch => Some(tf::AlignSelf::STRETCH),
+                },
+                _ => None,
+            };
+        }
+        PropertyId::Align => {
+            if let Value::Enum(EnumValue::Align(align)) = value {
+                style.align_items = match align {
+                    Align::Start => tf::AlignItems::FLEX_START,
+                    Align::Center => tf::AlignItems::CENTER,
+                    Align::End => tf::AlignItems::FLEX_END,
+                    Align::Stretch => tf::AlignItems::STRETCH,
+                };
+            }
+        }
+        PropertyId::Justify => {
+            if let Value::Enum(EnumValue::Justify(justify)) = value {
+                style.justify_content = match justify {
+                    Justify::Start => tf::JustifyContent::FLEX_START,
+                    Justify::Center => tf::JustifyContent::CENTER,
+                    Justify::End => tf::JustifyContent::FLEX_END,
+                    Justify::SpaceBetween => tf::JustifyContent::SPACE_BETWEEN,
+                };
+            }
+        }
+        PropertyId::Gap => {
+            if let Value::F64(gap) = value {
+                let gap = tf::LengthPercentage::length(pixels(*gap));
+                style.gap = tf::Size {
+                    width: gap,
+                    height: gap,
+                };
+            }
+        }
+        PropertyId::Padding => {
+            if let Value::Insets(insets) = value {
+                let side = |px: f64| tf::LengthPercentage::length(pixels(px));
+                style.padding = tf::Rect {
+                    left: side(insets.left()),
+                    right: side(insets.right()),
+                    top: side(insets.top()),
+                    bottom: side(insets.bottom()),
+                };
+            }
+        }
+        // Without influence on the style. Those that change the natural size
+        // of a leaf say so in the API spec.
+        PropertyId::Id
+        | PropertyId::AccessibleLabel
+        | PropertyId::AccessibleDescription
+        | PropertyId::Enabled
+        | PropertyId::Title
+        | PropertyId::Text
+        | PropertyId::Wrap
+        | PropertyId::Value
+        | PropertyId::Placeholder
+        | PropertyId::Checked => {}
+    }
+}

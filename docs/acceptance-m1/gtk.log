@@ -1,0 +1,246 @@
+21:37:16 nativane --help [exit 0]
+(a picture)
+21:37:23 start [exit 0]
+21:37:25 nativane issues [exit 1]
+intro  text_clipped  The text needs 64 x 35 but the Label is 280 x 20: make it at least 35 high or shorten the text.
+'main/column[0]/checkbox[0]'  duplicate_id  The id "terms" belongs to 2 nodes: give each of them its own id (main/column[0]/checkbox[0], main/column[0]/checkbox[1]).
+21:37:25 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x250
+  'main/column[0]'  Column  0,0 320x250
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value=""  16,48 288x34  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,94 288x26
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,132 288x26
+    submit  Button  "Sign up"  214,170 90x34  disabled
+    result  Label  16,216 288x18
+21:37:30 nativane screenshot --help [exit 0]
+(a picture)
+21:37:30 nativane screenshot /tmp/before.png [exit 3]
+nativane: no node has the id or path "/tmp/before.png"; "tree" lists all nodes
+21:37:33 nativane screenshot -o /tmp/before.png [exit 0]
+21:37:38 nativane set-value name Ada [exit 0]
+name  TextInput  value="Ada"  16,48 288x34  focused
+21:37:38 nativane toggle terms [exit 3]
+nativane: the target "terms" fits 2 nodes, use the path of one: main/column[0]/checkbox[0], main/column[0]/checkbox[1]
+Use one of these targets:
+  'main/column[0]/checkbox[0]'
+  'main/column[0]/checkbox[1]'
+21:37:38 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x250
+  'main/column[0]'  Column  0,0 320x250
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value="Ada"  16,48 288x34  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,94 288x26
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,132 288x26
+    submit  Button  "Sign up"  214,170 90x34  disabled
+    result  Label  16,216 288x18
+21:37:38 nativane click submit [exit 3]
+nativane: refused (disabled): submit: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+21:37:38 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x250
+  'main/column[0]'  Column  0,0 320x250
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value="Ada"  16,48 288x34  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,94 288x26
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,132 288x26
+    submit  Button  "Sign up"  214,170 90x34  disabled
+    result  Label  16,216 288x18
+21:37:38 nativane issues [exit 1]
+intro  text_clipped  The text needs 64 x 35 but the Label is 280 x 20: make it at least 35 high or shorten the text.
+'main/column[0]/checkbox[0]'  duplicate_id  The id "terms" belongs to 2 nodes: give each of them its own id (main/column[0]/checkbox[0], main/column[0]/checkbox[1]).
+21:37:41 nativane toggle main/column\[0\]/checkbox\[0\] [exit 0]
+'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,94 288x26  checked
+21:37:41 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x250
+  'main/column[0]'  Column  0,0 320x250
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value="Ada"  16,48 288x34  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,94 288x26  checked
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,132 288x26
+    submit  Button  "Sign up"  214,170 90x34
+    result  Label  16,216 288x18
+21:37:41 nativane click submit [exit 0]
+submit  Button  "Sign up"  214,170 90x34
+21:37:41 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x250
+  'main/column[0]'  Column  0,0 320x250
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value="Ada"  16,48 288x34  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,94 288x26  checked
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,132 288x26
+    submit  Button  "Sign up"  214,170 90x34
+    result  Label  "Welcome, Ada!"  16,216 288x18
+21:37:41 nativane screenshot -o /tmp/after_signup.png [exit 0]
+21:37:52 stop
+21:37:55 start [exit 0]
+21:37:55 nativane issues [exit 0]
+nativane: no issues
+21:37:55 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value=""  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  16,232 288x18
+21:37:55 nativane screenshot -o /tmp/after_fix.png [exit 0]
+21:38:00 nativane set-value name \ \ \  [exit 0]
+name  TextInput  value="   "  16,64 288x34  focused
+21:38:00 nativane toggle terms [exit 0]
+terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+21:38:00 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="   "  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  16,232 288x18
+21:38:00 nativane submit name [exit 0]
+name  TextInput  value="   "  16,64 288x34  focused
+21:38:00 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="   "  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  16,232 288x18
+21:38:00 nativane set-value name \ \ Bob\ \  [exit 0]
+name  TextInput  value="  Bob  "  16,64 288x34  focused
+21:38:00 nativane submit name [exit 0]
+name  TextInput  value="  Bob  "  16,64 288x34  focused
+21:38:00 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="  Bob  "  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34
+    result  Label  "Welcome, Bob!"  16,232 288x18
+21:38:00 nativane toggle newsletter [exit 0]
+newsletter  Checkbox  "Send me the newsletter"  16,148 288x26  checked
+21:38:00 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="  Bob  "  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26  checked
+    submit  Button  "Sign up"  214,186 90x34
+    result  Label  "Welcome, Bob!"  16,232 288x18
+21:38:00 nativane issues [exit 0]
+nativane: no issues
+21:38:05 nativane set-value name '' [exit 0]
+name  TextInput  value=""  16,64 288x34  focused
+21:38:05 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value=""  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26  checked
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  "Welcome, Bob!"  16,232 288x18
+21:38:05 nativane toggle terms [exit 0]
+terms  Checkbox  "I accept the terms"  16,110 288x26
+21:38:06 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value=""  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26  checked
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  "Welcome, Bob!"  16,232 288x18
+21:38:06 nativane screenshot -o /tmp/stale.png [exit 0]
+21:38:20 stop
+21:38:24 start [exit 0]
+21:38:24 nativane issues [exit 0]
+nativane: no issues
+21:38:24 nativane set-value name Ada [exit 0]
+name  TextInput  value="Ada"  16,64 288x34  focused
+21:38:24 nativane toggle terms [exit 0]
+terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+21:38:24 nativane click submit [exit 0]
+submit  Button  "Sign up"  214,186 90x34
+21:38:24 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="Ada"  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34
+    result  Label  "Welcome, Ada!"  16,232 288x18
+21:38:24 nativane set-value name '' [exit 0]
+name  TextInput  value=""  16,64 288x34  focused
+21:38:24 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value=""  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  16,232 288x18
+21:38:24 nativane set-value name Ada [exit 0]
+name  TextInput  value="Ada"  16,64 288x34  focused
+21:38:24 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="Ada"  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34
+    result  Label  16,232 288x18
+21:38:24 nativane submit name [exit 0]
+name  TextInput  value="Ada"  16,64 288x34  focused
+21:38:24 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="Ada"  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34
+    result  Label  "Welcome, Ada!"  16,232 288x18
+21:38:24 nativane toggle terms [exit 0]
+terms  Checkbox  "I accept the terms"  16,110 288x26
+21:38:24 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="Ada"  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34  disabled
+    result  Label  16,232 288x18
+21:38:24 nativane toggle terms [exit 0]
+terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+21:38:24 nativane set-value name Grace [exit 0]
+name  TextInput  value="Grace"  16,64 288x34  focused
+21:38:24 nativane submit name [exit 0]
+name  TextInput  value="Grace"  16,64 288x34  focused
+21:38:24 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 320x266
+  'main/column[0]'  Column  0,0 320x266
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x36
+    name  TextInput  value="Grace"  16,64 288x34  focused
+    terms  Checkbox  "I accept the terms"  16,110 288x26  checked
+    newsletter  Checkbox  "Send me the newsletter"  16,148 288x26
+    submit  Button  "Sign up"  214,186 90x34
+    result  Label  "Welcome, Grace!"  16,232 288x18
+21:38:24 nativane screenshot -o /tmp/final.png [exit 0]
+21:38:24 nativane issues [exit 0]
+nativane: no issues
+21:38:27 stop
+21:38:27 nativane tree [exit 3]
+nativane: no application answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.

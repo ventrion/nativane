@@ -1,0 +1,1040 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Message",
+  "description": "A message of the Nativane inspection protocol. The transport carries one\nmessage per line.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/Response"
+    }
+  ],
+  "$defs": {
+    "ActionKind": {
+      "description": "What a user can do to a control.",
+      "oneOf": [
+        {
+          "description": "Activate it, like a click with the pointer.",
+          "type": "string",
+          "const": "click"
+        },
+        {
+          "description": "Replace the content of a control, as typing would.",
+          "type": "string",
+          "const": "set_value"
+        },
+        {
+          "description": "Change a check mark to the other state.",
+          "type": "string",
+          "const": "toggle"
+        },
+        {
+          "description": "Confirm the input, like the Enter key.",
+          "type": "string",
+          "const": "submit"
+        },
+        {
+          "description": "Give it the keyboard focus.",
+          "type": "string",
+          "const": "focus"
+        },
+        {
+          "description": "Ask to close a window, like its close button.",
+          "type": "string",
+          "const": "close"
+        }
+      ]
+    },
+    "ActionParams": {
+      "description": "Parameters of `action`.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "What to do.",
+          "$ref": "#/$defs/ActionKind"
+        },
+        "target": {
+          "description": "The id or the path of a node.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The new value, for `set_value` only.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "else": {
+        "properties": {
+          "value": {
+            "type": "null"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "action": {
+            "const": "set_value"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "required": [
+        "target",
+        "action"
+      ],
+      "then": {
+        "properties": {
+          "value": {
+            "not": {
+              "type": "null"
+            }
+          }
+        },
+        "required": [
+          "value"
+        ]
+      }
+    },
+    "ActionResult": {
+      "description": "The result of `action`.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "description": "The node as it is now that the application has settled; null if it is\ngone.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turn_error": {
+          "description": "A turn that the request has run has failed, before or after the action,\nor the application did not settle. The action was performed\nnevertheless.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "node"
+      ]
+    },
+    "Error": {
+      "description": "Why a request did not succeed.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "The kind of error. -32700, -32600, -32601, -32602 and -32603 are those\nof JSON-RPC. -32001: no node has the target. -32002: the target fits\nseveral nodes, which `data.paths` lists. -32003: the application cannot\ndo this, for the reason in `data.reason`. -32004: it did not answer in\ntime. -32005: it is ending. -32006: the message is too long. -32007:\ntoo many clients are connected.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "data": {
+          "description": "Details for a program.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "description": "What is wrong, for a person or an agent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorData": {
+      "description": "Details of an error for a program.",
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "The nodes the target fits, with code -32002.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "description": "With code -32003.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Refusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "FoundIssue": {
+      "description": "An issue and the node that has it.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The id of the node; empty if none.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The kind of the node.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What is wrong and what to change, in one sentence.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path of the node.",
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The text does not fit into its control.",
+          "type": "object",
+          "properties": {
+            "actual_height": {
+              "description": "The height of the control.",
+              "type": "number"
+            },
+            "actual_width": {
+              "description": "The width of the control.",
+              "type": "number"
+            },
+            "required_height": {
+              "description": "The height the text needs at the actual width.",
+              "type": "number"
+            },
+            "required_width": {
+              "description": "The width the text needs. A text that wraps can do with that of its\nlongest word, so this may be less than the actual width.",
+              "type": "number"
+            },
+            "type": {
+              "type": "string",
+              "const": "text_clipped"
+            }
+          },
+          "required": [
+            "type",
+            "required_width",
+            "required_height",
+            "actual_width",
+            "actual_height"
+          ]
+        },
+        {
+          "description": "A node sticks out of its parent. Reported once for each parent and\nside, at the child that sticks out furthest.",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "description": "How far.",
+              "type": "number"
+            },
+            "children": {
+              "description": "How many children of the parent stick out on this side.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "side": {
+              "description": "On which side.",
+              "$ref": "#/$defs/Side"
+            },
+            "type": {
+              "type": "string",
+              "const": "overflow"
+            }
+          },
+          "required": [
+            "type",
+            "side",
+            "amount",
+            "children"
+          ]
+        },
+        {
+          "description": "A control, or a leaf with content, is less than one pixel wide or high.",
+          "type": "object",
+          "properties": {
+            "height": {
+              "description": "Its height.",
+              "type": "number"
+            },
+            "type": {
+              "type": "string",
+              "const": "zero_size"
+            },
+            "width": {
+              "description": "Its width.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "width",
+            "height"
+          ]
+        },
+        {
+          "description": "Several nodes have the same id. Reported once, at the first one shown.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "description": "All nodes with the id, also invisible ones.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate_id"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "A control has neither a text nor an accessible label.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "missing_accessible_name"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The platform shows the node elsewhere than the layout has put it.",
+          "type": "object",
+          "properties": {
+            "actual": {
+              "description": "The frame that the platform shows.",
+              "$ref": "#/$defs/Frame"
+            },
+            "expected": {
+              "description": "The frame that the layout has computed.",
+              "$ref": "#/$defs/Frame"
+            },
+            "type": {
+              "type": "string",
+              "const": "frame_mismatch"
+            }
+          },
+          "required": [
+            "type",
+            "expected",
+            "actual"
+          ]
+        }
+      ],
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "message"
+      ]
+    },
+    "Frame": {
+      "description": "A rectangle in logical pixels: x, y, width, height. Rounded to hundredths.",
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4
+    },
+    "Id": {
+      "description": "Chosen by the client; the response repeats it.",
+      "anyOf": [
+        {
+          "description": "A whole number that fits into 64 bits, without a fraction or an\nexponent.",
+          "type": "integer",
+          "maximum": 18446744073709551615,
+          "minimum": -9223372036854775808
+        },
+        {
+          "description": "A string.",
+          "type": "string"
+        }
+      ]
+    },
+    "Issue": {
+      "description": "A defect that the inspection has found by itself.",
+      "type": "object",
+      "properties": {
+        "message": {
+          "description": "What is wrong and what to change, in one sentence.",
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The text does not fit into its control.",
+          "type": "object",
+          "properties": {
+            "actual_height": {
+              "description": "The height of the control.",
+              "type": "number"
+            },
+            "actual_width": {
+              "description": "The width of the control.",
+              "type": "number"
+            },
+            "required_height": {
+              "description": "The height the text needs at the actual width.",
+              "type": "number"
+            },
+            "required_width": {
+              "description": "The width the text needs. A text that wraps can do with that of its\nlongest word, so this may be less than the actual width.",
+              "type": "number"
+            },
+            "type": {
+              "type": "string",
+              "const": "text_clipped"
+            }
+          },
+          "required": [
+            "type",
+            "required_width",
+            "required_height",
+            "actual_width",
+            "actual_height"
+          ]
+        },
+        {
+          "description": "A node sticks out of its parent. Reported once for each parent and\nside, at the child that sticks out furthest.",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "description": "How far.",
+              "type": "number"
+            },
+            "children": {
+              "description": "How many children of the parent stick out on this side.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "side": {
+              "description": "On which side.",
+              "$ref": "#/$defs/Side"
+            },
+            "type": {
+              "type": "string",
+              "const": "overflow"
+            }
+          },
+          "required": [
+            "type",
+            "side",
+            "amount",
+            "children"
+          ]
+        },
+        {
+          "description": "A control, or a leaf with content, is less than one pixel wide or high.",
+          "type": "object",
+          "properties": {
+            "height": {
+              "description": "Its height.",
+              "type": "number"
+            },
+            "type": {
+              "type": "string",
+              "const": "zero_size"
+            },
+            "width": {
+              "description": "Its width.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "width",
+            "height"
+          ]
+        },
+        {
+          "description": "Several nodes have the same id. Reported once, at the first one shown.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "description": "All nodes with the id, also invisible ones.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate_id"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "A control has neither a text nor an accessible label.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "missing_accessible_name"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The platform shows the node elsewhere than the layout has put it.",
+          "type": "object",
+          "properties": {
+            "actual": {
+              "description": "The frame that the platform shows.",
+              "$ref": "#/$defs/Frame"
+            },
+            "expected": {
+              "description": "The frame that the layout has computed.",
+              "$ref": "#/$defs/Frame"
+            },
+            "type": {
+              "type": "string",
+              "const": "frame_mismatch"
+            }
+          },
+          "required": [
+            "type",
+            "expected",
+            "actual"
+          ]
+        }
+      ],
+      "required": [
+        "message"
+      ]
+    },
+    "Issues": {
+      "description": "The result of `issues`.",
+      "type": "object",
+      "properties": {
+        "issues": {
+          "description": "In the order of the tree.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FoundIssue"
+          }
+        },
+        "outdated": {
+          "description": "The paths of the windows that the platform has not drawn since the last\nchange, because they are minimized or on another workspace for example.\nWhat is said about the frames in them may be wrong. Left out if there is\nnone.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "issues"
+      ]
+    },
+    "MethodResult": {
+      "description": "What a method returns.",
+      "anyOf": [
+        {
+          "description": "Of `tree`.",
+          "$ref": "#/$defs/Tree"
+        },
+        {
+          "description": "Of `node`.",
+          "$ref": "#/$defs/Node"
+        },
+        {
+          "description": "Of `issues`.",
+          "$ref": "#/$defs/Issues"
+        },
+        {
+          "description": "Of `action`.",
+          "$ref": "#/$defs/ActionResult"
+        },
+        {
+          "description": "Of `screenshot`.",
+          "$ref": "#/$defs/Screenshot"
+        }
+      ]
+    },
+    "Node": {
+      "description": "A node as it is now.",
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "The nodes in it, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "content": {
+          "description": "For a NativeHost, the type of the platform widget in it, as the platform\nnames it: `GtkDrawingArea`, or the tag of an element. Left out if there\nis none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "description": "Whether the node and all its ancestors are enabled.",
+          "type": "boolean"
+        },
+        "focused": {
+          "description": "Whether it has the keyboard focus.",
+          "type": "boolean"
+        },
+        "frame": {
+          "description": "Where the platform really shows the node, relative to its parent; null\nif it does not show it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "description": "The id the application has given it; empty if none. Not necessarily\nunique.",
+          "type": "string"
+        },
+        "issues": {
+          "description": "What is wrong with the node.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Issue"
+          }
+        },
+        "kind": {
+          "description": "The widget kind, such as `Button`.",
+          "type": "string"
+        },
+        "outdated": {
+          "description": "True if the platform has not drawn the window of the node since the last\nchange, because it is minimized or on another workspace for example. The\nframes, the focus and the issues of the node and all those in it may be\nfrom before. Only at a node of `roots` and at the node of `node` and\n`action`; left out if it is false.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Names exactly this node, as long as the tree does not change.",
+          "type": "string"
+        },
+        "properties": {
+          "description": "The node's own properties that differ from the default, and always the\none that the user edits (`value`, `checked`).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/PropertyValue"
+          }
+        },
+        "visible": {
+          "description": "Whether the node and all its ancestors are visible.",
+          "type": "boolean"
+        },
+        "window_frame": {
+          "description": "The same relative to the content area of its window.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "visible",
+        "enabled",
+        "focused",
+        "frame",
+        "window_frame",
+        "properties",
+        "issues",
+        "children"
+      ]
+    },
+    "NodeParams": {
+      "description": "Parameters of `node`.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "description": "The id or the path of a node.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "target"
+      ]
+    },
+    "PropertyValue": {
+      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left.",
+      "anyOf": [
+        {
+          "description": "A truth value.",
+          "type": "boolean"
+        },
+        {
+          "description": "A number.",
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "description": "A text or the name of an enum value.",
+          "type": "string"
+        },
+        {
+          "description": "Distances from the four edges.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        }
+      ]
+    },
+    "Refusal": {
+      "description": "Why the application cannot do something.",
+      "oneOf": [
+        {
+          "description": "The node or an ancestor is invisible.",
+          "type": "string",
+          "const": "hidden"
+        },
+        {
+          "description": "The node or an ancestor is disabled.",
+          "type": "string",
+          "const": "disabled"
+        },
+        {
+          "description": "The control has no such operation, or the backend no such capability.",
+          "type": "string",
+          "const": "unsupported"
+        },
+        {
+          "description": "The application did not settle, so that the control is not up to date.",
+          "type": "string",
+          "const": "not_ready"
+        },
+        {
+          "description": "The platform failed.",
+          "type": "string",
+          "const": "failed"
+        }
+      ]
+    },
+    "Request": {
+      "description": "What a client sends.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Required, there are no notifications.",
+          "$ref": "#/$defs/Id"
+        },
+        "jsonrpc": {
+          "description": "Always \"2.0\".",
+          "$ref": "#/$defs/Version"
+        }
+      },
+      "oneOf": [
+        {
+          "description": "All roots with their nodes. The result is a `Tree`.",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "tree"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "method"
+          ]
+        },
+        {
+          "description": "One node with its subtree. The result is a `Node`.",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "node"
+            },
+            "params": {
+              "$ref": "#/$defs/NodeParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ]
+        },
+        {
+          "description": "All issues in the application. The result is an `Issues`.",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "issues"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "method"
+          ]
+        },
+        {
+          "description": "Does what a user would do, and returns after the application has\nsettled. The result is an `ActionResult`.",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "action"
+            },
+            "params": {
+              "$ref": "#/$defs/ActionParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ]
+        },
+        {
+          "description": "A picture of a node. The result is a `Screenshot`.",
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "screenshot"
+            },
+            "params": {
+              "$ref": "#/$defs/ScreenshotParams"
+            }
+          },
+          "required": [
+            "method"
+          ]
+        }
+      ],
+      "required": [
+        "jsonrpc",
+        "id"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Response": {
+      "description": "What the application answers.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The id of the request; null if it could not be read.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "jsonrpc": {
+          "description": "Always \"2.0\".",
+          "$ref": "#/$defs/Version"
+        }
+      },
+      "oneOf": [
+        {
+          "description": "What the method returns.",
+          "type": "object",
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/MethodResult"
+            }
+          },
+          "required": [
+            "result"
+          ]
+        },
+        {
+          "description": "Why it did not succeed.",
+          "type": "object",
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/Error"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "required": [
+        "jsonrpc",
+        "id"
+      ]
+    },
+    "Scalar": {
+      "description": "A value to set.",
+      "anyOf": [
+        {
+          "description": "A truth value.",
+          "type": "boolean"
+        },
+        {
+          "description": "A number.",
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "description": "A text.",
+          "type": "string"
+        }
+      ]
+    },
+    "Screenshot": {
+      "description": "The result of `screenshot`.",
+      "type": "object",
+      "properties": {
+        "outdated": {
+          "description": "True if the platform has not drawn the window since the last change, so\nthat the picture is from before. Left out if it is false.",
+          "type": "boolean"
+        },
+        "png": {
+          "description": "A PNG file in Base64.",
+          "type": "string",
+          "contentEncoding": "base64",
+          "contentMediaType": "image/png"
+        }
+      },
+      "required": [
+        "png"
+      ]
+    },
+    "ScreenshotParams": {
+      "description": "Parameters of `screenshot`.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "description": "The id or the path of a node. Not needed if there is only one root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Side": {
+      "description": "A side of a rectangle.",
+      "oneOf": [
+        {
+          "description": "The left one.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "The top one.",
+          "type": "string",
+          "const": "top"
+        },
+        {
+          "description": "The right one.",
+          "type": "string",
+          "const": "right"
+        },
+        {
+          "description": "The bottom one.",
+          "type": "string",
+          "const": "bottom"
+        }
+      ]
+    },
+    "Tree": {
+      "description": "The result of `tree`.",
+      "type": "object",
+      "properties": {
+        "backend": {
+          "description": "The backend, such as `gtk4`.",
+          "type": "string"
+        },
+        "capabilities": {
+          "description": "What the backend can do that not every backend can, such as\n`native_host`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The name of the program, where the platform has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "roots": {
+          "description": "The windows, and other nodes without a parent that are shown.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        }
+      },
+      "required": [
+        "backend",
+        "capabilities",
+        "roots"
+      ]
+    },
+    "Version": {
+      "description": "The version of JSON-RPC.",
+      "oneOf": [
+        {
+          "description": "The only one.",
+          "type": "string",
+          "const": "2.0"
+        }
+      ]
+    }
+  }
+}

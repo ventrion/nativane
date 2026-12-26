@@ -1,0 +1,213 @@
+//! Input events, which go from the backend to the core, and events, which go
+//! from the core to the application's handlers.
+
+use std::cell::{OnceCell, RefCell};
+use std::rc::{Rc, Weak};
+
+use crate::application::{Application, Inner, Moment};
+use crate::turn::Work;
+use crate::{EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind};
+
+/// What a handler is told.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// The node that emits the event.
+    pub node: NodeId,
+    /// The kind of the event.
+    pub kind: EventKind,
+    /// The value it carries, if its [`EventSignature`] has one.
+    pub value: Option<Value>,
+}
+
+/// An application's handler. It is shared so that it can run, and outlive its
+/// node or its replacement, while nothing in the core is borrowed.
+pub(crate) type Handler = Rc<RefCell<dyn FnMut(&Event)>>;
+
+/// Something the user did to a platform control.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InputEvent {
+    /// The user changed the value the control holds: the text of a TextInput
+    /// or the check mark of a Checkbox. The property it belongs to is the one
+    /// the [`EventSignature`] of the node's kind names.
+    Edit {
+        /// The edited node.
+        node: NodeId,
+        /// The whole new value, not the difference.
+        value: Value,
+    },
+    /// The user activated a Button, by pointer, keyboard or otherwise.
+    Click {
+        /// The button.
+        node: NodeId,
+    },
+    /// The user confirmed a TextInput, usually with the Enter key.
+    Submit {
+        /// The text input.
+        node: NodeId,
+    },
+    /// The user asked to close a Window. The platform must leave the window
+    /// open: the core sends `Destroy` if it is to go.
+    CloseRequested {
+        /// The window.
+        node: NodeId,
+    },
+}
+
+impl InputEvent {
+    /// The node the user acted on.
+    pub const fn node(&self) -> NodeId {
+        match self {
+            InputEvent::Edit { node, .. }
+            | InputEvent::Click { node }
+            | InputEvent::Submit { node }
+            | InputEvent::CloseRequested { node } => *node,
+        }
+    }
+
+    /// The event it becomes on a node of this kind, if it fits the kind.
+    pub(crate) fn signature(&self, kind: WidgetKind) -> Option<EventSignature> {
+        match self {
+            // A kind has at most one editable property; a test checks this.
+            InputEvent::Edit { .. } => {
+                let mut events = kind.events().iter().copied();
+                events.find(|event| event.property.is_some())
+            }
+            InputEvent::Click { .. } => kind.event(EventKind::Click),
+            InputEvent::Submit { .. } => kind.event(EventKind::Submit),
+            InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
+        }
+    }
+}
+
+/// The backend's connection to the core, given to it at construction.
+///
+/// It belongs to the UI thread and does not keep the application alive, so
+/// the backend may clone it into any platform callback. While the backend is
+/// still being built there is no application yet, and the sink does nothing.
+#[derive(Clone)]
+pub struct InputSink(Rc<OnceCell<Weak<Inner>>>);
+
+impl InputSink {
+    pub(crate) fn new() -> Self {
+        InputSink(Rc::default())
+    }
+
+    /// Called once, when the application exists.
+    pub(crate) fn connect(&self, inner: &Rc<Inner>) {
+        let _ = self.0.set(Rc::downgrade(inner));
+    }
+
+    /// Queues what the user did and requests a turn. It never runs
+    /// application code, so a platform callback may call it at any time.
+    ///
+    /// Push events in the order in which they happened. Input for a node that
+    /// is destroyed by the time it is handled is dropped without an error, as
+    /// is everything once the application no longer exists.
+    pub fn push(&self, event: InputEvent) {
+        if let Some(app) = self.application() {
+            let echo = app.inner.is_echo();
+            app.inner.enqueue(Work::Input { event, echo });
+        }
+    }
+
+    /// Reports the size, in logical pixels, of the content area of a root:
+    /// a Window, or another root that the application embeds somewhere. Call
+    /// it whenever the platform has given a root a size of its own, the first
+    /// time or a new one: the user resized the window, or the platform did not
+    /// take the size that [`Op::SetFrame`](crate::Op::SetFrame) asked for.
+    /// The size is not sent back, except as the first frame of a root.
+    ///
+    /// Outside a turn and outside a call to the backend, the core computes the
+    /// layout and calls `measure` and `apply` before this returns, so that a
+    /// platform that allocates sizes synchronously gets its frames without a
+    /// delay. Those calls come from inside this function, so it must not be
+    /// called while the backend's state is borrowed. An error is what a turn
+    /// would return. During a turn or a call to the backend the size is only
+    /// recorded, and the turn under way or a requested one computes the
+    /// layout.
+    ///
+    /// Does nothing for a node that has a parent, with platform layout and
+    /// once the application no longer exists. The size of a node without a
+    /// parent that is not a root yet is used once it becomes one. A Window
+    /// that has not had its first frame still opens with the size that the
+    /// application asked for.
+    pub fn resize(&self, node: NodeId, size: Size) -> Result<(), TurnError> {
+        self.application()
+            .map_or(Ok(()), |app| app.inner.resize(node, size))
+    }
+
+    /// Says that every answer of `measure` is out of date, because the fonts
+    /// or the scale factor changed for example. Requests a turn, which
+    /// measures again.
+    pub fn invalidate_measurements(&self) {
+        if let Some(app) = self.application() {
+            app.inner.invalidate_measurements();
+        }
+    }
+
+    /// The same for the control of one node: the widget in a NativeHost asks
+    /// for another size, or was replaced. Does nothing for a node that was not
+    /// measured yet.
+    pub fn invalidate_measurement(&self, node: NodeId) {
+        if let Some(app) = self.application() {
+            app.inner.invalidate_measurement(node);
+        }
+    }
+
+    /// Says that a root has become [current](crate::Backend::is_current) after
+    /// [`Backend::request_drawing`](crate::Backend::request_drawing). Those who
+    /// wait look at the platform before this returns, so call it when the
+    /// platform has drawn and nothing has changed since, and not while the
+    /// backend's state is borrowed. It runs no application code and no turn, so
+    /// a platform callback may call it.
+    ///
+    /// During a turn or a call to the backend it does nothing: those who wait
+    /// look again after the next turn.
+    pub fn drawn(&self) {
+        if let Some(app) = self.application()
+            && !app.inner.in_turn.get()
+            && !app.inner.is_backend_busy()
+        {
+            app.notify(Moment::Drawn);
+        }
+    }
+
+    /// Whether a platform widget can be put into a node: it is a NativeHost
+    /// of this application. For the function of a backend with which the
+    /// application attaches one, which may come before the `Create` of the
+    /// node.
+    pub fn check_host(&self, node: NodeId) -> Result<(), UsageError> {
+        let app = self.application().ok_or(UsageError::ApplicationGone)?;
+        match app.kind(node)? {
+            WidgetKind::NativeHost => Ok(()),
+            kind => Err(UsageError::NotAHost(kind)),
+        }
+    }
+
+    /// Whether this is the sink of an application. So a function that is given
+    /// the application finds its backend.
+    pub fn belongs_to(&self, app: &Application) -> bool {
+        let own = self.0.get();
+        own.is_some_and(|own| std::ptr::eq(own.as_ptr(), Rc::as_ptr(&app.inner)))
+    }
+
+    /// The same as [`Application::run_turn`]. The platform loop calls it for
+    /// every requested turn. Does nothing once the application no longer
+    /// exists.
+    pub fn run_turn(&self) -> Result<(), TurnError> {
+        self.application().map_or(Ok(()), |app| app.run_turn())
+    }
+
+    /// The same as [`Application::is_finished`], and `true` once the
+    /// application no longer exists. The platform loop asks after every turn
+    /// and ends when it is `true`.
+    pub fn is_finished(&self) -> bool {
+        let is_connected = self.0.get().is_some();
+        is_connected && self.application().is_none_or(|app| app.is_finished())
+    }
+
+    fn application(&self) -> Option<Application> {
+        let inner = self.0.get()?.upgrade()?;
+        Some(Application { inner })
+    }
+}

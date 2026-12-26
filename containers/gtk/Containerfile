@@ -1,0 +1,33 @@
+# Environment for building and testing nativane-gtk: Debian trixie ships GTK 4.18.
+# scripts/check.sh tags the image with the hash of this file, so every change
+# here produces a new image.
+FROM docker.io/library/rust:1.98-trixie
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        dbus \
+        fontconfig \
+        fonts-dejavu-core \
+        libgtk-4-dev \
+        xauth \
+        xvfb \
+ && rm -rf /var/lib/apt/lists/* \
+ && rustup component add clippy rustfmt
+
+# One named font and no hinting, so that text measures the same on every host.
+RUN mkdir -p /etc/gtk-4.0 \
+ && printf '%s\n' \
+        '[Settings]' \
+        'gtk-font-name=DejaVu Sans 11' \
+        'gtk-xft-antialias=1' \
+        'gtk-xft-hinting=0' \
+        'gtk-xft-rgba=none' \
+        > /etc/gtk-4.0/settings.ini
+
+# X11 on a virtual display with software rendering. There is no accessibility
+# bus in the container. GTK's test backend needs none and keeps the accessible
+# properties, so that tests can check them; with GTK_A11Y=none every such check
+# reports a match, even for a wrong value.
+ENV GDK_BACKEND=x11 \
+    GSK_RENDERER=cairo \
+    GTK_A11Y=test

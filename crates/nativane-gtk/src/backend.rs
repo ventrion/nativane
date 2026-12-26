@@ -1,0 +1,1252 @@
+//! The state of the backend and its implementation of [`Backend`].
+//!
+//! No borrow of the state is held while GTK or the core is called, because
+//! both call back: GTK the layout manager and the signal handlers, and the
+//! core, out of `resize`, `measure` and `apply`.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use gtk4::prelude::*;
+use gtk4::{gdk, glib, graphene};
+use nativane_core::{
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
+    Rect, Size, TurnError, UsageError, Value, WidgetKind,
+};
+
+use crate::container::{Container, Role};
+use crate::controls;
+use crate::drawing::Drawing;
+use crate::host::Host;
+
+/// The name in [`BackendInfo`].
+const NAME: &str = "gtk4";
+
+/// The properties of GTK that change how text is measured.
+const FONT_SETTINGS: [&str; 6] = [
+    "gtk-font-name",
+    "gtk-theme-name",
+    "gtk-xft-dpi",
+    "gtk-xft-hinting",
+    "gtk-xft-hintstyle",
+    "gtk-xft-antialias",
+];
+
+thread_local! {
+    /// The backends of this thread, for the turn requests to find.
+    static BACKENDS: RefCell<HashMap<u64, Weak<Shared>>> = RefCell::default();
+}
+
+/// What a control tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Signal {
+    Change,
+    Click,
+    Submit,
+    Close,
+}
+
+pub(crate) struct Node {
+    kind: WidgetKind,
+    pub widget: gtk4::Widget,
+    /// Where the children go; for a Window its content area.
+    pub host: Option<Container>,
+    pub parent: Option<NodeId>,
+    children: Vec<NodeId>,
+    frame: Rect,
+    has_frame: bool,
+    min_size: Size,
+    padding: [f64; 4],
+    label: String,
+    description: String,
+    /// The `text` property, if it was set, without what GTK is given in addition.
+    text: Option<String>,
+    /// The editable value that the core knows: what it last sent or was told.
+    /// A change signal for this value is an echo, however late it comes.
+    known: Option<Value>,
+    /// For a Window, the size of the content area last given to the core.
+    reported: Option<(i32, i32)>,
+    /// For a Window, whether GTK has drawn it.
+    pub drawing: Option<Drawing>,
+}
+
+pub(crate) struct Shared {
+    pub id: u64,
+    pub sink: InputSink,
+    pub nodes: RefCell<HashMap<NodeId, Node>>,
+    /// The controls of NativeHosts that were given a widget before the turn
+    /// that creates them.
+    prepared: RefCell<HashMap<NodeId, Host>>,
+    /// How many methods of [`Backend`] are running, `perform` not counted, and
+    /// how many NativeHosts are being settled.
+    busy: Cell<u32>,
+    /// NativeHosts whose content has changed, see [`Host::settle`].
+    pub unsettled: RefCell<Vec<(NodeId, Host)>>,
+    /// Real input that arrived during one of them.
+    held: RefCell<Vec<(NodeId, Signal)>>,
+    /// Set while the backend writes a value into a control, which then fires
+    /// its change signal.
+    writing: Cell<Option<NodeId>>,
+    /// How many containers are being allocated.
+    allocating: Cell<u32>,
+    errors: RefCell<Vec<TurnError>>,
+    /// Whether the loop of [`run`](crate::run) has ended.
+    is_loop_over: Cell<bool>,
+    /// Ends the loop of [`run`](crate::run).
+    quit: RefCell<Option<Rc<dyn Fn()>>>,
+    application: RefCell<Option<glib::WeakRef<gtk4::Application>>>,
+    settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
+}
+
+/// The backend to give to [`Application::new`](nativane_core::Application::new).
+/// GTK must be initialized on the calling thread.
+pub struct GtkBackend(Rc<Shared>);
+
+/// The handle to the GTK side of a backend: the controls and the errors of the
+/// turns. It does not keep the backend alive.
+#[derive(Clone)]
+pub struct Gtk(Weak<Shared>);
+
+impl Gtk {
+    /// The GTK control of a node: the `gtk::Window` of a Window, whose child
+    /// is the content area.
+    pub fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
+        self.0.upgrade()?.widget(node)
+    }
+
+    /// The errors that turns and layout have returned since the last call.
+    pub fn take_errors(&self) -> Vec<TurnError> {
+        let shared = self.0.upgrade();
+        shared.map_or_else(Vec::new, |shared| shared.errors.take())
+    }
+
+    pub(crate) fn attach(&self, application: &gtk4::Application, quit: impl Fn() + 'static) {
+        if let Some(shared) = self.0.upgrade() {
+            *shared.application.borrow_mut() = Some(application.downgrade());
+            *shared.quit.borrow_mut() = Some(Rc::new(quit));
+        }
+    }
+
+    /// Nothing can be left to the main loop any more.
+    pub(crate) fn loop_is_over(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.is_loop_over.set(true);
+        }
+    }
+}
+
+impl GtkBackend {
+    /// A backend for the sink that the core made for it.
+    pub fn new(sink: InputSink) -> Result<GtkBackend, BackendError> {
+        if !gtk4::is_initialized_main_thread() {
+            return Err(BackendError::new("GTK is not initialized on this thread"));
+        }
+        let Some(display) = gdk::Display::default() else {
+            return Err(BackendError::new("there is no display"));
+        };
+        add_style(&display);
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let shared = Rc::new(Shared {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            sink,
+            nodes: RefCell::default(),
+            prepared: RefCell::default(),
+            busy: Cell::new(0),
+            unsettled: RefCell::default(),
+            held: RefCell::default(),
+            writing: Cell::new(None),
+            allocating: Cell::new(0),
+            errors: RefCell::default(),
+            is_loop_over: Cell::new(false),
+            quit: RefCell::default(),
+            application: RefCell::default(),
+            settings: RefCell::default(),
+        });
+        BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
+
+        if let Some(settings) = gtk4::Settings::default() {
+            for name in FONT_SETTINGS {
+                let weak = Rc::downgrade(&shared);
+                let id = settings.connect_notify_local(Some(name), move |_, _| {
+                    if let Some(shared) = weak.upgrade() {
+                        shared.fonts_changed();
+                    }
+                });
+                shared.settings.borrow_mut().push((settings.clone(), id));
+            }
+        }
+        Ok(GtkBackend(shared))
+    }
+
+    /// The handle to this backend's controls.
+    pub fn handle(&self) -> Gtk {
+        Gtk(Rc::downgrade(&self.0))
+    }
+}
+
+impl Drop for GtkBackend {
+    fn drop(&mut self) {
+        let shared = &self.0;
+        BACKENDS.with_borrow_mut(|all| all.remove(&shared.id));
+        for (settings, id) in shared.settings.take() {
+            settings.disconnect(id);
+        }
+        // Whoever else has a reference to a host, its content is free.
+        let hosts = shared.hosts();
+        hosts.iter().for_each(|host| host.set_content(None));
+        // The application may end in a signal of GTK too.
+        let has_loop = !shared.is_loop_over.get();
+        let shared = Rc::clone(shared);
+        let take_apart = move || {
+            shared.busy(|| {
+                let nodes = shared.nodes.take();
+                // GTK keeps a window alive until it is destroyed.
+                for node in nodes.values() {
+                    if let Some(window) = node.widget.downcast_ref::<gtk4::Window>() {
+                        window.destroy();
+                    }
+                }
+                hosts.iter().for_each(Host::take_out);
+            });
+        };
+        if has_loop {
+            glib::idle_add_local_once(take_apart);
+        } else {
+            take_apart();
+        }
+    }
+}
+
+/// Removes the theme's margins around Nativane's controls, once per display.
+fn add_style(display: &gdk::Display) {
+    thread_local! {
+        static STYLED: RefCell<Vec<gdk::Display>> = RefCell::default();
+    }
+    STYLED.with_borrow_mut(|styled| {
+        if !styled.contains(display) {
+            let provider = gtk4::CssProvider::new();
+            provider.load_from_string(".nativane { margin: 0; }");
+            gtk4::style_context_add_provider_for_display(
+                display,
+                &provider,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+            styled.push(display.clone());
+        }
+    });
+}
+
+/// The backend with this number, if it still exists.
+pub(crate) fn find(id: u64) -> Option<Rc<Shared>> {
+    BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade))
+}
+
+/// Runs a requested turn.
+fn run_turn(id: u64) {
+    let Some(shared) = find(id) else {
+        return;
+    };
+    // First, for the turn to measure it.
+    shared.settle();
+    shared.flush();
+    let result = shared.sink.run_turn();
+    shared.drop_unused();
+    match result {
+        // A handler runs a loop of its own. The core asks again afterwards.
+        Err(TurnError::Reentrant) => {}
+        Err(error) => shared.report(error),
+        Ok(()) => {}
+    }
+    if shared.sink.is_finished() {
+        shared.quit();
+    }
+}
+
+/// The largest width and height given to GTK, in logical pixels (architecture,
+/// section 5). GTK does not check what X11 can take, and an X11 error ends the
+/// process: a window addresses at most 65,535 device pixels, cairo 32,767, and
+/// the picture of a large window needs more memory than the server gives.
+pub(crate) const MAX_SIZE: i32 = 8_192;
+
+/// An edge in whole pixels, within what GTK's arithmetic can take.
+fn round(edge: f64) -> i32 {
+    const LIMIT: f64 = (1 << 26) as f64;
+    edge.round().clamp(-LIMIT, LIMIT) as i32
+}
+
+fn ceil(length: f64) -> i32 {
+    // The slack is for a sum that the core computed in f32.
+    round((length - 0.01).ceil().max(0.0)).min(MAX_SIZE)
+}
+
+/// The width of a window that its minimum height was computed for.
+fn minimum_holds_to(window: &Node) -> i32 {
+    ceil(window.frame.width.max(window.min_size.width))
+}
+
+/// Puts a widget into a NativeHost, see [`attach`](crate::attach).
+pub(crate) fn attach(
+    app: &Application,
+    node: NodeId,
+    widget: &gtk4::Widget,
+) -> Result<(), UsageError> {
+    Shared::of(app)?.attach(node, widget)
+}
+
+/// Takes the widget out of a NativeHost, see [`detach`](crate::detach).
+pub(crate) fn detach(app: &Application, node: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
+    Shared::of(app)?.detach(node)
+}
+
+impl Shared {
+    /// The backend of an application, if it is this one and not another.
+    fn of(app: &Application) -> Result<Rc<Shared>, UsageError> {
+        let shared = BACKENDS.with_borrow(|all| {
+            let mut all = all.values().filter_map(Weak::upgrade);
+            all.find(|shared| shared.sink.belongs_to(app))
+        });
+        shared.ok_or_else(|| {
+            if app.backend_info().name == NAME {
+                UsageError::ApplicationGone
+            } else {
+                UsageError::MissingCapability(Capability::NativeHost)
+            }
+        })
+    }
+
+    fn attach(self: &Rc<Self>, node: NodeId, widget: &gtk4::Widget) -> Result<(), UsageError> {
+        self.sink.check_host(node)?;
+        let host = self.content_host(node);
+        if host.as_ref().and_then(Host::content).as_ref() == Some(widget) {
+            return Ok(());
+        }
+        self.check_content(host.as_ref(), widget)?;
+        let host = host.unwrap_or_else(|| {
+            let host = Host::new(Rc::downgrade(self), node);
+            self.prepared.borrow_mut().insert(node, host.clone());
+            host
+        });
+        host.set_content(Some(widget));
+        self.content_changed(node, host);
+        Ok(())
+    }
+
+    fn detach(&self, node: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
+        self.sink.check_host(node)?;
+        let host = self.content_host(node);
+        let content = host.as_ref().and_then(Host::content);
+        if let Some(host) = host {
+            host.set_content(None);
+            self.content_changed(node, host);
+        }
+        Ok(content)
+    }
+
+    /// Lets GTK's widgets follow the content of a NativeHost, always from the
+    /// main loop: GTK does not bear it in many of its signals and functions, and
+    /// does not say which.
+    fn content_changed(&self, node: NodeId, host: Host) {
+        self.outdate(node);
+        self.unsettled.borrow_mut().push((node, host));
+        self.later(Shared::settle);
+        self.sink.invalidate_measurement(node);
+    }
+
+    /// Settles the NativeHosts whose content has changed. What changes in their
+    /// signals waits for the next time.
+    fn settle(&self) {
+        for (node, host) in self.unsettled.take() {
+            self.busy(|| host.settle());
+            self.outdate(node);
+            // GTK need not see a reason to draw, but somebody may wait.
+            self.draw_if_wanted(node);
+            // The content could not be measured before.
+            self.sink.invalidate_measurement(node);
+        }
+    }
+
+    /// Does something from the main loop, if the backend still exists then.
+    pub fn later(&self, work: impl FnOnce(&Shared) + 'static) {
+        let id = self.id;
+        glib::idle_add_local_once(move || {
+            if let Some(shared) = find(id) {
+                work(&shared);
+            }
+        });
+    }
+
+    /// Whether GTK allows a widget in a NativeHost.
+    fn check_content(&self, host: Option<&Host>, widget: &gtk4::Widget) -> Result<(), UsageError> {
+        let is_control = || {
+            let nodes = self.nodes.borrow();
+            nodes.values().any(|entry| entry.widget == *widget)
+        };
+        // The parent does not tell: what is no longer the content of a
+        // NativeHost may still be in there, and what is may not be yet.
+        let is_in_host = |parent: gtk4::Widget| parent.is::<Host>();
+        let is_content = || {
+            let all: Vec<_> =
+                BACKENDS.with_borrow(|all| all.values().filter_map(Weak::upgrade).collect());
+            let mut hosts = all.iter().flat_map(|shared| shared.hosts());
+            hosts.any(|host| host.content().as_ref() == Some(widget))
+        };
+        let reason = if widget.is::<gtk4::Native>() {
+            "it is a window or a popover"
+        } else if host.is_some_and(|host| host.is_ancestor(widget)) {
+            "the NativeHost is inside it"
+        } else if !widget.parent().is_none_or(is_in_host) || is_content() {
+            "it has a parent already"
+        } else if is_control() {
+            "it is the control of a node"
+        } else {
+            return Ok(());
+        };
+        Err(UsageError::InvalidContent(reason))
+    }
+
+    /// The controls of all NativeHosts, also before the turn that creates them.
+    fn hosts(&self) -> Vec<Host> {
+        let nodes = self.nodes.borrow();
+        let created = nodes
+            .values()
+            .map(|node| node.widget.downcast_ref::<Host>());
+        let prepared = self.prepared.borrow();
+        created
+            .flatten()
+            .chain(prepared.values())
+            .cloned()
+            .collect()
+    }
+
+    /// The control of a NativeHost, also before the turn that creates it.
+    fn content_host(&self, node: NodeId) -> Option<Host> {
+        let host = self.widget(node).and_downcast::<Host>();
+        host.or_else(|| self.prepared.borrow().get(&node).cloned())
+    }
+
+    /// Gives up the content of NativeHosts that were destroyed before a turn
+    /// has created their controls. The core never mentions those.
+    fn drop_unused(&self) {
+        let unused: Vec<Host> = {
+            let mut prepared = self.prepared.borrow_mut();
+            let gone = prepared.extract_if(|node, _| self.sink.check_host(*node).is_err());
+            gone.map(|(_, host)| host).collect()
+        };
+        unused.iter().for_each(|host| self.release(host));
+    }
+
+    /// Takes the content out of a NativeHost whose node is destroyed.
+    fn release(&self, host: &Host) {
+        host.set_content(None);
+        self.busy(|| host.take_out());
+    }
+
+    /// The content of a NativeHost asks for another size.
+    pub fn content_resized(&self, node: NodeId) {
+        if self.busy.get() == 0 {
+            self.sink.invalidate_measurement(node);
+            return;
+        }
+        // Not in the turn under way: content that asks again whenever it is
+        // measured would keep the turn from ending.
+        self.later(move |shared| shared.sink.invalidate_measurement(node));
+    }
+
+    fn enter(&self) {
+        self.busy.set(self.busy.get() + 1);
+    }
+
+    /// Ends a method of [`Backend`]. What the user did during it is pushed
+    /// once the method has returned.
+    fn leave(&self) {
+        self.busy.set(self.busy.get() - 1);
+        if self.busy.get() == 0 && !self.held.borrow().is_empty() {
+            self.later(Shared::flush);
+        }
+    }
+
+    fn busy<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.enter();
+        let result = work();
+        self.leave();
+        result
+    }
+
+    /// A signal of a control.
+    pub fn signal(&self, node: NodeId, signal: Signal) {
+        if signal == Signal::Change && self.writing.get() == Some(node) {
+            return;
+        }
+        if self.busy.get() > 0 {
+            self.held.borrow_mut().push((node, signal));
+        } else {
+            self.flush();
+            self.push(node, signal);
+        }
+    }
+
+    /// Pushes the input that was held, in its order.
+    fn flush(&self) {
+        if self.busy.get() == 0 {
+            for (node, signal) in self.held.take() {
+                self.push(node, signal);
+            }
+        }
+    }
+
+    fn push(&self, node: NodeId, signal: Signal) {
+        let event = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            match signal {
+                Signal::Change => {
+                    // The content the control has by now.
+                    let value = controls::content(&entry.widget);
+                    if value == entry.known {
+                        return;
+                    }
+                    entry.known.clone_from(&value);
+                    let Some(value) = value else {
+                        return;
+                    };
+                    InputEvent::Edit { node, value }
+                }
+                Signal::Click => InputEvent::Click { node },
+                Signal::Submit => InputEvent::Submit { node },
+                Signal::Close => InputEvent::CloseRequested { node },
+            }
+        };
+        // The control looks different, whatever the application makes of it.
+        self.outdate(node);
+        self.sink.push(event);
+    }
+
+    fn report(&self, error: TurnError) {
+        // Not `eprintln!`, which panics if stderr is broken.
+        let _ = writeln!(std::io::stderr(), "nativane-gtk: {error}");
+        let is_fatal = matches!(error, TurnError::Apply(_));
+        self.errors.borrow_mut().push(error);
+        if is_fatal {
+            self.quit();
+        }
+    }
+
+    fn quit(&self) {
+        let quit = self.quit.borrow().clone();
+        if let Some(quit) = quit {
+            quit();
+        }
+    }
+
+    pub fn fonts_changed(&self) {
+        self.outdate_all();
+        self.sink.invalidate_measurements();
+    }
+
+    fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
+        let nodes = self.nodes.borrow();
+        nodes.get(&node).map(|entry| entry.widget.clone())
+    }
+
+    fn host(&self, node: NodeId) -> Option<Container> {
+        let nodes = self.nodes.borrow();
+        nodes.get(&node).and_then(|entry| entry.host.clone())
+    }
+
+    /// The minimum and natural size that a container asks GTK for. `for_size`
+    /// is the width that GTK asks a height for, or -1.
+    pub fn request(
+        &self,
+        role: &Role,
+        orientation: gtk4::Orientation,
+        for_size: i32,
+    ) -> (i32, i32) {
+        let nodes = self.nodes.borrow();
+        let Some(entry) = nodes.get(&role.node) else {
+            return (0, 0);
+        };
+        let along = |width, height| match orientation {
+            gtk4::Orientation::Horizontal => width,
+            _ => height,
+        };
+        let frame = ceil(along(entry.frame.width, entry.frame.height));
+        if role.is_content {
+            let mut min = ceil(along(entry.min_size.width, entry.min_size.height));
+            // The core knows the height that the content needs at the current
+            // width. At a greater one it may need less, so this is no limit
+            // there: else a window that is widened and flattened in one step
+            // would keep the old height. The core then says the new minimum.
+            if orientation == gtk4::Orientation::Vertical && for_size > minimum_holds_to(entry) {
+                min = 0;
+            }
+            (min, frame.max(min))
+        } else {
+            (0, frame)
+        }
+    }
+
+    /// GTK gives a container its size: report that of a window, and put the
+    /// children at their frames.
+    pub fn allocate(&self, role: &Role, width: i32, height: i32) {
+        self.allocating.set(self.allocating.get() + 1);
+        if role.is_content {
+            // Whether GTK was told no minimum height for this width.
+            let mut was_free = false;
+            let is_new = self
+                .nodes
+                .borrow_mut()
+                .get_mut(&role.node)
+                .is_some_and(|e| {
+                    let is_new =
+                        e.has_frame && e.reported.replace((width, height)) != Some((width, height));
+                    if is_new {
+                        was_free = width > minimum_holds_to(e);
+                        // The core does not send this size back.
+                        (e.frame.width, e.frame.height) = (width.into(), height.into());
+                    }
+                    is_new
+                });
+            if is_new {
+                let size = Size {
+                    width: width.into(),
+                    height: height.into(),
+                };
+                // Computes the layout and applies the new frames before it
+                // returns, unless a turn or a backend call is under way.
+                if let Err(error) = self.sink.resize(role.node, size) {
+                    self.report(error);
+                }
+                if was_free {
+                    self.keep_minimum_height(role.node, height);
+                }
+            }
+        }
+        for (child, rectangle) in self.places(role.node) {
+            if child.should_layout() {
+                // GTK wants to have asked before it allocates.
+                let (min_width, ..) = child.measure(gtk4::Orientation::Horizontal, -1);
+                let width = rectangle.width().max(min_width).min(MAX_SIZE);
+                // GTK takes no width below the minimum for a question.
+                let for_width = width.max(min_width);
+                let (min_height, ..) = child.measure(gtk4::Orientation::Vertical, for_width);
+                // A control with a decoration cannot be smaller than it is. A
+                // Label is only text, which overflows its frame as in CSS.
+                let (width, height) = if child.is::<gtk4::Label>() {
+                    (rectangle.width().min(MAX_SIZE), rectangle.height())
+                } else {
+                    (width, rectangle.height().max(min_height))
+                };
+                let height = height.min(MAX_SIZE);
+                let place = gtk4::Allocation::new(rectangle.x(), rectangle.y(), width, height);
+                child.size_allocate(&place, -1);
+            }
+        }
+        self.allocating.set(self.allocating.get() - 1);
+    }
+
+    /// Has GTK ask for the minimum height of a window again if the window is
+    /// lower than it, because GTK was told none for the new width. The core
+    /// says nothing when the minimum is the one it was before. Only a greater
+    /// width leads here, so a platform that insists on the height is asked
+    /// once.
+    fn keep_minimum_height(&self, window: NodeId, height: i32) {
+        let min = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&window).map(|entry| ceil(entry.min_size.height))
+        };
+        if min.is_some_and(|min| height < min)
+            && let Some(content) = self.host(window)
+        {
+            self.resize_later(window, content);
+        }
+    }
+
+    /// Where the children of a node go. Edges are rounded as positions in the
+    /// window, so rounding errors do not add up along the tree.
+    fn places(&self, parent: NodeId) -> Vec<(gtk4::Widget, gdk::Rectangle)> {
+        let nodes = self.nodes.borrow();
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut above = nodes.get(&parent);
+        while let Some(entry) = above.filter(|entry| entry.parent.is_some()) {
+            x += entry.frame.x;
+            y += entry.frame.y;
+            above = entry.parent.and_then(|parent| nodes.get(&parent));
+        }
+        let Some(entry) = nodes.get(&parent) else {
+            return Vec::new();
+        };
+        let children = entry.children.iter().filter_map(|child| nodes.get(child));
+        let places = children.map(|child| {
+            let (left, top) = (x + child.frame.x, y + child.frame.y);
+            let place = gdk::Rectangle::new(
+                round(left) - round(x),
+                round(top) - round(y),
+                round(left + child.frame.width) - round(left),
+                round(top + child.frame.height) - round(top),
+            );
+            (child.widget.clone(), place)
+        });
+        places.collect()
+    }
+
+    /// Has the containers from a node down allocate their children again.
+    fn reallocate(&self, node: NodeId) {
+        let mut waiting = vec![node];
+        while let Some(node) = waiting.pop() {
+            let host = {
+                let nodes = self.nodes.borrow();
+                let Some(entry) = nodes.get(&node) else {
+                    continue;
+                };
+                waiting.extend(&entry.children);
+                entry.host.clone()
+            };
+            if let Some(host) = host {
+                host.queue_allocate();
+            }
+        }
+    }
+
+    /// Takes the focus from what is in a node that these ops take out of its
+    /// parent, and returns the widgets that had it, each with its window. GTK
+    /// would hand it on to another control, also if the node gets a parent
+    /// again at once, as one that moves does.
+    fn take_focus_from_removed(&self, ops: &[Op]) -> Vec<(gtk4::Window, gtk4::Widget)> {
+        let removed = ops.iter().filter_map(|op| match *op {
+            Op::Remove { child: node, .. } | Op::Destroy { node } => self.widget(node),
+            _ => None,
+        });
+        removed
+            .filter_map(|widget| {
+                let window = widget.root().and_downcast::<gtk4::Window>()?;
+                let focus = gtk4::prelude::GtkWindowExt::focus(&window)?;
+                controls::take_focus_from(&widget);
+                let is_taken = gtk4::prelude::GtkWindowExt::focus(&window).is_none();
+                is_taken.then_some((window, focus))
+            })
+            .collect()
+    }
+
+    fn apply_op(self: &Rc<Self>, op: &Op) {
+        match *op {
+            Op::Create { node, kind } => self.create(node, kind),
+            Op::Set {
+                node,
+                property,
+                ref value,
+            } => self.set(node, property, value),
+            Op::Insert {
+                parent,
+                child,
+                index,
+            } => {
+                let after = {
+                    let mut nodes = self.nodes.borrow_mut();
+                    let Some(entry) = nodes.get_mut(&parent) else {
+                        return;
+                    };
+                    let index = index.min(entry.children.len());
+                    entry.children.insert(index, child);
+                    let previous = index.checked_sub(1).map(|before| entry.children[before]);
+                    if let Some(entry) = nodes.get_mut(&child) {
+                        entry.parent = Some(parent);
+                    }
+                    previous.and_then(|before| nodes.get(&before).map(|e| e.widget.clone()))
+                };
+                if let (Some(host), Some(widget)) = (self.host(parent), self.widget(child)) {
+                    widget.insert_after(&host, after.as_ref());
+                    self.reallocate(child);
+                }
+            }
+            Op::Remove { child, .. } => self.unlink(child),
+            Op::Destroy { node } => {
+                if let Some(host) = self.content_host(node) {
+                    self.release(&host);
+                }
+                self.unlink(node);
+                let entry = self.nodes.borrow_mut().remove(&node);
+                if let Some(entry) = entry
+                    && let Some(window) = entry.widget.downcast_ref::<gtk4::Window>()
+                {
+                    window.destroy();
+                }
+            }
+            Op::SetFrame { node, frame } => self.set_frame(node, frame),
+            Op::SetMinSize { node, size } => {
+                if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.min_size = size;
+                }
+                let Some(host) = self.host(node) else {
+                    return;
+                };
+                if self.allocating.get() > 0 {
+                    self.resize_later(node, host);
+                } else {
+                    host.queue_resize();
+                }
+            }
+        }
+    }
+
+    fn create(self: &Rc<Self>, node: NodeId, kind: WidgetKind) {
+        let prepared = self.prepared.borrow_mut().remove(&node);
+        let (widget, host) = match prepared {
+            Some(host) => (host.upcast(), None),
+            None => controls::create(Rc::downgrade(self), node, kind),
+        };
+        if let Some(window) = widget.downcast_ref::<gtk4::Window>() {
+            let id = self.id;
+            window.connect_realize(move |window| {
+                if let Some(shared) = find(id) {
+                    shared.follow(node, window);
+                }
+            });
+            let application = self.application.borrow().clone();
+            window.set_application(application.and_then(|a| a.upgrade()).as_ref());
+        }
+        let entry = Node {
+            kind,
+            known: controls::content(&widget),
+            widget,
+            host,
+            parent: None,
+            children: Vec::new(),
+            frame: Rect::default(),
+            has_frame: false,
+            min_size: Size::default(),
+            padding: [0.0; 4],
+            label: String::new(),
+            description: String::new(),
+            text: None,
+            reported: None,
+            drawing: (kind == WidgetKind::Window).then(Drawing::default),
+        };
+        self.nodes.borrow_mut().insert(node, entry);
+    }
+
+    fn set(&self, node: NodeId, property: PropertyId, value: &Value) {
+        let (widget, kind) = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            match (property, value) {
+                (PropertyId::Text, _) => entry.text = Some(controls::text(value)),
+                (PropertyId::Padding, Value::Insets(p)) => {
+                    entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
+                }
+                (PropertyId::AccessibleLabel, _) => entry.label = controls::text(value),
+                (PropertyId::AccessibleDescription, _) => {
+                    entry.description = controls::text(value);
+                }
+                // As the control will have it, set before its signal fires.
+                (PropertyId::Value, _) => {
+                    entry.known = Some(Value::String(controls::text(value)));
+                }
+                (PropertyId::Checked, _) => entry.known = Some(value.clone()),
+                _ => {}
+            }
+            (entry.widget.clone(), entry.kind)
+        };
+        // A window is shown with its first frame, not before.
+        let waits_for_frame = kind == WidgetKind::Window
+            && property == PropertyId::Visible
+            && *value == Value::Bool(true);
+        if waits_for_frame {
+            if self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame) {
+                widget.set_visible(true);
+            }
+        } else {
+            self.write(node, &widget, property, value);
+        }
+        // A new text renames a button again.
+        let renames = matches!(
+            property,
+            PropertyId::Text | PropertyId::AccessibleLabel | PropertyId::AccessibleDescription
+        );
+        if renames {
+            let names = self.nodes.borrow().get(&node).map(|entry| {
+                let is_named = !entry.label.is_empty() || !entry.description.is_empty();
+                let changes = property != PropertyId::Text || is_named;
+                changes.then(|| {
+                    (
+                        entry.label.clone(),
+                        entry.description.clone(),
+                        entry.text.clone(),
+                    )
+                })
+            });
+            if let Some(Some((label, description, text))) = names {
+                controls::describe(&widget, &label, &description, text.as_deref());
+            }
+        }
+    }
+
+    /// Writes a property into a control. What the control says of its own
+    /// value while the value is written is an echo. Everything else, also
+    /// what an input method commits because the control is hidden or disabled,
+    /// is input of the user.
+    fn write(&self, node: NodeId, widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+        let caret = controls::caret_after(widget, property, value);
+        let writing = self.writing.get();
+        if matches!(property, PropertyId::Value | PropertyId::Checked) {
+            self.writing.set(Some(node));
+        }
+        controls::set(widget, property, value);
+        self.writing.set(writing);
+        // Not part of the echo: an input method may commit when the caret is
+        // moved.
+        if let Some(caret) = caret {
+            controls::move_caret(widget, caret);
+        }
+    }
+
+    /// Takes a node away from its parent and keeps its control.
+    fn unlink(&self, child: NodeId) {
+        let (widget, parent) = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&child) else {
+                return;
+            };
+            let Some(parent) = entry.parent.take() else {
+                return;
+            };
+            let widget = entry.widget.clone();
+            if let Some(entry) = nodes.get_mut(&parent) {
+                entry.children.retain(|sibling| *sibling != child);
+            }
+            (widget, parent)
+        };
+        widget.unparent();
+        self.reallocate(parent);
+    }
+
+    fn set_frame(&self, node: NodeId, frame: Rect) {
+        let (parent, window, is_first) = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            entry.frame = frame;
+            let is_first = !entry.has_frame;
+            entry.has_frame = true;
+            let window = entry.widget.downcast_ref::<gtk4::Window>().cloned();
+            if window.is_some() {
+                // Whatever GTK makes of the request is reported, even if it
+                // is the size it had.
+                entry.reported = None;
+            }
+            (entry.parent, window, is_first)
+        };
+        if let Some(window) = window {
+            let limit = |length: f64| round(length).min(MAX_SIZE);
+            self.set_asked(node, (limit(frame.width), limit(frame.height)));
+            self.size_window(&window, node, frame, is_first);
+        } else if let Some(parent) = parent {
+            if let Some(host) = self.host(parent) {
+                host.queue_allocate();
+            }
+            // Rounding depends on the position, so a move alone reaches down.
+            self.reallocate(node);
+        }
+    }
+
+    /// Asks GTK for the size of a window's content area.
+    fn size_window(&self, window: &gtk4::Window, node: NodeId, frame: Rect, is_first: bool) {
+        let Some(content) = self.host(node) else {
+            return;
+        };
+        let (width, height) = (content.width(), content.height());
+        // A window that has been hidden has no size until GTK has laid it out
+        // again, while its content still has the old one: no difference to
+        // take the decoration from.
+        if is_first || window.width() == 0 || width == 0 || height == 0 {
+            // The natural size of the window then is the frame, plus the
+            // title bar if GTK draws one.
+            window.set_default_size(-1, -1);
+            content.queue_resize();
+        } else {
+            let decoration = (window.width() - width, window.height() - height);
+            window.set_default_size(
+                round(frame.width).min(MAX_SIZE) + decoration.0,
+                round(frame.height).min(MAX_SIZE) + decoration.1,
+            );
+            content.queue_allocate();
+        }
+        // A window that the application keeps invisible gets no frame.
+        if is_first {
+            window.present();
+        }
+    }
+
+    fn observed(&self, node: NodeId) -> Option<Observed> {
+        let (kind, widget, host, parent, padding, children) = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node)?;
+            let parent = entry.parent.and_then(|parent| nodes.get(&parent));
+            let children = entry.children.iter();
+            let children = children.filter_map(|c| nodes.get(c).map(|e| e.widget.clone()));
+            (
+                entry.kind,
+                entry.widget.clone(),
+                entry.host.clone(),
+                parent.and_then(|parent| parent.host.clone()),
+                entry.padding,
+                children.collect::<Vec<_>>(),
+            )
+        };
+        if !widget.is_mapped() {
+            return None;
+        }
+        let window = widget.root()?.downcast::<gtk4::Window>().ok()?;
+        let content = window.child()?;
+        // Not what is still to be taken out of a NativeHost.
+        let focusable = match widget.downcast_ref::<Host>() {
+            Some(host) => host.shown(),
+            None => Some(widget.clone()),
+        };
+        let focused = kind != WidgetKind::Window
+            && host.is_none()
+            && gtk4::prelude::GtkWindowExt::focus(&window)
+                .zip(focusable)
+                .is_some_and(|(focus, widget)| focus == widget || focus.is_ancestor(&widget));
+        if kind == WidgetKind::Window {
+            let frame = Rect {
+                x: 0.0,
+                y: 0.0,
+                width: content.width().into(),
+                height: content.height().into(),
+            };
+            let children = self.extent(&children, &content, padding);
+            return Some(Observed {
+                frame,
+                window_frame: frame,
+                content_size: children,
+                focused,
+            });
+        }
+        let parent: gtk4::Widget = parent?.upcast();
+        let frame = bounds(&widget, &parent)?;
+        let window_frame = bounds(&widget, &content)?;
+        let content_size = match &host {
+            Some(_) => self.extent(&children, &widget, padding),
+            // Scrolls its content.
+            None if kind == WidgetKind::TextInput => Size {
+                width: frame.width,
+                height: frame.height,
+            },
+            None => controls::content_size(&widget, frame.width),
+        };
+        Some(Observed {
+            frame,
+            window_frame,
+            content_size,
+            focused,
+        })
+    }
+
+    /// The size that shows all children of a container, with its padding.
+    fn extent(&self, children: &[gtk4::Widget], host: &gtk4::Widget, padding: [f64; 4]) -> Size {
+        let [top, right, bottom, left] = padding;
+        let mut size = Size {
+            width: left + right,
+            height: top + bottom,
+        };
+        let shown = children.iter().filter(|child| child.is_visible());
+        for frame in shown.filter_map(|child| bounds(child, host)) {
+            size.width = size.width.max(frame.x + frame.width + right);
+            size.height = size.height.max(frame.y + frame.height + bottom);
+        }
+        size
+    }
+
+    fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        let widget = self.widget(node).ok_or(ActionError::StaleNode(node))?;
+        let button = widget.downcast_ref::<gtk4::Button>();
+        let check = widget.downcast_ref::<gtk4::CheckButton>();
+        let entry = widget.downcast_ref::<gtk4::Entry>();
+        let window = widget.downcast_ref::<gtk4::Window>();
+        match action {
+            Action::Click if button.is_some() => {
+                button
+                    .into_iter()
+                    .for_each(gtk4::prelude::ButtonExt::emit_clicked);
+            }
+            Action::Click | Action::Toggle if check.is_some() => {
+                if !widget.activate() {
+                    return Err(ActionError::Failed("GTK did not activate it".into()));
+                }
+            }
+            Action::SetValue(value) if entry.is_some() => {
+                let allowed = PropertyId::Value.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                // Replacing fires the signal for the removal as well; report
+                // the end result only, once.
+                self.write(node, &widget, PropertyId::Value, value);
+                self.signal(node, Signal::Change);
+            }
+            Action::Submit if entry.is_some() => {
+                entry.into_iter().for_each(|entry| {
+                    entry.emit_activate();
+                });
+            }
+            Action::Focus if button.is_some() || check.is_some() || entry.is_some() => {
+                if !widget.grab_focus() {
+                    return Err(ActionError::Failed("GTK did not give it the focus".into()));
+                }
+            }
+            Action::Close if window.is_some() => {
+                window.into_iter().for_each(GtkWindowExt::close);
+            }
+            _ => return Err(ActionError::Unsupported),
+        }
+        Ok(())
+    }
+
+    fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
+        let widget = self.widget(node).ok_or(CaptureError::StaleNode(node))?;
+        let failed = |reason: &str| CaptureError::Failed(reason.into());
+        if !widget.is_mapped() {
+            return Err(failed("the node is not shown"));
+        }
+        let window = self.top(node).ok_or(CaptureError::StaleNode(node))?;
+        // The part of the last picture of the window, because GTK drops that of
+        // a widget as soon as it has to draw it again, if only for the cursor.
+        let last = self.last_picture(window);
+        let (picture, (width, height)) = last.ok_or(CaptureError::NotReady)?;
+        let area = if node == window {
+            graphene::Rect::new(0.0, 0.0, width as f32, height as f32)
+        } else {
+            let content = self.host(window).ok_or(CaptureError::NotReady)?;
+            let bounds = widget.compute_bounds(&content);
+            bounds.ok_or(CaptureError::NotReady)?.round_extents()
+        };
+        if area.width() < 1.0 || area.height() < 1.0 {
+            return Err(failed("the node has no size"));
+        }
+        let renderer = widget.native().and_then(|native| native.renderer());
+        let renderer = renderer.ok_or_else(|| failed("there is no renderer"))?;
+        let texture = renderer.render_texture(&picture, Some(&area));
+        Ok(Image {
+            png: texture.save_to_png_bytes().to_vec(),
+        })
+    }
+}
+
+/// The node that an op changes, or that it moves.
+fn node_of(op: &Op) -> NodeId {
+    match *op {
+        Op::Create { node, .. }
+        | Op::Set { node, .. }
+        | Op::Destroy { node }
+        | Op::SetFrame { node, .. }
+        | Op::SetMinSize { node, .. } => node,
+        Op::Insert { child, .. } | Op::Remove { child, .. } => child,
+    }
+}
+
+/// Where GTK has put a widget, relative to another.
+fn bounds(widget: &gtk4::Widget, to: &impl IsA<gtk4::Widget>) -> Option<Rect> {
+    let bounds = widget.compute_bounds(to)?;
+    Some(Rect {
+        x: bounds.x().into(),
+        y: bounds.y().into(),
+        width: bounds.width().into(),
+        height: bounds.height().into(),
+    })
+}
+
+impl Backend for GtkBackend {
+    fn info(&self) -> BackendInfo {
+        BackendInfo {
+            name: NAME,
+            capabilities: &[
+                Capability::MultipleWindows,
+                Capability::Screenshot,
+                Capability::NativeHost,
+            ],
+            layout: LayoutMode::Core,
+        }
+    }
+
+    fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
+        let id = self.0.id;
+        // A source of the default main context, which the UI thread runs.
+        Box::new(move || {
+            glib::idle_add_once(move || run_turn(id));
+        })
+    }
+
+    fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
+        let shared = &self.0;
+        shared.busy(|| {
+            let had_focus = shared.take_focus_from_removed(ops);
+            for op in ops {
+                // It may take the node from one window to another.
+                shared.outdate(node_of(op));
+                shared.apply_op(op);
+                shared.outdate(node_of(op));
+            }
+            for (window, focus) in had_focus {
+                // It has only moved, unless it has left the window or the user
+                // can no longer reach it.
+                let is_in_it =
+                    focus.root().and_downcast::<gtk4::Window>().as_ref() == Some(&window);
+                if is_in_it && focus.is_mapped() && focus.is_sensitive() {
+                    gtk4::prelude::GtkWindowExt::set_focus(&window, Some(&focus));
+                }
+            }
+        });
+        Ok(())
+    }
+
+    fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
+        let shared = &self.0;
+        shared.busy(|| {
+            let widget = shared.widget(node);
+            widget.map_or_else(Size::default, |widget| {
+                let size = controls::measure(&widget, request);
+                if let Some(host) = widget.downcast_ref::<Host>() {
+                    host.set_measured();
+                }
+                size
+            })
+        })
+    }
+
+    fn observe(&self, node: NodeId) -> Option<Observed> {
+        self.0.busy(|| self.0.observed(node))
+    }
+
+    fn is_current(&self, root: NodeId) -> bool {
+        self.0.is_drawn(root)
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.0.busy(|| self.0.want(root));
+    }
+
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        let content = self.0.content_host(node)?.content()?;
+        Some(content.type_().name().to_owned())
+    }
+
+    fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        // Not busy: what the control says now is what the user would say.
+        self.0.flush();
+        self.0.act(node, action)?;
+        self.0.outdate(node);
+        Ok(())
+    }
+
+    fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {
+        self.0.busy(|| self.0.picture(node))
+    }
+}

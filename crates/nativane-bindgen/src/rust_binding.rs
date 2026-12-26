@@ -1,0 +1,342 @@
+//! Generator for the typed API of the `nativane` crate: one handle type for
+//! each widget kind, which builds and changes a node.
+
+use std::fmt::Write as _;
+use std::io;
+
+use crate::rust::{HEADER, pascal, rustfmt, snake};
+use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
+
+/// The group whose kinds take part in a container's layout, so that they can
+/// be children.
+const ITEM: &str = "item";
+/// The event that comes of closing a node.
+const CLOSED: &str = "closed";
+
+/// Types that the binding exports, or that the generated code uses.
+const TYPES: &[&str] = &[
+    "App",
+    "BuildResult",
+    "Child",
+    "Clone",
+    "Copy",
+    "Error",
+    "EventKind",
+    "FnMut",
+    "Insets",
+    "IntoIterator",
+    "IntoProperty",
+    "IntoValue",
+    "InvalidValue",
+    "Length",
+    "Node",
+    "NodeId",
+    "None",
+    "Option",
+    "PropertyId",
+    "RunError",
+    "Signal",
+    "Some",
+    "State",
+    "String",
+    "TurnError",
+    "Ui",
+    "UsageError",
+    "WidgetKind",
+];
+
+/// Methods of `Ui`, which has one for each kind besides. `ui.rs` of the binding
+/// defines them, also those that are not public.
+const UI_METHODS: &[&str] = &[
+    "application",
+    "call",
+    "create",
+    "finish",
+    "new",
+    "report",
+    "state",
+    "upgrade",
+];
+
+/// Methods of a typed handle, which has one for each property besides, and one
+/// that begins with [`HANDLER`] for each event.
+const HANDLE_METHODS: &[&str] = &[
+    "child",
+    "children",
+    "clear",
+    "close",
+    "destroy",
+    "detach",
+    "focus",
+    "insert",
+    "node_id",
+    // Of the extension traits for a NativeHost, written by hand.
+    "content",
+    "remove_content",
+];
+const HANDLER: &str = "on_";
+
+/// Methods that both have from the traits they implement.
+const TRAIT_METHODS: &[&str] = &["clone", "clone_from", "eq", "fmt", "ne"];
+
+/// The keywords of Rust 2024 in lower case, also those without a use so far.
+const KEYWORDS: &[&str] = &[
+    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+    "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
+    "return", "self", "static", "struct", "super", "trait", "true", "try", "type", "typeof",
+    "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+];
+const NOT_A_KEYWORD: &str = "one that is not a keyword of Rust, as a method gets it";
+
+pub(crate) const NOT_USED: &str = "one the generated code does not use itself";
+
+/// What the name of an enum or a kind must be instead, if the binding cannot
+/// have a type of this name.
+pub(crate) fn expected_type(name: &str) -> Option<&'static str> {
+    TYPES.contains(&name).then_some(NOT_USED)
+}
+
+/// What the name of a kind must be instead, if the binding cannot have it.
+pub(crate) fn expected_kind(name: &str) -> Option<&'static str> {
+    let method = snake(name);
+    let method = method.as_str();
+    if KEYWORDS.contains(&method) {
+        return Some(NOT_A_KEYWORD);
+    }
+    if UI_METHODS.contains(&method) || TRAIT_METHODS.contains(&method) {
+        return Some("one that no other method of `Ui` has");
+    }
+    expected_type(name)
+}
+
+/// What the name of a property must be instead, if the binding cannot have it.
+pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
+    if KEYWORDS.contains(&name) {
+        return Some(NOT_A_KEYWORD);
+    }
+    let is_taken = HANDLE_METHODS.contains(&name)
+        || TRAIT_METHODS.contains(&name)
+        || name.starts_with(HANDLER);
+    is_taken
+        .then_some("one that no other method of a typed handle has, nor one that begins with `on_`")
+}
+
+/// Generates the Rust source of the binding's generated module, formatted by
+/// `rustfmt`.
+pub fn generate(spec: &Spec) -> io::Result<String> {
+    rustfmt(&source(spec))
+}
+
+/// The unformatted source.
+fn source(spec: &Spec) -> String {
+    let enums: Vec<_> = spec.enums.iter().map(|e| e.name.as_str()).collect();
+    let mut out = format!(
+        "{HEADER}\n//! The widget kinds of the API spec as types.\n\n\
+         use nativane_core::{{EventKind, NodeId, PropertyId, WidgetKind}};\n\
+         pub use nativane_core::{{{}}};\n\n\
+         use crate::node::{{Child, Node}};\n\
+         use crate::property::{{IntoProperty, enum_values}};\n\
+         use crate::ui::Ui;\n\
+         use crate::{{Insets, Length}};\n\n\
+         enum_values!({});\n\n",
+        enums.join(", "),
+        enums.join(", "),
+    );
+    out.push_str("/// One method for each widget kind.\nimpl Ui {\n");
+    for kind in &spec.kinds {
+        let name = &kind.name;
+        let shown = match is_item(kind) {
+            true => {
+                "It is not shown until it is the child of another node. One that never is stays,\n\
+                 /// with its handlers, until it is destroyed or the application ends."
+            }
+            false => "It is shown when the function that makes it has returned.",
+        };
+        let _ = writeln!(
+            out,
+            "/// Makes a [`{name}`]. {}\n///\n/// {shown}\n\
+             #[track_caller]\n\
+             pub fn {method}(&self) -> {name} {{\n\
+             {name}(self.create(WidgetKind::{name}, \"{method}\")) }}\n",
+            kind.doc,
+            method = snake(name),
+        );
+    }
+    out.push_str("}\n\n");
+    for kind in &spec.kinds {
+        widget(&mut out, spec, kind);
+    }
+    out
+}
+
+fn is_item(kind: &Kind) -> bool {
+    kind.groups.iter().any(|group| group == ITEM)
+}
+
+fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
+    let name = &kind.name;
+    let _ = writeln!(
+        out,
+        "/// {}\n///\n\
+         /// Made by [`Ui::{}`]. This is a handle: copies refer to the same node, and every\n\
+         /// method changes it at once, while the interface is built and later.\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct {name}(Node);\n\n\
+         impl {name} {{",
+        kind.doc,
+        snake(name)
+    );
+    let properties = spec.kind_properties(kind);
+    // `Spec::parse` only accepts names of properties that exist.
+    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+        setter(out, name, property);
+    }
+    for event in &kind.events {
+        // The same reference as above.
+        let doc = spec.events.iter().find(|e| e.name == event.name);
+        handler(out, name, event, doc.map_or("", |e| e.doc.as_str()));
+    }
+    children(out, kind);
+    if kind.focusable {
+        let _ = writeln!(
+            out,
+            "/// Gives it the keyboard focus, when all changes made so far are shown. The last\n\
+             /// call before that counts. Without effect if it is not shown or not enabled by then.\n\
+             #[track_caller]\n\
+             pub fn focus(&self) -> {name} {{ self.0.focus(); *self }}\n"
+        );
+    }
+    if kind.events.iter().any(|event| event.name == CLOSED) {
+        out.push_str(
+            "/// Closes it: runs the handler of `on_closed`, and then destroys it with all that is\n\
+             /// in it. Closing it again does nothing until then, and is an error later.\n\
+             #[track_caller]\n\
+             pub fn close(&self) { self.0.close(); }\n\n",
+        );
+    }
+    if is_item(kind) {
+        out.push_str(
+            "/// Takes it out of its parent. It keeps its state and can be a child again.\n///\n\
+             /// Until then it is alive, with its handlers and what they hold: use\n\
+             /// [`destroy`](Self::destroy) if it is not needed again.\n\
+             #[track_caller]\n\
+             pub fn detach(&self) { self.0.detach(); }\n\n\
+             /// Destroys it with all that is in it. Its handlers are dropped, and using it\n\
+             /// again is an error.\n\
+             #[track_caller]\n\
+             pub fn destroy(&self) { self.0.destroy(); }\n\n",
+        );
+    }
+    let _ = writeln!(
+        out,
+        "/// The node in the core, for tools and tests that work below this API. `None` if it\n\
+         /// could not be made, which is an error of its own.\n\
+         pub fn node_id(&self) -> Option<NodeId> {{ self.0.id() }}\n}}\n"
+    );
+    if is_item(kind) {
+        let _ = writeln!(
+            out,
+            "impl Child for {name} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
+        );
+    }
+}
+
+fn setter(out: &mut String, kind: &str, property: &Property) {
+    let Property { name, doc, ty, .. } = property;
+    let default = match &property.default {
+        Default::Bool(value) => format!("`{value}`"),
+        Default::F64(value) => format!("`{value}`"),
+        Default::String(value) => format!("`{value:?}`"),
+        Default::Length(None) => "[`Length::AUTO`]".to_owned(),
+        Default::Length(Some(value)) => format!("`{value}`"),
+        Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("`{t}` on all sides"),
+        Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
+        Default::Enum(value) => format!("[`{ty}::{}`]", pascal(value), ty = rust_type(ty)),
+    };
+    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let _ = writeln!(
+        out,
+        "/// {doc}\n///\n/// Default: {default}.{}\n\
+         #[track_caller]\n\
+         pub fn {name}(&self, {name}: impl IntoProperty<{}>) -> {kind} {{\n\
+         self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
+        min.unwrap_or_default(),
+        rust_type(ty),
+        pascal(name),
+    );
+}
+
+fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
+    let name = &event.name;
+    let (gets, argument, method) = match &event.payload {
+        Some(payload) => {
+            let gets = format!(
+                "The handler gets `{}`: {}\n///\n/// ",
+                payload.name, payload.doc
+            );
+            (gets, rust_type(&payload.ty), "on_value")
+        }
+        None => (String::new(), "", "on"),
+    };
+    let _ = writeln!(
+        out,
+        "/// {doc}\n///\n/// {gets}It replaces the handler set before.\n\
+         #[track_caller]\n\
+         pub fn {HANDLER}{name}(&self, handler: impl FnMut({argument}) + 'static) -> {kind} {{\n\
+         self.0.{method}(EventKind::{}, \"{HANDLER}{name}\", handler); *self }}\n",
+        pascal(name),
+    );
+}
+
+fn children(out: &mut String, kind: &Kind) {
+    let name = &kind.name;
+    let doc = match kind.children {
+        Children::None => return,
+        Children::One => {
+            "Puts a node into it. It takes only one, so take the present one out first with\n\
+             /// its `destroy` or `detach`."
+        }
+        Children::Any => {
+            "Adds a node after its other children. One that is a child already, here or\n\
+             /// elsewhere, is moved."
+        }
+    };
+    let _ = writeln!(
+        out,
+        "/// {doc}\n\
+         #[track_caller]\n\
+         pub fn child(&self, child: impl Child) -> {name} {{\n\
+         self.0.insert(\"child\", child.node(), None); *self }}\n"
+    );
+    if kind.children != Children::Any {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "/// Adds several nodes of the same kind, as [`child`](Self::child) does.\n\
+         #[track_caller]\n\
+         pub fn children<C: Child>(&self, children: impl IntoIterator<Item = C>) -> {name} {{\n\
+         for child in children {{ self.0.insert(\"children\", child.node(), None); }}\n\
+         *self }}\n\n\
+         /// The same as [`child`](Self::child), but the node is at `index` afterwards,\n\
+         /// counted from 0.\n\
+         #[track_caller]\n\
+         pub fn insert(&self, index: usize, child: impl Child) -> {name} {{\n\
+         self.0.insert(\"insert\", child.node(), Some(index)); *self }}\n\n\
+         /// Destroys all its children.\n\
+         #[track_caller]\n\
+         pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"
+    );
+}
+
+/// The type of a value in the binding.
+fn rust_type(ty: &Type) -> &str {
+    match ty {
+        Type::Bool => "bool",
+        Type::F64 => "f64",
+        Type::String => "String",
+        Type::Length => "Length",
+        Type::Insets => "Insets",
+        Type::Enum(name) => name,
+    }
+}

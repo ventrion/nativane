@@ -1,0 +1,685 @@
+//! What a check can do: operate the application like a user, and compare what
+//! the inspection reports.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fmt::Display;
+use std::time::{Duration, Instant};
+
+use nativane::untyped::{Capability, PropertyId, Value, ValueType, WidgetKind};
+use nativane_inspect::protocol::{
+    ActionKind, ActionParams, ActionResult, Call, Defect, Error, Frame, Issue, Issues, Node,
+    NodeParams, PropertyValue, Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+};
+use serde_json::json;
+
+use crate::Log;
+use crate::coverage::{Coverage, action_name};
+
+/// How many pixels a frame may be off.
+const TOLERANCE: f64 = 1.0;
+
+/// The way to an application under test.
+pub trait Transport {
+    /// Sends a request and returns the result as JSON.
+    fn call(&mut self, call: Call) -> Result<String, CallError>;
+
+    /// Waits until the application has ended by itself. The error says what
+    /// happened instead.
+    fn wait_for_end(&mut self) -> Result<(), String>;
+
+    /// What the application has printed so far.
+    fn output(&self) -> String;
+}
+
+/// Why there is no result.
+#[derive(Debug)]
+pub enum CallError {
+    /// The application has answered with an error.
+    Refused(Error),
+    /// There is no answer: what has happened to the application.
+    Lost(String),
+}
+
+/// The application under test, for a check. Every method panics if something is
+/// not as expected, and the message says what.
+///
+/// A target is an id or a path, as in the inspection.
+pub struct Driver {
+    transport: Box<dyn Transport>,
+    patience: Duration,
+    capabilities: Vec<String>,
+    /// The kind of every id seen so far.
+    kinds: BTreeMap<String, String>,
+    /// How many lines of the [`Log`] have been compared.
+    lines_read: usize,
+    /// The issues that are there on purpose.
+    issues: Vec<String>,
+    has_ended: bool,
+    coverage: Coverage,
+}
+
+impl Driver {
+    /// A driver for an application that has just started, which must have this
+    /// backend. An answer counts at once, except one that says that the platform
+    /// has not drawn the last change yet. That happens on a machine so busy that
+    /// a picture takes longer than an answer waits for it, so the driver then
+    /// asks again for as long as `patience`.
+    #[track_caller]
+    pub fn new(transport: Box<dyn Transport>, backend: &str, patience: Duration) -> Driver {
+        let mut driver = Driver {
+            transport,
+            patience,
+            capabilities: Vec::new(),
+            kinds: BTreeMap::new(),
+            lines_read: 0,
+            issues: Vec::new(),
+            has_ended: false,
+            coverage: Coverage::default(),
+        };
+        let tree = driver.tree();
+        driver.expect_equal("the backend", &tree.backend, &backend.to_owned());
+        driver.capabilities = tree.capabilities;
+        driver
+    }
+
+    /// The names of the capabilities that the backend reports.
+    pub fn capabilities(&self) -> &[String] {
+        &self.capabilities
+    }
+
+    /// Whether the backend reports this capability. A scenario that makes no
+    /// sense without it says so in `needs` instead.
+    pub fn has(&self, capability: Capability) -> bool {
+        self.capabilities
+            .iter()
+            .any(|name| name == capability.name())
+    }
+
+    // ---------------------------------------------------------- actions -----
+
+    /// Clicks on a node. `events` are the lines that this adds to the
+    /// [`Log`], exactly and in order; the same goes for every action.
+    #[track_caller]
+    pub fn click(&mut self, target: &str, events: &[&str]) {
+        self.act(target, ActionKind::Click, None, events);
+    }
+
+    /// Changes a check mark to the other state.
+    #[track_caller]
+    pub fn toggle(&mut self, target: &str, events: &[&str]) {
+        self.act(target, ActionKind::Toggle, None, events);
+    }
+
+    /// Replaces the content of a text input.
+    #[track_caller]
+    pub fn set_value(&mut self, target: &str, value: &str, events: &[&str]) {
+        let value = Scalar::String(value.into());
+        self.act(target, ActionKind::SetValue, Some(value), events);
+    }
+
+    /// Confirms the content of a text input.
+    #[track_caller]
+    pub fn submit(&mut self, target: &str, events: &[&str]) {
+        self.act(target, ActionKind::Submit, None, events);
+    }
+
+    /// Gives a node the keyboard focus, and expects that it has it then.
+    #[track_caller]
+    pub fn focus(&mut self, target: &str, events: &[&str]) {
+        self.act(target, ActionKind::Focus, None, events);
+        self.expect_focused(target, true);
+    }
+
+    /// Asks a window to close, like its close button. Another window has to be
+    /// left, or this one has to stay open; see [`close_last`](Self::close_last).
+    #[track_caller]
+    pub fn close(&mut self, target: &str, events: &[&str]) {
+        self.act(target, ActionKind::Close, None, events);
+    }
+
+    /// Closes the last window, and expects that the application ends with it.
+    /// Nothing is left then that could tell of events.
+    #[track_caller]
+    pub fn close_last(&mut self, target: &str) {
+        let result = self.perform(target, ActionKind::Close, None);
+        if let Some(node) = result.node {
+            self.fail(format!("{} is still there after it was closed", node.path));
+        }
+        self.has_ended = true;
+        if let Err(instead) = self.transport.wait_for_end() {
+            self.fail(format!(
+                "the application should end with its last window, but {instead}"
+            ));
+        }
+    }
+
+    /// Expects that an action is refused for this reason, and does nothing.
+    #[track_caller]
+    pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {
+        let what = format!("{} on {target}", action_name(action));
+        let value = (action == ActionKind::SetValue).then(|| Scalar::String("refused".into()));
+        let error = match self.request(action_call(target, action, value)) {
+            Ok(_) => self.fail(format!("{what}: expected {reason:?}, but it was performed")),
+            Err(error) => error,
+        };
+        let actual = error.data.as_ref().and_then(|data| data.reason);
+        if actual != Some(reason) {
+            self.fail(format!("{what}: expected {reason:?}, got: {error}"));
+        }
+        self.expect_events(&[]);
+    }
+
+    #[track_caller]
+    fn act(&mut self, target: &str, action: ActionKind, value: Option<Scalar>, events: &[&str]) {
+        self.perform(target, action, value);
+        let caused = self.expect_events(events);
+        for line in caused {
+            let (id, event) = line.split_once('.').unwrap_or_default();
+            let event = event.split(':').next().unwrap_or_default();
+            match self.kinds.get(id) {
+                Some(kind) => self.coverage.event(kind, event),
+                None => self.fail(format!("the log has {line:?}, but no node has this id")),
+            }
+        }
+    }
+
+    /// Performs an action, which must succeed.
+    #[track_caller]
+    fn perform(&mut self, target: &str, action: ActionKind, value: Option<Scalar>) -> ActionResult {
+        let kind = self.node(target).kind;
+        let result: ActionResult = self.call(action_call(target, action, value));
+        if let Some(error) = &result.turn_error {
+            self.fail(format!("{} on {target}: {error}", action_name(action)));
+        }
+        self.coverage.action(&kind, action);
+        result
+    }
+
+    /// Compares the new lines of the log, and returns them.
+    #[track_caller]
+    fn expect_events(&mut self, expected: &[&str]) -> Vec<String> {
+        let log = self.tree().roots.iter().find_map(find_log);
+        let lines: Vec<String> = log.iter().flat_map(|l| l.lines().map(Into::into)).collect();
+        let new = lines.get(self.lines_read..).unwrap_or_default().to_vec();
+        self.lines_read = lines.len().max(self.lines_read);
+        self.expect_equal(
+            "the events",
+            &new,
+            &expected.iter().map(ToString::to_string).collect(),
+        );
+        new
+    }
+
+    // ------------------------------------------------------- comparisons -----
+
+    /// Expects the value of a node's own property.
+    ///
+    /// The value is the one the core has. That the platform follows it shows
+    /// only in its effect, which a scenario compares as well where the
+    /// inspection reports one.
+    #[track_caller]
+    pub fn expect(&mut self, target: &str, property: PropertyId, value: impl Into<Value>) {
+        let node = self.node(target);
+        let mut kinds = WidgetKind::ALL.iter();
+        let has_property = kinds
+            .find(|kind| kind.name() == node.kind)
+            .is_some_and(|kind| kind.has_property(property));
+        if !has_property {
+            self.fail(format!("a {} has no {}", node.kind, property.name()));
+        }
+        let default = PropertyValue::from(property.default_value());
+        let actual = match property {
+            // Not among the others in a message.
+            PropertyId::Id => PropertyValue::String(node.id),
+            _ => node
+                .properties
+                .get(property.name())
+                .unwrap_or(&default)
+                .clone(),
+        };
+        let what = format!("{} of {target}", property.name());
+        self.expect_equal(&what, &actual, &value.into().into());
+        if actual != default {
+            self.coverage.property(&node.kind, property.name());
+            if let (ValueType::Enum(_), PropertyValue::String(value)) =
+                (property.value_type(), &actual)
+            {
+                self.coverage.value(property, value);
+            }
+        }
+    }
+
+    /// Expects that a node and everything it is in is visible, or not. Only one
+    /// that is has a frame.
+    #[track_caller]
+    pub fn expect_shown(&mut self, target: &str, is_shown: bool) {
+        let node = self.node(target);
+        self.expect_equal(&format!("visible of {target}"), &node.visible, &is_shown);
+        let has_frame = node.frame.is_some() && node.window_frame.is_some();
+        self.expect_equal(&format!("{target} has a frame"), &has_frame, &is_shown);
+    }
+
+    /// Expects that a node and everything it is in is enabled, or not.
+    #[track_caller]
+    pub fn expect_enabled(&mut self, target: &str, is_enabled: bool) {
+        let enabled = self.node(target).enabled;
+        self.expect_equal(&format!("enabled of {target}"), &enabled, &is_enabled);
+    }
+
+    /// Expects that a node has the keyboard focus, or not.
+    #[track_caller]
+    pub fn expect_focused(&mut self, target: &str, is_focused: bool) {
+        let focused = self.node(target).focused;
+        self.expect_equal(&format!("focused of {target}"), &focused, &is_focused);
+    }
+
+    /// Expects that no node has the keyboard focus.
+    #[track_caller]
+    pub fn expect_nobody_focused(&mut self) {
+        fn collect(nodes: &[Node], focused: &mut Vec<String>) {
+            for node in nodes {
+                if node.focused {
+                    focused.push(node.path.clone());
+                }
+                collect(&node.children, focused);
+            }
+        }
+        let mut focused = Vec::new();
+        collect(&self.tree().roots, &mut focused);
+        self.expect_equal("the nodes with the focus", &focused, &Vec::new());
+    }
+
+    /// Expects that a NativeHost has a widget, or not. Its type is the
+    /// platform's own business.
+    #[track_caller]
+    pub fn expect_content(&mut self, target: &str, has_content: bool) {
+        let content = self.node(target).content;
+        let is_named = content.is_some_and(|name| !name.is_empty());
+        self.expect_equal(&format!("{target} has content"), &is_named, &has_content);
+    }
+
+    /// Expects that no node has this id or path.
+    #[track_caller]
+    pub fn expect_gone(&mut self, target: &str) {
+        let node = NodeParams {
+            target: target.into(),
+        };
+        match self.request(Call::Node(node)) {
+            Err(error) if error.code == codes::TARGET_NOT_FOUND => {}
+            Err(error) => self.fail(format!("{target} should be gone, but: {error}")),
+            Ok(_) => self.fail(format!("{target} should be gone, but is there")),
+        }
+    }
+
+    /// Expects a picture of a node: a PNG that has the shape of the node, at
+    /// its size or larger. No pixel is compared.
+    #[track_caller]
+    pub fn expect_screenshot(&mut self, target: &str) {
+        let params = ScreenshotParams {
+            target: Some(target.into()),
+        };
+        let picture: Screenshot = self.look(Call::Screenshot(params), |picture: &Screenshot| {
+            picture.outdated
+        });
+        let Some([width, height]) = png_size(&picture.png) else {
+            self.fail(format!("screenshot of {target}: not a PNG"));
+        };
+        self.expect_layout(|at| {
+            let scale = width / at.width(target);
+            at.at_least(&format!("scale of the picture of {target}"), scale, 1.0);
+            let expected = at.height(target) * scale;
+            at.equal(
+                &format!("height of the picture of {target}"),
+                height,
+                expected,
+            );
+        });
+    }
+
+    /// Expects these issues and no others, each as `<id or path>: <type>`, in
+    /// the order of the tree. Without this call a scenario must end without
+    /// any.
+    #[track_caller]
+    pub fn expect_issues(&mut self, expected: &[&str]) {
+        self.issues = expected.iter().map(ToString::to_string).collect();
+        self.compare_issues();
+    }
+
+    #[track_caller]
+    fn compare_issues(&mut self) {
+        let found = self.look(Call::Issues, |found: &Issues| !found.outdated.is_empty());
+        let lines = found.issues.iter();
+        let lines = lines.map(|found| issue_line(&found.id, &found.path, &found.issue));
+        let lines: Vec<_> = lines.collect();
+        if lines != self.issues {
+            let messages = found.issues.iter().map(|f| f.issue.message.as_str());
+            self.fail(format!(
+                "the issues: expected {}, got {}\n  {}",
+                json!(self.issues),
+                json!(lines),
+                messages.collect::<Vec<_>>().join("\n  ")
+            ));
+        }
+    }
+
+    /// Compares frames: `relations` is called with those of one moment, that
+    /// after the last action. An unexpected `frame_mismatch` is a difference as
+    /// well: with it, the frames could fit by accident.
+    #[track_caller]
+    pub fn expect_layout(&mut self, relations: impl Fn(&Layout)) {
+        let layout = Layout::new(&self.tree(), &self.issues);
+        relations(&layout);
+        let differences = layout.differences.take();
+        if !differences.is_empty() {
+            self.fail(format!(
+                "the layout:\n  {}\nthe frames in the window:\n{}",
+                differences.join("\n  "),
+                layout.describe()
+            ));
+        }
+    }
+
+    // --------------------------------------------------------------- end -----
+
+    /// Ends the scenario: whatever it has not mentioned must be in order.
+    /// Returns what it covers.
+    #[track_caller]
+    pub fn finish(mut self) -> Coverage {
+        if !self.has_ended {
+            self.expect_events(&[]);
+            self.compare_issues();
+        }
+        // The platform's libraries may print what they like.
+        let output = self.transport.output();
+        let is_ours = |line: &&str| line.starts_with("nativane");
+        if let Some(line) = output.lines().find(is_ours) {
+            self.fail(format!("the application reports an error: {line}"));
+        }
+        self.coverage
+    }
+
+    // ---------------------------------------------------------- requests -----
+
+    /// A node with its subtree.
+    #[track_caller]
+    fn node(&mut self, target: &str) -> Node {
+        let params = NodeParams {
+            target: target.into(),
+        };
+        let node = self.look(Call::Node(params), |node: &Node| node.outdated);
+        self.learn(&node);
+        if node.id == target {
+            self.coverage.property(&node.kind, PropertyId::Id.name());
+        }
+        node
+    }
+
+    #[track_caller]
+    fn tree(&mut self) -> Tree {
+        let is_outdated = |tree: &Tree| tree.roots.iter().any(|root| root.outdated);
+        let tree = self.look(Call::Tree, is_outdated);
+        tree.roots.iter().for_each(|root| self.learn(root));
+        tree
+    }
+
+    fn learn(&mut self, node: &Node) {
+        self.kinds.insert(node.id.clone(), node.kind.clone());
+        node.children.iter().for_each(|child| self.learn(child));
+    }
+
+    /// Asks for something that the platform shows, see [`new`](Self::new).
+    #[track_caller]
+    fn look<T: serde::de::DeserializeOwned>(
+        &mut self,
+        call: Call,
+        is_outdated: impl Fn(&T) -> bool,
+    ) -> T {
+        let deadline = Instant::now() + self.patience;
+        loop {
+            let answer = self.call(call.clone());
+            if !is_outdated(&answer) {
+                return answer;
+            }
+            if Instant::now() >= deadline {
+                let patience = self.patience;
+                self.fail(format!("the platform has not drawn it in {patience:?}"));
+            }
+        }
+    }
+
+    #[track_caller]
+    fn call<T: serde::de::DeserializeOwned>(&mut self, call: Call) -> T {
+        let result = match self.request(call) {
+            Ok(result) => result,
+            Err(error) => self.fail(error),
+        };
+        match serde_json::from_str(&result) {
+            Ok(result) => result,
+            Err(error) => self.fail(format!("the answer is not as expected: {error}")),
+        }
+    }
+
+    #[track_caller]
+    fn request(&mut self, call: Call) -> Result<String, Error> {
+        match self.transport.call(call) {
+            Ok(result) => Ok(result),
+            Err(CallError::Refused(error)) => Err(error),
+            Err(CallError::Lost(reason)) => self.fail(reason),
+        }
+    }
+
+    #[track_caller]
+    fn expect_equal<T: PartialEq + serde::Serialize>(&self, what: &str, actual: &T, expected: &T) {
+        if actual != expected {
+            let (expected, actual) = (json!(expected), json!(actual));
+            self.fail(format!("{what}: expected {expected}, got {actual}"));
+        }
+    }
+
+    #[track_caller]
+    fn fail(&self, difference: impl Display) -> ! {
+        let output = self.transport.output();
+        match output.trim() {
+            "" => panic!("{difference}"),
+            output => panic!("{difference}\nthe application has printed:\n{output}"),
+        }
+    }
+}
+
+/// The width and height that a PNG file says it has.
+fn png_size(png: &[u8]) -> Option<[f64; 2]> {
+    let header = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    // The first chunk: its length, its name, the width and the height.
+    let (name, sizes) = header.get(4..16)?.split_at(4);
+    let number = |bytes: &[u8]| Some(f64::from(u32::from_be_bytes(bytes.try_into().ok()?)));
+    let size = [number(&sizes[..4])?, number(&sizes[4..])?];
+    (name == b"IHDR" && size.iter().all(|side| *side >= 1.0)).then_some(size)
+}
+
+/// How a check names an issue.
+fn issue_line(id: &str, path: &str, issue: &Issue) -> String {
+    let target = if id.is_empty() { path } else { id };
+    let defect = json!(issue.defect);
+    format!("{target}: {}", defect["type"].as_str().unwrap_or("?"))
+}
+
+fn action_call(target: &str, action: ActionKind, value: Option<Scalar>) -> Call {
+    Call::Action(ActionParams {
+        target: target.into(),
+        action,
+        value,
+    })
+}
+
+/// The text of the [`Log`] in a subtree.
+fn find_log(node: &Node) -> Option<String> {
+    match node.properties.get(PropertyId::Text.name()) {
+        Some(PropertyValue::String(text)) if node.id == Log::ID => Some(text.clone()),
+        _ => node.children.iter().find_map(find_log),
+    }
+}
+
+/// The frames of one moment, all in the coordinates of the window. Nodes are
+/// named by id or path. Every comparison has a tolerance of one pixel.
+pub struct Layout {
+    /// In the order of the tree.
+    order: Vec<String>,
+    frames: BTreeMap<String, Frame>,
+    differences: RefCell<Vec<String>>,
+}
+
+impl Layout {
+    /// `expected` are the issues that are there on purpose.
+    fn new(tree: &Tree, expected: &[String]) -> Layout {
+        let mut layout = Layout {
+            order: Vec::new(),
+            frames: BTreeMap::new(),
+            differences: RefCell::default(),
+        };
+        for root in &tree.roots {
+            layout.add(root, Frame::default(), expected);
+        }
+        layout
+    }
+
+    /// Adds a subtree. The two frames of each node have to agree.
+    fn add(&mut self, node: &Node, parent: Frame, expected: &[String]) {
+        let (Some(frame), Some(in_window)) = (node.frame, node.window_frame) else {
+            return;
+        };
+        let name = if node.id.is_empty() {
+            &node.path
+        } else {
+            &node.id
+        };
+        for issue in &node.issues {
+            let is_expected = expected.contains(&issue_line(&node.id, &node.path, issue));
+            if matches!(issue.defect, Defect::FrameMismatch { .. }) && !is_expected {
+                self.differ(format!("{name}: {}", issue.message));
+            }
+        }
+        self.order.push(name.clone());
+        for name in [&node.path, name] {
+            self.frames.insert(name.clone(), in_window);
+        }
+        let summed = [
+            parent.x + frame.x,
+            parent.y + frame.y,
+            frame.width,
+            frame.height,
+        ];
+        let sides = ["x", "y", "width", "height"].into_iter().zip(summed);
+        for ((side, summed), actual) in sides.zip(numbers(in_window)) {
+            let what = format!("{side} of {name} in the window, by the frames of its parents");
+            self.equal(&what, actual, summed);
+        }
+        for child in &node.children {
+            self.add(child, in_window, expected);
+        }
+    }
+
+    fn describe(&self) -> String {
+        let lines = self.order.iter().filter_map(|name| {
+            let [x, y, width, height] = numbers(*self.frames.get(name)?);
+            Some(format!("  {name}: {x},{y} {width}x{height}"))
+        });
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    /// NaN, which is equal to nothing, if the node is not shown.
+    fn frame(&self, target: &str) -> Frame {
+        self.frames.get(target).copied().unwrap_or_else(|| {
+            self.differ(format!("{target} is not shown"));
+            Frame {
+                x: f64::NAN,
+                y: f64::NAN,
+                width: f64::NAN,
+                height: f64::NAN,
+            }
+        })
+    }
+
+    fn differ(&self, difference: String) {
+        let mut differences = self.differences.borrow_mut();
+        if !differences.contains(&difference) {
+            differences.push(difference);
+        }
+    }
+
+    /// The left edge of a node.
+    pub fn left(&self, target: &str) -> f64 {
+        self.frame(target).x
+    }
+
+    /// The top edge of a node.
+    pub fn top(&self, target: &str) -> f64 {
+        self.frame(target).y
+    }
+
+    /// The right edge of a node.
+    pub fn right(&self, target: &str) -> f64 {
+        let frame = self.frame(target);
+        frame.x + frame.width
+    }
+
+    /// The bottom edge of a node.
+    pub fn bottom(&self, target: &str) -> f64 {
+        let frame = self.frame(target);
+        frame.y + frame.height
+    }
+
+    /// The width of a node.
+    pub fn width(&self, target: &str) -> f64 {
+        self.frame(target).width
+    }
+
+    /// The height of a node.
+    pub fn height(&self, target: &str) -> f64 {
+        self.frame(target).height
+    }
+
+    /// `what` is `expected`.
+    pub fn equal(&self, what: &str, actual: f64, expected: f64) {
+        let is_unknown = actual.is_nan() || expected.is_nan();
+        if !is_unknown && (actual - expected).abs() > TOLERANCE {
+            self.differ(format!("{what}: expected {expected}, got {actual}"));
+        }
+    }
+
+    /// `what` is at least `least`.
+    pub fn at_least(&self, what: &str, actual: f64, least: f64) {
+        if actual < least - TOLERANCE {
+            self.differ(format!("{what}: expected at least {least}, got {actual}"));
+        }
+    }
+
+    /// A node has this width and height.
+    pub fn size(&self, target: &str, [width, height]: [f64; 2]) {
+        self.equal(&format!("width of {target}"), self.width(target), width);
+        self.equal(&format!("height of {target}"), self.height(target), height);
+    }
+
+    /// A node does not stick out of another one.
+    pub fn inside(&self, target: &str, outer: &str) {
+        let (inner, around) = (self.frame(target), self.frame(outer));
+        let distances = [
+            ("left", inner.x - around.x),
+            ("top", inner.y - around.y),
+            ("right", around.x + around.width - inner.x - inner.width),
+            ("bottom", around.y + around.height - inner.y - inner.height),
+        ];
+        for (side, distance) in distances {
+            if distance < -TOLERANCE {
+                let amount = -distance;
+                self.differ(format!(
+                    "{target} sticks out of {outer} at the {side} by {amount}"
+                ));
+            }
+        }
+    }
+}
+
+fn numbers(frame: Frame) -> [f64; 4] {
+    [frame.x, frame.y, frame.width, frame.height]
+}

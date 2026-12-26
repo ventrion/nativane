@@ -1,0 +1,67 @@
+# Nativane
+
+Nativane is a UI toolkit for native applications that are written as code. One API drives each platform's own controls, and a coding agent can inspect, operate and correct the running application. See it in the browser at [nativane.dev](https://nativane.dev/).
+
+```rust
+use nativane::{Align, App, RunError};
+
+fn main() -> Result<(), RunError> {
+    App::new("dev.nativane.Counter").run(|ui| {
+        let count = ui.state(0);
+
+        ui.window().title("Counter").width(280).child(
+            ui.column()
+                .padding(16)
+                .gap(12)
+                .align(Align::Stretch)
+                .child(ui.label().id("count").text(count.map(|n| format!("Count: {n}"))))
+                .child(
+                    ui.button()
+                        .id("increment")
+                        .text("Increment")
+                        .on_click(move || count.update(|n| *n += 1)),
+                ),
+        );
+    })
+}
+```
+
+## Where it stands
+
+This is an early version: the API still changes, and nothing is published on crates.io.
+
+- **Works:** applications in Rust, on Linux with GTK4 and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
+- **In progress:** a C ABI, with bindings for C++, Python and Go.
+- **Planned:** AppKit on macOS and Win32 on Windows, and more widgets.
+
+It is tested with GTK 4.18 on a virtual display and with Chromium. Real window managers, Wayland, input methods and screen readers have not been tried.
+
+## Try it
+
+With Rust 1.92 or later and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian):
+
+```sh
+NATIVANE_INSPECT=1 cargo run -p nativane --features inspect --example form
+```
+
+While it runs, look at it and operate it from another terminal:
+
+```sh
+cargo run -p nativane-cli -- tree      # every node, with its frame and state
+cargo run -p nativane-cli -- issues    # clipped text, controls without a name, duplicate ids, ...
+cargo run -p nativane-cli -- --help
+```
+
+Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a container (rootless podman) on a virtual display, and `scripts/run-example.sh web form` as a page in a headless Chromium. Both print the command that reaches it.
+
+## Read on
+
+- [CONTEXT.md](CONTEXT.md): the terms
+- [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
+- [docs/adr/](docs/adr/): why it is built like this
+- [docs/acceptance-m1.md](docs/acceptance-m1.md): what the first milestone was measured by
+- [AGENTS.md](AGENTS.md): how to work on it, and the checks
+
+## Licence
+
+[Apache License 2.0](LICENSE)

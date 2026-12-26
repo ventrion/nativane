@@ -1,0 +1,64 @@
+[package]
+name = "nativane"
+description = "Nativane for applications written in Rust"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The backend of the target. Each has an effect on its own target only, so an
+# application needs none of them by name.
+default = ["gtk", "web"]
+gtk = ["dep:nativane-gtk"]
+web = ["dep:nativane-web", "dep:web-sys"]
+# No screen, for tests. The backend of `App::run` only where neither of the
+# above applies.
+headless = ["dep:nativane-headless"]
+# Lets another program inspect the application if it is started with
+# NATIVANE_INSPECT=1.
+inspect = ["dep:nativane-inspect", "dep:js-sys", "dep:wasm-bindgen"]
+
+[[test]]
+name = "interface"
+required-features = ["headless"]
+
+[[test]]
+name = "signals"
+required-features = ["headless"]
+
+[[test]]
+name = "examples"
+required-features = ["inspect"]
+
+[dependencies]
+nativane-core.workspace = true
+nativane-headless = { path = "../nativane-headless", optional = true }
+nativane-inspect = { path = "../nativane-inspect", optional = true }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nativane-gtk = { path = "../nativane-gtk", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+nativane-web = { path = "../nativane-web", optional = true }
+web-sys = { version = "0.3.108", features = ["console"], optional = true }
+# For `window.__nativane__`.
+js-sys = { version = "0.3.108", optional = true }
+wasm-bindgen = { version = "0.2.131", optional = true }
+
+# Not for wasm32, where only the examples are built.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+proptest.workspace = true
+
+# The example `dots` has a custom element, which is a class in JavaScript.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen = "0.2.131"
+
+[target.'cfg(unix)'.dev-dependencies]
+nativane-inspect = { path = "../nativane-inspect" }
+tempfile.workspace = true

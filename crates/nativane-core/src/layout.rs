@@ -1,0 +1,472 @@
+//! Layout with Taffy: section 5 of the architecture document.
+//!
+//! The engine keeps its own copy of what the backend's mirror holds, built
+//! from the ops of each batch, so that frames fit the controls that `measure`
+//! asks about. It recomputes only what a change marks as out of date.
+
+mod boxes;
+mod style;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::mem;
+
+use taffy::prelude as tf;
+
+use crate::application::Inner;
+use crate::{LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
+use boxes::Boxes;
+
+/// What the sink has been told and the engine has not yet seen. The engine is
+/// borrowed while it calls `measure`, the rest never is.
+#[derive(Default)]
+pub(crate) struct LayoutState {
+    engine: RefCell<Engine>,
+    /// Sizes of roots that the backend reported, in order.
+    resized: RefCell<Vec<(NodeId, Size)>>,
+    /// Whether all measurements are out of date.
+    remeasure: Cell<bool>,
+    /// The nodes whose measurements alone are.
+    changed: RefCell<Vec<NodeId>>,
+}
+
+struct Engine {
+    boxes: Boxes,
+    nodes: HashMap<NodeId, Node>,
+    /// The roots of the last computation.
+    roots: Vec<NodeId>,
+    is_stale: bool,
+    /// The first impossible measurement since the last computation.
+    broken: Option<(NodeId, Size)>,
+}
+
+struct Node {
+    kind: WidgetKind,
+    parent: Option<NodeId>,
+    /// The style from the properties alone, see [`Engine::restyle`].
+    style: tf::Style,
+    /// The frame the backend has.
+    frame: Option<Rect>,
+    root: Root,
+}
+
+/// Only for a node without a parent.
+#[derive(Clone, Copy, Default)]
+struct Root {
+    /// Whether it got its first frame, which every root does.
+    is_open: bool,
+    /// The size of the content area. Known once the root is open, or before
+    /// for a root that is no Window, if the backend has reported one.
+    size: Option<[f32; 2]>,
+    /// The directions in which `width` or `height` changed since.
+    requested: [bool; 2],
+    /// The minimum size the backend has.
+    min: Size,
+}
+
+impl LayoutState {
+    pub fn apply(&self, ops: &[Op]) {
+        self.engine.borrow_mut().apply(ops);
+    }
+
+    /// The user changed a property, which the backend's control shows already.
+    pub fn edited(&self, node: NodeId, property: PropertyId) {
+        if property.affects_size() {
+            self.engine.borrow_mut().content_changed(node);
+        }
+    }
+
+    /// The frame the backend has, or `None` while the layout is computed.
+    pub fn frame(&self, node: NodeId) -> Option<Rect> {
+        self.engine.try_borrow().ok()?.nodes.get(&node)?.frame
+    }
+
+    fn is_pending(&self) -> bool {
+        self.remeasure.get()
+            || !self.changed.borrow().is_empty()
+            || !self.resized.borrow().is_empty()
+            || self.engine.try_borrow().is_ok_and(|engine| engine.is_stale)
+    }
+}
+
+impl Inner {
+    /// Whether a turn still has to compute frames.
+    pub fn has_stale_layout(&self) -> bool {
+        self.info.layout == LayoutMode::Core && self.layout.is_pending()
+    }
+
+    /// Computes stale frames and sends those that changed, and the minimum
+    /// sizes that changed, as one batch.
+    pub fn update_layout(&self) -> Result<(), TurnError> {
+        if self.info.layout != LayoutMode::Core {
+            return Ok(());
+        }
+        let roots = self.tree.borrow().roots().to_vec();
+        let (ops, broken) = {
+            let mut engine = self.layout.engine.borrow_mut();
+            engine.set_roots(&roots);
+            self.layout.resized.borrow_mut().retain(|&(node, size)| {
+                engine.resized(node, size);
+                // The batch that creates a new node has yet to come.
+                !engine.nodes.contains_key(&node) && self.tree.borrow().node(node).is_ok()
+            });
+            if self.layout.remeasure.take() {
+                engine.remeasure();
+            }
+            for node in self.layout.changed.take() {
+                engine.content_changed(node);
+            }
+            let ops = engine.compute(&mut |node, request| {
+                let size = self.call_backend(|backend| backend.measure(node, request));
+                size.unwrap_or_default()
+            });
+            (ops, engine.broken.take())
+        };
+        if !ops.is_empty() {
+            self.call_backend(|backend| backend.apply(&ops))
+                .unwrap_or(Ok(()))
+                .map_err(TurnError::Apply)?;
+        }
+        match broken {
+            Some((node, size)) => Err(TurnError::InvalidSize { node, size }),
+            None => Ok(()),
+        }
+    }
+
+    /// See [`InputSink::resize`](crate::InputSink::resize).
+    pub fn resize(&self, node: NodeId, size: Size) -> Result<(), TurnError> {
+        if self.info.layout != LayoutMode::Core {
+            return Ok(());
+        }
+        if !is_valid(size) {
+            return Err(TurnError::InvalidSize { node, size });
+        }
+        self.layout.resized.borrow_mut().push((node, size));
+        if self.in_turn.get() || self.is_backend_busy() {
+            self.request_turn();
+            Ok(())
+        } else {
+            self.update_layout()
+        }
+    }
+
+    /// See [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements).
+    pub fn invalidate_measurements(&self) {
+        if self.info.layout == LayoutMode::Core {
+            self.layout.remeasure.set(true);
+            self.request_turn();
+        }
+    }
+
+    /// See [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
+    pub fn invalidate_measurement(&self, node: NodeId) {
+        if self.info.layout == LayoutMode::Core {
+            self.layout.changed.borrow_mut().push(node);
+            self.request_turn();
+        }
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Engine {
+            boxes: Boxes::new(style::base(WidgetKind::Window)),
+            nodes: HashMap::new(),
+            roots: Vec::new(),
+            is_stale: false,
+            broken: None,
+        }
+    }
+}
+
+impl Engine {
+    fn apply(&mut self, ops: &[Op]) {
+        for op in ops {
+            self.is_stale = true;
+            match *op {
+                Op::Create { node, kind } => self.create(node, kind),
+                Op::Set {
+                    node,
+                    property,
+                    ref value,
+                } => {
+                    let Some(entry) = self.nodes.get_mut(&node) else {
+                        continue;
+                    };
+                    style::set(&mut entry.style, property, value);
+                    match property {
+                        PropertyId::Width => entry.root.requested[0] = true,
+                        PropertyId::Height => entry.root.requested[1] = true,
+                        _ => {}
+                    }
+                    if property.affects_size() {
+                        self.content_changed(node);
+                    }
+                    self.restyle(node);
+                }
+                Op::Insert {
+                    parent,
+                    child,
+                    index,
+                } => {
+                    self.boxes.insert(parent, child, index);
+                    self.set_parent(child, Some(parent));
+                }
+                Op::Remove { parent, child } => {
+                    self.boxes.remove(parent, child);
+                    self.set_parent(child, None);
+                }
+                Op::Destroy { node } => {
+                    self.boxes.destroy(node);
+                    self.nodes.remove(&node);
+                }
+                // The engine's own output.
+                Op::SetFrame { .. } | Op::SetMinSize { .. } => {}
+            }
+        }
+    }
+
+    fn create(&mut self, node: NodeId, kind: WidgetKind) {
+        let mut style = style::base(kind);
+        for &property in kind.properties() {
+            style::set(&mut style, property, &property.default_value());
+        }
+        // Only containers have no content of their own.
+        let is_leaf = kind.children() == crate::Children::None;
+        self.boxes.create(node, style.clone(), is_leaf);
+        let entry = Node {
+            kind,
+            parent: None,
+            style,
+            frame: None,
+            root: Root::default(),
+        };
+        self.nodes.insert(node, entry);
+        self.restyle(node);
+    }
+
+    fn set_parent(&mut self, node: NodeId, parent: Option<NodeId>) {
+        if let Some(entry) = self.nodes.get_mut(&node) {
+            entry.parent = parent;
+            entry.root.close();
+        }
+        self.restyle(node);
+    }
+
+    /// Gives a box its style. The content of a root, which is the child of a
+    /// Window or a root of another kind, fills the content area: its `grow`,
+    /// `shrink` and `align_self` have no effect.
+    fn restyle(&mut self, node: NodeId) {
+        let Some(entry) = self.nodes.get(&node) else {
+            return;
+        };
+        let mut style = entry.style.clone();
+        let is_content = entry.parent.is_none_or(|parent| {
+            let parent = self.nodes.get(&parent);
+            parent.is_some_and(|parent| parent.kind == WidgetKind::Window)
+        });
+        if entry.kind == WidgetKind::Window {
+            // Requests for a size, which `compute_root` handles.
+            style.size = tf::Size::auto();
+        } else if is_content {
+            // The content area is a column that stretches its child.
+            let fills = if style.size.height.is_auto() {
+                1.0
+            } else {
+                0.0
+            };
+            style.flex_grow = fills;
+            style.flex_shrink = fills;
+            style.align_self = None;
+        }
+        style::floor_at_padding(&mut style);
+        self.boxes.set_style(node, style);
+    }
+
+    fn content_changed(&mut self, node: NodeId) {
+        self.boxes.content_changed(node);
+        self.is_stale = true;
+    }
+
+    fn remeasure(&mut self) {
+        for node in self.boxes.leaves() {
+            self.content_changed(node);
+        }
+    }
+
+    /// The backend reports the size of a root, or of a node that may become
+    /// one. For an open root it counts as the frame the backend has, so that
+    /// it is not sent back. A Window that is not open yet ignores it: its
+    /// first frame follows from what the application asked for.
+    fn resized(&mut self, node: NodeId, size: Size) {
+        let Some(entry) = self.nodes.get_mut(&node) else {
+            return;
+        };
+        if entry.parent.is_some() || (entry.kind == WidgetKind::Window && !entry.root.is_open) {
+            return;
+        }
+        let size = [size.width, size.height].map(style::pixels);
+        if entry.root.size != Some(size) {
+            self.is_stale = true;
+        }
+        entry.root.size = Some(size);
+        if entry.root.is_open {
+            // The frame of a root that is no Window is its own size, which may
+            // differ from the area. It then has to be sent again, also if the
+            // area is as large as before.
+            let reported = Some(rect([0.0; 2], size));
+            self.is_stale |= entry.frame != reported;
+            entry.frame = reported;
+        } else {
+            // The `width` and `height` of a root that is no Window are not
+            // about the content area, unless they change later.
+            entry.root.requested = [false; 2];
+        }
+    }
+
+    /// Takes over the roots of the tree. A node that is none any more starts
+    /// anew when it becomes one again.
+    fn set_roots(&mut self, roots: &[NodeId]) {
+        if self.roots == roots {
+            return;
+        }
+        self.is_stale = true;
+        for gone in mem::replace(&mut self.roots, roots.to_vec()) {
+            if !roots.contains(&gone)
+                && let Some(entry) = self.nodes.get_mut(&gone)
+            {
+                entry.root.close();
+            }
+        }
+    }
+
+    /// The `SetMinSize` and `SetFrame` ops that bring the backend up to date.
+    fn compute(&mut self, measure: &mut boxes::Measure) -> Vec<Op> {
+        if !mem::take(&mut self.is_stale) {
+            return Vec::new();
+        }
+        let mut ops = Vec::new();
+        for root in self.roots.clone() {
+            self.compute_root(root, measure, &mut ops);
+        }
+        ops
+    }
+
+    fn compute_root(&mut self, node: NodeId, measure: &mut boxes::Measure, ops: &mut Vec<Op>) {
+        // A root that no batch has sent yet is not laid out.
+        let Some(entry) = self.nodes.get(&node).filter(|e| e.parent.is_none()) else {
+            return;
+        };
+        // An invisible root is not laid out, so its size stays undecided.
+        if entry.style.display == tf::Display::None {
+            return;
+        }
+        let root = entry.root;
+        let is_window = entry.kind == WidgetKind::Window;
+        // The properties of a root of another kind are those of its content.
+        let asked = if is_window {
+            let size = entry.style.size;
+            [size.width, size.height].map(|size| (!size.is_auto()).then(|| size.value()))
+        } else {
+            [None; 2]
+        };
+
+        let broken = &mut self.broken;
+        let mut checked = |node, request| {
+            let size = measure(node, request);
+            if is_valid(size) {
+                Size {
+                    width: size.width.min(style::MAX_LENGTH),
+                    height: size.height.min(style::MAX_LENGTH),
+                }
+            } else {
+                broken.get_or_insert((node, size));
+                Size::default()
+            }
+        };
+        let mut solver = self.boxes.solver(node, is_window, &mut checked);
+
+        // The size: what is known, replaced by what was asked for, and the
+        // natural size of the content where neither says anything.
+        let fixed = |axis: usize| match root.size {
+            Some(size) if !root.requested[axis] => Some(size[axis]),
+            _ => asked[axis],
+        };
+        let width = fixed(0).unwrap_or_else(|| solver.natural_width());
+        let height = fixed(1).unwrap_or_else(|| solver.height_at(width));
+
+        let min_width = solver.min_width();
+        let min = Size {
+            width: f64::from(min_width),
+            height: f64::from(solver.height_at(width.max(min_width))),
+        };
+        solver.place([width, height]);
+
+        let Some(entry) = self.nodes.get_mut(&node) else {
+            return;
+        };
+        if mem::replace(&mut entry.root.min, min) != min {
+            ops.push(Op::SetMinSize { node, size: min });
+        }
+        if !entry.root.is_open {
+            entry.frame = None;
+        }
+        entry.root = Root {
+            is_open: true,
+            size: Some([width, height]),
+            requested: [false; 2],
+            min,
+        };
+        self.collect_frames(node, is_window.then_some([width, height]), ops);
+    }
+
+    /// Adds `SetFrame` for every shown node below a root whose frame changed.
+    fn collect_frames(&mut self, root: NodeId, window: Option<[f32; 2]>, ops: &mut Vec<Op>) {
+        let mut waiting = vec![root];
+        while let Some(node) = waiting.pop() {
+            let Some(entry) = self.nodes.get_mut(&node) else {
+                continue;
+            };
+            if entry.style.display == tf::Display::None {
+                continue;
+            }
+            let frame = match window.filter(|_| node == root) {
+                Some(size) => rect([0.0; 2], size),
+                None => {
+                    let [x, y, width, height] = self.boxes.frame(node);
+                    rect([x, y], [width, height])
+                }
+            };
+            if entry.frame != Some(frame) {
+                entry.frame = Some(frame);
+                ops.push(Op::SetFrame { node, frame });
+            }
+            waiting.extend(self.boxes.children(node).rev());
+        }
+    }
+}
+
+impl Root {
+    /// Forgets all but what the backend has.
+    fn close(&mut self) {
+        *self = Root {
+            min: self.min,
+            ..Root::default()
+        };
+    }
+}
+
+/// Whether a size is finite and not negative.
+fn is_valid(size: Size) -> bool {
+    let is_valid = |number: f64| number >= 0.0 && number.is_finite();
+    is_valid(size.width) && is_valid(size.height)
+}
+
+fn rect(origin: [f32; 2], size: [f32; 2]) -> Rect {
+    Rect {
+        x: f64::from(origin[0]),
+        y: f64::from(origin[1]),
+        width: f64::from(size[0]),
+        height: f64::from(size[1]),
+    }
+}
