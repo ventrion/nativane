@@ -658,6 +658,8 @@ fn only_sockets_of_dead_processes_are_removed() {
     leave(&path(std::os::unix::process::parent_id()));
     leave(&path(std::process::id()));
     let own = fs::metadata(path(std::process::id())).unwrap().ino();
+    // Keeps the inode in use, which some file systems give to the next file.
+    fs::hard_link(path(std::process::id()), parent.path().join("own")).unwrap();
     let others = [directory.join("007.sock"), directory.join("notes.sock")];
     others.iter().for_each(|path| leave(path));
     fs::write(path(dead_process()), "no socket").unwrap();
