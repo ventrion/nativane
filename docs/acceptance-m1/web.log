@@ -1,0 +1,122 @@
+21:40:31 nativane --help [exit 0]
+(a picture)
+21:40:37 start [exit 0]
+21:40:39 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 1280x720
+  'main/column[0]'  Column  0,0 1280x720
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value=""  16,48 1248x26  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,86 1248x20
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,118 1248x20
+    submit  Button  "Sign up"  1195.25,150 68.75x26  disabled
+    result  Label  16,188 1248x20
+21:40:39 nativane issues [exit 1]
+intro  text_clipped  The text needs 280 x 40 but the Label is 280 x 20: make it at least 40 high or shorten the text.
+'main/column[0]/checkbox[0]'  duplicate_id  The id "terms" belongs to 2 nodes: give each of them its own id (main/column[0]/checkbox[0], main/column[0]/checkbox[1]).
+21:40:44 nativane set-value name \ \ Ada\ \  [exit 0]
+name  TextInput  value="  Ada  "  16,48 1248x26  focused
+21:40:44 nativane toggle main/column\[0\]/checkbox\[0\] [exit 0]
+'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,86 1248x20  checked
+21:40:44 nativane toggle main/column\[0\]/checkbox\[1\] [exit 0]
+'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,118 1248x20  checked
+21:40:44 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 1280x720
+  'main/column[0]'  Column  0,0 1280x720
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value="  Ada  "  16,48 1248x26  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,86 1248x20  checked
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,118 1248x20  checked
+    submit  Button  "Sign up"  1195.25,150 68.75x26
+    result  Label  16,188 1248x20
+21:40:44 nativane click submit [exit 0]
+submit  Button  "Sign up"  1195.25,150 68.75x26
+21:40:44 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 1280x720
+  'main/column[0]'  Column  0,0 1280x720
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x20
+    name  TextInput  value="  Ada  "  16,48 1248x26  focused
+    'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,86 1248x20  checked
+    'main/column[0]/checkbox[1]'  Checkbox  "Send me the newsletter"  16,118 1248x20  checked
+    submit  Button  "Sign up"  1195.25,150 68.75x26
+    result  Label  "Welcome, Ada!"  16,188 1248x20
+21:40:44 nativane node result [exit 0]
+result  Label  "Welcome, Ada!"  16,188 1248x20
+21:40:49 nativane screenshot --help [exit 0]
+(a picture)
+21:40:50 nativane screenshot main -o /tmp/shot1.png [exit 3]
+nativane: refused (unsupported): the backend "web" cannot take screenshots
+This control or backend cannot do that; `nativane tree` shows the kind of each node.
+21:40:55 nativane set-value name \ \ \  [exit 0]
+name  TextInput  value="   "  16,48 1248x26  focused
+21:40:55 nativane node submit [exit 0]
+submit  Button  "Sign up"  align_self="end"  enabled=false  1195.25,150 68.75x26  disabled
+21:40:55 nativane focus name [exit 0]
+name  TextInput  value="   "  16,48 1248x26  focused
+21:40:55 nativane submit [exit 2]
+error: the following required arguments were not provided:
+  <TARGET>
+
+Usage: nativane submit <TARGET>
+
+For more information, try '--help'.
+21:40:55 nativane node submit [exit 0]
+submit  Button  "Sign up"  align_self="end"  enabled=false  1195.25,150 68.75x26  disabled
+21:40:55 nativane node result [exit 0]
+result  Label  "Welcome, Ada!"  16,188 1248x20
+21:40:56 nativane set-value name Bob [exit 0]
+name  TextInput  value="Bob"  16,48 1248x26  focused
+21:40:56 nativane focus name [exit 0]
+name  TextInput  value="Bob"  16,48 1248x26  focused
+21:40:56 nativane submit [exit 2]
+error: the following required arguments were not provided:
+  <TARGET>
+
+Usage: nativane submit <TARGET>
+
+For more information, try '--help'.
+21:40:56 nativane node result [exit 0]
+result  Label  "Welcome, Ada!"  16,188 1248x20
+21:40:56 nativane toggle main/column\[0\]/checkbox\[0\] [exit 0]
+'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,86 1248x20
+21:40:56 nativane node submit [exit 0]
+submit  Button  "Sign up"  align_self="end"  enabled=false  1195.25,150 68.75x26  disabled
+21:40:58 nativane toggle main/column\[0\]/checkbox\[0\] [exit 0]
+'main/column[0]/checkbox[0]'  Checkbox  "I accept the terms"  16,86 1248x20  checked
+21:40:58 nativane submit name [exit 0]
+name  TextInput  value="Bob"  16,48 1248x26  focused
+21:40:58 nativane node result [exit 0]
+result  Label  "Welcome, Bob!"  16,188 1248x20
+21:40:58 nativane --json tree [exit 0]
+{"backend":"web","capabilities":["native_host"],"roots":[{"id":"main","path":"main","kind":"Window","visible":true,"enabled":true,"focused":false,"frame":[0,0,1280,720],"window_frame":[0,0,1280,720],"properties":{"title":"Sign up","width":320},"issues":[],"children":[{"id":"","path":"main/column[0]","kind":"Column","visible":true,"enabled":true,"focused":false,"frame":[0,0,1280,720],"window_frame":[0,0,1280,720],"properties":{"align":"stretch","gap":12,"padding":[16,16,16,16]},"issues":[],"children":[{"id":"intro","path":"main/column[0]/label[0]","kind":"Label","visible":true,"enabled":true,"focused":false,"frame":[16,16,280,20],"window_frame":[16,16,280,20],"properties":{"height":20,"text":"Tell us your name and accept the terms to create your account.","width":280},"issues":[{"type":"text_clipped","required_width":280,"required_height":40,"actual_width":280,"actual_height":20,"message":"The text needs 280 x 40 but the Label is 280 x 20: make it at least 40 high or shorten the text."}],"children":[]},{"id":"name","path":"main/column[0]/text_input[0]","kind":"TextInput","visible":true,"enabled":true,"focused":true,"frame":[16,48,1248,26],"window_frame":[16,48,1248,26],"properties":{"accessible_label":"Name","placeholder":"Your name","value":"Bob"},"issues":[],"children":[]},{"id":"terms","path":"main/column[0]/checkbox[0]","kind":"Checkbox","visible":true,"enabled":true,"focused":false,"frame":[16,86,1248,20],"window_frame":[16,86,1248,20],"properties":{"checked":true,"text":"I accept the terms"},"issues":[{"type":"duplicate_id","paths":["main/column[0]/checkbox[0]","main/column[0]/checkbox[1]"],"message":"The id \"terms\" belongs to 2 nodes: give each of them its own id (main/column[0]/checkbox[0], main/column[0]/checkbox[1])."}],"children":[]},{"id":"terms","path":"main/column[0]/checkbox[1]","kind":"Checkbox","visible":true,"enabled":true,"focused":false,"frame":[16,118,1248,20],"window_frame":[16,118,1248,20],"properties":{"checked":true,"text":"Send me the newsletter"},"issues":[],"children":[]},{"id":"submit","path":"main/column[0]/button[0]","kind":"Button","visible":true,"enabled":true,"focused":false,"frame":[1195.25,150,68.75,26],"window_frame":[1195.25,150,68.75,26],"properties":{"align_self":"end","text":"Sign up"},"issues":[],"children":[]},{"id":"result","path":"main/column[0]/label[1]","kind":"Label","visible":true,"enabled":true,"focused":false,"frame":[16,188,1248,20],"window_frame":[16,188,1248,20],"properties":{"text":"Welcome, Bob!"},"issues":[],"children":[]}]}]}]}
+21:40:58 nativane --json issues [exit 1]
+{"issues":[{"id":"intro","path":"main/column[0]/label[0]","kind":"Label","type":"text_clipped","required_width":280,"required_height":40,"actual_width":280,"actual_height":20,"message":"The text needs 280 x 40 but the Label is 280 x 20: make it at least 40 high or shorten the text."},{"id":"terms","path":"main/column[0]/checkbox[0]","kind":"Checkbox","type":"duplicate_id","paths":["main/column[0]/checkbox[0]","main/column[0]/checkbox[1]"],"message":"The id \"terms\" belongs to 2 nodes: give each of them its own id (main/column[0]/checkbox[0], main/column[0]/checkbox[1])."}]}
+21:41:08 start [exit 0]
+21:41:08 nativane issues [exit 0]
+nativane: no issues
+21:41:11 nativane tree [exit 0]
+main  Window  "Sign up"  0,0 1280x720
+  'main/column[0]'  Column  0,0 1280x720
+    intro  Label  "Tell us your name and accept the terms to create your account."  16,16 280x40
+    name  TextInput  value=""  16,68 1248x26  focused
+    terms  Checkbox  "I accept the terms"  16,106 1248x20
+    newsletter  Checkbox  "Send me the newsletter"  16,138 1248x20
+    submit  Button  "Sign up"  1195.25,170 68.75x26  disabled
+    result  Label  16,208 1248x20
+21:41:11 nativane set-value name Ada [exit 0]
+name  TextInput  value="Ada"  16,68 1248x26  focused
+21:41:11 nativane toggle terms [exit 0]
+terms  Checkbox  "I accept the terms"  16,106 1248x20  checked
+21:41:11 nativane toggle newsletter [exit 0]
+newsletter  Checkbox  "Send me the newsletter"  16,138 1248x20  checked
+21:41:11 nativane click submit [exit 0]
+submit  Button  "Sign up"  1195.25,170 68.75x26
+21:41:11 nativane node result [exit 0]
+result  Label  "Welcome, Ada!"  16,208 1248x20
+21:41:11 nativane node newsletter [exit 0]
+newsletter  Checkbox  "Send me the newsletter"  16,138 1248x20  checked
+21:41:11 nativane issues [exit 0]
+nativane: no issues
+21:41:14 stop
+21:41:15 nativane tree [exit 3]
+nativane: no application answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.

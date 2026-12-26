@@ -20,7 +20,31 @@ The start builds, prints the `nativane` command with the process id of the appli
 
 ## The agents' runs
 
-Still to come: transcript, number of steps, what the agent stumbled over, and the tickets made of it.
+Taken on 2026-12-26, one run per platform, each by a new session of a small language model. It was told that a tester had found something wrong with the window, but not what or how much, and it was forbidden to read anything but the help of the command and `signup.rs`. Both agents found and repaired both defects, verified the repair with the running application, and signed up with it.
+
+| | GTK4 | Web |
+|---|---|---|
+| Both defects named, after the first start | 2 s | 2 s |
+| From the first command to the last | 71 s | 44 s |
+| Steps of the agent (tool calls) | 20 | 10 |
+| Calls of `nativane` | 56 | 39 |
+| Starts of the application | 3 | 2 |
+| Everything they typed, and the answers | [gtk.log](acceptance-m1/gtk.log) | [web.log](acceptance-m1/web.log) |
+
+`nativane issues` named both defects at the first try, and the texts were enough for the repair. The agent on GTK4 also took "Welcome, Ada!" for a defect because it stays when the name is cleared after the sign-up, and cleared it. That was not planned, and one may see it either way. It found this by operating the form, not through `issues`.
+
+The example that they repaired had been started once before they saw it, and `run-example.sh` waited for the first picture of GTK4. Without that wait `issues` would have reported a dozen defects that do not exist (ticket swg6qq). One run per platform shows that it can be done, not how often it succeeds.
+
+What they stumbled over:
+
+| Stumble | What came of it |
+|---|---|
+| `nativane screenshot shot.png` takes the path for the target and says that no node has this id | The message names `-o`: swg6qq |
+| "The text needs 64 x 35 but the Label is 280 x 20": 64 is the longest word, not what is missing | The message names the height at the width that the Label has: swg6qq |
+| `nativane screenshot` on the web is refused with "This control or backend cannot do that; `nativane tree` shows the kind of each node", which does not help when it is the backend | The message says so and names what works: swg6qq |
+| The Window asks for a width of 320 and the page gives it 1280: the agent could not tell whether this is a defect | The answer tells it: swg6qq |
+| `terms` fitted two nodes | Nothing: the refusal lists the paths, and both went on with one |
+| `nativane submit` without a target, because `submit` is also the id of the Button | Nothing: the error shows the usage, and the next call was right |
 
 ## Measurements
 
