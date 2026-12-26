@@ -76,7 +76,24 @@ fn tree(cli: &Cli) -> Result<Done, Failure> {
     for root in &tree.roots {
         text::subtree(&mut output, root, &targets, false);
     }
-    Ok(printed(output))
+    let mut done = printed(output);
+    let outdated = tree.roots.iter().filter(|root| root.outdated);
+    let windows: Vec<_> = outdated
+        .map(|root| targets.of(&root.id, &root.path))
+        .collect();
+    if !windows.is_empty() {
+        done.add_note(outdated_note(&windows.join(", ")));
+    }
+    Ok(done)
+}
+
+/// What to do about an answer from before the last change.
+fn outdated_note(shown: &str) -> String {
+    format!(
+        "the platform has not drawn {shown} since the last change, so what is said of its \
+         frames, focus and issues may be from before it. Is the window minimized, or on another \
+         workspace? Show it and ask again."
+    )
 }
 
 fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
@@ -91,7 +108,11 @@ fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
     let node: Node = reply.read().map_err(failure)?;
     let mut output = String::new();
     text::subtree(&mut output, &node, &targets(&mut client), true);
-    Ok(printed(output))
+    let mut done = printed(output);
+    if node.outdated {
+        done.add_note(outdated_note(&text::visible(target)));
+    }
+    Ok(done)
 }
 
 fn issues(cli: &Cli) -> Result<Done, Failure> {
@@ -110,6 +131,10 @@ fn issues(cli: &Cli) -> Result<Done, Failure> {
         let lines = found.issues.iter();
         printed(lines.map(|issue| text::issue(issue, &targets)).collect())
     };
+    if !found.outdated.is_empty() && !cli.json {
+        let windows = found.outdated.iter().map(|path| text::path_argument(path));
+        done.add_note(outdated_note(&windows.collect::<Vec<_>>().join(", ")));
+    }
     if !found.issues.is_empty() {
         done.code = ISSUES_FOUND;
     }
@@ -209,6 +234,9 @@ fn perform(
             ..Done::default()
         },
     };
+    if !cli.json && result.node.as_ref().is_some_and(|node| node.outdated) {
+        done.add_note(outdated_note(&text::visible(target)));
+    }
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;
         done.add_note(format!(
@@ -242,14 +270,20 @@ fn screenshot(
         return Ok(json(&reply));
     }
     let picture: Screenshot = reply.read().map_err(failure)?;
+    let mut done = Done::default();
+    if picture.outdated {
+        done.add_note(
+            "the platform has not drawn the window since the last change, so the picture is from \
+             before it. Is the window minimized, or on another workspace? Show it and ask again."
+                .into(),
+        );
+    }
     let Some(file) = output else {
-        return Ok(Done {
-            output: picture.png,
-            ..Done::default()
-        });
+        done.output = picture.png;
+        return Ok(done);
     };
     match save(file, &picture.png, force) {
-        Ok(true) => Ok(Done::default()),
+        Ok(true) => Ok(done),
         Ok(false) => Err(for_a_terminal()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(exists(file)),
         Err(error) => Err(Failure::failed(format!(
@@ -406,7 +440,9 @@ fn refused(error: &Error) -> Failure {
         ),
         Refusal::NotReady => (
             "not_ready",
-            "The application has not settled. Try again, and look at its output if it stays so.",
+            "The application has not settled, or the platform has not drawn the window yet. Show \
+             the window if it is minimized or on another workspace, and try again. Look at the \
+             application's output if it stays so.",
         ),
         Refusal::Failed => (
             "failed",

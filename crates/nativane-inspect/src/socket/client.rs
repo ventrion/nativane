@@ -13,7 +13,8 @@ use super::limits::{MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT};
 use super::{Line, Lines, is_own_user};
 use crate::protocol::{self, Call, Id, PropertyValue, Request, Tree, Version};
 
-/// How long an application may take to introduce itself.
+/// How long an application may take to introduce itself. More than the
+/// `DRAWING_TIMEOUT` that it may wait for its windows.
 const INTRODUCTION_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The nesting of the deepest result: an object and a list for each level of a

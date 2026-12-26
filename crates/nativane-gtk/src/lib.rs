@@ -55,6 +55,7 @@
 mod backend;
 mod container;
 mod controls;
+mod drawing;
 mod host;
 
 use std::cell::RefCell;

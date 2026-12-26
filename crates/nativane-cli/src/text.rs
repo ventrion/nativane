@@ -162,7 +162,7 @@ impl Targets {
     }
 
     /// The target to print for a node.
-    fn of(&self, id: &str, path: &str) -> String {
+    pub(crate) fn of(&self, id: &str, path: &str) -> String {
         match self.0.get(path) {
             Some(own) if own == id => argument(id),
             _ => path_argument(path),

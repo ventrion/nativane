@@ -4,13 +4,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use nativane_core::{Application, EventKind, InputError, PropertyId, TurnError, WidgetKind};
-use nativane_inspect::handle;
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Error, Id, MethodResult, Outcome, PropertyValue,
     Refusal, Request, Scalar, Version, codes,
 };
 
-use crate::support::Ui;
+use crate::support::{Answer, Ui};
 
 fn act(ui: &Ui, target: &str, action: &str) -> Result<ActionResult, Error> {
     let params = match action.split_once('=') {
@@ -110,7 +109,7 @@ fn an_impossible_action_says_why() {
             id: Id::Number(1.into()),
             call: Call::Action(params),
         };
-        let Outcome::Error(error) = handle(&ui.app, request).response.outcome else {
+        let Outcome::Error(error) = ui.answer_to(request).response.outcome else {
             panic!("no error");
         };
         assert_eq!(error.code, codes::INVALID_PARAMS);
@@ -166,7 +165,7 @@ fn is_echo(error: &TurnError) -> bool {
     matches!(error, TurnError::Input(InputError::Echo { .. }))
 }
 
-fn turn_error(answer: nativane_inspect::Answer) -> String {
+fn turn_error(answer: Answer) -> String {
     let Outcome::Result(MethodResult::Action(result)) = answer.response.outcome else {
         panic!("no result");
     };

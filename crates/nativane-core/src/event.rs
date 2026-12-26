@@ -4,7 +4,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
-use crate::application::{Application, Inner};
+use crate::application::{Application, Inner, Moment};
 use crate::turn::Work;
 use crate::{EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind};
 
@@ -151,6 +151,24 @@ impl InputSink {
     pub fn invalidate_measurement(&self, node: NodeId) {
         if let Some(app) = self.application() {
             app.inner.invalidate_measurement(node);
+        }
+    }
+
+    /// Says that a root has become [current](crate::Backend::is_current) after
+    /// [`Backend::request_drawing`](crate::Backend::request_drawing). Those who
+    /// wait look at the platform before this returns, so call it when the
+    /// platform has drawn and nothing has changed since, and not while the
+    /// backend's state is borrowed. It runs no application code and no turn, so
+    /// a platform callback may call it.
+    ///
+    /// During a turn or a call to the backend it does nothing: those who wait
+    /// look again after the next turn.
+    pub fn drawn(&self) {
+        if let Some(app) = self.application()
+            && !app.inner.in_turn.get()
+            && !app.inner.is_backend_busy()
+        {
+            app.notify(Moment::Drawn);
         }
     }
 

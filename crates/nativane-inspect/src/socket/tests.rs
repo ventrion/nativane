@@ -22,14 +22,14 @@ use nativane_headless::Headless;
 use serde_json::Value as Json;
 use tempfile::TempDir;
 
-use super::{Connection, Sending, Server, Shared, StartError};
-use crate::handle;
+use super::{Connection, Reply, Sending, Server, Shared, StartError};
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
 use crate::protocol::{Outcome, Request, Response};
 use crate::socket::client::{self, Client, ClientError};
 use crate::socket::directory::{Directory, DirectoryError, Socket, is_trusted};
 use crate::socket::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
 use crate::socket::{Line, Lines, is_same_user};
+use crate::{Handled, handle};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -87,13 +87,12 @@ impl Ui {
     /// A client asks to click the button.
     fn click(&self, patience: Duration) -> JoinHandle<Response> {
         let shared = self.shared();
-        let request = Request {
-            jsonrpc: Version::V2,
-            id: Id::String("a".into()),
-            call: act("button", ActionKind::Click),
-        };
-        let work = move |app: &_| handle(app, request);
-        std::thread::spawn(move || shared.ask(Id::String("a".into()), work, patience).0)
+        let work = carry_out(act("button", ActionKind::Click));
+        std::thread::spawn(move || {
+            shared
+                .ask(Id::String("a".into()), work, patience, PATIENCE)
+                .0
+        })
     }
 
     /// Runs the application until `client` is done and has closed it.
@@ -110,6 +109,16 @@ impl Ui {
         self.server = None;
         client.join().unwrap();
     }
+}
+
+/// What a connection has the UI thread do for a request with the id "a".
+fn carry_out(call: Call) -> impl FnOnce(&Application, Reply) -> Handled + Send + 'static {
+    let request = Request {
+        jsonrpc: Version::V2,
+        id: Id::String("a".into()),
+        call,
+    };
+    move |app, reply| handle(app, request, move |response| reply.send(response))
 }
 
 struct CloseLater(nativane_core::Poster, NodeId);
@@ -360,9 +369,11 @@ fn a_request_that_timed_out_is_freed_at_once() {
     let ui = Ui::new();
     let content = Arc::new(());
     let held = Arc::clone(&content);
-    let work = move |_: &Application| panic!("carried out {held:?}");
+    let work = move |_: &Application, _: Reply| panic!("carried out {held:?}");
     let patience = Duration::from_millis(1);
-    let (response, _) = ui.shared().ask(Id::Number(1.into()), work, patience);
+    let (response, _) = ui
+        .shared()
+        .ask(Id::Number(1.into()), work, patience, PATIENCE);
     assert_eq!(code(&response), Some(codes::TIMED_OUT));
     assert_eq!(Arc::strong_count(&content), 1);
     ui.headless.run().unwrap();
@@ -402,8 +413,9 @@ fn a_request_that_waits_is_answered_when_the_application_is_dropped() {
     // So that the next turn that is requested is that of the client.
     ui.headless.run().unwrap();
     let shared = ui.shared();
-    let work = |_: &Application| panic!("carried out");
-    let asked = std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE));
+    let work = |_: &Application, _: Reply| panic!("carried out");
+    let asked =
+        std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE));
     wait_until(|| ui.app.is_turn_requested());
     let Ui {
         app,
@@ -422,13 +434,73 @@ fn a_request_that_waits_is_answered_when_the_application_is_dropped() {
     drop(server);
 }
 
+/// The window is minimized, for example.
+#[test]
+fn a_request_does_not_wait_for_ever_for_a_window_to_be_drawn() {
+    let mut ui = Ui::new();
+    ui.headless.draw_later();
+    let turns = Rc::new(std::cell::Cell::new(0));
+    let count = Rc::clone(&turns);
+    ui.app.watch(move |_, _| {
+        count.set(count.get() + 1);
+        std::ops::ControlFlow::Continue(())
+    });
+    let shared = ui.shared();
+    ui.run(move |_| {
+        let limit = Duration::from_millis(50);
+        let asked = Instant::now();
+        let work = carry_out(Call::Tree);
+        let (response, _sending) = shared.ask(Id::Number(1.into()), work, PATIENCE, limit);
+        assert!(asked.elapsed() >= limit);
+        let answer = serde_json::from_str::<Json>(&response.to_json()).unwrap();
+        assert_eq!(answer["result"]["roots"][0]["outdated"], true);
+    });
+    // The application slept in between.
+    assert!(turns.get() < 10, "{turns:?}");
+}
+
+#[test]
+fn a_request_that_waits_for_a_window_is_answered_at_the_end() {
+    for is_server_first in [true, false] {
+        let ui = Ui::new();
+        ui.headless.draw_later();
+        let shared = ui.shared();
+        let work = carry_out(Call::Tree);
+        let ask = move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0;
+        let asked = std::thread::spawn(ask);
+        let window = ui.app.roots()[0];
+        wait_until(|| {
+            ui.headless.run().unwrap();
+            ui.headless.is_drawing_wanted(window)
+        });
+        let Ui {
+            app,
+            server,
+            parent: _parent,
+            ..
+        } = ui;
+        // Whatever goes first, the other cannot answer any more.
+        let kept = if is_server_first {
+            drop(server);
+            (Some(app), None)
+        } else {
+            drop(app);
+            (None, Some(server))
+        };
+        let response = asked.join().unwrap();
+        assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+        drop(kept);
+    }
+}
+
 /// A binding may catch the panic and go on.
 #[test]
 fn a_request_whose_handling_panics_is_answered() {
     let ui = Ui::new();
     let shared = ui.shared();
-    let work = |_: &Application| panic!("a handler panics");
-    let asked = std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE).0);
+    let work = |_: &Application, _: Reply| panic!("a handler panics");
+    let asked =
+        std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0);
     wait_until(|| {
         let run = std::panic::AssertUnwindSafe(|| ui.headless.run());
         std::panic::catch_unwind(run).is_err()

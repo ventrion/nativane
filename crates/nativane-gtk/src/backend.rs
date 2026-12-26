@@ -9,10 +9,9 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use gtk4::prelude::*;
-use gtk4::{gdk, glib, graphene};
+use gtk4::{gdk, glib, graphene, gsk};
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
     Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
@@ -21,13 +20,11 @@ use nativane_core::{
 
 use crate::container::{Container, Role};
 use crate::controls;
+use crate::drawing::Drawing;
 use crate::host::Host;
 
 /// The name in [`BackendInfo`].
 const NAME: &str = "gtk4";
-
-/// How long [`Backend::capture`] waits for GTK to draw.
-const DRAW_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The properties of GTK that change how text is measured.
 const FONT_SETTINGS: [&str; 6] = [
@@ -53,12 +50,12 @@ pub(crate) enum Signal {
     Close,
 }
 
-struct Node {
+pub(crate) struct Node {
     kind: WidgetKind,
-    widget: gtk4::Widget,
+    pub widget: gtk4::Widget,
     /// Where the children go; for a Window its content area.
-    host: Option<Container>,
-    parent: Option<NodeId>,
+    pub host: Option<Container>,
+    pub parent: Option<NodeId>,
     children: Vec<NodeId>,
     frame: Rect,
     has_frame: bool,
@@ -73,12 +70,14 @@ struct Node {
     known: Option<Value>,
     /// For a Window, the size of the content area last given to the core.
     reported: Option<(i32, i32)>,
+    /// For a Window, whether GTK has drawn it.
+    pub drawing: Option<Drawing>,
 }
 
 pub(crate) struct Shared {
-    id: u64,
-    sink: InputSink,
-    nodes: RefCell<HashMap<NodeId, Node>>,
+    pub id: u64,
+    pub sink: InputSink,
+    pub nodes: RefCell<HashMap<NodeId, Node>>,
     /// The controls of NativeHosts that were given a widget before the turn
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
@@ -86,7 +85,7 @@ pub(crate) struct Shared {
     /// how many NativeHosts are being settled.
     busy: Cell<u32>,
     /// NativeHosts whose content has changed, see [`Host::settle`].
-    unsettled: RefCell<Vec<(NodeId, Host)>>,
+    pub unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// Set while the backend writes a value into a control, which then fires
@@ -243,7 +242,7 @@ fn add_style(display: &gdk::Display) {
 }
 
 /// The backend with this number, if it still exists.
-fn find(id: u64) -> Option<Rc<Shared>> {
+pub(crate) fn find(id: u64) -> Option<Rc<Shared>> {
     BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade))
 }
 
@@ -352,6 +351,7 @@ impl Shared {
     /// main loop: GTK does not bear it in many of its signals and functions, and
     /// does not say which.
     fn content_changed(&self, node: NodeId, host: Host) {
+        self.outdate(node);
         self.unsettled.borrow_mut().push((node, host));
         self.later(Shared::settle);
         self.sink.invalidate_measurement(node);
@@ -362,13 +362,16 @@ impl Shared {
     fn settle(&self) {
         for (node, host) in self.unsettled.take() {
             self.busy(|| host.settle());
+            self.outdate(node);
+            // GTK need not see a reason to draw, but somebody may wait.
+            self.draw_if_wanted(node);
             // The content could not be measured before.
             self.sink.invalidate_measurement(node);
         }
     }
 
     /// Does something from the main loop, if the backend still exists then.
-    fn later(&self, work: impl FnOnce(&Shared) + 'static) {
+    pub fn later(&self, work: impl FnOnce(&Shared) + 'static) {
         let id = self.id;
         glib::idle_add_local_once(move || {
             if let Some(shared) = find(id) {
@@ -520,6 +523,8 @@ impl Shared {
                 Signal::Close => InputEvent::CloseRequested { node },
             }
         };
+        // The control looks different, whatever the application makes of it.
+        self.outdate(node);
         self.sink.push(event);
     }
 
@@ -541,6 +546,7 @@ impl Shared {
     }
 
     pub fn fonts_changed(&self) {
+        self.outdate_all();
         self.sink.invalidate_measurements();
     }
 
@@ -658,8 +664,7 @@ impl Shared {
         if min.is_some_and(|min| height < min)
             && let Some(content) = self.host(window)
         {
-            // GTK does not take a new size request during an allocation.
-            glib::idle_add_local_once(move || content.queue_resize());
+            self.resize_later(window, content);
         }
     }
 
@@ -781,9 +786,8 @@ impl Shared {
                 let Some(host) = self.host(node) else {
                     return;
                 };
-                // GTK does not take a new size request during an allocation.
                 if self.allocating.get() > 0 {
-                    glib::idle_add_local_once(move || host.queue_resize());
+                    self.resize_later(node, host);
                 } else {
                     host.queue_resize();
                 }
@@ -798,6 +802,12 @@ impl Shared {
             None => controls::create(Rc::downgrade(self), node, kind),
         };
         if let Some(window) = widget.downcast_ref::<gtk4::Window>() {
+            let id = self.id;
+            window.connect_realize(move |window| {
+                if let Some(shared) = find(id) {
+                    shared.follow(node, window);
+                }
+            });
             let application = self.application.borrow().clone();
             window.set_application(application.and_then(|a| a.upgrade()).as_ref());
         }
@@ -816,6 +826,7 @@ impl Shared {
             description: String::new(),
             text: None,
             reported: None,
+            drawing: (kind == WidgetKind::Window).then(Drawing::default),
         };
         self.nodes.borrow_mut().insert(node, entry);
     }
@@ -935,6 +946,8 @@ impl Shared {
             (entry.parent, window, is_first)
         };
         if let Some(window) = window {
+            let limit = |length: f64| round(length).min(MAX_SIZE);
+            self.set_asked(node, (limit(frame.width), limit(frame.height)));
             self.size_window(&window, node, frame, is_first);
         } else if let Some(parent) = parent {
             if let Some(host) = self.host(parent) {
@@ -1099,28 +1112,41 @@ impl Shared {
 
     fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
         let widget = self.widget(node).ok_or(CaptureError::StaleNode(node))?;
-        let widget = match self.host(node) {
-            Some(content) if widget.is::<gtk4::Window>() => content.upcast(),
-            _ => widget,
-        };
         let failed = |reason: &str| CaptureError::Failed(reason.into());
         if !widget.is_mapped() {
             return Err(failed("the node is not shown"));
         }
-        wait_for_drawing(&widget)?;
-        let (width, height) = (widget.width(), widget.height());
-        if width <= 0 || height <= 0 {
+        let window = self.top(node).ok_or(CaptureError::StaleNode(node))?;
+        let (drawing, area) = if node != window && self.is_drawn(window) {
+            let (width, height) = (widget.width(), widget.height());
+            let snapshot = gtk4::Snapshot::new();
+            let last = gtk4::WidgetPaintable::new(Some(&widget));
+            last.snapshot(&snapshot, width.into(), height.into());
+            let area = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+            // Nothing drawn at all is a transparent picture.
+            let drawing = snapshot.to_node().unwrap_or_else(|| {
+                gsk::ColorNode::new(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0), &area).upcast()
+            });
+            (drawing, area)
+        } else {
+            // GTK has dropped the picture of what has changed, so this is the
+            // part of the last picture of the window.
+            let last = self.last_picture(window);
+            let (picture, (width, height)) = last.ok_or(CaptureError::NotReady)?;
+            let area = if node == window {
+                graphene::Rect::new(0.0, 0.0, width as f32, height as f32)
+            } else {
+                let content = self.host(window).ok_or(CaptureError::NotReady)?;
+                let bounds = widget.compute_bounds(&content);
+                bounds.ok_or(CaptureError::NotReady)?.round_extents()
+            };
+            (picture, area)
+        };
+        if area.width() < 1.0 || area.height() < 1.0 {
             return Err(failed("the node has no size"));
         }
-        let snapshot = gtk4::Snapshot::new();
-        gtk4::WidgetPaintable::new(Some(&widget)).snapshot(&snapshot, width.into(), height.into());
         let renderer = widget.native().and_then(|native| native.renderer());
         let renderer = renderer.ok_or_else(|| failed("there is no renderer"))?;
-        let area = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-        // Nothing drawn at all is a transparent picture.
-        let drawing = snapshot.to_node().unwrap_or_else(|| {
-            gtk4::gsk::ColorNode::new(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0), &area).upcast()
-        });
         let texture = renderer.render_texture(&drawing, Some(&area));
         Ok(Image {
             png: texture.save_to_png_bytes().to_vec(),
@@ -1128,34 +1154,15 @@ impl Shared {
     }
 }
 
-/// Runs the loop until GTK has laid out and drawn what changed, so that a
-/// picture shows the current state. Input that arrives meanwhile is held, and
-/// turns are refused and asked for again, as with any nested loop.
-fn wait_for_drawing(widget: &gtk4::Widget) -> Result<(), CaptureError> {
-    let failed = |reason: &str| CaptureError::Failed(reason.into());
-    let clock = widget.frame_clock();
-    let clock = clock.ok_or_else(|| failed("the node has no frame clock"))?;
-    let painted = Rc::new(Cell::new(false));
-    let paint = Rc::clone(&painted);
-    let handler = clock.connect_after_paint(move |_| paint.set(true));
-    let late = Rc::new(Cell::new(false));
-    let expired = Rc::clone(&late);
-    let timeout = glib::timeout_add_local(DRAW_TIMEOUT, move || {
-        expired.set(true);
-        glib::ControlFlow::Continue
-    });
-    widget.queue_draw();
-    clock.request_phase(gdk::FrameClockPhase::PAINT);
-    let context = glib::MainContext::default();
-    while !painted.get() && !late.get() {
-        context.iteration(true);
-    }
-    timeout.remove();
-    clock.disconnect(handler);
-    if painted.get() {
-        Ok(())
-    } else {
-        Err(failed("GTK did not draw in time"))
+/// The node that an op changes, or that it moves.
+fn node_of(op: &Op) -> NodeId {
+    match *op {
+        Op::Create { node, .. }
+        | Op::Set { node, .. }
+        | Op::Destroy { node }
+        | Op::SetFrame { node, .. }
+        | Op::SetMinSize { node, .. } => node,
+        Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }
 }
 
@@ -1195,7 +1202,12 @@ impl Backend for GtkBackend {
         let shared = &self.0;
         shared.busy(|| {
             let had_focus = shared.take_focus_from_removed(ops);
-            ops.iter().for_each(|op| shared.apply_op(op));
+            for op in ops {
+                // It may take the node from one window to another.
+                shared.outdate(node_of(op));
+                shared.apply_op(op);
+                shared.outdate(node_of(op));
+            }
             for (window, focus) in had_focus {
                 // It has only moved, unless it has left the window or the user
                 // can no longer reach it.
@@ -1227,6 +1239,14 @@ impl Backend for GtkBackend {
         self.0.busy(|| self.0.observed(node))
     }
 
+    fn is_current(&self, root: NodeId) -> bool {
+        self.0.is_drawn(root)
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.0.busy(|| self.0.want(root));
+    }
+
     fn content_type(&self, node: NodeId) -> Option<String> {
         let content = self.0.content_host(node)?.content()?;
         Some(content.type_().name().to_owned())
@@ -1235,7 +1255,9 @@ impl Backend for GtkBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         // Not busy: what the control says now is what the user would say.
         self.0.flush();
-        self.0.act(node, action)
+        self.0.act(node, action)?;
+        self.0.outdate(node);
+        Ok(())
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

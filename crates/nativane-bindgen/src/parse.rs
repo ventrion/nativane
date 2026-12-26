@@ -41,6 +41,7 @@ const RESERVED: &[&str] = &[
     "LayoutMode",
     "Length",
     "MeasureRequest",
+    "Moment",
     "NodeId",
     "None",
     "Observed",

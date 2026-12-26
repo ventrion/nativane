@@ -50,6 +50,15 @@ use crate::{Capability, NodeId, PropertyId, Rect, Size, Value, WidgetKind};
 /// Input for a control that the backend has made insensitive or invisible
 /// needs no special care: the core drops what no longer applies.
 ///
+/// # Showing the changes
+///
+/// A platform may lay out and draw later than `apply`, with its next picture
+/// for example. Only the backend knows when that has happened, so it answers
+/// [`is_current`](Self::is_current), and calls
+/// [`InputSink::drawn`](crate::InputSink::drawn) when a root has become
+/// current that somebody waits for. Nothing in the core waits for it; the
+/// inspection does, so that it reports no frames from before a change.
+///
 /// # What the backend can rely on
 ///
 /// - Every node passed to a method was created by an earlier `Create` and not
@@ -121,8 +130,35 @@ pub trait Backend {
     /// show it, for example because it is invisible or has no root.
     ///
     /// Used by inspection, and with [`LayoutMode::Platform`] the only source
-    /// of frames.
+    /// of frames. While the root of the node is not
+    /// [current](Self::is_current), this is what the platform showed before.
     fn observe(&self, node: NodeId) -> Option<Observed>;
+
+    /// Whether the platform shows a root as `apply` and `perform` have made it:
+    /// everything they have changed is laid out and drawn, at the size that the
+    /// platform has given the root in the end.
+    ///
+    /// Always `true` on a platform that lays out as soon as somebody asks for a
+    /// frame, and for a root of which there is nothing to show: one that is
+    /// invisible, or that is no window and embedded nowhere. `false` for a
+    /// window that the platform has not drawn yet, or does not draw because it
+    /// is minimized, covered or on another workspace, once something in it has
+    /// changed. A widget of the application that is still on its way into a
+    /// NativeHost makes its root `false` as well.
+    fn is_current(&self, root: NodeId) -> bool;
+
+    /// Somebody waits for a root to be [current](Self::is_current). If it is
+    /// not, the backend has the platform draw it, also if nothing else would
+    /// lead to that, and calls [`InputSink::drawn`](crate::InputSink::drawn)
+    /// when it is, but not out of this method.
+    ///
+    /// A backend that cannot know whether something has changed, such as the
+    /// widget of the application in a NativeHost, counts the root as not
+    /// current here, and draws it once more.
+    ///
+    /// It must neither wait nor try again and again: a window that the platform
+    /// does not draw just does not become current.
+    fn request_drawing(&mut self, root: NodeId);
 
     /// The platform's name for the type of the widget that a NativeHost holds,
     /// such as `GtkDrawingArea` or the tag of an element, for inspection.
@@ -142,9 +178,11 @@ pub trait Backend {
     /// turn, when the application has asked for the focus.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
 
-    /// A picture of a node with its subtree. For a Window that is its content
-    /// area. Returns [`CaptureError::Unsupported`] without the capability
-    /// `screenshot`.
+    /// A picture of a node with its subtree, as the platform has drawn it last;
+    /// see [`is_current`](Self::is_current). It does not wait for the next one:
+    /// if there is none yet, that is [`CaptureError::NotReady`]. For a Window
+    /// it is the content area. Returns [`CaptureError::Unsupported`] without
+    /// the capability `screenshot`.
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
 }
 
@@ -355,9 +393,9 @@ pub enum CaptureError {
     /// The node was destroyed.
     #[error("node {0:?} does not exist (any more)")]
     StaleNode(NodeId),
-    /// No turn has sent the node yet, or the call came out of another call to
-    /// the backend.
-    #[error("the backend cannot show the node before the next turn")]
+    /// No turn has sent the node yet, the platform has not drawn it yet, or the
+    /// call came out of another call to the backend.
+    #[error("the platform has not drawn the node yet")]
     NotReady,
     /// The backend does not have the capability `screenshot`.
     #[error("the backend cannot take screenshots")]

@@ -1,5 +1,9 @@
 //! The tree at one moment: nodes in the order of the tree, with their paths
 //! and issues.
+//!
+//! It is taken in two steps, because a platform may show a turn later than it
+//! was run: [`Snapshot::take`] has what the application says and belongs right
+//! after a turn, [`Snapshot::look`] adds what the platform shows of that.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -17,6 +21,8 @@ pub(crate) struct Snapshot {
     /// The nodes with each id, apart from the empty one, in the order of the
     /// tree.
     ids: BTreeMap<String, Vec<usize>>,
+    /// Those of `roots` that the platform has not drawn since the last change.
+    outdated: Vec<usize>,
 }
 
 pub(crate) struct Entry {
@@ -30,8 +36,11 @@ pub(crate) struct Entry {
     path: String,
     pub visible: bool,
     pub enabled: bool,
-    /// `None` if the platform does not show the node.
+    /// `None` if the platform does not show the node, or before
+    /// [`Snapshot::look`].
     pub observed: Option<Observed>,
+    /// The frame that the core has computed, if it does the layout.
+    pub computed: Option<Rect>,
     pub issues: Vec<Issue>,
     properties: BTreeMap<String, PropertyValue>,
 }
@@ -44,12 +53,25 @@ struct Above {
     enabled: bool,
 }
 
+impl Entry {
+    /// The value of a string property; empty if the kind does not have it.
+    pub fn text(&self, property: PropertyId) -> &str {
+        // One that is left out has the default, which is empty.
+        match self.properties.get(property.name()) {
+            Some(PropertyValue::String(text)) => text,
+            _ => "",
+        }
+    }
+}
+
 impl Snapshot {
+    /// The tree without what the platform shows of it.
     pub fn take(app: &Application) -> Snapshot {
         let mut snapshot = Snapshot {
             entries: Vec::new(),
             roots: Vec::new(),
             ids: BTreeMap::new(),
+            outdated: Vec::new(),
         };
         let roots = app.roots();
         let paths = root_paths(app, &roots);
@@ -62,8 +84,36 @@ impl Snapshot {
             let root = snapshot.add(app, root, above);
             snapshot.roots.extend(root);
         }
-        issues::find(app, &mut snapshot);
         snapshot
+    }
+
+    /// Adds what the platform shows now, and the issues.
+    pub fn look(&mut self, app: &Application) {
+        for entry in &mut self.entries {
+            entry.content = app.content_type(entry.node).ok().flatten();
+            entry.observed = app.observe(entry.node).ok().flatten();
+            entry.computed = app.computed_frame(entry.node).ok().flatten();
+        }
+        let is_outdated = |root: &usize| app.is_current(self.entries[*root].node) == Ok(false);
+        self.outdated = self.roots.iter().copied().filter(is_outdated).collect();
+        issues::find(self);
+    }
+
+    /// The index of a node, if it still exists.
+    pub fn position(&self, node: NodeId) -> Option<usize> {
+        self.entries.iter().position(|entry| entry.node == node)
+    }
+
+    /// The index of the root of a node.
+    pub fn root(&self, index: usize) -> usize {
+        // The nodes of a root lie between it and the next one.
+        let before = self.roots.iter().rfind(|root| **root <= index);
+        before.copied().unwrap_or(index)
+    }
+
+    /// Whether the frames of a node may be from before the last change.
+    pub fn is_outdated(&self, index: usize) -> bool {
+        self.outdated.contains(&self.root(index))
     }
 
     /// Adds a node with its subtree. A tree has at most
@@ -81,13 +131,14 @@ impl Snapshot {
         self.entries.push(Entry {
             node,
             kind,
-            content: app.content_type(node).ok().flatten(),
+            content: None,
             children: Vec::new(),
             id,
             path: above.path.clone(),
             visible,
             enabled,
-            observed: app.observe(node).ok().flatten(),
+            observed: None,
+            computed: None,
             issues: Vec::new(),
             properties: properties(app, node, kind),
         });
@@ -163,6 +214,13 @@ impl Snapshot {
 
     /// The node with its subtree, for a message.
     pub fn report(&self, index: usize) -> Node {
+        Node {
+            outdated: self.is_outdated(index),
+            ..self.report_below(index)
+        }
+    }
+
+    fn report_below(&self, index: usize) -> Node {
         let entry = &self.entries[index];
         let observed = entry.observed.as_ref();
         Node {
@@ -177,7 +235,12 @@ impl Snapshot {
             window_frame: observed.map(|observed| frame(observed.window_frame)),
             properties: entry.properties.clone(),
             issues: entry.issues.clone(),
-            children: entry.children.iter().map(|c| self.report(*c)).collect(),
+            children: entry
+                .children
+                .iter()
+                .map(|c| self.report_below(*c))
+                .collect(),
+            outdated: false,
         }
     }
 
@@ -193,6 +256,7 @@ impl Snapshot {
         });
         Issues {
             issues: issues.collect(),
+            outdated: self.outdated.iter().map(|root| self.path(*root)).collect(),
         }
     }
 }
@@ -239,7 +303,7 @@ fn segments(app: &Application, siblings: &[NodeId]) -> Vec<String> {
 }
 
 /// The value of a string property; empty if the kind does not have it.
-pub(crate) fn text(app: &Application, node: NodeId, property: PropertyId) -> String {
+fn text(app: &Application, node: NodeId, property: PropertyId) -> String {
     match app.property(node, property) {
         Ok(Value::String(text)) => text,
         _ => String::new(),

@@ -19,11 +19,12 @@ use rustix::event::{PollFd, PollFlags};
 
 use super::directory::{Directory, DirectoryError, Socket};
 use super::limits::{
-    ANSWER_TIMEOUT, ENDING_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS, MAX_REQUEST_BYTES, WRITE_TIMEOUT,
+    ANSWER_TIMEOUT, DRAWING_TIMEOUT, ENDING_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS,
+    MAX_REQUEST_BYTES, WRITE_TIMEOUT,
 };
 use super::{Line, Lines, is_own_user};
 use crate::protocol::{Error, Id, Request, Response, codes};
-use crate::{Answer, VARIABLE, handle};
+use crate::{Handled, VARIABLE, Waiting, handle};
 
 /// Lets clients inspect and operate the application, if the environment
 /// variable `NATIVANE_INSPECT` is `1`. Otherwise it does nothing and returns
@@ -59,15 +60,25 @@ pub struct Server {
     end: UnixStream,
 }
 
+type Work = Box<dyn FnOnce(&Application, Reply) -> Handled + Send>;
+
 /// A request that the UI thread has not begun with.
-struct Waiting {
-    work: Box<dyn FnOnce(&Application) -> Answer + Send>,
+struct Unbegun {
+    work: Work,
     reply: Reply,
 }
 
 /// Empty once somebody has taken the request. Only the callback that is posted
 /// to the application keeps it alive.
-type Slot = Arc<Mutex<Option<Waiting>>>;
+type Slot = Arc<Mutex<Option<Unbegun>>>;
+
+/// What the thread of a connection hears about its request.
+enum Step {
+    /// The request is carried out, and the answer waits for the platform to
+    /// draw. This thread keeps the time, so that the UI thread needs no timer.
+    Drawing(Waiting),
+    Answer(Response, Sending),
+}
 
 /// Where the answer to a request goes. Dropped without one, however that comes
 /// about, it answers that the application is ending: the server or the
@@ -75,7 +86,7 @@ type Slot = Arc<Mutex<Option<Waiting>>>;
 struct Reply {
     /// `None` once answered.
     id: Option<Id>,
-    answers: Sender<(Response, Sending)>,
+    steps: Sender<Step>,
     shared: Arc<Shared>,
 }
 
@@ -88,7 +99,7 @@ impl Reply {
     fn deliver(&self, response: Response) {
         // Nobody listens to one that has been given up.
         let sending = Sending::new(Arc::clone(&self.shared));
-        let _ = self.answers.send((response, sending));
+        let _ = self.steps.send(Step::Answer(response, sending));
     }
 }
 
@@ -100,7 +111,7 @@ impl Drop for Reply {
     }
 }
 
-fn take(slot: &Mutex<Option<Waiting>>) -> Option<Waiting> {
+fn take(slot: &Mutex<Option<Unbegun>>) -> Option<Unbegun> {
     lock(slot).take()
 }
 
@@ -118,7 +129,9 @@ fn ending(id: Id) -> Response {
 struct Shared {
     poster: Poster,
     /// The requests that may not have been begun.
-    waiting: Mutex<Vec<Weak<Mutex<Option<Waiting>>>>>,
+    unbegun: Mutex<Vec<Weak<Mutex<Option<Unbegun>>>>>,
+    /// The requests whose answer waits for the platform to draw.
+    drawing: Mutex<Vec<Waiting>>,
     ended: AtomicBool,
     connections: AtomicUsize,
     unsent: Unsent,
@@ -145,7 +158,8 @@ impl Server {
         })?;
         let shared = Arc::new(Shared {
             poster: app.poster(),
-            waiting: Mutex::default(),
+            unbegun: Mutex::default(),
+            drawing: Mutex::default(),
             ended: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
             unsent: Unsent::default(),
@@ -172,16 +186,19 @@ impl Drop for Server {
         if !self.socket.is_own() {
             return;
         }
-        let waiting = {
-            let mut waiting = lock(&self.shared.waiting);
+        let unbegun = {
+            let mut unbegun = lock(&self.shared.unbegun);
             self.shared.ended.store(true, Ordering::SeqCst);
-            std::mem::take(&mut *waiting)
+            std::mem::take(&mut *unbegun)
         };
         // Reaches the thread even if a fork still has a copy of this end.
         let _ = self.end.shutdown(Shutdown::Both);
         // No turn may ever come for these, so they are answered here.
-        for slot in waiting.iter().filter_map(Weak::upgrade) {
+        for slot in unbegun.iter().filter_map(Weak::upgrade) {
             drop(take(&slot));
+        }
+        for waiting in std::mem::take(&mut *lock(&self.shared.drawing)) {
+            waiting.cancel();
         }
         let count = lock(&self.shared.unsent.count);
         let is_waiting = |count: &mut usize| *count > 0;
@@ -240,35 +257,38 @@ impl Shared {
     }
 
     /// Has the UI thread carry out the request `id`, which is `work`, and waits
-    /// for the answer for as long as `patience`.
+    /// for the answer for as long as `patience`, and as part of that for the
+    /// platform to draw for as long as `drawing_patience`.
     fn ask(
         self: &Arc<Self>,
         id: Id,
-        work: impl FnOnce(&Application) -> Answer + Send + 'static,
+        work: impl FnOnce(&Application, Reply) -> Handled + Send + 'static,
         patience: Duration,
+        drawing_patience: Duration,
     ) -> (Response, Option<Sending>) {
-        let (sender, answers) = channel();
+        let deadline = Instant::now() + patience;
+        let (sender, steps) = channel();
         // Whoever takes it first, the UI thread to begin, this one to give up
         // or the end of the server, decides whether the request is carried out.
         // What was given up is freed at once, however long the UI thread is
         // busy.
         let reply = Reply {
             id: Some(id.clone()),
-            answers: sender,
+            steps: sender.clone(),
             shared: Arc::clone(self),
         };
-        let slot: Slot = Arc::new(Mutex::new(Some(Waiting {
+        let slot: Slot = Arc::new(Mutex::new(Some(Unbegun {
             work: Box::new(work),
             reply,
         })));
         let given_up = Arc::downgrade(&slot);
         {
-            let mut waiting = lock(&self.waiting);
+            let mut unbegun = lock(&self.unbegun);
             if self.ended.load(Ordering::SeqCst) {
                 return (ending(id), None);
             }
-            waiting.retain(|slot| slot.strong_count() > 0);
-            waiting.push(Weak::clone(&given_up));
+            unbegun.retain(|slot| slot.strong_count() > 0);
+            unbegun.push(Weak::clone(&given_up));
         }
         let shared = Arc::clone(self);
         // Without an application the callback is dropped, which answers.
@@ -276,30 +296,53 @@ impl Shared {
             if shared.ended.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let Some(Waiting { work, reply }) = take(&slot) else {
+            let Some(Unbegun { work, reply }) = take(&slot) else {
                 return Ok(());
             };
-            let answer = work(app);
-            if let Some(error) = answer.turn_after_action {
+            let handled = work(app, reply);
+            if let Some(error) = handled.turn_after_action {
                 // A turn has one error, so this one comes with a turn of its
                 // own. Fails only without an application, which has no loop.
                 let _ = shared.poster.post_after_turn(move |_| Err(error));
             }
-            reply.send(answer.response);
-            answer.turn
-        });
-        let error = match answers.recv_timeout(patience) {
-            Ok((response, sending)) => return (response, Some(sending)),
-            Err(RecvTimeoutError::Disconnected) => return (ending(id), None),
-            Err(RecvTimeoutError::Timeout) => {
-                let state = match given_up.upgrade().and_then(|slot| take(&slot)) {
-                    None => "still busy with the request, which may take effect later",
-                    Some(_) => "busy with something else, and the request was dropped",
-                };
-                let message = format!("after {patience:?} the application is {state}");
-                Error::new(codes::TIMED_OUT, message)
+            if let Some(waiting) = handled.waiting {
+                let mut drawing = lock(&shared.drawing);
+                drawing.retain(|waiting| !waiting.is_over());
+                drawing.push(waiting.clone());
+                // Nobody listens if the client's patience is over.
+                let _ = sender.send(Step::Drawing(waiting));
             }
+            handled.turn
+        });
+        let mut drawing: Option<Waiting> = None;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let limit = match drawing {
+                Some(_) => left.min(drawing_patience),
+                None => left,
+            };
+            match steps.recv_timeout(limit) {
+                Ok(Step::Answer(response, sending)) => return (response, Some(sending)),
+                Ok(Step::Drawing(waiting)) => drawing = Some(waiting),
+                Err(RecvTimeoutError::Disconnected) => return (ending(id), None),
+                Err(RecvTimeoutError::Timeout) => match drawing.take() {
+                    Some(waiting) => {
+                        // Without an application the request is over already.
+                        let _ = self.poster.post_after_turn(move |app| {
+                            waiting.give_up(app);
+                            Ok(())
+                        });
+                    }
+                    None => break,
+                },
+            }
+        }
+        let state = match given_up.upgrade().and_then(|slot| take(&slot)) {
+            None => "still busy with the request, which may take effect later",
+            Some(_) => "busy with something else, and the request was dropped",
         };
+        let message = format!("after {patience:?} the application is {state}");
+        let error = Error::new(codes::TIMED_OUT, message);
         (Response::new(Some(id), Err(error)), None)
     }
 }
@@ -337,8 +380,10 @@ impl Connection {
                 Ok(Line::Message(message)) => match Request::parse(&message) {
                     Ok(request) => {
                         let id = request.id.clone();
-                        let work = move |app: &_| handle(app, request);
-                        self.0.ask(id, work, ANSWER_TIMEOUT)
+                        let work = move |app: &_, reply: Reply| {
+                            handle(app, request, move |response| reply.send(response))
+                        };
+                        self.0.ask(id, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
                     }
                     Err(response) => (*response, None),
                 },

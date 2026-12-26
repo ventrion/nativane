@@ -4,14 +4,15 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, channel};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, Value, WidgetKind,
+    Image, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, TurnError, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
-use nativane_inspect::protocol::{Error, MethodResult, Outcome, Request};
-use nativane_inspect::{Answer, handle};
+use nativane_inspect::protocol::{Error, MethodResult, Outcome, Request, Response};
+use nativane_inspect::{Handled, handle};
 
 #[derive(Default)]
 pub struct Tamper {
@@ -47,6 +48,14 @@ impl Backend for Tampered {
         shown.or_else(|| self.0.observe(node))
     }
 
+    fn is_current(&self, root: NodeId) -> bool {
+        self.0.is_current(root)
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.0.request_drawing(root);
+    }
+
     fn content_type(&self, node: NodeId) -> Option<String> {
         self.0.content_type(node)
     }
@@ -64,6 +73,33 @@ impl Backend for Tampered {
 /// The message of a request.
 pub fn request(method: &str, params: &str) -> String {
     format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#)
+}
+
+fn parse(method: &str, params: &str) -> Request {
+    Request::parse(request(method, params).as_bytes()).unwrap()
+}
+
+/// A request that has been carried out, with or without an answer yet.
+pub struct Asked {
+    pub handled: Handled,
+    pub responses: Receiver<Response>,
+}
+
+impl Asked {
+    /// The result, if the answer has been given.
+    pub fn result(&self) -> Option<Result<MethodResult, Error>> {
+        match self.responses.try_recv().ok()?.outcome {
+            Outcome::Result(result) => Some(Ok(result)),
+            Outcome::Error(error) => Some(Err(error)),
+        }
+    }
+}
+
+/// A request that was answered at once.
+pub struct Answer {
+    pub response: Response,
+    pub turn: Result<(), TurnError>,
+    pub turn_after_action: Option<TurnError>,
 }
 
 pub struct Ui {
@@ -116,8 +152,31 @@ impl Ui {
     }
 
     pub fn answer(&self, method: &str, params: &str) -> Answer {
-        let request = request(method, params);
-        handle(&self.app, Request::parse(request.as_bytes()).unwrap())
+        self.answer_to(parse(method, params))
+    }
+
+    pub fn answer_to(&self, request: Request) -> Answer {
+        let Asked { handled, responses } = self.ask_for(request);
+        assert!(handled.waiting.is_none());
+        Answer {
+            response: responses.try_recv().unwrap(),
+            turn: handled.turn,
+            turn_after_action: handled.turn_after_action,
+        }
+    }
+
+    /// Like `answer`, but the answer may take until the platform has drawn.
+    pub fn ask(&self, method: &str, params: &str) -> Asked {
+        self.ask_for(parse(method, params))
+    }
+
+    fn ask_for(&self, request: Request) -> Asked {
+        let (sender, responses) = channel();
+        let handled = handle(&self.app, request, move |response| {
+            // Fails if the test has stopped listening, as a client may.
+            let _ = sender.send(response);
+        });
+        Asked { handled, responses }
     }
 
     pub fn call(&self, method: &str, params: &str) -> Result<MethodResult, Error> {

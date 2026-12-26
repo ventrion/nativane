@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -59,6 +60,23 @@ pub(crate) struct Inner {
     pub focus: Cell<Option<NodeId>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
+    /// From [`Application::watch`].
+    watchers: RefCell<Vec<Watcher>>,
+}
+
+type Watcher = Box<dyn FnMut(&Application, Moment) -> ControlFlow<()>>;
+
+/// When a callback of [`Application::watch`] is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// A turn has ended, also with an error. The tree is what the backend has
+    /// been given, and the platform may not show it yet.
+    Turn,
+    /// A root has become [current](Application::is_current). The platform shows
+    /// what the last turn has sent, but the tree may have changed since: an
+    /// application that changes something for every picture is always one
+    /// ahead.
+    Drawn,
 }
 
 /// On whose behalf the backend is being called.
@@ -93,6 +111,7 @@ impl Application {
             in_backend: Cell::new(None),
             focus: Cell::new(None),
             refused: Cell::new(false),
+            watchers: RefCell::default(),
         });
         sink.connect(&inner);
         Ok(Application { inner })
@@ -291,6 +310,50 @@ impl Application {
             .inner
             .with_backend(Caller::Core, |backend| backend.observe(node));
         Ok(observed.flatten())
+    }
+
+    /// Whether the platform shows a root as the last turn has sent it, see
+    /// [`Backend::is_current`]. Until then [`observe`](Self::observe) may tell
+    /// of what it showed before.
+    pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
+        if !self.inner.tree.borrow().node(root)?.sent.created {
+            return Ok(true);
+        }
+        let is_current = self
+            .inner
+            .with_backend(Caller::Core, |backend| backend.is_current(root));
+        Ok(is_current.unwrap_or(false))
+    }
+
+    /// Has the platform draw a root that is not
+    /// [current](Self::is_current), see [`Backend::request_drawing`]. Ask
+    /// `is_current` afterwards, and [`watch`](Self::watch) for it to become so.
+    /// That may never happen, for example while the user has minimized the
+    /// window, so whoever waits needs a limit of its own.
+    pub fn request_drawing(&self, root: NodeId) -> Result<(), UsageError> {
+        if self.inner.tree.borrow().node(root)?.sent.created {
+            self.inner
+                .with_backend(Caller::Core, |backend| backend.request_drawing(root));
+        }
+        Ok(())
+    }
+
+    /// Calls `callback` at every [`Moment`] until it returns `Break`. For
+    /// tools such as the inspection, which look at what the platform shows.
+    ///
+    /// It must neither run a turn nor change the application, and should not
+    /// hold a clone of it, which would keep the application alive. It is
+    /// dropped with the application.
+    pub fn watch(&self, callback: impl FnMut(&Application, Moment) -> ControlFlow<()> + 'static) {
+        self.inner.watchers.borrow_mut().push(Box::new(callback));
+    }
+
+    pub(crate) fn notify(&self, moment: Moment) {
+        // Not borrowed while they run, as one may add another.
+        let mut watchers = self.inner.watchers.take();
+        watchers.retain_mut(|watcher| watcher(self, moment).is_continue());
+        let added = self.inner.watchers.replace(watchers);
+        self.inner.watchers.borrow_mut().extend(added);
     }
 
     /// The platform's name for the type of the widget in a NativeHost, see

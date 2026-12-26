@@ -830,6 +830,42 @@ fn a_native_host_is_listed_with_its_content() {
     }
 }
 
+/// The window is minimized, for example.
+#[test]
+fn an_answer_from_before_the_last_change_says_what_to_do() {
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |request| {
+        let mut root = button("main", "main");
+        root["outdated"] = json!(true);
+        Ok(match request["method"].as_str().unwrap() {
+            "node" => root,
+            "action" => json!({ "node": root }),
+            "issues" => json!({ "issues": [], "outdated": ["main", "window[1]"] }),
+            "screenshot" => json!({ "png": "", "outdated": true }),
+            _ => json!({ "backend": "fake", "roots": [root] }),
+        })
+    });
+    let commands: [(&[&str], &str); 5] = [
+        (&["tree"], "drawn main since"),
+        (&["node", "main"], "drawn main since"),
+        (&["click", "main"], "drawn main since"),
+        (&["issues"], "drawn main, 'window[1]' since"),
+        (&["screenshot"], "the picture is from before"),
+    ];
+    for (arguments, expected) in commands {
+        let output = place.run(arguments);
+        assert_eq!(code(&output), 0, "{arguments:?}: {}", err(&output));
+        let note = err(&output);
+        assert!(note.contains(expected), "{arguments:?}: {note}");
+        assert!(note.contains("minimized"), "{arguments:?}: {note}");
+        assert!(note.contains("ask again"), "{arguments:?}: {note}");
+        // Whoever reads the JSON reads the member.
+        let json = place.run(&[arguments, &["--json"]].concat());
+        assert!(out(&json).contains("\"outdated\":"));
+        assert_eq!(err(&json), "");
+    }
+}
+
 #[test]
 fn an_application_that_ends_during_a_request() {
     for method in ["tree", "action"] {

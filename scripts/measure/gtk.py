@@ -17,18 +17,19 @@ SETTLE = 2.0
 TREE = b'{"jsonrpc":"2.0","id":1,"method":"tree"}\n'
 
 
-def placed(path):
-    """Whether the application answers with a frame of the window's content that
-    has a size. Before the first picture GTK shows every node as 0 x 0."""
+def answered(path):
+    """Whether the application has answered. It does so once its window is drawn,
+    so the content has a size."""
     with socket.socket(socket.AF_UNIX) as client:
         try:
             client.connect(path)
         except (FileNotFoundError, ConnectionRefusedError):
             return False
         client.sendall(TREE)
-        roots = json.loads(client.makefile("rb").readline())["result"]["roots"]
-        frame = roots and roots[0]["children"] and roots[0]["children"][0]["frame"]
-        return bool(frame and frame[2] > 0 and frame[3] > 0)
+        [root] = json.loads(client.makefile("rb").readline())["result"]["roots"]
+        frame = root["children"][0]["frame"]
+        assert "outdated" not in root and frame[2] > 0 and frame[3] > 0, root
+        return True
 
 
 def memory(pid):
@@ -53,7 +54,7 @@ def run(binary, inspected):
         try:
             if inspected:
                 path = f"{directory}/nativane/{process.pid}.sock"
-                while not placed(path):
+                while not answered(path):
                     assert process.poll() is None, f"{binary} has ended"
                     assert time.monotonic() - start < 30, f"{binary} does not answer"
                     time.sleep(0.0005)

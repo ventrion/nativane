@@ -204,9 +204,18 @@ fn a_picture_shows_the_window_or_a_node_as_it_is_now() {
         assert!(before.chunks(4).all(|pixel| pixel[3] == 255));
         assert!(before.chunks(4).any(|pixel| pixel != &before[..4]));
 
-        // Not yet drawn by GTK when the picture is asked for.
+        // GTK draws in its own loop, and until then there is the last picture.
         ui.set(label, PropertyId::Text, "Something else");
         ui.app.run_turn().unwrap();
+        assert_eq!(ui.app.is_current(window), Ok(false));
+        let (_, _, same) = decode(&ui.app.capture(window).unwrap().png);
+        assert!(before == same);
+        let place = ui.place(window, label);
+        let (width, height, pixels) = decode(&ui.app.capture(label).unwrap().png);
+        assert_eq!([width, height].map(f64::from), [place[2], place[3]]);
+        assert!(pixels.chunks(4).any(|pixel| pixel != &pixels[..4]));
+        ui.settle();
+        assert_eq!(ui.app.is_current(window), Ok(true));
         let (_, _, after) = decode(&ui.app.capture(window).unwrap().png);
         assert!(before != after);
 
@@ -240,6 +249,7 @@ fn a_handler_can_take_a_picture() {
         ui.app
             .set_handler(button, EventKind::Click, move |_| {
                 let app = app.upgrade().unwrap();
+                // Clicked, but not drawn yet.
                 app.capture(window).unwrap();
                 taken.set(taken.get() + 1);
             })

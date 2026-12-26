@@ -11,14 +11,14 @@ const RUNS = 10;
 const builds = process.argv[2];
 
 // The page starts the application and asks for the tree, as a script of the
-// page can, until the content of the window has a place.
+// page can. The content of the window has a place in the first answer.
 const page = `<!doctype html><meta charset="utf-8"><title>counter</title><body>
 <script type="module">
 window.NATIVANE_INSPECT = '1';
 const wasm = await (await import('/pkg/counter.js')).default();
 const tree = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tree' });
-const placed = async () => JSON.parse(await window.__nativane__(tree)).result.roots[0]?.children[0]?.frame?.[2] > 0;
-while (!(await placed())) await new Promise(requestAnimationFrame);
+const { roots } = JSON.parse(await window.__nativane__(tree)).result;
+if (!(roots[0].children[0].frame[2] > 0)) throw new Error('the content has no size');
 window.ready = { ms: performance.now(), wasm: wasm.memory.buffer.byteLength };
 </script>`;
 

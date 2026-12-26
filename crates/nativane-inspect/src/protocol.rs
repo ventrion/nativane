@@ -330,6 +330,17 @@ pub struct Node {
     pub issues: Vec<Issue>,
     /// The nodes in it, in order.
     pub children: Vec<Node>,
+    /// True if the platform has not drawn the window of the node since the last
+    /// change, because it is minimized or on another workspace for example. The
+    /// frames, the focus and the issues of the node and all those in it may be
+    /// from before. Only at a node of `roots` and at the node of `node` and
+    /// `action`; left out if it is false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outdated: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 /// A rectangle in logical pixels: x, y, width, height. Rounded to hundredths.
@@ -506,6 +517,12 @@ pub enum Side {
 pub struct Issues {
     /// In the order of the tree.
     pub issues: Vec<FoundIssue>,
+    /// The paths of the windows that the platform has not drawn since the last
+    /// change, because they are minimized or on another workspace for example.
+    /// What is said about the frames in them may be wrong. Left out if there is
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outdated: Vec<String>,
 }
 
 /// An issue and the node that has it.
@@ -542,6 +559,10 @@ pub struct Screenshot {
     #[serde(with = "base64_bytes")]
     #[schemars(with = "String", extend("contentEncoding" = "base64", "contentMediaType" = "image/png"))]
     pub png: Vec<u8>,
+    /// True if the platform has not drawn the window since the last change, so
+    /// that the picture is from before. Left out if it is false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outdated: bool,
 }
 
 mod base64_bytes {

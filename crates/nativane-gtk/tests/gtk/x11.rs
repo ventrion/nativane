@@ -1,5 +1,6 @@
 //! A user at the keyboard and the pointer: real X events through XTEST.
 
+use gtk4::gdk;
 use gtk4::prelude::*;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
@@ -44,6 +45,23 @@ impl User {
             .unwrap();
         wait_until("the window to be active", || window.is_active());
         user
+    }
+
+    /// Takes a window off the screen and returns what puts it back, as a window
+    /// manager does with one that is minimized. GTK draws nothing in between.
+    pub fn minimize(window: &gtk4::Window) -> impl FnOnce() + use<> {
+        let (x, screen) = x11rb::connect(None).unwrap();
+        let root = x.setup().roots[screen].root;
+        let user = User { x, root };
+        let target = user.find(window);
+        user.x.unmap_window(target).unwrap().check().unwrap();
+        let toplevel = window.surface().and_downcast::<gdk::Toplevel>().unwrap();
+        let is_minimized = move || toplevel.state().contains(gdk::ToplevelState::MINIMIZED);
+        wait_until("the window to be minimized", &is_minimized);
+        move || {
+            user.x.map_window(target).unwrap().check().unwrap();
+            wait_until("the window to be back", || !is_minimized());
+        }
     }
 
     /// The X window of a GTK window, by its title.

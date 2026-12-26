@@ -551,6 +551,13 @@
           "items": {
             "$ref": "#/$defs/FoundIssue"
           }
+        },
+        "outdated": {
+          "description": "The paths of the windows that the platform has not drawn since the last\nchange, because they are minimized or on another workspace for example.\nWhat is said about the frames in them may be wrong. Left out if there is\nnone.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -633,6 +640,10 @@
         "kind": {
           "description": "The widget kind, such as `Button`.",
           "type": "string"
+        },
+        "outdated": {
+          "description": "True if the platform has not drawn the window of the node since the last\nchange, because it is minimized or on another workspace for example. The\nframes, the focus and the issues of the node and all those in it may be\nfrom before. Only at a node of `roots` and at the node of `node` and\n`action`; left out if it is false.",
+          "type": "boolean"
         },
         "path": {
           "description": "Names exactly this node, as long as the tree does not change.",
@@ -924,6 +935,10 @@
       "description": "The result of `screenshot`.",
       "type": "object",
       "properties": {
+        "outdated": {
+          "description": "True if the platform has not drawn the window since the last change, so\nthat the picture is from before. Left out if it is false.",
+          "type": "boolean"
+        },
         "png": {
           "description": "A PNG file in Base64.",
           "type": "string",

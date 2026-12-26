@@ -83,18 +83,11 @@ impl Example {
         }
     }
 
-    /// The width and height of a node, once they fit. A platform may place the
-    /// controls only with the next picture, so after the answer to an action.
-    fn wait_for_size(&mut self, target: &str, fits: impl Fn([f64; 2]) -> bool) -> [f64; 2] {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            let size = self.node(target).frame.map(|f| [f.width, f.height]);
-            if let Some(size) = size.filter(|&size| fits(size)) {
-                return size;
-            }
-            assert!(Instant::now() < deadline, "{target} is {size:?}");
-            std::thread::yield_now();
-        }
+    /// The width and height of a node.
+    fn size(&mut self, target: &str) -> [f64; 2] {
+        let node = self.node(target);
+        assert!(!node.outdated, "{target} was not drawn in time");
+        node.frame.map(|f| [f.width, f.height]).unwrap()
     }
 
     fn close(mut self) {
@@ -147,9 +140,6 @@ fn the_form_greets_whoever_accepts_the_terms() {
 fn the_sign_up_has_its_two_defects() {
     let place = tempfile::tempdir().unwrap();
     let mut signup = Example::start("signup", place.path());
-    // Before its first picture GTK shows every node as 0 x 0, and `issues`
-    // then reports that.
-    signup.wait_for_size("main", |[wide, _]| wide > 0.0);
     let issues: Issues = signup.client.call(Call::Issues).unwrap().read().unwrap();
     let mut found: Vec<_> = issues
         .issues
@@ -182,19 +172,40 @@ fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
     let is_gtk = cfg!(all(target_os = "linux", feature = "gtk"));
     let content = dots.node("field").content;
     assert_eq!(content.as_deref(), is_gtk.then_some("GtkDrawingArea"));
-    let [wide, high] = dots.wait_for_size("field", |[w, h]| w >= 200.0 && h >= 120.0);
+    let [wide, high] = dots.size("field");
+    assert!(wide >= 200.0 && high >= 120.0, "{wide} x {high}");
 
     // The help takes its space from the field.
     dots.act("show-help", ActionKind::Toggle, None);
-    let [_, help] = dots.wait_for_size("help", |[_, h]| h > 10.0);
-    dots.wait_for_size("field", |[w, h]| w == wide && h <= high - help);
+    let [_, help] = dots.size("help");
+    let [left, rest] = dots.size("field");
+    assert!(help > 10.0 && left == wide && rest <= high - help);
     dots.act("show-help", ActionKind::Toggle, None);
-    dots.wait_for_size("field", |size| size == [wide, high]);
+    assert_eq!(dots.size("field"), [wide, high]);
 
     assert_eq!(dots.text("count"), "Dots: 3");
     dots.act("clear", ActionKind::Click, None);
     assert_eq!(dots.text("count"), "Dots: 0");
     dots.close();
+}
+
+/// As often as the variable `NATIVANE_TRIES` says.
+#[test]
+fn the_first_answer_of_an_application_is_right() {
+    let tries = std::env::var("NATIVANE_TRIES").ok();
+    let tries = tries.map_or(4, |tries| tries.parse().unwrap());
+    let start = |name| {
+        let place = tempfile::tempdir().unwrap();
+        (Example::start(name, place.path()), place)
+    };
+    for round in 0..tries {
+        let (mut example, _place) = start(["form", "counter"][round % 2]);
+        let first: Issues = example.client.call(Call::Issues).unwrap().read().unwrap();
+        assert_eq!((first.issues, first.outdated), (vec![], vec![]), "{round}");
+        let (mut example, _place) = start(["form", "counter"][round % 2]);
+        let [wide, high] = example.size("main");
+        assert!(wide > 100.0 && high > 50.0, "{round}: {wide} x {high}");
+    }
 }
 
 /// Only a platform has widgets that could be refused, so this checks nothing

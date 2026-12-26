@@ -71,14 +71,18 @@ fn answer(poster: &Poster, message: &JsValue, resolve: Function) {
     let again = poster.clone();
     // Without an application the callback is dropped, which answers.
     let _ = poster.post_after_turn(move |app| {
-        let answer = handle(app, request);
-        if let Some(error) = answer.turn_after_action {
+        let handled = handle(app, request, move |response| reply.send(&response));
+        if let Some(error) = handled.turn_after_action {
             // A turn has one error, so this one comes with a turn of its own.
             // Fails only without an application, which has no loop.
             let _ = again.post_after_turn(move |_| Err(error));
         }
-        reply.send(&answer.response);
-        answer.turn
+        // The browser lays out when it is asked for a frame, so there is nothing
+        // to wait for.
+        if let Some(waiting) = handled.waiting {
+            waiting.give_up(app);
+        }
+        handled.turn
     });
 }
 

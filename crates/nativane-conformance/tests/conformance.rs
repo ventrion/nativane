@@ -39,10 +39,10 @@ mod suite {
 
     use super::application::Launcher;
 
-    /// How long a platform may take to show a change.
+    /// How long a platform may take to draw a change, on a busy machine.
     const PATIENCE: Duration = Duration::from_secs(10);
     /// The same for a broken backend, which has no screen and shows every
-    /// change before it answers, so one look is enough.
+    /// change before it answers.
     const SHORT_PATIENCE: Duration = Duration::ZERO;
     /// The defects, as the application under test is told them.
     const DEFECTS: [&str; 2] = ["without", "only at first"];

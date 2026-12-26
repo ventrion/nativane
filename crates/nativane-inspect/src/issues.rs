@@ -4,10 +4,10 @@
 //! A node that is not shown reports nothing, and a defect is reported once, at
 //! the node where it can be corrected.
 
-use nativane_core::{Application, PropertyId, Rect, WidgetKind};
+use nativane_core::{PropertyId, Rect, WidgetKind};
 
 use crate::protocol::{Defect, Issue, Pixels, Side};
-use crate::snapshot::{Entry, Snapshot, frame, text};
+use crate::snapshot::{Entry, Snapshot, frame};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
@@ -15,13 +15,13 @@ const TOLERANCE: f64 = 1.0;
 /// What is less wide or high than this cannot be seen or hit.
 const SMALLEST: f64 = 1.0;
 
-pub(crate) fn find(app: &Application, snapshot: &mut Snapshot) {
+pub(crate) fn find(snapshot: &mut Snapshot) {
     let mut found: Vec<(usize, Issue)> = Vec::new();
     for (index, entry) in snapshot.entries.iter().enumerate() {
         if entry.observed.is_some() {
-            let own = [size(app, entry), name(app, entry), mismatch(app, entry)];
+            let own = [size(entry), name(entry), mismatch(entry)];
             found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
-            overflows(app, snapshot, index, &mut found);
+            overflows(snapshot, index, &mut found);
         }
     }
     for (id, nodes) in snapshot.duplicates() {
@@ -57,12 +57,12 @@ fn has_area(rect: Rect) -> bool {
 }
 
 /// Whether the node is one that `zero_size` reports.
-fn is_zero_size(app: &Application, entry: &Entry) -> bool {
+fn is_zero_size(entry: &Entry) -> bool {
     let Some(observed) = entry.observed else {
         return false;
     };
     let has_content = match entry.kind {
-        WidgetKind::Label => !text(app, entry.node, PropertyId::Text).trim().is_empty(),
+        WidgetKind::Label => !entry.text(PropertyId::Text).trim().is_empty(),
         // Also an empty one, where the application meant something to be.
         WidgetKind::NativeHost => true,
         kind => is_control(kind),
@@ -71,11 +71,11 @@ fn is_zero_size(app: &Application, entry: &Entry) -> bool {
 }
 
 /// `zero_size`, or else `text_clipped`: a node without area clips everything.
-fn size(app: &Application, entry: &Entry) -> Option<Issue> {
+fn size(entry: &Entry) -> Option<Issue> {
     let observed = entry.observed?;
     let (actual, required) = (observed.frame, observed.content_size);
     let (width, height) = (Pixels(actual.width), Pixels(actual.height));
-    if is_zero_size(app, entry) {
+    if is_zero_size(entry) {
         let is_empty = entry.kind == WidgetKind::NativeHost && entry.content.is_none();
         let message = if is_empty {
             format!(
@@ -93,7 +93,7 @@ fn size(app: &Application, entry: &Entry) -> Option<Issue> {
     }
     // Only these have a text that can be clipped.
     let has_text = match entry.kind {
-        WidgetKind::Label => !text(app, entry.node, PropertyId::Text).trim().is_empty(),
+        WidgetKind::Label => !entry.text(PropertyId::Text).trim().is_empty(),
         kind => is_control(kind),
     };
     if !has_text {
@@ -126,8 +126,8 @@ fn size(app: &Application, entry: &Entry) -> Option<Issue> {
     Some(issue(defect, message))
 }
 
-fn name(app: &Application, entry: &Entry) -> Option<Issue> {
-    let is_blank = |property| text(app, entry.node, property).trim().is_empty();
+fn name(entry: &Entry) -> Option<Issue> {
+    let is_blank = |property| entry.text(property).trim().is_empty();
     let is_nameless = is_control(entry.kind)
         && is_blank(PropertyId::Text)
         && is_blank(PropertyId::AccessibleLabel);
@@ -144,9 +144,9 @@ fn name(app: &Application, entry: &Entry) -> Option<Issue> {
     })
 }
 
-fn mismatch(app: &Application, entry: &Entry) -> Option<Issue> {
+fn mismatch(entry: &Entry) -> Option<Issue> {
     let actual = entry.observed?.frame;
-    let expected = app.computed_frame(entry.node).ok()??;
+    let expected = entry.computed?;
     let is_off = |a: f64, b: f64| (a - b).abs() > TOLERANCE;
     let differs = is_off(actual.x, expected.x)
         || is_off(actual.y, expected.y)
@@ -173,12 +173,7 @@ fn mismatch(app: &Application, entry: &Entry) -> Option<Issue> {
 }
 
 /// How far children stick out of a node, once for each side.
-fn overflows(
-    app: &Application,
-    snapshot: &Snapshot,
-    parent: usize,
-    found: &mut Vec<(usize, Issue)>,
-) {
+fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>) {
     let entry = &snapshot.entries[parent];
     let Some(area) = entry.observed.map(|observed| observed.frame) else {
         return;
@@ -187,7 +182,7 @@ fn overflows(
         .children
         .iter()
         // Such a node is reported already.
-        .filter(|child| !is_zero_size(app, &snapshot.entries[**child]))
+        .filter(|child| !is_zero_size(&snapshot.entries[**child]))
         .filter_map(|child| Some((*child, snapshot.entries[*child].observed?.frame)))
         .collect();
     for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {

@@ -6,6 +6,7 @@
 
 mod appearance;
 mod direction;
+mod drawing;
 mod input;
 mod layout;
 mod lifecycle;

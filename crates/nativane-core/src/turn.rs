@@ -6,8 +6,8 @@ use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
 use crate::post::Callback;
 use crate::{
-    Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, NodeId, PropertyId,
-    TurnError, Value,
+    Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment, NodeId,
+    PropertyId, TurnError, Value,
 };
 
 /// How many rounds the work that arises during a turn may take. One round
@@ -67,6 +67,7 @@ impl Application {
         if result == Err(TurnError::Reentrant) {
             return result;
         }
+        self.notify(Moment::Turn);
         let after = self.run_after_turn();
         result.and(after)
     }

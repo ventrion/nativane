@@ -120,6 +120,14 @@ impl Backend for Tapped {
         self.backend.observe(node)
     }
 
+    fn is_current(&self, root: NodeId) -> bool {
+        self.backend.is_current(root)
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.backend.request_drawing(root);
+    }
+
     fn content_type(&self, node: NodeId) -> Option<String> {
         self.backend.content_type(node)
     }

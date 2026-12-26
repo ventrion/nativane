@@ -22,6 +22,10 @@ pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// error, and a request that the application has not started with is dropped.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a request waits for the platform to draw the windows that the answer
+/// is about. After that the answer comes with what there is, and says so.
+pub const DRAWING_TIMEOUT: Duration = Duration::from_secs(1);
+
 /// How long an application that ends waits until answers it has already given,
 /// such as the one to `close`, are sent.
 pub const ENDING_TIMEOUT: Duration = Duration::from_secs(1);

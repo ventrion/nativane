@@ -37,6 +37,10 @@ pub struct Platform {
     pub during_call: RefCell<Option<Box<dyn FnOnce()>>>,
     pub is_backend_dropped: Cell<bool>,
     pub focus: Cell<Option<NodeId>>,
+    /// What it says when it is asked whether it has drawn.
+    pub is_current: Cell<bool>,
+    /// The roots that somebody has asked it to draw.
+    pub wanted: RefCell<Vec<NodeId>>,
 }
 
 pub struct Control {
@@ -161,6 +165,8 @@ impl Platform {
             during_call: RefCell::default(),
             is_backend_dropped: Cell::new(false),
             focus: Cell::new(None),
+            is_current: Cell::new(true),
+            wanted: RefCell::default(),
         }
     }
 
@@ -405,6 +411,14 @@ impl Backend for RecordingBackend {
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())
+    }
+
+    fn is_current(&self, _: NodeId) -> bool {
+        self.0.is_current.get()
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.0.wanted.borrow_mut().push(root);
     }
 
     fn content_type(&self, _: NodeId) -> Option<String> {

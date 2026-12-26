@@ -61,8 +61,10 @@ pub struct Driver {
 
 impl Driver {
     /// A driver for an application that has just started, which must have this
-    /// backend. Frames may take as long as `patience` to be right: a platform
-    /// may lay out only with the next picture, and the machine may be busy.
+    /// backend. An answer counts at once, except one that says that the platform
+    /// has not drawn the last change yet. That happens on a machine so busy that
+    /// a picture takes longer than an answer waits for it, so the driver then
+    /// asks again for as long as `patience`.
     #[track_caller]
     pub fn new(transport: Box<dyn Transport>, backend: &str, patience: Duration) -> Driver {
         let mut driver = Driver {
@@ -272,8 +274,7 @@ impl Driver {
         self.expect_equal(&format!("focused of {target}"), &focused, &is_focused);
     }
 
-    /// Expects that no node has the keyboard focus. A platform may hand it on
-    /// only as it shows the change, so compare the layout after it first.
+    /// Expects that no node has the keyboard focus.
     #[track_caller]
     pub fn expect_nobody_focused(&mut self) {
         fn collect(nodes: &[Node], focused: &mut Vec<String>) {
@@ -312,30 +313,15 @@ impl Driver {
     }
 
     /// Expects a picture of a node: a PNG that has the shape of the node, at
-    /// its size or larger. No pixel is compared. A platform may take a while to
-    /// draw the first one.
+    /// its size or larger. No pixel is compared.
     #[track_caller]
     pub fn expect_screenshot(&mut self, target: &str) {
-        let deadline = Instant::now() + self.patience;
         let params = ScreenshotParams {
             target: Some(target.into()),
         };
-        let result = loop {
-            match self.request(Call::Screenshot(params.clone())) {
-                Ok(result) => break result,
-                Err(error) => {
-                    let reason = error.data.as_ref().and_then(|data| data.reason);
-                    if reason != Some(Refusal::NotReady) || Instant::now() >= deadline {
-                        self.fail(format!("screenshot of {target}: {error}"));
-                    }
-                }
-            }
-            std::thread::yield_now();
-        };
-        let picture: Screenshot = match serde_json::from_str(&result) {
-            Ok(picture) => picture,
-            Err(error) => self.fail(format!("the answer is not as expected: {error}")),
-        };
+        let picture: Screenshot = self.look(Call::Screenshot(params), |picture: &Screenshot| {
+            picture.outdated
+        });
         let Some([width, height]) = png_size(&picture.png) else {
             self.fail(format!("screenshot of {target}: not a PNG"));
         };
@@ -353,62 +339,44 @@ impl Driver {
 
     /// Expects these issues and no others, each as `<id or path>: <type>`, in
     /// the order of the tree. Without this call a scenario must end without
-    /// any. Waits as [`expect_layout`](Self::expect_layout) does.
+    /// any.
     #[track_caller]
     pub fn expect_issues(&mut self, expected: &[&str]) {
         self.issues = expected.iter().map(ToString::to_string).collect();
-        self.wait_for_issues();
+        self.compare_issues();
     }
 
     #[track_caller]
-    fn wait_for_issues(&mut self) {
-        let deadline = Instant::now() + self.patience;
-        loop {
-            let found: Issues = self.call(Call::Issues);
-            let lines = found.issues.iter();
-            let lines = lines.map(|found| issue_line(&found.id, &found.path, &found.issue));
-            let lines: Vec<_> = lines.collect();
-            if lines == self.issues {
-                return;
-            }
-            if Instant::now() >= deadline {
-                let messages = found.issues.iter().map(|f| f.issue.message.as_str());
-                self.fail(format!(
-                    "the issues: expected {}, got {} (after {:?})\n  {}",
-                    json!(self.issues),
-                    json!(lines),
-                    self.patience,
-                    messages.collect::<Vec<_>>().join("\n  ")
-                ));
-            }
-            std::thread::yield_now();
+    fn compare_issues(&mut self) {
+        let found = self.look(Call::Issues, |found: &Issues| !found.outdated.is_empty());
+        let lines = found.issues.iter();
+        let lines = lines.map(|found| issue_line(&found.id, &found.path, &found.issue));
+        let lines: Vec<_> = lines.collect();
+        if lines != self.issues {
+            let messages = found.issues.iter().map(|f| f.issue.message.as_str());
+            self.fail(format!(
+                "the issues: expected {}, got {}\n  {}",
+                json!(self.issues),
+                json!(lines),
+                messages.collect::<Vec<_>>().join("\n  ")
+            ));
         }
     }
 
-    /// Compares frames: `relations` is called with those of one moment, again
-    /// and again until everything in it holds. A platform may lay out only with
-    /// the next picture, so after the answer to an action. Until then the
-    /// inspection reports a `frame_mismatch`, and such a moment does not count:
-    /// frames from before the action could fit by accident.
+    /// Compares frames: `relations` is called with those of one moment, that
+    /// after the last action. An unexpected `frame_mismatch` is a difference as
+    /// well: with it, the frames could fit by accident.
     #[track_caller]
     pub fn expect_layout(&mut self, relations: impl Fn(&Layout)) {
-        let deadline = Instant::now() + self.patience;
-        loop {
-            let layout = Layout::new(&self.tree(), &self.issues);
-            relations(&layout);
-            let differences = layout.differences.take();
-            if differences.is_empty() {
-                return;
-            }
-            if Instant::now() >= deadline {
-                self.fail(format!(
-                    "the layout (after {:?}):\n  {}\nthe frames in the window:\n{}",
-                    self.patience,
-                    differences.join("\n  "),
-                    layout.describe()
-                ));
-            }
-            std::thread::yield_now();
+        let layout = Layout::new(&self.tree(), &self.issues);
+        relations(&layout);
+        let differences = layout.differences.take();
+        if !differences.is_empty() {
+            self.fail(format!(
+                "the layout:\n  {}\nthe frames in the window:\n{}",
+                differences.join("\n  "),
+                layout.describe()
+            ));
         }
     }
 
@@ -420,7 +388,7 @@ impl Driver {
     pub fn finish(mut self) -> Coverage {
         if !self.has_ended {
             self.expect_events(&[]);
-            self.wait_for_issues();
+            self.compare_issues();
         }
         // The platform's libraries may print what they like.
         let output = self.transport.output();
@@ -439,7 +407,7 @@ impl Driver {
         let params = NodeParams {
             target: target.into(),
         };
-        let node: Node = self.call(Call::Node(params));
+        let node = self.look(Call::Node(params), |node: &Node| node.outdated);
         self.learn(&node);
         if node.id == target {
             self.coverage.property(&node.kind, PropertyId::Id.name());
@@ -449,7 +417,8 @@ impl Driver {
 
     #[track_caller]
     fn tree(&mut self) -> Tree {
-        let tree: Tree = self.call(Call::Tree);
+        let is_outdated = |tree: &Tree| tree.roots.iter().any(|root| root.outdated);
+        let tree = self.look(Call::Tree, is_outdated);
         tree.roots.iter().for_each(|root| self.learn(root));
         tree
     }
@@ -457,6 +426,26 @@ impl Driver {
     fn learn(&mut self, node: &Node) {
         self.kinds.insert(node.id.clone(), node.kind.clone());
         node.children.iter().for_each(|child| self.learn(child));
+    }
+
+    /// Asks for something that the platform shows, see [`new`](Self::new).
+    #[track_caller]
+    fn look<T: serde::de::DeserializeOwned>(
+        &mut self,
+        call: Call,
+        is_outdated: impl Fn(&T) -> bool,
+    ) -> T {
+        let deadline = Instant::now() + self.patience;
+        loop {
+            let answer = self.call(call.clone());
+            if !is_outdated(&answer) {
+                return answer;
+            }
+            if Instant::now() >= deadline {
+                let patience = self.patience;
+                self.fail(format!("the platform has not drawn it in {patience:?}"));
+            }
+        }
     }
 
     #[track_caller]

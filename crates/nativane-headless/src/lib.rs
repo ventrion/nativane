@@ -56,7 +56,12 @@
 //! need something with a size and a type name in it. [`Headless::run`] runs the turns that were requested, and
 //! [`Headless::run_until_finished`] is a loop for an application that is
 //! operated from outside, through inspection for example.
+//!
+//! What `apply` changes is shown at once, unless
+//! [`Headless::draw_later`] has turned the platform into one that draws in its
+//! own time.
 
+mod drawing;
 #[cfg(feature = "fault")]
 pub mod fault;
 mod metrics;
@@ -73,6 +78,8 @@ use nativane_core::{
     Children, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op,
     PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
 };
+
+use drawing::Drawing;
 
 pub(crate) type Properties = HashMap<PropertyId, Value>;
 
@@ -119,6 +126,8 @@ struct Platform {
     /// user's.
     applying: Cell<bool>,
     sends_echoes: Cell<bool>,
+    /// `Some` after [`Headless::draw_later`].
+    drawing: RefCell<Option<Drawing>>,
 }
 
 struct Control {
@@ -187,6 +196,7 @@ impl HeadlessBackend {
             focus: Cell::new(None),
             applying: Cell::new(false),
             sends_echoes: Cell::new(false),
+            drawing: RefCell::default(),
         }));
         (HeadlessBackend(headless.clone()), headless)
     }
@@ -245,6 +255,7 @@ impl Headless {
     /// [`run`](Self::run) does the rest. Does nothing for a node that is not a
     /// control without a parent.
     pub fn resize(&self, root: NodeId, size: Size) -> Result<(), TurnError> {
+        self.outdate(root);
         let size = {
             let mut controls = self.0.controls.borrow_mut();
             let Some(control) = controls.get_mut(&root).filter(|c| c.parent.is_none()) else {
@@ -341,6 +352,22 @@ impl Headless {
         self.check(op).map_err(|reason| {
             BackendError::new(format!("the op {op:?} is not possible: {reason}"))
         })?;
+        let node = match *op {
+            Op::Create { node, .. }
+            | Op::Set { node, .. }
+            | Op::Destroy { node }
+            | Op::SetFrame { node, .. }
+            | Op::SetMinSize { node, .. } => node,
+            Op::Insert { child, .. } | Op::Remove { child, .. } => child,
+        };
+        // An op may take the node from one root to another.
+        self.outdate(node);
+        self.change(op);
+        self.outdate(node);
+        Ok(())
+    }
+
+    fn change(&self, op: &Op) {
         if let Op::Set {
             node,
             property,
@@ -349,7 +376,7 @@ impl Headless {
         {
             // Fires a signal, for which the controls must not be borrowed.
             self.write(node, property, value.clone());
-            return Ok(());
+            return;
         }
         let mut controls = self.0.controls.borrow_mut();
         match *op {
@@ -396,7 +423,6 @@ impl Headless {
                 }
             }
         }
-        Ok(())
     }
 
     /// Why an op cannot follow the ones before it.
@@ -464,9 +490,9 @@ impl Headless {
     /// reports their sizes, as a platform does.
     fn keep_minimum_sizes(&self) -> Result<(), BackendError> {
         let grown: Vec<(NodeId, Size)> = {
-            let mut controls = self.0.controls.borrow_mut();
+            let controls = self.0.controls.borrow();
             let windows = controls
-                .iter_mut()
+                .iter()
                 .filter(|(_, c)| c.kind == WidgetKind::Window && c.has_frame);
             windows
                 .filter_map(|(node, control)| {
@@ -475,17 +501,57 @@ impl Headless {
                         height: control.frame.height,
                     };
                     let grown = at_least(size, control.min_size);
-                    control.frame.width = grown.width;
-                    control.frame.height = grown.height;
                     (grown != size).then_some((*node, grown))
                 })
                 .collect()
         };
         for (node, size) in grown {
+            self.outdate(node);
+            if let Some(control) = self.0.controls.borrow_mut().get_mut(&node) {
+                control.frame.width = size.width;
+                control.frame.height = size.height;
+            }
             let reported = self.0.sink.resize(node, size);
             reported.map_err(|error| BackendError::new(error.to_string()))?;
         }
         Ok(())
+    }
+
+    /// What [`Backend::observe`] tells of a node.
+    fn observe(&self, node: NodeId) -> Option<Observed> {
+        let controls = self.0.controls.borrow();
+        let control = controls.get(&node)?;
+        if !is_shown(&controls, node) {
+            return None;
+        }
+        if let Some(shown) = self.drawn_before(&controls, node) {
+            return Some(shown);
+        }
+        let is_root = control.parent.is_none();
+        let at_origin = |frame: Rect| Rect {
+            x: 0.0,
+            y: 0.0,
+            ..frame
+        };
+        let frame = if is_root {
+            at_origin(control.frame)
+        } else {
+            control.frame
+        };
+        let mut window_frame = frame;
+        // The root is the origin, so its own position does not count.
+        let above = path_to_top(&controls, node).skip(1);
+        for ancestor in above.filter(|ancestor| ancestor.parent.is_some()) {
+            window_frame.x += ancestor.frame.x;
+            window_frame.y += ancestor.frame.y;
+        }
+        let content = self.0.contents.borrow().get(&node).map(|c| c.natural);
+        Some(Observed {
+            frame,
+            window_frame,
+            content_size: content.unwrap_or_else(|| content_size(&controls, control)),
+            focused: self.0.focus.get() == Some(node),
+        })
     }
 
     /// Takes the focus from a control that cannot have it any more.
@@ -622,36 +688,15 @@ impl Backend for HeadlessBackend {
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
-        let controls = self.0.0.controls.borrow();
-        let control = controls.get(&node)?;
-        if !is_shown(&controls, node) {
-            return None;
-        }
-        let is_root = control.parent.is_none();
-        let at_origin = |frame: Rect| Rect {
-            x: 0.0,
-            y: 0.0,
-            ..frame
-        };
-        let frame = if is_root {
-            at_origin(control.frame)
-        } else {
-            control.frame
-        };
-        let mut window_frame = frame;
-        // The root is the origin, so its own position does not count.
-        let above = path_to_top(&controls, node).skip(1);
-        for ancestor in above.filter(|ancestor| ancestor.parent.is_some()) {
-            window_frame.x += ancestor.frame.x;
-            window_frame.y += ancestor.frame.y;
-        }
-        let content = self.0.0.contents.borrow().get(&node).map(|c| c.natural);
-        Some(Observed {
-            frame,
-            window_frame,
-            content_size: content.unwrap_or_else(|| content_size(&controls, control)),
-            focused: self.0.0.focus.get() == Some(node),
-        })
+        self.0.observe(node)
+    }
+
+    fn is_current(&self, root: NodeId) -> bool {
+        self.0.is_drawn(root)
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.0.want(root);
     }
 
     fn content_type(&self, node: NodeId) -> Option<String> {
@@ -673,6 +718,7 @@ impl Backend for HeadlessBackend {
             let checked = control.properties.get(&PropertyId::Checked);
             (control.kind, checked == Some(&Value::Bool(true)))
         };
+        headless.outdate(node);
         let push = |event| headless.0.sink.push(event);
         match (action, kind) {
             (Action::Click, WidgetKind::Button) => push(InputEvent::Click { node }),

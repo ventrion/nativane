@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod actions;
+mod drawing;
 mod format;
 mod issues;
 mod support;

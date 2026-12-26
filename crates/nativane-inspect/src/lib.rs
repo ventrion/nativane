@@ -26,7 +26,7 @@ mod snapshot;
 mod socket;
 
 #[cfg(feature = "application")]
-pub use handle::{Answer, handle};
+pub use handle::{Handled, Waiting, handle};
 #[cfg(unix)]
 pub use socket::client;
 #[cfg(unix)]

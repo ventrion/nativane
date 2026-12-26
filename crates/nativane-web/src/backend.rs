@@ -955,6 +955,13 @@ impl Backend for WebBackend {
         self.page.observed(node)
     }
 
+    // The browser lays out before it answers `observe`.
+    fn is_current(&self, _: NodeId) -> bool {
+        true
+    }
+
+    fn request_drawing(&mut self, _: NodeId) {}
+
     fn content_type(&self, node: NodeId) -> Option<String> {
         self.page.hosts.content(node).map(|c| c.local_name())
     }

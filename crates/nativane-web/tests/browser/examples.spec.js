@@ -5,6 +5,12 @@ const { test, expect } = require('@playwright/test');
 const start = (page, name) =>
   page.evaluate(async (name) => (await import(`/pkg/${name}.js`)).default(), name);
 
+const ask = (page, method, params) =>
+  page.evaluate(async (request) => {
+    const answer = await window.__nativane__(JSON.stringify(request));
+    return JSON.parse(answer).result;
+  }, { jsonrpc: '2.0', id: 1, method, params });
+
 test('the counter counts', async ({ page }, info) => {
   await page.goto('/');
   await start(page, 'counter');
@@ -43,13 +49,37 @@ test('the sign up has its two defects', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => (window.NATIVANE_INSPECT = '1'));
   await start(page, 'signup');
-  const issues = () =>
-    page.evaluate(async () => {
-      const request = { jsonrpc: '2.0', id: 1, method: 'issues' };
-      const answer = await window.__nativane__(JSON.stringify(request));
-      return JSON.parse(answer).result.issues.map(({ type, id }) => `${id}: ${type}`).sort();
+  // The first answer is right already.
+  const { issues } = await ask(page, 'issues');
+  const found = issues.map(({ type, id }) => `${id}: ${type}`).sort();
+  expect(found).toEqual(['intro: text_clipped', 'terms: duplicate_id']);
+});
+
+// As often as the variable NATIVANE_TRIES says.
+test('the first answer after the start and after an action is right', async ({ page }) => {
+  const tries = Number(process.env.NATIVANE_TRIES ?? 4);
+  test.setTimeout(10_000 + 500 * tries);
+  for (let round = 0; round < tries; round++) {
+    await page.goto('/');
+    // All in one go, so that the browser has no reason to draw in between.
+    const [first, main, name, after] = await page.evaluate(async () => {
+      window.NATIVANE_INSPECT = '1';
+      const ask = async (method, params) => {
+        const request = { jsonrpc: '2.0', id: 1, method, params };
+        return JSON.parse(await window.__nativane__(JSON.stringify(request))).result;
+      };
+      await (await import('/pkg/signup.js')).default();
+      const first = [await ask('issues'), await ask('node', { target: 'main' })];
+      const action = { target: 'name', action: 'set_value', value: 'Ada' };
+      const { node } = await ask('action', action);
+      return [...first, node, await ask('issues')];
     });
-  await expect.poll(issues).toEqual(['intro: text_clipped', 'terms: duplicate_id']);
+    expect(first.issues.map(({ type }) => type).sort()).toEqual(['duplicate_id', 'text_clipped']);
+    expect(main.frame[2]).toBeGreaterThan(100);
+    expect(main).not.toHaveProperty('outdated');
+    expect(name.frame[2]).toBeGreaterThan(10);
+    expect(after).toEqual(first);
+  }
 });
 
 test('an application that cannot start says so in the console', async ({ page }) => {

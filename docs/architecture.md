@@ -70,6 +70,8 @@ pub trait Backend {
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
     fn observe(&self, node: NodeId) -> Option<Observed>;
+    fn is_current(&self, root: NodeId) -> bool;    // whether the platform shows the last batch
+    fn request_drawing(&mut self, root: NodeId);   // calls InputSink::drawn when it does
     fn content_type(&self, node: NodeId) -> Option<String>; // of a NativeHost, section 6
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
@@ -93,7 +95,7 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), and for native hosting `check_host(node)` and `belongs_to(application)` (section 6). The documentation of these types in `nativane-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), and `drawn()` for a platform that draws later. The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -114,11 +116,12 @@ It must:
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;
 - compare the text of a text control before it applies one (rule 5);
+- know whether the platform shows a root as the backend has left it. A platform may lay out and draw with its next picture, so after `apply`. `is_current(root)` is false from the change until then, and true for a root of which nothing is shown. After `request_drawing(root)` the backend has the platform draw the root, also if it sees no reason to, and calls `InputSink::drawn()` once the root is current. What it cannot know, such as a change that the widget in a NativeHost makes by itself, it settles by one more picture. It does not wait for the picture, and does not ask the platform again and again. On a platform that lays out when it is asked for a frame, such as a browser, a root is always current;
 - hold real input that arrives during one of its methods, except `perform`, and push it after the method has returned. An input method may commit its text because `apply` hides or removes the control, or the platform may run a nested loop. For an edit, it pushes the content the control has by then.
 
 It must not:
 
-- run a turn or call application code from a platform callback or from its own methods;
+- run a turn or call application code from a platform callback or from its own methods, or run the platform's loop in them to wait for something;
 - push input that the user did not cause. The core refuses all input pushed during any method except `perform`, because it cannot tell real input from an echo there, and it cannot recognize an echo that the platform delivers later;
 - push an input event of its own from `perform`, if the control stays silent;
 - panic, or return an error from `apply` for something it can recover from.
@@ -331,7 +334,11 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 
 A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
 
-`visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown. GTK allocates when it draws, so with GTK they, and the issues derived from them, may lag behind a change until the next draw.
+`visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
+
+**Drawing.** An answer tells of what the platform shows after the last turn. A platform such as GTK lays out and draws only with its next picture, so the answer waits for that: `tree` and `issues` for the picture of every window, `node`, `action` and `screenshot` for that of the window with the node. This holds from the first request on. Several requests can wait at once, and each answers with the application as it is by then: after a change by another request, or by the application, it waits for the picture of that, and if its node is gone, it says so. An application that changes something for every picture is answered with one of the next pictures, together with the tree of the turn that the picture shows.
+
+A picture may not come, because the window is minimized or on another workspace. After one second the answer comes with what there is, and with the member `outdated`: `true` at each node in `roots` whose window has not been drawn since the last change, at the node in the answer of `node` and `action`, and in that of `screenshot`; for `issues` the list of the paths of such windows. The frames, the focus and the picture may then be from before the change, and issues about frames may be wrong. Without the member they are not. The tree and the properties are never outdated. A window that has been drawn since the last change is not waited for, nor is one that is hidden by the application, whose nodes have no frame. A window that has never been drawn has no picture, and `screenshot` refuses with `not_ready`.
 
 **Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
@@ -369,7 +376,7 @@ The errors also reach the platform's loop. It gets the first with the turn that 
 - Applications and clients refuse a directory whose path is not absolute, as an empty or relative `TMPDIR` gives, that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
 - It is removed when the server is dropped, which answers the requests that still wait for the application with -32005. Applications and clients remove a socket at which nobody listens and whose process is gone, under a lock on the directory.
 
-The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
+The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client or for a picture, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer, and of those 1 s for the platform to draw.
 
 **On the web.** `window.__nativane__(message)` takes one message as a string and returns a promise of the response, also a string, for whoever controls the page, such as Playwright. The promise is never rejected: what is not a string or not JSON is answered with -32700.
 
@@ -384,6 +391,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
 - A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back.
+- An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
 - `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
 - `set-value` on a Checkbox takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark otherwise; if it is not as asked afterwards, the command fails and does not try again.
@@ -432,7 +440,7 @@ A new entry of the spec fails the suite until a scenario covers it. Coverage is 
 
 **Window size.** A platform that shows one window inside something else, such as a page, decides its size (section 5). So the suite compares `width` and `height` of a Window only in a scenario that needs `multiple_windows`.
 
-**Waiting.** An action is answered after its turns, so its events and the properties are compared once. Checks of frames and issues wait for their condition, up to a limit, because the platform may show a change later (section 7). Frames next to a `frame_mismatch` that no check has expected are not looked at: the core has computed others, which the platform does not show yet. If they stay, the scenario fails.
+**Waiting.** An action is answered after its turns, so its events and the properties are compared once. So are frames and issues, because an answer tells of what the platform shows after the last turn (section 7). Only one that is `outdated` does not count: on a busy machine a picture may take longer than an answer waits for it, and the driver then asks again, up to a limit. A `frame_mismatch` that no check has expected fails a check of frames, as they could fit by accident. The scenarios `answers` and `window_answers` ask right after one change after the other, as often as the variable `NATIVANE_TRIES` says.
 
 **A failure** names the backend, the scenario, the line of the check, and what was expected and found.
 

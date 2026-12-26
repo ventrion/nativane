@@ -1,11 +1,12 @@
 //! The turn loop, handlers, closing and errors.
 
 use std::cell::{Cell, RefCell};
+use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, ApplicationGone, BackendError, EventKind, InputError, InputEvent, NodeId,
-    Op, PropertyId, TurnError, WidgetKind,
+    Action, ActionError, ApplicationGone, BackendError, EventKind, InputError, InputEvent, Moment,
+    NodeId, Op, PropertyId, TurnError, UsageError, WidgetKind,
 };
 
 use crate::recording::{Harness, apply_error};
@@ -576,4 +577,66 @@ fn a_callback_that_waits_for_another_does_not_ask_for_a_turn() {
         assert_eq!(seen.try_iter().count(), count);
         assert_eq!(app.is_turn_requested(), is_left);
     }
+}
+
+#[test]
+fn whoever_watches_hears_of_turns_and_of_what_the_platform_has_drawn() {
+    let (harness, _, _, button) = with_button();
+    let app = &harness.app;
+    let platform = &harness.platform;
+    let moments = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&moments);
+    app.watch(move |app, moment| {
+        // May look at the tree and the platform, and start to watch.
+        assert!(app.observe(app.roots()[0]).unwrap().is_some());
+        seen.borrow_mut().push(moment);
+        let seen = Rc::clone(&seen);
+        app.watch(move |_, moment| {
+            seen.borrow_mut().push(moment);
+            ControlFlow::Break(())
+        });
+        ControlFlow::Break(())
+    });
+    platform.sink.drawn();
+    assert_eq!(moments.take(), [Moment::Drawn]);
+    harness.turn();
+    platform.sink.drawn();
+    assert_eq!(moments.take(), [Moment::Turn]);
+
+    // Also after a turn that has failed. In a turn, or in a call to the
+    // backend, nobody hears of a drawing.
+    let seen = Rc::clone(&moments);
+    app.watch(move |_, moment| {
+        seen.borrow_mut().push(moment);
+        ControlFlow::Continue(())
+    });
+    let sink = platform.sink.clone();
+    harness.on(button, EventKind::Click, move |_| sink.drawn());
+    platform.click(button);
+    app.set(button, PropertyId::Text, "new").unwrap();
+    let sink = platform.sink.clone();
+    *platform.during_call.borrow_mut() = Some(Box::new(move || sink.drawn()));
+    platform.fails.set(true);
+    assert!(app.run_turn().is_err());
+    assert_eq!(moments.take(), [Moment::Turn]);
+}
+
+#[test]
+fn the_backend_says_whether_a_root_is_drawn() {
+    let harness = Harness::new();
+    let app = &harness.app;
+    let window = app.create(WidgetKind::Window).unwrap();
+    harness.platform.is_current.set(false);
+    // The backend does not know it yet, so there is nothing to draw.
+    assert_eq!(app.is_current(window), Ok(true));
+    app.request_drawing(window).unwrap();
+    assert_eq!(harness.platform.wanted.take(), []);
+    harness.turn();
+    assert_eq!(app.is_current(window), Ok(false));
+    app.request_drawing(window).unwrap();
+    assert_eq!(harness.platform.wanted.take(), [window]);
+    app.destroy(window).unwrap();
+    let gone = Err(UsageError::StaleNode(window));
+    assert_eq!(app.is_current(window), gone);
+    assert_eq!(app.request_drawing(window).err(), gone.err());
 }

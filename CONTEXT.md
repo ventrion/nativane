@@ -76,6 +76,10 @@ _Avoid_: Client language
 A node's rectangle in logical pixels, relative to its parent.
 _Avoid_: Bounds, geometry
 
+**Picture**:
+What the platform draws of a root at one time. A platform may lay out only with it, so after the turn that has made the change. A root is current when its last picture shows the last change, and outdated until then.
+_Avoid_: Frame, repaint
+
 ### Interoperability
 
 **API spec**:
