@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nativane::untyped::{Capability, PropertyId, Value, WidgetKind};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Defect, Error, Frame, Issue, Issues, Node,
-    NodeParams, PropertyValue, Refusal, Scalar, Tree, codes,
+    NodeParams, PropertyValue, Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
 };
 use serde_json::json;
 
@@ -289,6 +289,46 @@ impl Driver {
         }
     }
 
+    /// Expects a picture of a node: a PNG that has the shape of the node, at
+    /// its size or larger. No pixel is compared. A platform may take a while to
+    /// draw the first one.
+    #[track_caller]
+    pub fn expect_screenshot(&mut self, target: &str) {
+        let deadline = Instant::now() + self.patience;
+        let params = ScreenshotParams {
+            target: Some(target.into()),
+        };
+        let result = loop {
+            match self.request(Call::Screenshot(params.clone())) {
+                Ok(result) => break result,
+                Err(error) => {
+                    let reason = error.data.as_ref().and_then(|data| data.reason);
+                    if reason != Some(Refusal::NotReady) || Instant::now() >= deadline {
+                        self.fail(format!("screenshot of {target}: {error}"));
+                    }
+                }
+            }
+            std::thread::yield_now();
+        };
+        let picture: Screenshot = match serde_json::from_str(&result) {
+            Ok(picture) => picture,
+            Err(error) => self.fail(format!("the answer is not as expected: {error}")),
+        };
+        let Some([width, height]) = png_size(&picture.png) else {
+            self.fail(format!("screenshot of {target}: not a PNG"));
+        };
+        self.expect_layout(|at| {
+            let scale = width / at.width(target);
+            at.at_least(&format!("scale of the picture of {target}"), scale, 1.0);
+            let expected = at.height(target) * scale;
+            at.equal(
+                &format!("height of the picture of {target}"),
+                height,
+                expected,
+            );
+        });
+    }
+
     /// Expects these issues and no others, each as `<id or path>: <type>`, in
     /// the order of the tree. Without this call a scenario must end without
     /// any. Waits as [`expect_layout`](Self::expect_layout) does.
@@ -434,6 +474,16 @@ impl Driver {
             output => panic!("{difference}\nthe application has printed:\n{output}"),
         }
     }
+}
+
+/// The width and height that a PNG file says it has.
+fn png_size(png: &[u8]) -> Option<[f64; 2]> {
+    let header = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    // The first chunk: its length, its name, the width and the height.
+    let (name, sizes) = header.get(4..16)?.split_at(4);
+    let number = |bytes: &[u8]| Some(f64::from(u32::from_be_bytes(bytes.try_into().ok()?)));
+    let size = [number(&sizes[..4])?, number(&sizes[4..])?];
+    (name == b"IHDR" && size.iter().all(|side| *side >= 1.0)).then_some(size)
 }
 
 /// How a check names an issue.

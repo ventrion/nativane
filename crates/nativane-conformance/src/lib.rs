@@ -6,9 +6,9 @@
 //! `conformance`, and has nothing but a [`Driver`], which reaches the
 //! application through the inspection. So neither knows the backend.
 //!
-//! To add a scenario, write a file like the others in `src/scenarios/`, add it
-//! to [`SCENARIOS`], and take what it covers off the list in `src/coverage.rs`.
-//! Next to the value of each property, check an effect that it has.
+//! To add a scenario, write a file like the others in `src/scenarios/`, or one
+//! more in one of them, and add it to [`SCENARIOS`]. Next to the value of each
+//! property, check an effect that it has, at first and after a change.
 
 mod coverage;
 mod driver;

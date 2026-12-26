@@ -5,10 +5,17 @@
 
 mod checkbox;
 mod closing;
+mod containers;
+mod items;
 mod native_host;
 mod row;
+mod rows;
+mod screenshot;
+mod text;
 mod text_input;
+mod turns;
 mod visibility;
+mod windows;
 
 use crate::Scenario;
 
@@ -16,10 +23,26 @@ use crate::Scenario;
 pub static SCENARIOS: &[Scenario] = &[
     checkbox::CHECKBOX,
     closing::CLOSING,
+    containers::CONTAINERS,
+    items::COLUMN,
+    items::ROW,
+    items::LABEL,
+    items::BUTTON,
+    items::TEXT_INPUT,
+    items::CHECKBOX,
+    items::NATIVE_HOST,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,
     row::ROW,
+    rows::ROWS,
+    screenshot::SCREENSHOT,
+    text::LABEL_TEXT,
     text_input::TEXT_INPUT,
+    turns::DESTRUCTION,
+    turns::ECHO,
+    turns::FOCUS,
     visibility::HIDDEN_WINDOW,
     visibility::VISIBILITY,
+    windows::WINDOW,
+    windows::WINDOWS,
 ];

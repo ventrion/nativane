@@ -13,55 +13,6 @@ use std::collections::BTreeSet;
 use nativane::untyped::{Capability, EventKind, PropertyId, ValueType, WidgetKind};
 use nativane_inspect::protocol::ActionKind;
 
-/// What no scenario covers yet: names after what they belong to. It may only
-/// get shorter. An entry that is covered, or that is not in the spec, fails the
-/// test, and so does one that is missing here and not covered.
-const OWED: &[(&str, &str)] = &[
-    (
-        "property Button",
-        "accessible_description accessible_label align_self enabled grow height id \
-         max_height max_width min_height min_width shrink text visible width",
-    ),
-    (
-        "property Checkbox",
-        "accessible_description accessible_label align_self enabled grow height \
-         max_height max_width min_height min_width shrink visible width",
-    ),
-    (
-        "property Column",
-        "accessible_description accessible_label align align_self enabled gap justify \
-         max_height max_width min_height min_width padding shrink",
-    ),
-    (
-        "property Label",
-        "accessible_description accessible_label align_self enabled grow height \
-         max_height max_width min_height min_width shrink visible width wrap",
-    ),
-    (
-        "property NativeHost",
-        "accessible_description accessible_label align_self enabled max_height max_width \
-         min_height min_width shrink visible",
-    ),
-    (
-        "property Row",
-        "accessible_description accessible_label align align_self enabled grow max_height \
-         max_width min_height min_width shrink visible",
-    ),
-    (
-        "property TextInput",
-        "accessible_description align_self enabled grow height max_height max_width \
-         min_height min_width shrink visible width",
-    ),
-    (
-        "property Window",
-        "accessible_description accessible_label height width",
-    ),
-    ("event Button", "click"),
-    ("action Button", "click focus"),
-    ("action Checkbox", "focus"),
-    ("capability", "multiple_windows screenshot"),
-];
-
 /// Properties of which the inspection shows nothing but the value that the core
 /// has, and why. With any other, a scenario that reads it has to fail if the
 /// backend ignores it. A name is that of a property for all kinds, or of one
@@ -73,6 +24,19 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection finds nodes by it, and no platform has a use for it",
     ),
     ("title", "the inspection does not see the title bar"),
+    (
+        "accessible_description",
+        "the inspection does not see what assistive technology is told",
+    ),
+    (
+        "Label.enabled",
+        "a Label takes no input, and the inspection does not see how it looks",
+    ),
+    (
+        "NativeHost.enabled",
+        "it shows in what the widget lets the user do, and there is none without \
+         the capability native_host",
+    ),
     ("placeholder", "it changes no size, and it is no name"),
     (
         "accessible_label",
@@ -192,34 +156,13 @@ fn actions_for(event: EventKind, property: Option<PropertyId>) -> &'static [Acti
 /// Compares what the scenarios have covered with the spec, in both directions,
 /// for a backend with these capabilities. Returns one line for each difference.
 pub fn differences(covered: &Coverage, capabilities: &[String]) -> Vec<String> {
-    compare(&covered.0, capabilities, OWED)
-}
-
-fn compare(
-    covered: &BTreeSet<String>,
-    capabilities: &[String],
-    owed: &[(&str, &str)],
-) -> Vec<String> {
     let (spec, impossible) = spec(capabilities);
-    let owed = owed.iter().flat_map(|(of, names)| {
-        let names = names.split_whitespace();
-        names.map(move |name| match *of {
-            "capability" => format!("capability {name}"),
-            _ => format!("{of}.{name}"),
-        })
-    });
-    let owed: BTreeSet<String> = owed.collect();
-
-    let missing = spec
-        .iter()
-        .filter(|e| !covered.contains(*e) && !owed.contains(*e));
+    let missing = spec.difference(&covered.0);
     let missing = missing.map(|e| format!("{e}: no scenario covers it"));
-    let paid = owed.intersection(covered);
-    let paid = paid.map(|e| format!("{e}: covered now, so take it off the list OWED"));
     let is_known = |e: &&String| spec.contains(*e) || impossible.contains(*e);
-    let unknown = covered.union(&owed).filter(|e| !is_known(e));
+    let unknown = covered.0.iter().filter(|e| !is_known(e));
     let unknown = unknown.map(|e| format!("{e}: not in the spec"));
-    missing.chain(paid).chain(unknown).collect()
+    missing.chain(unknown).collect()
 }
 
 #[cfg(test)]
@@ -247,22 +190,19 @@ mod tests {
 
     #[test]
     fn every_difference_from_the_spec_is_named() {
-        let mut covered = all();
-        assert_eq!(compare(&covered, &[], &[]), [""; 0]);
+        let mut covered = Coverage(all());
+        assert_eq!(differences(&covered, &[]), [""; 0]);
         // Whoever has the capability says so.
-        let owed = [("capability", "screenshot")];
-        assert_eq!(compare(&covered, &[], &owed), [""; 0]);
+        covered.0.insert("capability screenshot".into());
+        assert_eq!(differences(&covered, &[]), [""; 0]);
 
-        covered.remove("property Label.text");
-        covered.insert("event Label.blink".into());
-        let owed = [("event Button", "click"), ("property Label", "color")];
+        covered.0.remove("property Label.text");
+        covered.0.insert("event Label.blink".into());
         assert_eq!(
-            compare(&covered, &[], &owed),
+            differences(&covered, &[]),
             [
                 "property Label.text: no scenario covers it",
-                "event Button.click: covered now, so take it off the list OWED",
                 "event Label.blink: not in the spec",
-                "property Label.color: not in the spec",
             ]
         );
     }
