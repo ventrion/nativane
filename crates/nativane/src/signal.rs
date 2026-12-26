@@ -33,11 +33,30 @@ fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
     true
 }
 
-/// A value that changes over time, to be read and bound to properties.
+/// A value that changes over time, to be read and bound to properties: a
+/// [`State`], or what [`map`](Self::map) and [`combine`](Self::combine) derive
+/// from one.
 ///
-/// This is a handle; clones refer to the same signal. The signal lives as long
-/// as a handle, a derived signal or a property needs it, so there is nothing to
-/// release. A handle does not keep the application alive.
+/// This is a handle; clones refer to the same signal. A derived signal lives as
+/// long as a handle, another signal or a property needs it, so there is nothing
+/// to release. A handle does not keep the application alive.
+///
+/// Unlike a state, a derived signal is not `Copy`, because it is released when
+/// nothing needs it any more. Properties take it by reference, and one `move`
+/// closure can take the signal itself; each further one needs a clone.
+///
+/// ```
+/// # fn save() {}
+/// # fn build(ui: nativane::Ui) {
+/// let name = ui.state(String::new());
+/// let is_valid = name.map(|name| !name.is_empty());
+/// ui.button().text("Save").enabled(&is_valid).on_click(save);
+/// ui.text_input()
+///     .value(name)
+///     .on_change(move |text| name.set(text))
+///     .on_submit(move || if is_valid.get() { save() });
+/// # }
+/// ```
 ///
 /// A closure given to [`map`](Self::map) or [`combine`](Self::combine) computes
 /// a value from the values it is given, and changes nothing.
@@ -46,8 +65,8 @@ fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
 /// signal that could not be made has the value computed from what it was to
 /// depend on, and never changes. Whatever is done with it is no further error.
 ///
-/// Below the binding, no closure should capture the [`Application`], which would
-/// then never be dropped.
+/// Below the binding, no closure and no value of a state should hold the
+/// [`Application`], which would then never be dropped.
 pub struct Signal<T>(Rc<Handle<T>>);
 
 struct Handle<T> {
@@ -74,8 +93,8 @@ impl<T> Clone for Signal<T> {
 }
 
 impl<T> Signal<T> {
-    pub(crate) fn ui(&self) -> &Ui {
-        &self.0.ui
+    pub(crate) fn ui(&self) -> Ui {
+        self.0.ui
     }
 
     /// The signal in the core, for tools and tests that work below this API.
@@ -188,25 +207,49 @@ fn derive<U: PartialEq + 'static>(
             None
         }
     };
-    let ui = ui.clone();
+    let ui = *ui;
     Signal(Rc::new(Handle { ui, id, value }))
 }
 
 /// A signal whose value the application sets. It reads like any [`Signal`].
 /// [`Ui::state`] makes it.
-pub struct State<T>(Signal<T>);
+///
+/// It is `Copy`, so any number of handlers can use it:
+///
+/// ```
+/// # fn build(ui: nativane::Ui) {
+/// let count = ui.state(0);
+/// ui.label().text(count.map(|n| format!("Count: {n}")));
+/// ui.button().text("Reset").on_click(move || count.set(0));
+/// ui.button().text("More").on_click(move || count.update(|n| *n += 1));
+/// # }
+/// ```
+///
+/// # A state is never freed
+///
+/// Every state costs a little memory until the program ends, also one that was
+/// made for a row that is long gone. So keep the data of rows in one state with
+/// a list, or in the nodes of the row, and do not make a state for each row
+/// again and again.
+///
+/// A value is dropped when another one is set, but the last one is not, even
+/// when the application ends. If its `Drop` matters, set another value in
+/// [`on_closed`](crate::Window::on_closed).
+pub struct State<T: 'static>(&'static Signal<T>);
 
 impl<T> Clone for State<T> {
     fn clone(&self) -> Self {
-        State(self.0.clone())
+        *self
     }
 }
+
+impl<T> Copy for State<T> {}
 
 impl<T> Deref for State<T> {
     type Target = Signal<T>;
 
     fn deref(&self) -> &Signal<T> {
-        &self.0
+        self.0
     }
 }
 
@@ -214,7 +257,12 @@ impl<T: PartialEq + 'static> State<T> {
     /// Without a source, the state holds its value and never changes.
     pub(crate) fn from_source(ui: Ui, id: Option<SignalId>, value: T) -> State<T> {
         let value = Rc::new(RefCell::new(Some(Rc::new(value))));
-        State(Signal(Rc::new(Handle { ui, id, value })))
+        // Leaked on purpose (ADR 0010).
+        State(Box::leak(Box::new(Signal(Rc::new(Handle {
+            ui,
+            id,
+            value,
+        })))))
     }
 
     /// Changes the value. An equal value does nothing. Properties follow in the

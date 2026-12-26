@@ -19,6 +19,7 @@ const TYPES: &[&str] = &[
     "BuildResult",
     "Child",
     "Clone",
+    "Copy",
     "Error",
     "EventKind",
     "FnMut",
@@ -167,9 +168,9 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
     let _ = writeln!(
         out,
         "/// {}\n///\n\
-         /// Made by [`Ui::{}`]. This is a handle: clones refer to the same node, and every\n\
+         /// Made by [`Ui::{}`]. This is a handle: copies refer to the same node, and every\n\
          /// method changes it at once, while the interface is built and later.\n\
-         #[derive(Clone, Debug, PartialEq, Eq)]\npub struct {name}(Node);\n\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct {name}(Node);\n\n\
          impl {name} {{",
         kind.doc,
         snake(name)
@@ -191,7 +192,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
             "/// Gives it the keyboard focus, when all changes made so far are shown. The last\n\
              /// call before that counts. Without effect if it is not shown or not enabled by then.\n\
              #[track_caller]\n\
-             pub fn focus(&self) -> {name} {{ self.0.focus(); self.clone() }}\n"
+             pub fn focus(&self) -> {name} {{ self.0.focus(); *self }}\n"
         );
     }
     if kind.events.iter().any(|event| event.name == CLOSED) {
@@ -247,7 +248,7 @@ fn setter(out: &mut String, kind: &str, property: &Property) {
         "/// {doc}\n///\n/// Default: {default}.{}\n\
          #[track_caller]\n\
          pub fn {name}(&self, {name}: impl IntoProperty<{}>) -> {kind} {{\n\
-         self.0.set(PropertyId::{}, {name}.into_property()); self.clone() }}\n",
+         self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
         min.unwrap_or_default(),
         rust_type(ty),
         pascal(name),
@@ -271,7 +272,7 @@ fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
         "/// {doc}\n///\n/// {gets}It replaces the handler set before.\n\
          #[track_caller]\n\
          pub fn {HANDLER}{name}(&self, handler: impl FnMut({argument}) + 'static) -> {kind} {{\n\
-         self.0.{method}(EventKind::{}, \"{HANDLER}{name}\", handler); self.clone() }}\n",
+         self.0.{method}(EventKind::{}, \"{HANDLER}{name}\", handler); *self }}\n",
         pascal(name),
     );
 }
@@ -294,7 +295,7 @@ fn children(out: &mut String, kind: &Kind) {
         "/// {doc}\n\
          #[track_caller]\n\
          pub fn child(&self, child: impl Child) -> {name} {{\n\
-         self.0.insert(\"child\", child.node(), None); self.clone() }}\n"
+         self.0.insert(\"child\", child.node(), None); *self }}\n"
     );
     if kind.children != Children::Any {
         return;
@@ -305,15 +306,15 @@ fn children(out: &mut String, kind: &Kind) {
          #[track_caller]\n\
          pub fn children<C: Child>(&self, children: impl IntoIterator<Item = C>) -> {name} {{\n\
          for child in children {{ self.0.insert(\"children\", child.node(), None); }}\n\
-         self.clone() }}\n\n\
+         *self }}\n\n\
          /// The same as [`child`](Self::child), but the node is at `index` afterwards,\n\
          /// counted from 0.\n\
          #[track_caller]\n\
          pub fn insert(&self, index: usize, child: impl Child) -> {name} {{\n\
-         self.0.insert(\"insert\", child.node(), Some(index)); self.clone() }}\n\n\
+         self.0.insert(\"insert\", child.node(), Some(index)); *self }}\n\n\
          /// Destroys all its children.\n\
          #[track_caller]\n\
-         pub fn clear(&self) -> {name} {{ self.0.clear(); self.clone() }}\n"
+         pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"
     );
 }
 

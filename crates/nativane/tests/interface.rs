@@ -13,6 +13,8 @@ use nativane::{
     UsageError,
 };
 
+mod printed;
+
 /// A started application and what its test needs of it.
 struct Running<T> {
     app: Application,
@@ -21,7 +23,7 @@ struct Running<T> {
     errors: Rc<RefCell<Vec<Error>>>,
 }
 
-fn try_start<T: 'static>(build: impl FnOnce(&Ui) -> T) -> Result<Running<T>, RunError> {
+fn try_start<T: 'static>(build: impl FnOnce(Ui) -> T) -> Result<Running<T>, RunError> {
     let errors: Rc<RefCell<Vec<Error>>> = Rc::default();
     let log = Rc::clone(&errors);
     let mut parts = None;
@@ -37,7 +39,7 @@ fn try_start<T: 'static>(build: impl FnOnce(&Ui) -> T) -> Result<Running<T>, Run
     })
 }
 
-fn start<T: 'static>(build: impl FnOnce(&Ui) -> T) -> Running<T> {
+fn start<T: 'static>(build: impl FnOnce(Ui) -> T) -> Running<T> {
     try_start(build).unwrap()
 }
 
@@ -96,7 +98,7 @@ fn every_kind_of_value_arrives() {
             .min_width(Length::AUTO)
             .enabled(false);
         let label = ui.label().text(String::from("a")).wrap(false);
-        ui.window().title("Title").child(column.child(&label));
+        ui.window().title("Title").child(column.child(label));
         (column, label)
     });
     let (column, label) = &running.parts;
@@ -122,9 +124,9 @@ fn a_property_follows_a_state_and_what_is_derived_from_it() {
         let even = count.map(|n| n % 2 == 0);
         // The signal of a `&'static str`, too, is one of texts.
         let word = even.map(|even| if *even { "even" } else { "odd" });
-        let label = ui.label().text(word).visible(&even).grow(&count);
+        let label = ui.label().text(word).visible(&even).grow(count);
         let input = ui.text_input();
-        ui.window().child(ui.row().child(&label).child(&input));
+        ui.window().child(ui.row().child(label).child(input));
         (count, label, input)
     });
     let (count, label, input) = &running.parts;
@@ -158,14 +160,13 @@ fn a_property_follows_a_state_and_what_is_derived_from_it() {
 fn an_input_and_its_state_agree() {
     let running = start(|ui| {
         let name = ui.state(String::from("ada"));
-        let entered = name.clone();
         let input = ui
             .text_input()
-            .value(&name)
-            .on_change(move |text| entered.set(text.to_uppercase()));
+            .value(name)
+            .on_change(move |text| name.set(text.to_uppercase()));
         let fixed = ui.state(true);
-        let checkbox = ui.checkbox().checked(&fixed);
-        ui.window().child(ui.row().child(&input).child(&checkbox));
+        let checkbox = ui.checkbox().checked(fixed);
+        ui.window().child(ui.row().child(input).child(checkbox));
         (name, input, checkbox)
     });
     let (name, input, checkbox) = &running.parts;
@@ -183,22 +184,66 @@ fn an_input_and_its_state_agree() {
     assert_eq!(checked, true.into());
 }
 
+/// Without a `clone`, as `State`, `Ui` and nodes are `Copy`.
+#[test]
+fn any_number_of_handlers_use_the_same_handles() {
+    let running = start(|ui| {
+        let count = ui.state(0);
+        let list = ui.column();
+        let more = ui.button().on_click(move || count.update(|n| *n += 1));
+        let reset = ui.button().on_click(move || count.set(0));
+        let add = ui.button().on_click(move || {
+            list.child(ui.label().text(format!("{}", count.get())));
+        });
+        let clear = ui.button().on_click(move || {
+            list.clear();
+        });
+        let buttons = [more, reset, add, clear];
+        ui.window().child(ui.column().children(buttons).child(list));
+        (buttons, list, count)
+    });
+    let ([more, reset, add, clear], list, count) = running.parts;
+    for button in [add, more, more, add, reset, add] {
+        running.click(&button);
+    }
+    assert_eq!(running.texts(&list), ["0", "2", "0"].map(Value::from));
+    running.click(&clear);
+    assert!(running.texts(&list).is_empty());
+    assert_eq!(count.get(), 0);
+}
+
+/// Properties and children take handles by reference too, as an iterator over a
+/// list gives them.
+#[test]
+fn handles_are_taken_by_reference_too() {
+    let running = start(|ui| {
+        let states = ["a", "b"].map(|text| ui.state(text));
+        let signals = states.map(|state| state.map(|text| format!("{text}!")));
+        let first = states.iter().map(|state| ui.label().text(state));
+        let second = signals.iter().map(|signal| ui.label().text(signal));
+        let labels: Vec<_> = first.chain(second).collect();
+        let list = ui.column().children(&labels);
+        ui.window().child(list);
+        list
+    });
+    let expected = ["a", "b", "a!", "b!"].map(Value::from);
+    assert_eq!(running.texts(&running.parts), expected);
+}
+
 #[test]
 fn children_come_move_and_go() {
     let running = start(|ui| {
         let first = ui.column().children(["a", "b"].map(|t| ui.label().text(t)));
         let second = ui.column();
-        let add = {
-            let (ui, list, count) = (ui.clone(), first.clone(), Cell::new(0));
-            ui.clone().button().on_click(move || {
-                count.set(count.get() + 1);
-                let text = format!("new {}", count.get());
-                list.insert(0, ui.label().text(text));
-            })
-        };
-        let content = ui.row().child(&first).child(&second).child(&add);
+        let count = Cell::new(0);
+        let add = ui.button().on_click(move || {
+            count.set(count.get() + 1);
+            let text = format!("new {}", count.get());
+            first.insert(0, ui.label().text(text));
+        });
+        let content = ui.row().child(first).child(second).child(add);
         ui.window().child(content);
-        (ui.clone(), first, second, add)
+        (ui, first, second, add)
     });
     let (ui, first, second, add) = &running.parts;
     running.click(add);
@@ -209,8 +254,8 @@ fn children_come_move_and_go() {
     );
 
     let moved = ui.label().text("moved");
-    first.child(&moved);
-    second.child(&moved);
+    first.child(moved);
+    second.child(moved);
     first
         .clear()
         .children(["c"].iter().map(|text| ui.label().text(text)));
@@ -221,7 +266,7 @@ fn children_come_move_and_go() {
     moved.detach();
     running.headless.run().unwrap();
     assert!(running.texts(second).is_empty());
-    second.child(&moved);
+    second.child(moved);
     moved.destroy();
     running.headless.run().unwrap();
     assert!(running.texts(second).is_empty());
@@ -239,14 +284,13 @@ fn the_errors_of_the_interface_surface_together() {
     let result = try_start(|ui| {
         let other = ui.label();
         let column = ui.column().gap(-8).padding(f64::NAN);
-        let window = ui.window().width(-1).child(&column).child(&other);
-        column.child(&column).insert(7, &other);
+        let window = ui.window().width(-1).child(column).child(other);
+        column.child(column).insert(7, other);
         let [bad, good] = [-1.0, 1.0].map(|n| ui.state(n));
-        other.grow(&bad).shrink(bad.map(|n| n * 2.0));
+        other.grow(bad).shrink(bad.map(|n| n * 2.0));
         window.id("late");
         let _ = good.combine(&foreign, |a, b| a + b);
-        let refused = bad.clone();
-        let _ = good.map(move |n| refused.set(*n));
+        let _ = good.map(move |n| bad.set(*n));
     });
     let Err(RunError::Interface { errors, returned }) = result else {
         panic!("it was built");
@@ -298,6 +342,40 @@ fn an_error_of_the_application_ends_the_start() {
     assert!(error.is::<std::string::FromUtf8Error>(), "{error}");
 }
 
+/// Checked by the compiler.
+mod handles {
+    use nativane::*;
+
+    macro_rules! are_copy_but_not_send {
+        ($($handle:ty),*) => { $(
+            const _: () = {
+                const fn is_copy<T: Copy>() {}
+                is_copy::<$handle>();
+            };
+            is_not_send!($handle);
+        )* };
+    }
+    /// Names an item that two traits have if the type is `Send`, and then does
+    /// not compile.
+    macro_rules! is_not_send {
+        ($handle:ty) => {
+            const _: () = {
+                trait Ambiguous<A> {
+                    const OK: () = ();
+                }
+                impl<T: ?Sized> Ambiguous<()> for T {}
+                impl<T: ?Sized + Send> Ambiguous<u8> for T {}
+                <$handle as Ambiguous<_>>::OK
+            };
+        };
+    }
+    struct NotCopy;
+    are_copy_but_not_send!(Ui, State<bool>, State<String>, State<NotCopy>);
+    are_copy_but_not_send!(Window, Column, Row, Label, Button);
+    are_copy_but_not_send!(TextInput, Checkbox, NativeHost);
+    is_not_send!(Signal<bool>);
+}
+
 /// So that `?` works in a `main` that returns the error type of another crate,
 /// and the error can be sent to another thread.
 #[test]
@@ -326,7 +404,7 @@ mod imports {
 
 #[test]
 fn an_application_needs_an_id_and_a_window() {
-    let result = try_start(Ui::label);
+    let result = try_start(|ui| ui.label());
     assert!(matches!(result, Err(RunError::NoWindow)));
     for id in ["", "Notes", "org.", "org.1st", "org.example.No tes"] {
         let result = App::new(id).start_headless(|_| ());
@@ -340,21 +418,15 @@ fn an_application_needs_an_id_and_a_window() {
 fn later_errors_go_to_the_handler() {
     let running = start(|ui| {
         let size = ui.state(1.0);
-        let label = ui.label().shrink(&size).text("text");
-        let gone = label.clone();
+        let label = ui.label().shrink(size).text("text");
         let destroy = ui.button().on_click(move || {
-            gone.destroy();
-            gone.text("too late").text("and again");
+            label.destroy();
+            label.text("too late").text("and again");
         });
-        let refused = size.clone();
-        let fail = ui.button().on_click({
-            let size = size.clone();
-            move || {
-                let refused = refused.clone();
-                let _ = size.map(move |_| refused.set(0.0));
-            }
+        let fail = ui.button().on_click(move || {
+            let _ = size.map(move |_| size.set(0.0));
         });
-        let column = ui.column().child(&label).child(&destroy).child(&fail);
+        let column = ui.column().child(label).child(destroy).child(fail);
         ui.window().child(column);
         (size, label, destroy, fail)
     });
@@ -389,8 +461,7 @@ fn later_errors_go_to_the_handler() {
 /// Nobody may be reading what the application prints.
 #[test]
 fn a_late_error_survives_a_broken_stderr() {
-    const IS_CHILD: &str = "NATIVANE_TEST_IS_CHILD";
-    if std::env::var_os(IS_CHILD).is_some() {
+    if printed::is_child() {
         let mut label = None;
         let built = App::new("dev.nativane.Test").start_headless(|ui| {
             label = Some(ui.label());
@@ -403,14 +474,9 @@ fn a_late_error_survives_a_broken_stderr() {
     }
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "a_late_error_survives_a_broken_stderr"])
-        .arg("--nocapture")
-        .env(IS_CHILD, "1")
-        .stderr(writer)
-        .output()
-        .unwrap();
-    let output = String::from_utf8_lossy(&child.stdout);
+    let mut child = printed::child("a_late_error_survives_a_broken_stderr");
+    let output = child.stderr(writer).output().unwrap();
+    let output = String::from_utf8_lossy(&output.stdout);
     assert!(output.contains("1 passed"), "{output}");
 }
 
@@ -425,16 +491,16 @@ fn a_handler_lives_until_it_is_replaced_or_its_node_is_gone() {
             move || drop(Rc::clone(&held))
         };
         let button = ui.button();
-        let (later, next) = (button.clone(), hold());
+        let next = hold();
         // It replaces itself while it runs, and holds its own node.
         button.on_click(move || {
-            later.on_click(next.clone());
+            button.on_click(next.clone());
         });
         let input = ui.text_input().on_change({
             let held = Rc::clone(held);
             move |_: String| drop(Rc::clone(&held))
         });
-        let window = ui.window().child(ui.row().child(&button).child(&input));
+        let window = ui.window().child(ui.row().child(button).child(input));
         (window, button, input)
     });
     let (window, button, input) = &running.parts;
@@ -455,55 +521,110 @@ fn a_handler_lives_until_it_is_replaced_or_its_node_is_gone() {
     assert!(running.app.is_finished());
 }
 
-/// Handles, states and clones of `Ui` in handlers form no cycle.
+/// Handles, states and `Ui` in handlers form no cycle.
 #[test]
 fn nothing_that_an_application_holds_keeps_it_alive() {
-    let marker = Rc::new(());
-    let held = Rc::clone(&marker);
-    let running = start(move |ui| {
-        let text = ui.state(String::new());
-        let button = ui.button().text(&text);
-        let window = ui.window().child(&button);
-        let all = (ui.clone(), text.clone(), window, button.clone(), held);
-        button.on_click(move || {
-            let _ = &all;
+    const NAME: &str = "nothing_that_an_application_holds_keeps_it_alive";
+    let printed = printed::printed_by(NAME, || {
+        let marker = Rc::new(());
+        let held = Rc::clone(&marker);
+        let running = start(move |ui| {
+            let text = ui.state(String::new());
+            let button = ui.button().text(text);
+            let window = ui.window().child(button);
+            let all = (ui, text, window, button, held);
+            button.on_click(move || {
+                let _ = &all;
+            });
+            (ui, text, button)
         });
-        (ui.clone(), text, button)
+        let Running {
+            app, parts, errors, ..
+        } = running;
+        drop(app);
+        assert_eq!(Rc::strong_count(&marker), 1);
+        let (ui, text, button): (Ui, State<String>, Button) = parts;
+        assert!(ui.application().is_none());
+        text.set("x".into());
+        button.text("x");
+        // What cannot be made is one error, however much is done with it.
+        let label = ui.label().text("x").visible(false);
+        assert_eq!(label.node_id(), None);
+        assert_eq!(ui.state(1).get(), 1);
+        assert!(errors.take().is_empty(), "the handler is gone");
     });
-    let Running {
-        app, parts, errors, ..
-    } = running;
-    drop(app);
-    assert_eq!(Rc::strong_count(&marker), 1);
-    let (ui, text, button): &(Ui, State<String>, Button) = &parts;
-    assert!(ui.application().is_none());
-    text.set("x".into());
-    button.text("x");
-    // What cannot be made is one error, however much is done with it.
-    let label = ui.label().text("x").visible(false);
-    assert_eq!(label.node_id(), None);
-    assert_eq!(ui.state(1).get(), 1);
-    let errors: Vec<_> = errors.take().iter().map(without_location).collect();
     let gone = UsageError::ApplicationGone;
     assert_eq!(
-        errors,
+        printed,
         ["State.set", "Button.text", "Ui.label", "Ui.state"].map(|call| format!("{call}: {gone}"))
     );
+}
+
+/// The core, the closures and the derived signals go; the states stay.
+#[test]
+fn the_end_of_an_application_frees_all_but_the_last_value_of_a_state() {
+    let [closures, signals, values, closed, on_error] = [(); 5].map(|()| Rc::new(()));
+    let [in_handler, in_signal, value, last] =
+        [&closures, &signals, &values, &closed].map(Rc::clone);
+    let (in_error_handler, slot) = (Rc::clone(&on_error), Rc::new(Cell::new(None)));
+    let shared = Rc::clone(&slot);
+    let mut parts = None;
+    let (app, headless) = App::new("dev.nativane.Test")
+        .on_error(move |_| {
+            let _ = (&in_error_handler, shared.take());
+        })
+        .start_headless(|ui| {
+            let kept = ui.state((7, Some(value)));
+            let emptied = ui.state(Some(last));
+            let number = kept.map(move |(number, _)| {
+                let _ = &in_signal;
+                f64::from(*number)
+            });
+            let button = ui.button().grow(&number).on_click({
+                let number = number.clone();
+                move || {
+                    let _ = (&in_handler, number.get());
+                }
+            });
+            let window = ui
+                .window()
+                .child(button)
+                .on_closed(move || emptied.set(None));
+            // Neither a state nor a signal there forms a cycle.
+            slot.set(Some((kept, number.clone())));
+            parts = Some((window, kept, number));
+        })
+        .unwrap();
+    let (window, kept, number) = parts.unwrap();
+    kept.update(|(number, _)| *number += 1);
+    headless.run().unwrap();
+    assert_eq!(Rc::strong_count(&values), 2, "an earlier value is dropped");
+    let held = [&closures, &signals, &on_error].map(Rc::strong_count);
+    assert_eq!(held, [2; 3]);
+
+    window.close();
+    headless.run().unwrap();
+    assert_eq!(Rc::strong_count(&closed), 1);
+    drop((app, headless));
+    let held = [&closures, &signals, &on_error].map(Rc::strong_count);
+    assert_eq!(held, [1; 3]);
+    assert_eq!((kept.get().0, number.get()), (8, 8.0));
+    assert_eq!(Rc::strong_count(&values), 2);
 }
 
 #[test]
 fn parts_of_two_applications_do_not_mix() {
     let first = start(|ui| {
         let label = ui.label();
-        ui.window().child(&label);
+        ui.window().child(label);
         (label, ui.state(0.0))
     });
     let second = start(|ui| {
         let column = ui.column();
-        ui.window().child(&column);
+        ui.window().child(column);
         column
     });
-    second.parts.child(&first.parts.0).gap(&first.parts.1);
+    second.parts.child(first.parts.0).gap(first.parts.1);
     let message = UsageError::OtherApplication.to_string();
     assert_eq!(
         second.errors(),
@@ -522,13 +643,12 @@ fn an_application_moves_the_focus_and_closes_its_window() {
     let running: Running<Parts> = start(move |ui| {
         let input = ui.text_input().focus();
         let asked = ui.state(false);
-        let shown = asked.clone();
-        let label = ui.label().text("Really?").visible(&asked);
+        let label = ui.label().text("Really?").visible(asked);
         let window = ui
             .window()
-            .on_close_requested(move || shown.set(true))
+            .on_close_requested(move || asked.set(true))
             .on_closed(move || count.set(count.get() + 1))
-            .child(ui.column().child(&input).child(&label));
+            .child(ui.column().child(input).child(label));
         (window, input, label)
     });
     let (window, input, label) = &running.parts;

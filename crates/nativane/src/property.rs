@@ -22,7 +22,7 @@ use crate::ui::Ui;
 /// [`Length::px`] need no `?`: an error in them is one of the property.
 ///
 /// ```
-/// # fn build(ui: &nativane::Ui) {
+/// # fn build(ui: nativane::Ui) {
 /// let is_busy = ui.state(false);
 /// ui.button()
 ///     .text("Save")
@@ -36,10 +36,9 @@ use crate::ui::Ui;
 /// new value over in `on_change`; otherwise the edit is undone:
 ///
 /// ```
-/// # fn build(ui: &nativane::Ui) {
+/// # fn build(ui: nativane::Ui) {
 /// let name = ui.state(String::new());
-/// let entered = name.clone();
-/// ui.text_input().value(&name).on_change(move |text| entered.set(text));
+/// ui.text_input().value(name).on_change(move |text| name.set(text));
 /// # }
 /// ```
 #[diagnostic::on_unimplemented(
@@ -162,7 +161,7 @@ values! {
 
 impl<T, V: IntoValue<T> + Clone + PartialEq + 'static> IntoProperty<T> for Signal<V> {
     fn into_property(self) -> Property {
-        let (ui, id) = (self.ui().clone(), self.signal_id());
+        let (ui, id) = (self.ui(), self.signal_id());
         let read = Box::new(move || self.last().map(|value| V::clone(&value).into_value()));
         Property(Source::Signal(Reader { ui, id, read }))
     }

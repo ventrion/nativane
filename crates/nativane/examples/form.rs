@@ -7,21 +7,16 @@ fn main() -> Result<(), RunError> {
     App::new("dev.nativane.Form").run(build)
 }
 
-fn build(ui: &Ui) {
+fn build(ui: Ui) {
     let name = ui.state(String::new());
     let accepted = ui.state(false);
     let result = ui.state(String::new());
-    let is_complete = name.combine(&accepted, |name, accepted| {
-        !name.trim().is_empty() && *accepted
-    });
 
     // Enter in the text field does the same as the button.
-    let submit = {
-        let (name, is_complete, result) = (name.clone(), is_complete.clone(), result.clone());
-        move || {
-            if is_complete.get() {
-                result.set(format!("Welcome, {}!", name.get().trim()));
-            }
+    let submit = move || {
+        let name = name.get();
+        if is_complete(&name, accepted.get()) {
+            result.set(format!("Welcome, {}!", name.trim()));
         }
     };
 
@@ -30,36 +25,38 @@ fn build(ui: &Ui) {
             .padding(16)
             .gap(12)
             .align(Align::Stretch)
-            .child(name_field(ui, &name).on_submit(submit.clone()))
-            .child(terms(ui, &accepted))
+            .child(name_field(ui, name).on_submit(submit))
+            .child(terms(ui, accepted))
             .child(
                 ui.button()
                     .id("submit")
                     .text("Sign up")
                     .align_self(AlignSelf::End)
-                    .enabled(is_complete)
+                    .enabled(name.combine(&accepted, |name, accepted| is_complete(name, *accepted)))
                     .on_click(submit),
             )
             .child(ui.label().id("result").text(result)),
     );
 }
 
-fn name_field(ui: &Ui, name: &State<String>) -> TextInput {
-    let entered = name.clone();
+fn is_complete(name: &str, accepted: bool) -> bool {
+    !name.trim().is_empty() && accepted
+}
+
+fn name_field(ui: Ui, name: State<String>) -> TextInput {
     ui.text_input()
         .id("name")
         .accessible_label("Name")
         .placeholder("Your name")
         .value(name)
-        .on_change(move |text| entered.set(text))
+        .on_change(move |text| name.set(text))
         .focus()
 }
 
-fn terms(ui: &Ui, accepted: &State<bool>) -> impl Child {
-    let entered = accepted.clone();
+fn terms(ui: Ui, accepted: State<bool>) -> impl Child {
     ui.checkbox()
         .id("terms")
         .text("I accept the terms")
         .checked(accepted)
-        .on_change(move |checked| entered.set(checked))
+        .on_change(move |checked| accepted.set(checked))
 }

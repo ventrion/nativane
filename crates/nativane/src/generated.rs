@@ -89,9 +89,9 @@ impl Ui {
 
 /// A top-level window of the application.
 ///
-/// Made by [`Ui::window`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::window`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window(Node);
 
 impl Window {
@@ -101,7 +101,7 @@ impl Window {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> Window {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -110,7 +110,7 @@ impl Window {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> Window {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -122,7 +122,7 @@ impl Window {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -137,7 +137,7 @@ impl Window {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Title of the window.
@@ -146,7 +146,7 @@ impl Window {
     #[track_caller]
     pub fn title(&self, title: impl IntoProperty<String>) -> Window {
         self.0.set(PropertyId::Title, title.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -155,7 +155,7 @@ impl Window {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> Window {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -164,7 +164,7 @@ impl Window {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> Window {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// The user asked to close the window; with a handler the window stays open.
@@ -174,7 +174,7 @@ impl Window {
     pub fn on_close_requested(&self, handler: impl FnMut() + 'static) -> Window {
         self.0
             .on(EventKind::CloseRequested, "on_close_requested", handler);
-        self.clone()
+        *self
     }
 
     /// The window was closed.
@@ -183,7 +183,7 @@ impl Window {
     #[track_caller]
     pub fn on_closed(&self, handler: impl FnMut() + 'static) -> Window {
         self.0.on(EventKind::Closed, "on_closed", handler);
-        self.clone()
+        *self
     }
 
     /// Puts a node into it. It takes only one, so take the present one out first with
@@ -191,7 +191,7 @@ impl Window {
     #[track_caller]
     pub fn child(&self, child: impl Child) -> Window {
         self.0.insert("child", child.node(), None);
-        self.clone()
+        *self
     }
 
     /// Closes it: runs the handler of `on_closed`, and then destroys it with all that is
@@ -210,9 +210,9 @@ impl Window {
 
 /// Lays out its children from top to bottom.
 ///
-/// Made by [`Ui::column`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::column`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Column(Node);
 
 impl Column {
@@ -222,7 +222,7 @@ impl Column {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> Column {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -231,7 +231,7 @@ impl Column {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> Column {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -243,7 +243,7 @@ impl Column {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -258,7 +258,7 @@ impl Column {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -267,7 +267,7 @@ impl Column {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Column {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -276,7 +276,7 @@ impl Column {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> Column {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -285,7 +285,7 @@ impl Column {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> Column {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -294,7 +294,7 @@ impl Column {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Column {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -304,7 +304,7 @@ impl Column {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Column {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -313,7 +313,7 @@ impl Column {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Column {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -323,7 +323,7 @@ impl Column {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Column {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -332,7 +332,7 @@ impl Column {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> Column {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -341,7 +341,7 @@ impl Column {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Column {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -351,7 +351,7 @@ impl Column {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Column {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Space between adjacent children in logical pixels.
@@ -360,7 +360,7 @@ impl Column {
     #[track_caller]
     pub fn gap(&self, gap: impl IntoProperty<f64>) -> Column {
         self.0.set(PropertyId::Gap, gap.into_property());
-        self.clone()
+        *self
     }
 
     /// Space between the container's edges and its children.
@@ -369,7 +369,7 @@ impl Column {
     #[track_caller]
     pub fn padding(&self, padding: impl IntoProperty<Insets>) -> Column {
         self.0.set(PropertyId::Padding, padding.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement of the children on the cross axis.
@@ -378,7 +378,7 @@ impl Column {
     #[track_caller]
     pub fn align(&self, align: impl IntoProperty<Align>) -> Column {
         self.0.set(PropertyId::Align, align.into_property());
-        self.clone()
+        *self
     }
 
     /// Distribution of the children on the main axis.
@@ -387,7 +387,7 @@ impl Column {
     #[track_caller]
     pub fn justify(&self, justify: impl IntoProperty<Justify>) -> Column {
         self.0.set(PropertyId::Justify, justify.into_property());
-        self.clone()
+        *self
     }
 
     /// Adds a node after its other children. One that is a child already, here or
@@ -395,7 +395,7 @@ impl Column {
     #[track_caller]
     pub fn child(&self, child: impl Child) -> Column {
         self.0.insert("child", child.node(), None);
-        self.clone()
+        *self
     }
 
     /// Adds several nodes of the same kind, as [`child`](Self::child) does.
@@ -404,7 +404,7 @@ impl Column {
         for child in children {
             self.0.insert("children", child.node(), None);
         }
-        self.clone()
+        *self
     }
 
     /// The same as [`child`](Self::child), but the node is at `index` afterwards,
@@ -412,14 +412,14 @@ impl Column {
     #[track_caller]
     pub fn insert(&self, index: usize, child: impl Child) -> Column {
         self.0.insert("insert", child.node(), Some(index));
-        self.clone()
+        *self
     }
 
     /// Destroys all its children.
     #[track_caller]
     pub fn clear(&self) -> Column {
         self.0.clear();
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
@@ -453,9 +453,9 @@ impl Child for Column {
 
 /// Lays out its children from left to right.
 ///
-/// Made by [`Ui::row`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::row`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row(Node);
 
 impl Row {
@@ -465,7 +465,7 @@ impl Row {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> Row {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -474,7 +474,7 @@ impl Row {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> Row {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -486,7 +486,7 @@ impl Row {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -498,7 +498,7 @@ impl Row {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -507,7 +507,7 @@ impl Row {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Row {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -516,7 +516,7 @@ impl Row {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> Row {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -525,7 +525,7 @@ impl Row {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> Row {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -534,7 +534,7 @@ impl Row {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Row {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -544,7 +544,7 @@ impl Row {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Row {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -553,7 +553,7 @@ impl Row {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Row {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -563,7 +563,7 @@ impl Row {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Row {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -572,7 +572,7 @@ impl Row {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> Row {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -581,7 +581,7 @@ impl Row {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Row {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -591,7 +591,7 @@ impl Row {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Row {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Space between adjacent children in logical pixels.
@@ -600,7 +600,7 @@ impl Row {
     #[track_caller]
     pub fn gap(&self, gap: impl IntoProperty<f64>) -> Row {
         self.0.set(PropertyId::Gap, gap.into_property());
-        self.clone()
+        *self
     }
 
     /// Space between the container's edges and its children.
@@ -609,7 +609,7 @@ impl Row {
     #[track_caller]
     pub fn padding(&self, padding: impl IntoProperty<Insets>) -> Row {
         self.0.set(PropertyId::Padding, padding.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement of the children on the cross axis.
@@ -618,7 +618,7 @@ impl Row {
     #[track_caller]
     pub fn align(&self, align: impl IntoProperty<Align>) -> Row {
         self.0.set(PropertyId::Align, align.into_property());
-        self.clone()
+        *self
     }
 
     /// Distribution of the children on the main axis.
@@ -627,7 +627,7 @@ impl Row {
     #[track_caller]
     pub fn justify(&self, justify: impl IntoProperty<Justify>) -> Row {
         self.0.set(PropertyId::Justify, justify.into_property());
-        self.clone()
+        *self
     }
 
     /// Adds a node after its other children. One that is a child already, here or
@@ -635,7 +635,7 @@ impl Row {
     #[track_caller]
     pub fn child(&self, child: impl Child) -> Row {
         self.0.insert("child", child.node(), None);
-        self.clone()
+        *self
     }
 
     /// Adds several nodes of the same kind, as [`child`](Self::child) does.
@@ -644,7 +644,7 @@ impl Row {
         for child in children {
             self.0.insert("children", child.node(), None);
         }
-        self.clone()
+        *self
     }
 
     /// The same as [`child`](Self::child), but the node is at `index` afterwards,
@@ -652,14 +652,14 @@ impl Row {
     #[track_caller]
     pub fn insert(&self, index: usize, child: impl Child) -> Row {
         self.0.insert("insert", child.node(), Some(index));
-        self.clone()
+        *self
     }
 
     /// Destroys all its children.
     #[track_caller]
     pub fn clear(&self) -> Row {
         self.0.clear();
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
@@ -693,9 +693,9 @@ impl Child for Row {
 
 /// A piece of read-only text.
 ///
-/// Made by [`Ui::label`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::label`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Label(Node);
 
 impl Label {
@@ -705,7 +705,7 @@ impl Label {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> Label {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -714,7 +714,7 @@ impl Label {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> Label {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -726,7 +726,7 @@ impl Label {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -741,7 +741,7 @@ impl Label {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -750,7 +750,7 @@ impl Label {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Label {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -759,7 +759,7 @@ impl Label {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> Label {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -768,7 +768,7 @@ impl Label {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> Label {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -777,7 +777,7 @@ impl Label {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Label {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -787,7 +787,7 @@ impl Label {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Label {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -796,7 +796,7 @@ impl Label {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Label {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -806,7 +806,7 @@ impl Label {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Label {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -815,7 +815,7 @@ impl Label {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> Label {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -824,7 +824,7 @@ impl Label {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Label {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -834,7 +834,7 @@ impl Label {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Label {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Text the node shows.
@@ -843,7 +843,7 @@ impl Label {
     #[track_caller]
     pub fn text(&self, text: impl IntoProperty<String>) -> Label {
         self.0.set(PropertyId::Text, text.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the text breaks into several lines when it does not fit.
@@ -852,7 +852,7 @@ impl Label {
     #[track_caller]
     pub fn wrap(&self, wrap: impl IntoProperty<bool>) -> Label {
         self.0.set(PropertyId::Wrap, wrap.into_property());
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
@@ -886,9 +886,9 @@ impl Child for Label {
 
 /// A push button.
 ///
-/// Made by [`Ui::button`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::button`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Button(Node);
 
 impl Button {
@@ -898,7 +898,7 @@ impl Button {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> Button {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -907,7 +907,7 @@ impl Button {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> Button {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -919,7 +919,7 @@ impl Button {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -934,7 +934,7 @@ impl Button {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -943,7 +943,7 @@ impl Button {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Button {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -952,7 +952,7 @@ impl Button {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> Button {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -961,7 +961,7 @@ impl Button {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> Button {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -970,7 +970,7 @@ impl Button {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Button {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -980,7 +980,7 @@ impl Button {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Button {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -989,7 +989,7 @@ impl Button {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Button {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -999,7 +999,7 @@ impl Button {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Button {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -1008,7 +1008,7 @@ impl Button {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> Button {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -1017,7 +1017,7 @@ impl Button {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Button {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -1027,7 +1027,7 @@ impl Button {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Button {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Text the node shows.
@@ -1036,7 +1036,7 @@ impl Button {
     #[track_caller]
     pub fn text(&self, text: impl IntoProperty<String>) -> Button {
         self.0.set(PropertyId::Text, text.into_property());
-        self.clone()
+        *self
     }
 
     /// The user activated the button.
@@ -1045,7 +1045,7 @@ impl Button {
     #[track_caller]
     pub fn on_click(&self, handler: impl FnMut() + 'static) -> Button {
         self.0.on(EventKind::Click, "on_click", handler);
-        self.clone()
+        *self
     }
 
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
@@ -1053,7 +1053,7 @@ impl Button {
     #[track_caller]
     pub fn focus(&self) -> Button {
         self.0.focus();
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
@@ -1087,9 +1087,9 @@ impl Child for Button {
 
 /// A single-line text field.
 ///
-/// Made by [`Ui::text_input`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::text_input`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextInput(Node);
 
 impl TextInput {
@@ -1099,7 +1099,7 @@ impl TextInput {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> TextInput {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -1108,7 +1108,7 @@ impl TextInput {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> TextInput {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -1120,7 +1120,7 @@ impl TextInput {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -1135,7 +1135,7 @@ impl TextInput {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -1144,7 +1144,7 @@ impl TextInput {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> TextInput {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -1153,7 +1153,7 @@ impl TextInput {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> TextInput {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -1162,7 +1162,7 @@ impl TextInput {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> TextInput {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -1171,7 +1171,7 @@ impl TextInput {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> TextInput {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -1181,7 +1181,7 @@ impl TextInput {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> TextInput {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -1190,7 +1190,7 @@ impl TextInput {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> TextInput {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -1200,7 +1200,7 @@ impl TextInput {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> TextInput {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -1209,7 +1209,7 @@ impl TextInput {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> TextInput {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -1218,7 +1218,7 @@ impl TextInput {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> TextInput {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -1228,7 +1228,7 @@ impl TextInput {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> TextInput {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
@@ -1237,7 +1237,7 @@ impl TextInput {
     #[track_caller]
     pub fn value(&self, value: impl IntoProperty<String>) -> TextInput {
         self.0.set(PropertyId::Value, value.into_property());
-        self.clone()
+        *self
     }
 
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
@@ -1247,7 +1247,7 @@ impl TextInput {
     pub fn placeholder(&self, placeholder: impl IntoProperty<String>) -> TextInput {
         self.0
             .set(PropertyId::Placeholder, placeholder.into_property());
-        self.clone()
+        *self
     }
 
     /// The user changed the node's value.
@@ -1258,7 +1258,7 @@ impl TextInput {
     #[track_caller]
     pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> TextInput {
         self.0.on_value(EventKind::Change, "on_change", handler);
-        self.clone()
+        *self
     }
 
     /// The user confirmed the text input.
@@ -1267,7 +1267,7 @@ impl TextInput {
     #[track_caller]
     pub fn on_submit(&self, handler: impl FnMut() + 'static) -> TextInput {
         self.0.on(EventKind::Submit, "on_submit", handler);
-        self.clone()
+        *self
     }
 
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
@@ -1275,7 +1275,7 @@ impl TextInput {
     #[track_caller]
     pub fn focus(&self) -> TextInput {
         self.0.focus();
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
@@ -1309,9 +1309,9 @@ impl Child for TextInput {
 
 /// A box the user can check, with a label.
 ///
-/// Made by [`Ui::checkbox`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::checkbox`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Checkbox(Node);
 
 impl Checkbox {
@@ -1321,7 +1321,7 @@ impl Checkbox {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> Checkbox {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -1330,7 +1330,7 @@ impl Checkbox {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> Checkbox {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -1342,7 +1342,7 @@ impl Checkbox {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -1357,7 +1357,7 @@ impl Checkbox {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -1366,7 +1366,7 @@ impl Checkbox {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Checkbox {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -1375,7 +1375,7 @@ impl Checkbox {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> Checkbox {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -1384,7 +1384,7 @@ impl Checkbox {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> Checkbox {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -1393,7 +1393,7 @@ impl Checkbox {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Checkbox {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -1403,7 +1403,7 @@ impl Checkbox {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Checkbox {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -1412,7 +1412,7 @@ impl Checkbox {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Checkbox {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -1422,7 +1422,7 @@ impl Checkbox {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Checkbox {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -1431,7 +1431,7 @@ impl Checkbox {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> Checkbox {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -1440,7 +1440,7 @@ impl Checkbox {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Checkbox {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -1450,7 +1450,7 @@ impl Checkbox {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Checkbox {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Text the node shows.
@@ -1459,7 +1459,7 @@ impl Checkbox {
     #[track_caller]
     pub fn text(&self, text: impl IntoProperty<String>) -> Checkbox {
         self.0.set(PropertyId::Text, text.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the box is checked.
@@ -1468,7 +1468,7 @@ impl Checkbox {
     #[track_caller]
     pub fn checked(&self, checked: impl IntoProperty<bool>) -> Checkbox {
         self.0.set(PropertyId::Checked, checked.into_property());
-        self.clone()
+        *self
     }
 
     /// The user changed the node's value.
@@ -1479,7 +1479,7 @@ impl Checkbox {
     #[track_caller]
     pub fn on_change(&self, handler: impl FnMut(bool) + 'static) -> Checkbox {
         self.0.on_value(EventKind::Change, "on_change", handler);
-        self.clone()
+        *self
     }
 
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
@@ -1487,7 +1487,7 @@ impl Checkbox {
     #[track_caller]
     pub fn focus(&self) -> Checkbox {
         self.0.focus();
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
@@ -1521,9 +1521,9 @@ impl Child for Checkbox {
 
 /// Hosts one platform widget supplied by the application.
 ///
-/// Made by [`Ui::native_host`]. This is a handle: clones refer to the same node, and every
+/// Made by [`Ui::native_host`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeHost(Node);
 
 impl NativeHost {
@@ -1533,7 +1533,7 @@ impl NativeHost {
     #[track_caller]
     pub fn id(&self, id: impl IntoProperty<String>) -> NativeHost {
         self.0.set(PropertyId::Id, id.into_property());
-        self.clone()
+        *self
     }
 
     /// Whether the node is shown; an invisible node takes no space.
@@ -1542,7 +1542,7 @@ impl NativeHost {
     #[track_caller]
     pub fn visible(&self, visible: impl IntoProperty<bool>) -> NativeHost {
         self.0.set(PropertyId::Visible, visible.into_property());
-        self.clone()
+        *self
     }
 
     /// Name of the node for assistive technology.
@@ -1554,7 +1554,7 @@ impl NativeHost {
             PropertyId::AccessibleLabel,
             accessible_label.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Longer description of the node for assistive technology.
@@ -1569,7 +1569,7 @@ impl NativeHost {
             PropertyId::AccessibleDescription,
             accessible_description.into_property(),
         );
-        self.clone()
+        *self
     }
 
     /// Whether the user can operate the node.
@@ -1578,7 +1578,7 @@ impl NativeHost {
     #[track_caller]
     pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> NativeHost {
         self.0.set(PropertyId::Enabled, enabled.into_property());
-        self.clone()
+        *self
     }
 
     /// Width in logical pixels; for a Window, the initial content width.
@@ -1587,7 +1587,7 @@ impl NativeHost {
     #[track_caller]
     pub fn width(&self, width: impl IntoProperty<Length>) -> NativeHost {
         self.0.set(PropertyId::Width, width.into_property());
-        self.clone()
+        *self
     }
 
     /// Height in logical pixels; for a Window, the initial content height.
@@ -1596,7 +1596,7 @@ impl NativeHost {
     #[track_caller]
     pub fn height(&self, height: impl IntoProperty<Length>) -> NativeHost {
         self.0.set(PropertyId::Height, height.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest width the layout may give the node.
@@ -1605,7 +1605,7 @@ impl NativeHost {
     #[track_caller]
     pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> NativeHost {
         self.0.set(PropertyId::MinWidth, min_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Smallest height the layout may give the node.
@@ -1615,7 +1615,7 @@ impl NativeHost {
     pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> NativeHost {
         self.0
             .set(PropertyId::MinHeight, min_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest width the layout may give the node.
@@ -1624,7 +1624,7 @@ impl NativeHost {
     #[track_caller]
     pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> NativeHost {
         self.0.set(PropertyId::MaxWidth, max_width.into_property());
-        self.clone()
+        *self
     }
 
     /// Largest height the layout may give the node.
@@ -1634,7 +1634,7 @@ impl NativeHost {
     pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> NativeHost {
         self.0
             .set(PropertyId::MaxHeight, max_height.into_property());
-        self.clone()
+        *self
     }
 
     /// Share of the container's free space the node takes.
@@ -1643,7 +1643,7 @@ impl NativeHost {
     #[track_caller]
     pub fn grow(&self, grow: impl IntoProperty<f64>) -> NativeHost {
         self.0.set(PropertyId::Grow, grow.into_property());
-        self.clone()
+        *self
     }
 
     /// How readily the node gives up size when space is short.
@@ -1652,7 +1652,7 @@ impl NativeHost {
     #[track_caller]
     pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> NativeHost {
         self.0.set(PropertyId::Shrink, shrink.into_property());
-        self.clone()
+        *self
     }
 
     /// Placement on the cross axis, overriding the container's `align`.
@@ -1662,7 +1662,7 @@ impl NativeHost {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> NativeHost {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
-        self.clone()
+        *self
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.

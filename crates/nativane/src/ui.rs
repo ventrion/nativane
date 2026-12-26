@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::panic::Location;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use nativane_core::{Application, UsageError, WeakApplication, WidgetKind};
 
@@ -15,33 +15,46 @@ pub(crate) type ErrorHandler = Box<dyn FnMut(&Error)>;
 
 /// Makes the nodes and the states of an application.
 ///
-/// The function given to [`App::run`](crate::App::run) gets it. A handler that
-/// makes nodes later takes a clone with it. It does not keep the application
-/// alive.
+/// The function given to [`App::run`](crate::App::run) gets it. It is `Copy`,
+/// like the nodes and the states that it makes, so a handler that makes nodes
+/// later just uses it. It does not keep the application alive.
 ///
 /// ```
 /// # use nativane::Ui;
-/// # fn build(ui: &Ui) {
+/// # fn build(ui: Ui) {
 /// let list = ui.column();
-/// let (ui_later, items) = (ui.clone(), list.clone());
 /// let add = ui.button().text("Add").on_click(move || {
-///     items.child(ui_later.label().text("New"));
+///     list.child(ui.label().text("New"));
 /// });
 /// ui.window().child(ui.column().child(add).child(list));
 /// # }
 /// ```
-#[derive(Clone)]
-pub struct Ui(Rc<Shared>);
+#[derive(Clone, Copy)]
+pub struct Ui(&'static Shared);
 
+/// Never freed (ADR 0010), so it owns nothing that the end of the application
+/// should free.
 struct Shared {
     app: WeakApplication,
     /// The errors so far, while the interface is being built.
     collected: RefCell<Option<Vec<Error>>>,
-    /// Gets the later ones. The application made it before there was a `Ui`,
-    /// but it can reach one later through a slot that it shares, as a `State`
-    /// holds a `Ui`; that is a cycle, see [`App::on_error`](crate::App::on_error).
-    /// Not borrowed while it runs.
-    on_error: RefCell<Option<ErrorHandler>>,
+    /// Gets the later ones. The core owns it, see [`keep`].
+    on_error: Weak<ErrorSlot>,
+}
+
+/// Not borrowed while the handler runs.
+type ErrorSlot = RefCell<Option<ErrorHandler>>;
+
+/// Has the core own `slot`, so that the end of the application drops it: a
+/// derived signal without dependencies is computed once, and lives as long as
+/// the application unless it is released.
+fn keep(app: &Application, slot: Rc<ErrorSlot>) {
+    let recompute = move |_: &Application| {
+        let _ = &slot;
+        false
+    };
+    // Cannot fail, it is the first signal. Otherwise errors would be printed.
+    let _ = app.create_derived(&[], recompute);
 }
 
 impl fmt::Debug for Ui {
@@ -53,7 +66,7 @@ impl fmt::Debug for Ui {
 impl PartialEq for Ui {
     /// Whether both belong to the same application.
     fn eq(&self, other: &Ui) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        std::ptr::eq(self.0, other.0)
     }
 }
 
@@ -61,18 +74,23 @@ impl Eq for Ui {}
 
 impl Ui {
     pub(crate) fn new(app: &Application, on_error: Option<ErrorHandler>) -> Ui {
-        Ui(Rc::new(Shared {
+        let slot = Rc::new(RefCell::new(on_error));
+        let shared = Shared {
             app: app.downgrade(),
             collected: RefCell::new(Some(Vec::new())),
-            on_error: RefCell::new(on_error),
-        }))
+            on_error: Rc::downgrade(&slot),
+        };
+        keep(app, slot);
+        Ui(Box::leak(Box::new(shared)))
     }
 
     /// Makes a value that changes over time. A property that is given the
     /// state, or a signal derived from it, follows it.
     ///
+    /// A state is never freed, see [`State`].
+    ///
     /// ```
-    /// # fn build(ui: &nativane::Ui) {
+    /// # fn build(ui: nativane::Ui) {
     /// let count = ui.state(0);
     /// ui.label().text(count.map(|n| format!("Count: {n}")));
     /// # }
@@ -82,7 +100,7 @@ impl Ui {
         let call = self.call("Ui", "state");
         let result = self.upgrade().and_then(|app| app.create_source());
         let id = result.map_err(|error| self.report(call.error(error))).ok();
-        State::from_source(self.clone(), id, value)
+        State::from_source(*self, id, value)
     }
 
     /// The application in the core, for tools and tests that work below this
@@ -97,7 +115,7 @@ impl Ui {
         let call = self.call("Ui", method);
         let result = self.upgrade().and_then(|app| app.create(kind));
         let id = result.map_err(|error| self.report(call.error(error))).ok();
-        Node::new(self.clone(), kind, id)
+        Node::new(*self, kind, id)
     }
 
     #[track_caller]
@@ -120,13 +138,15 @@ impl Ui {
             collected.push(error);
             return;
         }
-        let handler = self.0.on_error.take();
-        let Some(mut handler) = handler else {
+        // Gone with the application.
+        let slot = self.0.on_error.upgrade();
+        let handler = slot.as_ref().and_then(|slot| slot.take());
+        let (Some(slot), Some(mut handler)) = (slot, handler) else {
             print(&error);
             return;
         };
         handler(&error);
-        *self.0.on_error.borrow_mut() = Some(handler);
+        *slot.borrow_mut() = Some(handler);
     }
 
     /// The interface is built. Returns the errors, and hands later ones to the

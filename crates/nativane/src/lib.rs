@@ -14,7 +14,7 @@
 //! - **A node is a handle with a method for each property.** `label.text("a")`
 //!   sets the text, whether the interface is being built or a handler runs an
 //!   hour later. Each such method returns the handle, so that calls can be
-//!   chained. A clone refers to the same node.
+//!   chained. The handle is `Copy`, and each copy refers to the same node.
 //! - **A signal computes from others.** [`Signal::map`] and
 //!   [`Signal::combine`] return the new one, to go on with or to give to a
 //!   property.
@@ -22,8 +22,9 @@
 //!   [`Signal`] derived from it, it follows the changes. See [`IntoProperty`]
 //!   for what can be passed.
 //! - **Handlers get what the event carries**, and nothing else. They change
-//!   states, and take clones of the handles they need. A handler can be
-//!   replaced but not added to; it lives as long as its node.
+//!   states and nodes, which a `move` closure takes with it: [`Ui`], states and
+//!   nodes are `Copy`, so any number of handlers can use the same one. A handler
+//!   can be replaced but not added to; it lives as long as its node.
 //! - **Errors need no `?`.** A wrong value, or the use of a node that was
 //!   destroyed, never panics. [`App::run`] returns all [`Error`]s made while
 //!   the interface is built, with file, line and method; [`App::on_error`] gets
@@ -35,19 +36,12 @@
 //! and destroyed through the handles:
 //!
 //! ```
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! let list = ui.column().gap(4);
-//! let (later, items) = (ui.clone(), list.clone());
 //! let add = move || {
-//!     let item = later.row().gap(8);
-//!     let remove = {
-//!         let item = item.clone();
-//!         move || item.destroy()
-//!     };
-//!     items.child(
-//!         item.child(later.label().text("An item"))
-//!             .child(later.button().text("Remove").on_click(remove)),
-//!     );
+//!     let item = ui.row().gap(8);
+//!     let remove = ui.button().text("Remove").on_click(move || item.destroy());
+//!     list.child(item.child(ui.label().text("An item")).child(remove));
 //! };
 //! ui.window().child(
 //!     ui.column()
@@ -56,6 +50,9 @@
 //! );
 //! # }
 //! ```
+//!
+//! A [`State`] is never freed, so do not make one for each row that comes and
+//! goes: keep the data of the rows in one state with a list, or in their nodes.
 //!
 //! The line in an error is that of the call. So write
 //! `labels.iter().for_each(|label| label.destroy())`: a method passed by its
@@ -68,12 +65,12 @@
 //! has a text, but no title:
 //!
 //! ```
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.label().text("Hello");
 //! # }
 //! ```
 //! ```compile_fail,E0599
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.label().title("Hello");
 //! # }
 //! ```
@@ -81,17 +78,17 @@
 //! A column has children, a button has none, and a window is in no other node:
 //!
 //! ```
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.column().child(ui.label());
 //! # }
 //! ```
 //! ```compile_fail,E0599
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.button().child(ui.label());
 //! # }
 //! ```
 //! ```compile_fail,E0277
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.column().child(ui.window());
 //! # }
 //! ```
@@ -99,18 +96,18 @@
 //! A value, or that of a signal, has the type of the property:
 //!
 //! ```
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.label().text("12");
 //! ui.label().text(ui.state(12).map(|n| n.to_string()));
 //! # }
 //! ```
 //! ```compile_fail,E0277
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.label().text(12);
 //! # }
 //! ```
 //! ```compile_fail,E0277
-//! # fn build(ui: &nativane::Ui) {
+//! # fn build(ui: nativane::Ui) {
 //! ui.label().text(ui.state(12));
 //! # }
 //! ```

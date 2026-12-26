@@ -5,8 +5,6 @@ use nativane::{Align, App, Justify, RunError};
 fn main() -> Result<(), RunError> {
     App::new("dev.nativane.Counter").run(|ui| {
         let count = ui.state(0);
-        let reset = count.clone();
-        let increment = count.clone();
 
         ui.window().id("main").title("Counter").width(280).child(
             ui.column()
@@ -26,13 +24,13 @@ fn main() -> Result<(), RunError> {
                             ui.button()
                                 .id("reset")
                                 .text("Reset")
-                                .on_click(move || reset.set(0)),
+                                .on_click(move || count.set(0)),
                         )
                         .child(
                             ui.button()
                                 .id("increment")
                                 .text("Increment")
-                                .on_click(move || increment.update(|n| *n += 1)),
+                                .on_click(move || count.update(|n| *n += 1)),
                         ),
                 ),
         );

@@ -40,9 +40,10 @@ impl App {
     /// The handler may set a state, which it gets through a slot that it
     /// shares with the function that builds the interface. The set is refused
     /// if the error arose inside [`map`](crate::Signal::map) or
-    /// [`combine`](crate::Signal::combine), and the refusal goes to stderr. A
-    /// handler that keeps a state in such a slot forms a cycle, so empty the
-    /// slot in [`on_closed`](crate::Window::on_closed).
+    /// [`combine`](crate::Signal::combine), and the refusal goes to stderr.
+    ///
+    /// The handler is dropped when the application ends. The errors of calls
+    /// made after that go to stderr.
     ///
     /// Errors made while the interface is built are returned by
     /// [`run`](Self::run) instead.
@@ -69,8 +70,7 @@ impl App {
     /// fn main() -> Result<(), RunError> {
     ///     App::new("org.example.Notes").run(|ui| {
     ///         let notes = ui.state(String::new());
-    ///         let last = notes.clone();
-    ///         ui.window().on_closed(move || save(&last.get()));
+    ///         ui.window().on_closed(move || save(&notes.get()));
     ///         // ...
     ///     })
     ///     // Not here: a browser gets here while the window is open.
@@ -101,7 +101,7 @@ impl App {
     /// It has no effect in a browser and on Windows yet.
     pub fn run<R: BuildResult>(
         self,
-        build: impl FnOnce(&Ui) -> R + 'static,
+        build: impl FnOnce(Ui) -> R + 'static,
     ) -> Result<(), RunError> {
         check_id(&self.id)?;
         #[cfg(all(feature = "inspect", unix))]
@@ -134,9 +134,8 @@ impl App {
     /// let mut button = None;
     /// let (app, headless) = App::new("org.example.Test").start_headless(|ui| {
     ///     let clicks = ui.state(0);
-    ///     let more = clicks.clone();
     ///     let new = ui.button().text(clicks.map(|n| format!("{n} clicks")));
-    ///     button = new.on_click(move || more.update(|n| *n += 1)).node_id();
+    ///     button = new.on_click(move || clicks.update(|n| *n += 1)).node_id();
     ///     ui.window().child(new);
     /// })?;
     /// headless.run()?;
@@ -152,7 +151,7 @@ impl App {
     #[cfg(feature = "headless")]
     pub fn start_headless<R: BuildResult>(
         self,
-        build: impl FnOnce(&Ui) -> R,
+        build: impl FnOnce(Ui) -> R,
     ) -> Result<(Application, nativane_headless::Headless), RunError> {
         check_id(&self.id)?;
         let (app, headless) =
@@ -203,10 +202,10 @@ impl BuildResult for Result<(), BoxError> {
 fn start<R: BuildResult>(
     app: &Application,
     on_error: Option<ErrorHandler>,
-    build: impl FnOnce(&Ui) -> R,
+    build: impl FnOnce(Ui) -> R,
 ) -> Result<(), RunError> {
     let ui = Ui::new(app, on_error);
-    let returned = build(&ui).into_result().err();
+    let returned = build(ui).into_result().err();
     let errors = ui.finish();
     if !errors.is_empty() || returned.is_some() {
         return Err(RunError::Interface { errors, returned });

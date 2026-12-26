@@ -172,7 +172,7 @@ proptest! {
             }
             let target = high + 1 + writer.target % above;
             highest[target] = highest[target].max(high);
-            let (state, writes, wrote) = (states[target].clone(), Rc::clone(&writes), Rc::clone(&wrote));
+            let (state, writes, wrote) = (states[target], Rc::clone(&writes), Rc::clone(&wrote));
             let own = Rc::new(Calls::default());
             harness.effect(&signals[from], move |value| {
                 own.record((value, 0));

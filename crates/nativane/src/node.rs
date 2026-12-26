@@ -10,7 +10,7 @@ use crate::ui::Ui;
 
 /// A node of a known kind. Errors go to the [`Ui`].
 #[doc(hidden)]
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Node {
     ui: Ui,
     kind: WidgetKind,
@@ -77,7 +77,7 @@ impl Node {
                 if signal.id.is_some() && signal.ui != self.ui {
                     return Err(UsageError::OtherApplication);
                 }
-                let (ui, mut read) = (self.ui.clone(), signal.read);
+                let (ui, mut read) = (self.ui, signal.read);
                 app.bind(id, property, signal.id.as_slice(), move |_| {
                     let value = read()?;
                     let checked = value.and_then(|value| property.check(&value).map(|()| value));
