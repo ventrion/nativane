@@ -6,7 +6,8 @@
 //! the web instead; `scripts/check.sh web` sets it.
 //!
 //! When all have passed without a screen, each property they cover is broken in
-//! turn: the backend ignores it. A scenario that has read it must fail then.
+//! turn, in two ways: the backend ignores it, or only its changes. A scenario
+//! that has read it must fail then.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 #[cfg(unix)]
@@ -41,8 +42,10 @@ mod suite {
     /// How long a platform may take to show a change.
     const PATIENCE: Duration = Duration::from_secs(10);
     /// The same for a broken backend, which has no screen and shows every
-    /// change before it answers.
-    const SHORT_PATIENCE: Duration = Duration::from_millis(100);
+    /// change before it answers, so one look is enough.
+    const SHORT_PATIENCE: Duration = Duration::ZERO;
+    /// The defects, as the application under test is told them.
+    const DEFECTS: [&str; 2] = ["without", "only at first"];
 
     struct Suite {
         launcher: Launcher,
@@ -81,9 +84,12 @@ mod suite {
         let mut trials = Vec::new();
         if backend == "headless" {
             for pair in suite.all_covered().properties() {
-                let suite = Arc::clone(&suite);
-                let name = format!("without {pair}");
-                trials.push(Trial::test(name, move || suite.break_property(&pair)));
+                for defect in DEFECTS {
+                    let (suite, pair) = (Arc::clone(&suite), pair.clone());
+                    let name = format!("{defect} {pair}");
+                    let run = move || suite.break_property(defect, &pair);
+                    trials.push(Trial::test(name, run));
+                }
             }
             let suite = Arc::clone(&suite);
             let run = move || suite.break_nothing();
@@ -159,13 +165,14 @@ mod suite {
 
         /// A scenario that has read this property must notice that the backend
         /// ignores it.
-        fn break_property(&self, pair: &str) -> Result<(), Failed> {
-            let failure = self.first_to_fail(pair, |covered| covered.has_property(pair))?;
+        fn break_property(&self, defect: &str, pair: &str) -> Result<(), Failed> {
+            let fault = format!("{defect} {pair}");
+            let failure = self.first_to_fail(&fault, |covered| covered.has_property(pair))?;
             let difference = match (failure, no_effect(pair)) {
                 (Some(_), None) | (None, Some(_)) => return Ok(()),
                 (None, None) => format!(
-                    "no scenario that reads {pair} fails if the backend ignores it: \
-                     check an effect that it has"
+                    "no scenario that reads {pair} fails with a backend {fault}: \
+                     check an effect that it has, at first and after a change"
                 ),
                 (Some(failure), Some(_)) => {
                     format!("{pair} has an effect, so take it off the list NO_EFFECT: {failure}")

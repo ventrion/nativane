@@ -1,13 +1,13 @@
 //! A backend with a defect, to find out whether a test would notice it.
 //!
 //! It ignores one property of one kind, as if nobody had written the line that
-//! passes it to the control. The core of such an application still has the
-//! right value, and would still compute the right layout. So this backend does
-//! the layout itself, like that of the web, and only what it observes tells of
-//! the defect.
+//! passes it to the control, or only the one for a later change. The core of
+//! such an application still has the right value, and would still compute the
+//! right layout. So this backend does the layout itself, like that of the web,
+//! and only what it observes tells of the defect.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
@@ -20,9 +20,19 @@ thread_local! {
     static NEXT: Cell<Option<Fault>> = const { Cell::new(None) };
 }
 
-/// What the backend ignores. `None` is for comparison: the backend does the
-/// layout itself, and does it right.
-pub type Fault = Option<(WidgetKind, PropertyId)>;
+/// What the backend ignores.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fault {
+    /// Nothing, for comparison: the backend does the layout itself, and does it
+    /// right.
+    #[default]
+    Nothing,
+    /// The property: the control keeps the default.
+    Without(WidgetKind, PropertyId),
+    /// Every change of the property after the control was made: it is applied
+    /// only in the batch that creates the control.
+    OnlyAtFirst(WidgetKind, PropertyId),
+}
 
 /// Gives the next [`application`](crate::application) of this thread a backend with this defect.
 pub fn break_next(fault: Fault) {
@@ -69,11 +79,12 @@ impl FaultyBackend {
 
     /// Does the same to the copies. Returns `false` for what the backend
     /// ignores.
-    fn follow(&mut self, op: &Op) -> Result<bool, UsageError> {
+    fn follow(&mut self, op: &Op, created: &mut HashSet<NodeId>) -> Result<bool, UsageError> {
         match *op {
             Op::Create { node, kind } => {
                 let copy = self.layout.create(kind)?;
                 self.copies.insert(node, copy);
+                created.insert(node);
             }
             Op::Set {
                 node,
@@ -81,7 +92,15 @@ impl FaultyBackend {
                 ref value,
             } => {
                 let copy = self.copy(node)?;
-                if self.fault == Some((self.layout.kind(copy)?, property)) {
+                let kind = self.layout.kind(copy)?;
+                let is_ignored = match self.fault {
+                    Fault::Nothing => false,
+                    Fault::Without(k, p) => (k, p) == (kind, property),
+                    Fault::OnlyAtFirst(k, p) => {
+                        (k, p) == (kind, property) && !created.contains(&node)
+                    }
+                };
+                if is_ignored {
                     return Ok(false);
                 }
                 self.layout.set(copy, property, value.clone())?;
@@ -121,8 +140,12 @@ impl Backend for FaultyBackend {
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
         let fail = |error: &dyn std::error::Error| BackendError::new(error.to_string());
         let mut kept = Vec::new();
+        let mut created = HashSet::new();
         for op in ops {
-            if self.follow(op).map_err(|error| fail(&error))? {
+            if self
+                .follow(op, &mut created)
+                .map_err(|error| fail(&error))?
+            {
                 kept.push(op.clone());
             }
         }
