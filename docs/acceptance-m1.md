@@ -91,3 +91,66 @@ The binaries link GTK4 dynamically, so the sizes are of Nativane, the Rust code 
 - The files are those of `wasm-bindgen --target web`. `wasm-opt` was not run, and the JavaScript is not minified.
 - **Startup:** median of 10 runs, each in a new browser context with an empty cache, after one run that is not counted. From the start of the navigation (`performance.now()`) to the first answer of `tree` in which the content of the window has a size. The files come from a server on the same machine, so no network is in it.
 - **Memory:** the used JavaScript heap after a garbage collection (`Runtime.getHeapUsage`) and the size of the application's `WebAssembly.Memory`. What the browser itself takes for the page is not in either.
+
+## A browser view in a NativeHost
+
+Tried on 2026-12-26: a window with a TextInput, a NativeHost with `grow` and a Button. The host held a page of the application's own, with a heading, a text field, a button that changes the page and a long body that scrolls.
+
+- **GTK4:** a `WebView` of WebKitGTK 2.54.5 (crate `webkit6` 0.6.1, gtk4-rs 0.11.5) with GTK 4.18 on Debian trixie, aarch64, X11 on Xvfb with software rendering (`GSK_RENDERER=cairo`), input through XTEST. The image of `scripts/check.sh` with `libwebkitgtk-6.0-dev` on top; the trial is not in the repository. WebKit's sandbox (bubblewrap) does not work in a rootless container: WebKit says so and goes on without it. The container had no network. No variable of WebKit and no larger `/dev/shm` was needed.
+- **Web:** an `<iframe>` with `srcdoc`, once of the origin of the page and once sandboxed (`sandbox="allow-scripts"`), so that the page cannot look into it. The headless Chromium 156 of Playwright 1.64.1. The specs are [iframe.spec.js](../crates/nativane-web/tests/browser/iframe.spec.js).
+
+| Point | GTK4, `WebView` | Web, `<iframe>` |
+|---|---|---|
+| 1. The page shows at the frame | Yes, and follows it. | Yes, both kinds, and follows it. |
+| 2. Pointer and keyboard | Click, typing, editing keys, the button and the wheel work. No handler of Nativane runs. | Click, typing, the button and the wheel work, and no handler of Nativane runs. The page around the `<iframe>` gets no pointer, key or wheel event from inside it. |
+| 3. Focus, Tab and Shift+Tab | **Only with the line below:** without it the focus goes into the view and never comes out. With it: TextInput, the view, field, button, Button, and back. The host is `focused` while inside. | TextInput, field, button, Button, and back. The host is `focused` while inside. |
+| 4. Resize, a sibling that grows, hidden, disabled, moved | The page keeps its document, text and scroll position, also when the host moves to a Row or to a second window. Hidden or disabled, it loses the focus and gets no input. | The same when the host moves within the window. Hidden, disabled or out of the tree, it kept the focus and what was typed: repaired in the web backend. |
+| 5. The end | Detach and attach again keeps the page. Destroying the node releases the view and ends its web process. After the application had ended, by closing or destroying its window, also with a view that it still held, no process of WebKit was left. No warning or critical message of GTK. | Detach and attach again loads the document anew. Destroying the node releases the `<iframe>`; closing the window takes it off the page. |
+| 6. Inspection | `content` is `WebKitWebView`, `focused` is true with the focus inside, `issues` reports nothing. `nativane screenshot` shows the page. | `content` is `iframe`, `focused` likewise, `issues` reports nothing. |
+
+### Limits
+
+- **GTK4, Tab is trapped.** The `WebView` has a hidden `GtkTextView` as a child, with which WebKit looks up the editing keys. Tab or Shift+Tab past the end of the page moves the focus into it, and every further one stays there. Plain GTK4 with the view in a `GtkBox` does the same, so it is not Nativane's doing. The application takes the focus away from that child (below).
+- **GTK4, the view is a stop of its own:** the first Tab goes to the document, the next one to the first control. After the user has been in the page, Tab into the view can return to the control that was last in use.
+- **GTK4, size:** a `WebView` asks for 0 x 0. Without `grow`, or a width and a height, the host is empty.
+- **GTK4, looks:** a disabled `WebView` looks like an enabled one.
+- **Web, size:** an `<iframe>` asks for 300 x 150 and its border. `grow` and `align` `stretch` give it more.
+- **Web, focus:** an `<iframe>` takes the focus itself, also with nothing in it to focus.
+- **Web, detached is loaded again:** a browser loads the document of an `<iframe>` whenever it comes into the page. Moving, hiding and disabling the node do not do that.
+- **Both:** a NativeHost cannot be given the focus through Nativane, by `focus` in the application or through inspection. On GTK4 `grab_focus` on the view puts the focus there.
+
+### What an application needs
+
+GTK4, with `page` as HTML:
+
+```rust
+let web = webkit6::WebView::new();
+web.load_html(page, None);
+// Or Tab out of the page ends in this helper of the view, and stays there.
+let mut child = web.first_child();
+while let Some(widget) = child {
+    if widget.is::<gtk4::TextView>() {
+        widget.set_can_focus(false);
+    }
+    child = widget.next_sibling();
+}
+app.set(host, PropertyId::Grow, 1.0)?;
+nativane_gtk::attach(app, host, &web)?;
+```
+
+This depends on how WebKitGTK is built inside, so try Tab again with another version.
+
+Web:
+
+```rust
+let iframe = document.create_element("iframe")?;
+iframe.set_attribute("srcdoc", page)?;
+// For a page that shall not reach the application.
+iframe.set_attribute("sandbox", "allow-scripts")?;
+app.set(host, PropertyId::Grow, 1.0)?;
+nativane_web::attach(app, host, &iframe)?;
+```
+
+### Not tried
+
+A screen reader, an input method in the view, the clipboard, context menus, drop-down lists and file dialogs of the page, drag and drop, touch, Wayland, rendering with a graphics card, other browsers, moving a host to a second window on the web, and pages from the network.
