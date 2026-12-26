@@ -826,7 +826,14 @@ name = "nativane"
 version = "0.0.0"
 dependencies = [
  "nativane-core",
+ "nativane-gtk",
+ "nativane-headless",
+ "nativane-inspect",
+ "nativane-web",
  "proptest",
+ "tempfile",
+ "thiserror",
+ "web-sys",
 ]
 
 [[package]]

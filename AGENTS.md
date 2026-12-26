@@ -24,6 +24,8 @@ A `gtk` or `web` part that runs no test fails, and so does one whose sources dec
 
 The browser tests of `nativane-web` are Playwright specs in `crates/nativane-web/tests/browser/`. The script builds the crate's `cdylib` library and examples, runs `wasm-bindgen` on them and serves the result under `/pkg/`, next to the files in the test directory. Playwright gives the tests real keyboard, pointer and focus input and can also drive the inspection protocol from outside the page, which `wasm-bindgen-test` cannot.
 
+The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this; `gtk` and `web` run its examples with the real backends.
+
 CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.
 
 The format of the inspection protocol has snapshots and a published schema. After an intended change, run `INSTA_UPDATE=always UPDATE_SCHEMA=1 cargo test -p nativane-inspect` and read the difference.

@@ -161,16 +161,3 @@ test('a second window is refused', async ({ page }) => {
   await mount(page, ['Window', {}, ['Column']]);
   await expect(call(page, 'create', 'Window')).rejects.toThrow('multiple_windows');
 });
-
-test('the counter counts', async ({ page }, info) => {
-  await page.goto('/');
-  await page.evaluate(async () => (await import('/pkg/counter.js')).default());
-  await page.getByRole('textbox', { name: 'Step' }).fill('5');
-  await page.getByRole('button', { name: 'Add' }).click();
-  await page.getByRole('button', { name: 'Add' }).click();
-  await page.getByRole('button', { name: 'Subtract' }).click();
-  await expect(page.getByText('Count: 5')).toBeVisible();
-  await page.getByText('Lock the step').click();
-  await expect(page.getByRole('textbox', { name: 'Step' })).toBeDisabled();
-  await page.screenshot({ path: info.outputPath('counter.png'), clip: { x: 0, y: 0, width: 360, height: 160 } });
-});

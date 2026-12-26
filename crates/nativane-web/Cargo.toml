@@ -18,10 +18,6 @@ name = "compare"
 crate-type = ["cdylib"]
 
 [[example]]
-name = "counter"
-crate-type = ["cdylib"]
-
-[[example]]
 name = "fixture"
 crate-type = ["cdylib"]
 

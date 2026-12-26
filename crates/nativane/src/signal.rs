@@ -15,6 +15,14 @@ use nativane_core::{Application, EffectId, NodeId, SignalId, UsageError, WeakApp
 /// signal has computed its first value.
 type Cell<T> = Rc<RefCell<Option<Rc<T>>>>;
 
+/// A handle that is always stale: no signal gets the last generation of the last
+/// slot.
+const NO_SIGNAL: SignalId = match SignalId::from_u64(u64::MAX) {
+    Some(id) => id,
+    // Evaluated by the compiler, so it cannot happen at run time.
+    None => unreachable!(),
+};
+
 /// The value, to be used after the cell has been released.
 fn current<T>(cell: &Cell<T>) -> Option<Rc<T>> {
     cell.borrow().clone()
@@ -30,7 +38,7 @@ fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
     true
 }
 
-fn upgrade(app: &WeakApplication) -> Result<Application, UsageError> {
+pub(crate) fn upgrade(app: &WeakApplication) -> Result<Application, UsageError> {
     app.upgrade().ok_or(UsageError::ApplicationGone)
 }
 
@@ -40,9 +48,12 @@ fn upgrade(app: &WeakApplication) -> Result<Application, UsageError> {
 /// as a handle, a derived signal or an effect needs it, so there is nothing to
 /// release. A handle does not keep the application alive.
 ///
-/// A closure given to [`map`](Self::map), [`combine`](Self::combine) or
-/// [`effect`](Self::effect) may do whatever a handler may. It should not capture
-/// the [`Application`], which would then never be dropped.
+/// A closure given to [`map`](Self::map) or [`combine`](Self::combine) computes
+/// a value from the values it is given, and changes nothing. A property takes
+/// what they return as it is; `?` is only needed to go on with the signal.
+///
+/// Below the binding, no closure should capture the [`Application`], which would
+/// then never be dropped.
 pub struct Signal<T>(Rc<Handle<T>>);
 
 struct Handle<T> {
@@ -63,6 +74,22 @@ impl<T> Drop for Handle<T> {
 impl<T> Clone for Signal<T> {
     fn clone(&self) -> Self {
         Signal(Rc::clone(&self.0))
+    }
+}
+
+impl<T> Signal<T> {
+    pub(crate) fn app(&self) -> &WeakApplication {
+        &self.0.app
+    }
+
+    pub(crate) fn id(&self) -> SignalId {
+        self.0.id
+    }
+
+    /// The value that was computed last, for a callback of the core, which
+    /// has brought the signal up to date.
+    pub(crate) fn last(&self) -> Option<Rc<T>> {
+        current(&self.0.value)
     }
 }
 
@@ -114,9 +141,12 @@ impl<T: PartialEq + 'static> Signal<T> {
         })
     }
 
-    /// Binds a node to this signal: `apply` gets the value in the next settle
-    /// step, and after each change, to set properties with it. The effect
-    /// ends with the node, or by [`Application::release_effect`].
+    /// Runs `apply` with the value in the next settle step, and after each
+    /// change. The effect ends with the node, or by
+    /// [`Application::release_effect`].
+    ///
+    /// This is for code that works with the core. An application gives the
+    /// signal to the method of a property instead.
     ///
     /// A node of another application cannot be told apart, so the node has to
     /// be one of this signal's application.
@@ -166,11 +196,18 @@ impl<T> Deref for State<T> {
 }
 
 impl<T: PartialEq + 'static> State<T> {
-    /// A new state with a value.
+    /// A new state with a value, for code that works with the core. An
+    /// application calls [`Ui::state`](crate::Ui::state).
     pub fn new(app: &Application, value: T) -> Result<State<T>, UsageError> {
         let id = app.create_source()?;
-        let (app, value) = (app.downgrade(), Rc::new(RefCell::new(Some(Rc::new(value)))));
-        Ok(State(Signal(Rc::new(Handle { app, id, value }))))
+        Ok(State::from_source(&app.downgrade(), Some(id), value))
+    }
+
+    /// Without a source, the state holds its value and cannot be changed.
+    pub(crate) fn from_source(app: &WeakApplication, id: Option<SignalId>, value: T) -> State<T> {
+        let id = id.unwrap_or(NO_SIGNAL);
+        let (app, value) = (app.clone(), Rc::new(RefCell::new(Some(Rc::new(value)))));
+        State(Signal(Rc::new(Handle { app, id, value })))
     }
 
     /// Changes the value. An equal value does nothing. Effects see the new

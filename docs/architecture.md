@@ -39,6 +39,8 @@ Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite numbe
 
 Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput and Checkbox. A NativeHost is not, because what it contains takes the focus.
+
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind.
 
 ### First widget set
@@ -134,6 +136,8 @@ Hiding or disabling a node covers its subtree. The core drops clicks and submits
 
 A handle consists of a slot and its generation. A slot whose generations have run out is not used again, so an old handle never becomes valid.
 
+**Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens.
+
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
 
 ### Turn
@@ -144,6 +148,8 @@ A turn runs these steps until nothing is pending:
 2. Settle signals (section 4).
 3. Send the collected ops as one batch.
 4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
+
+Then it gives the focus, if `focus` was called. Input that this causes is handled in the same turn.
 
 A batch holds the difference between the tree and what was sent before, not the history of calls. A node that came and went, or a value that was changed back, does not show up in it, and a batch is never empty.
 
@@ -176,6 +182,7 @@ The core knows **sources**, **derived signals** and **effects**, each with its d
 | `source_changed(source)` | The value changes. The host calls this first and stores the value only if it succeeds; no application code runs inside the call. |
 | `create_derived(deps, recompute)` | `recompute` returns whether the value changed. It runs at once, and again when a dependency has changed. |
 | `create_effect(node, deps, run)` | `run` runs in the next settle step, and in each one after a dependency has changed. It ends with the node, or by `release_effect`. |
+| `bind(node, property, deps, value)` | The property follows signals: `value` returns its value, at once and in each settle step after a dependency has changed. |
 | `refresh(signal)` | Brings a derived signal up to date before the host reads it. |
 | `release_signal(signal)` | Gives the handle up. The signal lives on while a derived signal or an effect depends on it. |
 
@@ -185,11 +192,13 @@ A **settle step** (step 2 of a turn) recomputes the affected derived signals in 
 
 **Effects** may do whatever a handler may, and change sources. A round is one settle step: the derived signals and effects affected when it starts. What an effect changes is recomputed before the next effect reads it, in the same step if that one is waiting there, so none sees old and new state at once; effects affected only by the change run in the next round. A chain of effects that each change the source of the next takes at most a round per link, and an endless one ends with the turn's error. An effect created while settling runs in the next round, and no ops are sent until then, except in the last round of a turn that does not settle.
 
+**Bindings.** After a turn that settles, a bound property has the value that its binding returns. So `value` also runs after the user has edited the property: an edit that the application takes over into the signal stays, any other is undone, and a handler can correct what was entered. `value` may return nothing, which leaves the property as it is. The host checks the values and reports invalid ones, because the core has nobody to tell in a turn. A property has at most one binding; `set`, another `bind` and the end of the node end it.
+
 **Panics.** A recomputation that panics leaves its signal stale, to be computed again. An effect that panics is not repeated until a dependency changes.
 
 A change outside a turn requests one if anything depends on it, and `perform` is refused until it has run.
 
-**Rust.** `nativane` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`, `effect`. Setting an equal value does nothing, `get` is always current, and `combine` refuses a signal of another application. A signal lives as long as a handle or anything that depends on it, and a handle does not keep the application alive.
+**Rust.** `nativane` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`, `effect`. Setting an equal value does nothing, `get` is always current, and `combine` refuses a signal of another application. The methods of a property bind it (section 10). A signal lives as long as a handle or anything that depends on it, and a handle does not keep the application alive.
 
 ## 5. Layout
 
@@ -380,3 +389,35 @@ To be implemented after the first milestone, but the core must not prevent it (A
 ## 9. Conformance
 
 A scenario builds a UI with the `nativane` crate, drives it only through inspection and checks only what inspection reports. The same scenarios run on every backend. A backend may not skip a scenario except through a missing capability. Geometry checks compare relations (order, containment, equal widths, gaps), or exact numbers only where all sizes are set explicitly, with a tolerance of one pixel.
+
+## 10. Bindings
+
+A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`.
+
+**Generated and written by hand.** Everything that follows from the spec is generated: one type for each widget kind, and on it a method or property for each property and event, with the documentation of the spec. Written by hand are the start of an application, signals, the conversion of values, and the few operations below.
+
+**Nodes.** An object `ui` makes nodes, one method for each kind: `ui.text_input()`. The node exists at once. What comes back is a typed handle, and it is the only type for that kind: the call that builds an interface and the one that changes it later are the same. There is no separate builder, and no description that is compared with the last one.
+
+| On a handle | For |
+|---|---|
+| the name of a property | every property; takes a value or a signal |
+| `on_` and the name of an event | every event; the handler gets the payload as its type, or nothing |
+| `child` | kinds with children |
+| `children`, `insert`, `clear` | kinds with any number of children |
+| `focus` | kinds that are `focusable` |
+| `close` | kinds with the event `closed` |
+| `detach`, `destroy` | kinds of the group `item`; only these can be a child |
+
+A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), but not replaced by another. In a typed language, a property, event or child that a kind does not have, and a value of the wrong type, do not compile.
+
+**Values.** A number stands for a length in pixels and for insets that are equal on all sides. No other conversion guesses: a number is not a text.
+
+**Signals.** `ui.state(value)` makes a state; `map` and `combine` derive from it. A property that is given a signal is bound (section 4), and one that is given a value is set, which ends the binding. State goes one way: a property follows its signal, and the handler of `change` sets it. So a text input that is bound needs such a handler, or it cannot be edited.
+
+**Handlers** may return the error of a call to the binding. They have no parameter for the application or the node, because they take the handles they need with them. In a language that counts references, a handle must not keep the application alive, or handlers form a cycle.
+
+**Errors.** The methods of a handle return no error, so that an interface can be written without a check in every line. The errors are collected instead, each with the kind, the method and, where the language can tell, the line of the call. While the interface is built, they are all returned at once by `run`, and nothing is shown. Later ones go to the error handler of the application, or are printed. They come from calls, from later values of signals, and from what handlers return. A node that could not be made can be used without further errors, as the first one is reported already.
+
+**Start.** An application has an id, such as `org.example.Notes`, and a function that builds its interface. `run` takes both. The application does not name the backend: the target decides, and the way the binding is built (in Rust, cargo features). `run` returns when the last window has closed, except where the platform owns the loop, as a browser does. There it returns at once, so code after it is not portable, and the documentation of every binding says so. An interface without a window is an error, since it would never end.
+
+A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.

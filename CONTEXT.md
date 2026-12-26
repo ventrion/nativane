@@ -60,6 +60,14 @@ _Avoid_: Store, observable, atom
 A callback that runs after the signals it depends on have changed, and that belongs to a node.
 _Avoid_: Binding, watcher, subscription
 
+**Bound property**:
+A property that follows a signal: after every turn it has the signal's value.
+_Avoid_: Data binding, two-way binding (see Binding, which is something else)
+
+**State**:
+A signal whose value the application sets. A derived signal is computed instead.
+_Avoid_: Store, variable
+
 **Host language**:
 The language the application is written in.
 _Avoid_: Client language
@@ -77,6 +85,10 @@ _Avoid_: Schema, IDL
 **Binding**:
 The generated, idiomatic API for one host language.
 _Avoid_: Wrapper, SDK
+
+**Typed handle**:
+What a binding gives the application for a node: a handle that knows its widget kind, and builds and changes the node.
+_Avoid_: Builder, widget object
 
 **Native host**:
 A node whose content is a platform widget supplied by the application.

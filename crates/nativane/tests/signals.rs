@@ -5,7 +5,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use nativane::{Application, PropertyId, State, TurnError, UsageError, Value, WidgetKind};
+use nativane::core::{Application, PropertyId, Value};
+use nativane::{State, TurnError, UsageError, WidgetKind};
 
 use crate::recording::Harness;
 

@@ -1,7 +1,136 @@
-//! Nativane for applications written in Rust: the API of [`nativane_core`], and on
-//! top of it signals that hold values.
+//! Native user interfaces, written in plain Rust: every control is the
+//! platform's own. There is no markup, no macro and no build step.
+//!
+#![doc = concat!("```no_run\n", include_str!("../examples/counter.rs"), "```")]
+//!
+//! The same source runs with GTK4 on Linux and as HTML in a browser; see
+//! [`App::run`] for how the backend is chosen. `examples/form.rs` has text
+//! fields and checks what the user enters.
+//!
+//! # How it works
+//!
+//! - **[`Ui`] makes everything.** It has a method for each kind of node, and
+//!   [`Ui::state`] for the values that change.
+//! - **A node is a handle with a method for each property.** `label.text("a")`
+//!   sets the text, whether the interface is being built or a handler runs an
+//!   hour later. Each such method returns the handle, so that calls can be
+//!   chained. A clone refers to the same node.
+//! - **A property takes a value or a signal.** With a [`State`], or a
+//!   [`Signal`] derived from it, it follows the changes. See [`IntoProperty`]
+//!   for what can be passed.
+//! - **Handlers get what the event carries**, and nothing else. They change
+//!   states, and take clones of the handles they need. A handler can be
+//!   replaced but not added to; it lives as long as its node.
+//! - **Errors need no `?`.** A wrong value, or the use of a node that was
+//!   destroyed, never panics. [`App::run`] returns all [`Error`]s made while
+//!   the interface is built, with file, line, kind and property;
+//!   [`App::on_error`] gets those made later. Only [`Signal::map`] and
+//!   [`Signal::combine`] return a `Result`, which a property takes as it is.
+//!
+//! # Changing the interface later
+//!
+//! What depends on a value follows a signal. Nodes that come and go are added
+//! and destroyed through the handles:
+//!
+//! ```
+//! # fn build(ui: &nativane::Ui) {
+//! let list = ui.column().gap(4);
+//! let (later, items) = (ui.clone(), list.clone());
+//! let add = move || {
+//!     let item = later.row().gap(8);
+//!     let remove = {
+//!         let item = item.clone();
+//!         move || item.destroy()
+//!     };
+//!     items.child(
+//!         item.child(later.label().text("An item"))
+//!             .child(later.button().text("Remove").on_click(remove)),
+//!     );
+//! };
+//! ui.window().child(
+//!     ui.column()
+//!         .child(ui.button().text("Add").on_click(add))
+//!         .child(list),
+//! );
+//! # }
+//! ```
+//!
+//! # What the compiler finds
+//!
+//! Each kind has only the methods for its own properties and events. A label
+//! has a text, but no title:
+//!
+//! ```
+//! # fn build(ui: &nativane::Ui) {
+//! ui.label().text("Hello");
+//! # }
+//! ```
+//! ```compile_fail,E0599
+//! # fn build(ui: &nativane::Ui) {
+//! ui.label().title("Hello");
+//! # }
+//! ```
+//!
+//! A column has children, a button has none, and a window is in no other node:
+//!
+//! ```
+//! # fn build(ui: &nativane::Ui) {
+//! ui.column().child(ui.label());
+//! # }
+//! ```
+//! ```compile_fail,E0599
+//! # fn build(ui: &nativane::Ui) {
+//! ui.button().child(ui.label());
+//! # }
+//! ```
+//! ```compile_fail,E0277
+//! # fn build(ui: &nativane::Ui) {
+//! ui.column().child(ui.window());
+//! # }
+//! ```
+//!
+//! A value, or that of a signal, has the type of the property:
+//!
+//! ```
+//! # fn build(ui: &nativane::Ui) {
+//! ui.label().text("12");
+//! ui.label().text(ui.state(12).map(|n| n.to_string()));
+//! # }
+//! ```
+//! ```compile_fail,E0277
+//! # fn build(ui: &nativane::Ui) {
+//! ui.label().text(12);
+//! # }
+//! ```
+//! ```compile_fail,E0277
+//! # fn build(ui: &nativane::Ui) {
+//! ui.label().text(ui.state(12));
+//! # }
+//! ```
+//!
+//! # Below this API
+//!
+//! [`core`] has the untyped API that this one stands on, for tools and tests.
+//! An application does not need it.
 
+mod app;
+mod error;
+mod generated;
+mod node;
+mod platform;
+mod property;
 mod signal;
+mod ui;
 
-pub use nativane_core::*;
+pub use nativane_core as core;
+#[cfg(feature = "headless")]
+pub use nativane_headless as headless;
+
+pub use app::{App, RunError};
+pub use error::Error;
+pub use generated::*;
+pub use nativane_core::{Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind};
+pub use node::{Child, Outcome};
+pub use property::{IntoProperty, IntoValue};
 pub use signal::{Signal, State};
+pub use ui::Ui;

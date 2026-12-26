@@ -5,17 +5,21 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use nativane_bindgen::{Spec, rust_core};
+use nativane_bindgen::{Spec, rust_binding, rust_core};
 
 const SPEC: &str = "spec/nativane.toml";
 const CORE: &str = "crates/nativane-core/src/generated.rs";
+const RUST: &str = "crates/nativane/src/generated.rs";
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Returns the paths that were out of date.
 pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
     let text = fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
     let spec = Spec::parse(&text).map_err(|e| format!("{SPEC}: {e}"))?;
-    let outputs = [(CORE, rust_core::generate(&spec)?)];
+    let outputs = [
+        (CORE, rust_core::generate(&spec)?),
+        (RUST, rust_binding::generate(&spec)?),
+    ];
 
     let mut stale = Vec::new();
     for (path, content) in outputs {
@@ -41,7 +45,9 @@ mod tests {
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
-        fs::create_dir_all(root.path().join(CORE).parent().unwrap()).unwrap();
+        for file in [CORE, RUST] {
+            fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
+        }
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(SPEC),
             root.path().join(SPEC),
@@ -55,18 +61,18 @@ mod tests {
         let root = workspace();
         let file = root.path().join(CORE);
 
-        assert_eq!(run(root.path(), true).unwrap(), [CORE]);
+        assert_eq!(run(root.path(), true).unwrap(), [CORE, RUST]);
         assert!(!file.exists());
 
         fs::write(&file, "old").unwrap();
-        assert_eq!(run(root.path(), true).unwrap(), [CORE]);
+        assert_eq!(run(root.path(), true).unwrap(), [CORE, RUST]);
         assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     }
 
     #[test]
     fn gen_writes_files_that_then_pass_the_check() {
         let root = workspace();
-        assert_eq!(run(root.path(), false).unwrap(), [CORE]);
+        assert_eq!(run(root.path(), false).unwrap(), [CORE, RUST]);
         assert!(run(root.path(), true).unwrap().is_empty());
         assert!(run(root.path(), false).unwrap().is_empty());
     }

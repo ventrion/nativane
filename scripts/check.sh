@@ -90,12 +90,17 @@ skip_without_crate() {
 
 steps_core() {
     skip_without_crate nativane-core
-    local others=(--workspace --exclude nativane-gtk --exclude nativane-web)
+    local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web)
+    # By default the binding needs the backend of the target, so GTK4 on Linux.
+    local binding=(-p nativane --no-default-features --features "headless inspect")
     step lock-file check_lock_file
     step format cargo fmt --all --check
     step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
     step test cargo test --locked "${others[@]}"
     step tests-ran some_tests_ran "$logs/core/test.log"
+    step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
+    step binding-test cargo test --locked "${binding[@]}"
+    step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
     # The command line tool must not depend on the core.
@@ -165,6 +170,13 @@ steps_gtk_inside() {
     # A window that never closes ends here, long before the part's limit.
     step test timeout --kill-after=10 300 cargo test --locked -p nativane-gtk
     step tests-ran gtk_tests_ran "$logs/gtk/test.log"
+    # The examples of the binding, each started and operated once.
+    step binding-clippy cargo clippy --locked -p nativane --features inspect \
+        --all-targets -- -D warnings
+    step binding-test-build cargo test --locked -p nativane --features inspect --no-run
+    step binding-test timeout --kill-after=10 120 \
+        cargo test --locked -p nativane --features inspect --test examples
+    step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
 }
 
 wasm_bindgen_version() {
@@ -182,17 +194,20 @@ install_wasm_bindgen() {
 }
 
 build_wasm() {
-    cargo build --locked -p nativane-web --target wasm32-unknown-unknown --lib --examples \
+    cargo build --locked -p nativane-web -p nativane --target wasm32-unknown-unknown \
+        --lib --examples \
         --message-format=json-render-diagnostics > "$logs/web/artifacts.json"
 }
 
-# JavaScript bindings for every cdylib of nativane-web (library and examples).
+# JavaScript bindings for every .wasm file of nativane-web (library and
+# examples) and for the examples of nativane.
 bind_wasm() {
     local bindgen=$1 out=$2 artifacts wasm
     artifacts=$(node scripts/web/wasm-artifacts.js \
-        "$root/crates/nativane-web/Cargo.toml" < "$logs/web/artifacts.json") || return
+        "$root/crates/nativane-web/Cargo.toml" "$root/crates/nativane/Cargo.toml" \
+        < "$logs/web/artifacts.json") || return
     if [[ -z $artifacts ]]; then
-        echo "nativane-web built no .wasm file: it needs a cdylib library or example" >&2
+        echo "no .wasm file was built: nativane-web needs a cdylib library or example" >&2
         return 1
     fi
     rm -rf "$out"
@@ -247,6 +262,8 @@ steps_web() {
     step lock-file check_lock_file
     step clippy cargo clippy --locked -p nativane-web --target wasm32-unknown-unknown \
         --all-targets -- -D warnings
+    step binding-clippy cargo clippy --locked -p nativane --features inspect \
+        --target wasm32-unknown-unknown --lib --examples -- -D warnings
     step test cargo test --locked -p nativane-web
     step tests-built all_tests_built "$logs/web/test.log" crates/nativane-web
     step wasm-build build_wasm
