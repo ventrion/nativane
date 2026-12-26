@@ -37,6 +37,13 @@ impl App {
     /// or to the console of the browser. So do those that `handler` itself
     /// makes.
     ///
+    /// The handler may set a state, which it gets through a slot that it
+    /// shares with the function that builds the interface. The set is refused
+    /// if the error arose inside [`map`](crate::Signal::map) or
+    /// [`combine`](crate::Signal::combine), and the refusal goes to stderr. A
+    /// handler that keeps a state in such a slot forms a cycle, so empty the
+    /// slot in [`on_closed`](crate::Window::on_closed).
+    ///
     /// Errors made while the interface is built are returned by
     /// [`run`](Self::run) instead.
     pub fn on_error(mut self, handler: impl FnMut(&Error) + 'static) -> App {

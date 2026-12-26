@@ -387,3 +387,51 @@ fn a_failed_turn_does_not_lose_the_focus() {
     harness.app.run_turn().unwrap();
     assert_eq!(harness.platform.focus.take(), Some(input));
 }
+
+/// State goes one way: it keeps its line breaks, which the core removes from
+/// what a bound TextInput gets.
+#[test]
+fn a_bound_text_input_settles_without_the_line_breaks_of_its_source() {
+    let (harness, input, _) = form();
+    let app = &harness.app;
+    let text = Text::new(app, "a\r\nb");
+    let runs = Rc::new(Cell::new(0));
+    let (count, value) = (Rc::clone(&runs), Rc::clone(&text.value));
+    let read = move |_: &Application| {
+        count.set(count.get() + 1);
+        Some(value.borrow().as_str().into())
+    };
+    app.bind(input, PropertyId::Value, &[text.source], read)
+        .unwrap();
+    let changes = harness.record(input, EventKind::Change);
+    let both = |expected: &str| {
+        assert_eq!(harness.value(input, PropertyId::Value), expected.into());
+        let shown = harness.platform.control(input, |control| {
+            control.properties.get(&PropertyId::Value).cloned()
+        });
+        assert_eq!(shown, Some(expected.into()));
+        assert!(!app.is_turn_requested());
+    };
+    harness.turn();
+    both("ab");
+    assert_eq!(runs.get(), 1);
+
+    // Nothing but a line break typed: no change, and the control loses it.
+    harness.platform.edit(input, "a\nb");
+    harness.turn();
+    both("ab");
+    assert_eq!(*changes.borrow(), []);
+
+    // A change that the source does not take over is undone.
+    harness.platform.edit(input, "a\nbc");
+    harness.turn();
+    both("ab");
+    assert_eq!(changes.take(), [Some("abc".into())]);
+    assert_eq!(runs.get(), 2);
+    assert_eq!(*text.value.borrow(), "a\r\nb");
+
+    text.set(app, "c\nd");
+    harness.turn();
+    both("cd");
+    assert_eq!(*text.value.borrow(), "c\nd");
+}

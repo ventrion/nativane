@@ -38,7 +38,9 @@ struct Shared {
     /// The errors so far, while the interface is being built.
     collected: RefCell<Option<Vec<Error>>>,
     /// Gets the later ones. The application made it before there was a `Ui`,
-    /// so it cannot hold one and form a cycle. Not borrowed while it runs.
+    /// but it can reach one later through a slot that it shares, as a `State`
+    /// holds a `Ui`; that is a cycle, see [`App::on_error`](crate::App::on_error).
+    /// Not borrowed while it runs.
     on_error: RefCell<Option<ErrorHandler>>,
 }
 

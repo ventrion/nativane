@@ -79,7 +79,10 @@ impl<T> Signal<T> {
     }
 
     /// The signal in the core, for tools and tests that work below this API.
-    /// `None` if it could not be made, which is an error of its own.
+    /// `None` if it could not be made, which is an error of its own. The
+    /// exception is a [`combine`](Self::combine) of signals of two
+    /// applications: it is refused, but has an id, of a signal that depends on
+    /// nothing.
     pub fn signal_id(&self) -> Option<SignalId> {
         self.0.id
     }
