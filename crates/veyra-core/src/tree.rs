@@ -5,6 +5,7 @@
 //! [`Sent`]. [`Tree::take_ops`] in `diff.rs` turns that into ops.
 
 use std::mem;
+use std::rc::Rc;
 
 use crate::arena::Arena;
 use crate::event::Handler;
@@ -261,20 +262,21 @@ impl Tree {
     }
 
     /// Returns the previous handler, which the caller must drop only after it
-    /// has released its borrow of the tree.
+    /// has released its borrow of the tree. The new one is a reference for the
+    /// same reason: the caller still owns a handler that is refused.
     #[must_use = "drop the handler only when the tree is no longer borrowed"]
     pub fn set_handler(
         &mut self,
         id: NodeId,
         event: EventKind,
-        handler: Option<Handler>,
+        handler: Option<&Handler>,
     ) -> Result<Option<Handler>, UsageError> {
         let node = self.node_mut(id)?;
         node.check_event(event)?;
         let old = node.handlers.iter().position(|(kind, _)| *kind == event);
         let old = old.map(|index| node.handlers.swap_remove(index).1);
         node.handlers
-            .extend(handler.map(|handler| (event, handler)));
+            .extend(handler.map(|handler| (event, Rc::clone(handler))));
         Ok(old)
     }
 

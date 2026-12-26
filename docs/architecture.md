@@ -109,12 +109,13 @@ It must:
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;
-- compare the text of a text control before it applies one (rule 5).
+- compare the text of a text control before it applies one (rule 5);
+- hold real input that arrives during one of its methods, except `perform`, and push it after the method has returned. An input method may commit its text because `apply` hides or removes the control, or the platform may run a nested loop. For an edit, it pushes the content the control has by then.
 
 It must not:
 
 - run a turn or call application code from a platform callback or from its own methods;
-- push input that the user did not cause. The core refuses input pushed during any method except `perform`, but it cannot recognize an echo that the platform delivers later;
+- push input that the user did not cause. The core refuses all input pushed during any method except `perform`, because it cannot tell real input from an echo there, and it cannot recognize an echo that the platform delivers later;
 - push an input event of its own from `perform`, if the control stays silent;
 - panic, or return an error from `apply` for something it can recover from.
 
@@ -157,7 +158,7 @@ No internal borrow is held while application code runs, so a handler may call an
 |---|---|
 | Invalid input | The input was dropped. Another turn is requested if work is left. |
 | `apply` failed | The core counts the batch as sent and never repeats it, as it cannot know what was applied. The mirror may be wrong from now on, so the application should normally end. Another turn is requested if work is left. |
-| Not settled | The mirror is up to date. The next turn continues, but is not requested, because it would only repeat the error. |
+| Not settled | The mirror is up to date, except for a change that is held back because an edit of the same property is still queued. The next turn continues, but is not requested, because it would only repeat the error. |
 
 ## 4. Signals
 

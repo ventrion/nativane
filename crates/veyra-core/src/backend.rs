@@ -39,6 +39,14 @@ use crate::{Capability, NodeId, PropertyId, Rect, Size, Value, WidgetKind};
 /// that a platform delivers later, so filtering that is up to the backend
 /// alone.
 ///
+/// Real input can arrive during such a call too: an input method commits its
+/// text because the control is hidden or removed, or the platform runs a
+/// nested loop. The core cannot tell this from an echo and refuses it, so the
+/// backend must hold it and push it after the call has returned, for example
+/// from an idle callback of the platform's loop. For an edit, push the content
+/// that the control has by then, as the call may have replaced it. If the node
+/// is gone by then, there is nothing to push.
+///
 /// Input for a control that the backend has made insensitive or invisible
 /// needs no special care: the core drops what no longer applies.
 ///
@@ -99,7 +107,7 @@ pub trait Backend {
     /// where the control stays silent.
     ///
     /// The core has already checked that the node and its ancestors are
-    /// visible and enabled.
+    /// visible and enabled, and that `apply` has received every change.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
 
     /// A picture of a node with its subtree. For a Window that is its content
@@ -262,9 +270,8 @@ pub enum ActionError {
     /// The node was destroyed.
     #[error("node {0:?} does not exist (any more)")]
     StaleNode(NodeId),
-    /// The backend cannot act on the node at this moment: the node is so new
-    /// that no turn has sent it yet, or the call came out of another call to
-    /// the backend.
+    /// The backend cannot act at this moment: the tree has changes that no turn
+    /// has sent yet, or the call came out of another call to the backend.
     #[error("the backend cannot act on the node before the next turn")]
     NotReady,
     /// The node or an ancestor is invisible, or it does not belong to a root.
@@ -294,7 +301,8 @@ pub enum CaptureError {
     /// The node was destroyed.
     #[error("node {0:?} does not exist (any more)")]
     StaleNode(NodeId),
-    /// As [`ActionError::NotReady`].
+    /// No turn has sent the node yet, or the call came out of another call to
+    /// the backend.
     #[error("the backend cannot show the node before the next turn")]
     NotReady,
     /// The backend does not have the capability `screenshot`.

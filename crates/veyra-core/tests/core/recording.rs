@@ -32,8 +32,9 @@ pub struct Platform {
     pub filters_echo: Cell<bool>,
     /// Makes the next `apply` fail.
     pub fails: Cell<bool>,
-    /// Runs at the start of the next `apply`.
-    pub during_apply: RefCell<Option<Box<dyn FnOnce()>>>,
+    /// Runs at the start of the next `apply` or `perform`.
+    pub during_call: RefCell<Option<Box<dyn FnOnce()>>>,
+    pub is_backend_dropped: Cell<bool>,
 }
 
 pub struct Control {
@@ -48,6 +49,17 @@ pub struct Control {
 }
 
 struct RecordingBackend(Rc<Platform>);
+
+/// Tearing down controls may still run platform callbacks.
+impl Drop for RecordingBackend {
+    fn drop(&mut self) {
+        let node = NodeId::new(0, 1).unwrap();
+        self.0.sink.push(InputEvent::CloseRequested { node });
+        assert_eq!(self.0.sink.run_turn(), Ok(()));
+        assert!(self.0.sink.is_finished());
+        self.0.is_backend_dropped.set(true);
+    }
+}
 
 impl Harness {
     pub fn new() -> Harness {
@@ -139,7 +151,15 @@ impl Platform {
             applying: Cell::new(false),
             filters_echo: Cell::new(true),
             fails: Cell::new(false),
-            during_apply: RefCell::default(),
+            during_call: RefCell::default(),
+            is_backend_dropped: Cell::new(false),
+        }
+    }
+
+    fn run_hook(&self) {
+        let hook = self.during_call.take();
+        if let Some(hook) = hook {
+            hook();
         }
     }
 
@@ -342,10 +362,7 @@ impl Backend for RecordingBackend {
         if ops.is_empty() {
             return Err(BackendError::new("the batch is empty"));
         }
-        let hook = self.0.during_apply.take();
-        if let Some(hook) = hook {
-            hook();
-        }
+        self.0.run_hook();
         self.0.batches.borrow_mut().push(ops.to_vec());
         if self.0.fails.take() {
             return Err(BackendError::new("out of controls"));
@@ -371,6 +388,7 @@ impl Backend for RecordingBackend {
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        self.0.run_hook();
         match action {
             Action::Click => self.0.click(node),
             Action::SetValue(value) => self.0.edit(node, value.clone()),

@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use veyra_core::{
-    Action, ActionError, Application, ApplicationGone, BackendError, EventKind, InputError,
-    InputEvent, NodeId, Op, PropertyId, TurnError, WidgetKind,
+    Action, ActionError, ApplicationGone, BackendError, EventKind, InputError, InputEvent, NodeId,
+    Op, PropertyId, TurnError, WidgetKind,
 };
 
 use crate::recording::{Harness, apply_error};
@@ -82,33 +82,6 @@ fn a_handler_can_replace_and_remove_itself() {
     assert_eq!(has_handler, Ok(false));
 }
 
-/// The value captured by a handler may use the application when it is dropped.
-#[test]
-fn dropping_a_handler_may_call_the_application() {
-    struct Destroys(Application, NodeId);
-    impl Drop for Destroys {
-        fn drop(&mut self) {
-            self.0.destroy(self.1).unwrap();
-        }
-    }
-    let (harness, _, column, button) = with_button();
-    for way in 0..3 {
-        let label = harness.child(column, WidgetKind::Label);
-        let guard = Destroys(harness.app.clone(), label);
-        harness.on(button, EventKind::Click, move |_| {
-            let _ = &guard;
-        });
-        match way {
-            0 => harness.app.remove_handler(button, EventKind::Click),
-            1 => harness.app.set_handler(button, EventKind::Click, |_| {}),
-            _ => harness.app.destroy(button),
-        }
-        .unwrap();
-        assert!(!harness.is_alive(label));
-        harness.turn();
-    }
-}
-
 #[test]
 fn a_handler_is_not_entered_again_while_it_runs() {
     let (harness, _, _, button) = with_button();
@@ -136,8 +109,8 @@ fn a_turn_that_does_not_settle_ends_with_an_error() {
     harness.on(button, EventKind::Click, move |event| {
         count.set(count.get() + 1);
         let text = count.get().to_string();
-        app.set(event.node, PropertyId::Text, text).unwrap();
         app.perform(event.node, &Action::Click).unwrap();
+        app.set(event.node, PropertyId::Text, text).unwrap();
     });
     harness.platform.click(button);
     harness.platform.take_turn_requests();
@@ -220,6 +193,24 @@ fn a_turn_the_platform_asks_for_inside_a_turn_is_not_lost() {
     assert_eq!(harness.platform.take_turn_requests(), 2);
 }
 
+/// The same for a call to the backend that is not part of a turn.
+#[test]
+fn a_turn_the_platform_asks_for_inside_an_action_is_not_lost() {
+    let (harness, _, _, button) = with_button();
+    let clicks = harness.record(button, EventKind::Click);
+    let sink = harness.platform.sink.clone();
+    let hook = move || {
+        sink.push(InputEvent::Click { node: button });
+        assert_eq!(sink.run_turn(), Err(TurnError::Reentrant));
+    };
+    *harness.platform.during_call.borrow_mut() = Some(Box::new(hook));
+    harness.platform.take_turn_requests();
+    harness.app.perform(button, &Action::Click).unwrap();
+    assert_eq!(harness.platform.take_turn_requests(), 2);
+    harness.turn();
+    assert_eq!(clicks.borrow().len(), 2);
+}
+
 #[test]
 fn a_turn_inside_a_call_to_the_backend_is_refused() {
     let (harness, window, _, _) = with_button();
@@ -227,7 +218,7 @@ fn a_turn_inside_a_call_to_the_backend_is_refused() {
     let result = Rc::new(Cell::new(None));
     let seen = Rc::clone(&result);
     let hook = move || seen.set(Some(sink.run_turn()));
-    *harness.platform.during_apply.borrow_mut() = Some(Box::new(hook));
+    *harness.platform.during_call.borrow_mut() = Some(Box::new(hook));
     harness.app.set(window, PropertyId::Title, "a").unwrap();
     harness.turn();
     assert_eq!(result.take(), Some(Err(TurnError::Reentrant)));
@@ -484,4 +475,24 @@ fn an_action_goes_through_the_control_and_must_be_possible() {
     assert_eq!(click(button), Err(ActionError::Hidden));
     app.destroy(button).unwrap();
     assert_eq!(click(button), Err(ActionError::StaleNode(button)));
+}
+
+/// The control still has the old state, so the action would test the wrong
+/// thing or have no effect.
+#[test]
+fn an_action_waits_until_the_control_is_up_to_date() {
+    let (harness, _, column, button) = with_button();
+    let app = &harness.app;
+    let clicks = harness.record(button, EventKind::Click);
+    let click = || app.perform(button, &Action::Click);
+    for node in [button, column] {
+        app.set(node, PropertyId::Enabled, false).unwrap();
+        harness.turn();
+        app.set(node, PropertyId::Enabled, true).unwrap();
+        assert_eq!(click(), Err(ActionError::NotReady));
+        harness.turn();
+        assert_eq!(click(), Ok(()));
+        harness.turn();
+    }
+    assert_eq!(clicks.borrow().len(), 2);
 }

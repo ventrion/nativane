@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::event::Handler;
 use crate::post::Shared;
 use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
@@ -161,8 +162,9 @@ impl Application {
         event: EventKind,
         handler: impl FnMut(&Event) + 'static,
     ) -> Result<(), UsageError> {
-        let handler = Rc::new(RefCell::new(handler));
-        let _old = self.change(|tree| tree.set_handler(node, event, Some(handler)))?;
+        // Lives until the tree has been released, also if it is refused.
+        let handler: Handler = Rc::new(RefCell::new(handler));
+        let _old = self.change(|tree| tree.set_handler(node, event, Some(&handler)))?;
         Ok(())
     }
 
@@ -239,15 +241,16 @@ impl Application {
 
     /// Does what the user would do, through the platform control. The effect
     /// arrives as input, so it is complete after the next turn. An action the
-    /// user could not perform is an error.
+    /// user could not perform is an error, and so is any action while changes
+    /// wait for a turn, because the control does not show them yet.
     pub fn perform(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         {
             let tree = self.inner.tree.borrow();
-            let state = tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
+            tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
             match tree.obstacle(node) {
                 Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
                 Some(Obstacle::Disabled) => return Err(ActionError::Disabled),
-                None if !state.sent.created => return Err(ActionError::NotReady),
+                None if tree.has_unsent() => return Err(ActionError::NotReady),
                 None => {}
             }
         }

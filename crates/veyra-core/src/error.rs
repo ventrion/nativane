@@ -73,7 +73,8 @@ pub enum TurnError {
     #[error("a turn cannot run inside a turn or inside a call to the backend")]
     Reentrant,
     /// Handlers kept causing new events. The backend is up to date with the
-    /// tree. The next turn continues with the remaining events, but the core
+    /// tree, except for properties with a user edit among the remaining
+    /// events: their changes are held back until it is handled. The next turn continues with the remaining events, but the core
     /// does not request it, because that would only repeat this error.
     #[error("the turn did not settle within {} rounds", crate::turn::MAX_ROUNDS)]
     Unsettled,
