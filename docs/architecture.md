@@ -240,11 +240,13 @@ The minimum size `auto` is that of CSS: in the direction of the main axis a node
 - A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
 - An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
 
-**Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px. Where a size lies within a few such steps of a threshold, the two may come down on different sides of it, and only there may their frames differ:
+**Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px, so their frames agree to within a tenth of a pixel, not to the bit. Only where a size lies within a few such steps of a threshold may the two come down on different sides of it and differ by more:
 
 - A text that is about as wide as its Label wraps in one and not in the other.
-- With `grow` or `shrink` factors that add up to less than 1, a share that ends exactly on a `min_*` or `max_*` size, or on zero, may count as beyond it, which changes how the rest of the line is divided.
+- With `grow` or `shrink` factors below 1, a share that ends exactly on a `min_*` or `max_*` size, or on zero, may count as beyond it. Where the factors of the other items add up to less than 1, this changes how the rest of the line is divided.
 - With such factors, limits that fill a line exactly may not all hold. At the smallest width of a Row, where this is the normal case, the core sees to it that they do.
+
+For that it lays out such a Row, one at its smallest width with a `shrink` between 0 and 1, 1/1024 px narrower, and a Row inside it may be narrowed once more. A frame in them can therefore be off by up to 0.002 px: 23.999 where CSS has 24. A backend that measures a text at such a width must give it the height it has at the whole width, or it wraps; the headless and GTK4 backends allow 0.01 px.
 
 A test compares random trees in both and shows each case (`crates/nativane-web/tests/browser/compare.spec.js`).
 
