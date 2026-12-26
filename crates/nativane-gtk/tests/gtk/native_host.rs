@@ -1158,7 +1158,7 @@ enum Reaction {
 /// not bear that the widget goes. The application may change the host in every
 /// one of them, whether it is the widget's own or that of one inside it.
 #[test]
-fn a_widget_may_change_its_host_in_any_signal() {
+fn a_widget_may_change_its_host_while_it_comes_or_goes() {
     gtk_test(|| {
         let form = form();
         form.ui.settle();
@@ -1212,13 +1212,7 @@ fn change_in_signal(
     is_inside: bool,
 ) -> bool {
     let (ui, app) = (&form.ui, &form.ui.app);
-    let turn = || {
-        wait_until("the turn", || !app.is_turn_requested());
-        let is_idle = Rc::new(Cell::new(false));
-        let idle = Rc::clone(&is_idle);
-        glib::idle_add_local_once(move || idle.set(true));
-        wait_until("an idle loop", || is_idle.get());
-    };
+    let turn = || idle(app);
     let before: gtk4::Widget = ui.widget(form.before);
     before.grab_focus();
     let above = ui.add(form.column, WidgetKind::Column, &[]);
@@ -1343,4 +1337,269 @@ fn change_in_signal(
         weak.iter().all(|weak| weak.upgrade().is_none())
     });
     is_emitted
+}
+
+/// Where GTK calls the application, and what makes it do so. The pointer and the
+/// keys are real ones.
+#[derive(Clone, Copy, Debug)]
+enum Call {
+    In(Moment),
+    PointerEnters,
+    PointerMoves,
+    PointerLeaves,
+    Click,
+    Key,
+    Draw,
+    Resize,
+    Tick,
+    Timeout,
+}
+
+impl Call {
+    const ALL: [Call; 18] = [
+        Call::In(Moment::Realize),
+        Call::In(Moment::Map),
+        Call::In(Moment::Unmap),
+        Call::In(Moment::Unrealize),
+        Call::In(Moment::Parent),
+        Call::In(Moment::Root),
+        Call::In(Moment::State),
+        Call::In(Moment::FocusEnters),
+        Call::In(Moment::FocusLeaves),
+        Call::PointerEnters,
+        Call::PointerMoves,
+        Call::PointerLeaves,
+        Call::Click,
+        Call::Key,
+        Call::Draw,
+        Call::Resize,
+        Call::Tick,
+        Call::Timeout,
+    ];
+
+    fn connect(self, area: &gtk4::DrawingArea, run: impl Fn() + 'static) {
+        let motion = gtk4::EventControllerMotion::new();
+        let click = gtk4::GestureClick::new();
+        let key = gtk4::EventControllerKey::new();
+        match self {
+            Call::In(moment) => moment.connect(area.upcast_ref(), run),
+            Call::PointerEnters => drop(motion.connect_enter(move |_, _, _| run())),
+            Call::PointerMoves => drop(motion.connect_motion(move |_, _, _| run())),
+            Call::PointerLeaves => drop(motion.connect_leave(move |_| run())),
+            Call::Click => drop(click.connect_pressed(move |_, _, _, _| run())),
+            Call::Key => drop(key.connect_key_pressed(move |_, _, _, _| {
+                run();
+                glib::Propagation::Proceed
+            })),
+            Call::Draw => area.set_draw_func(move |_, _, _, _| run()),
+            Call::Resize => drop(area.connect_resize(move |_, _, _| run())),
+            Call::Tick => drop(area.add_tick_callback(move |_, _| {
+                run();
+                glib::ControlFlow::Continue
+            })),
+            Call::Timeout => drop(glib::timeout_add_local_once(
+                std::time::Duration::from_millis(1),
+                run,
+            )),
+        }
+        area.add_controller(motion);
+        area.add_controller(click);
+        area.add_controller(key);
+    }
+}
+
+/// What the application does when it is called.
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    Detach,
+    Replace,
+    Move,
+    Destroy,
+    /// Drops the application.
+    End,
+}
+
+/// GTK is in the middle of something with the widget when it calls the
+/// application, and in many cases does not bear that the widget goes at once.
+#[test]
+fn a_widget_may_change_its_host_in_any_signal() {
+    gtk_test(|| {
+        for call in Call::ALL {
+            for change in [
+                Change::Detach,
+                Change::Replace,
+                Change::Move,
+                Change::Destroy,
+                Change::End,
+            ] {
+                for is_inside in [false, true] {
+                    // What is inside the widget keeps its parent.
+                    if is_inside && matches!(call, Call::In(Moment::Parent)) {
+                        continue;
+                    }
+                    let case = format!("{call:?}, {change:?}, inside: {is_inside}");
+                    // With `--nocapture`, says where GTK ended the process.
+                    println!("{case}");
+                    change_when_called(&case, call, change, is_inside);
+                    assert_eq!(take_warnings(), Vec::<String>::new(), "{case}");
+                }
+            }
+        }
+    });
+}
+
+#[track_caller]
+fn change_when_called(case: &str, call: Call, change: Change, is_inside: bool) {
+    let (app, gtk) = nativane_gtk::application().unwrap();
+    let add = |parent, kind| {
+        let node = app.create(kind).unwrap();
+        app.append(parent, node).unwrap();
+        node
+    };
+    let window = app.create(WidgetKind::Window).unwrap();
+    app.set(window, PropertyId::Title, case).unwrap();
+    let column = add(window, WidgetKind::Column);
+    let before = add(column, WidgetKind::Button);
+    app.set(before, PropertyId::Text, "Before").unwrap();
+    let host = add(column, WidgetKind::NativeHost);
+    let other = add(column, WidgetKind::NativeHost);
+
+    let area = area(40, 40);
+    area.set_focusable(true);
+    let widget: gtk4::Widget = if is_inside {
+        let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        outer.append(&area);
+        outer.upcast()
+    } else {
+        area.clone().upcast()
+    };
+    let comes = matches!(call, Call::In(Moment::Realize | Moment::Map));
+    widget.set_visible(!comes);
+    nativane_gtk::attach(&app, host, &widget).unwrap();
+    idle(&app);
+    let control = |node| gtk.widget(node).unwrap();
+    let (host_control, other_control, before) = (control(host), control(other), control(before));
+    let gtk_window: gtk4::Window = control(window).downcast().unwrap();
+    let user = User::at(&gtk_window);
+    wait_until("the place", || comes || area.width() > 0);
+    let is_called = Rc::new(Cell::new(false));
+
+    // The one reference to the application.
+    let app = Rc::new(RefCell::new(Some(app)));
+    let is_armed = Rc::new(Cell::new(false));
+    let next = self::area(5, 5);
+    let run = {
+        let (app, is_armed, is_called) =
+            (Rc::clone(&app), Rc::clone(&is_armed), Rc::clone(&is_called));
+        let (weak, next) = (widget.downgrade(), next.downgrade());
+        move || {
+            if !is_armed.replace(false) {
+                return;
+            }
+            is_called.set(true);
+            let current = app.borrow().clone().unwrap();
+            let (widget, next) = (weak.upgrade().unwrap(), next.upgrade().unwrap());
+            let detach = || nativane_gtk::detach(&current, host).unwrap();
+            match change {
+                Change::Detach => drop(detach()),
+                Change::Replace => nativane_gtk::attach(&current, host, &next).unwrap(),
+                Change::Move => {
+                    detach();
+                    nativane_gtk::attach(&current, other, &widget).unwrap();
+                }
+                Change::Destroy => current.destroy(host).unwrap(),
+                Change::End => {
+                    let last = app.borrow_mut().take();
+                    drop((last, current));
+                    return;
+                }
+            }
+            // The content is what was said last, wherever GTK is.
+            let types = [host, other].map(|node| current.content_type(node).ok().flatten());
+            let name = |widget: &gtk4::Widget| Some(widget.type_().name().to_owned());
+            let expected = match change {
+                Change::Replace => [name(next.upcast_ref()), None],
+                Change::Move => [None, name(&widget)],
+                _ => [None, None],
+            };
+            assert_eq!(types, expected);
+        }
+    };
+    if !matches!(call, Call::Timeout) {
+        call.connect(&area, run.clone());
+    }
+
+    // Everything is said to GTK alone, so that nobody else has the application.
+    match call {
+        Call::In(Moment::FocusLeaves) | Call::Key => {
+            area.grab_focus();
+        }
+        Call::PointerMoves | Call::PointerLeaves | Call::Click => {
+            let is_in = gtk4::EventControllerMotion::new();
+            area.add_controller(is_in.clone());
+            user.point(&gtk_window, &area);
+            wait_until("the pointer", || is_in.contains_pointer());
+            area.remove_controller(&is_in);
+        }
+        _ => {}
+    }
+    is_armed.set(true);
+    match call {
+        Call::In(Moment::Realize | Moment::Map) => widget.set_visible(true),
+        Call::In(Moment::Unmap) => widget.set_visible(false),
+        Call::In(Moment::Unrealize | Moment::Parent | Moment::Root) => widget.unparent(),
+        Call::In(Moment::State) => widget.set_sensitive(false),
+        Call::In(Moment::FocusEnters) => drop(area.grab_focus()),
+        Call::In(Moment::FocusLeaves) => drop(before.grab_focus()),
+        Call::PointerEnters => user.point(&gtk_window, &area),
+        Call::PointerMoves | Call::Click => user.click(&gtk_window, &widget),
+        Call::PointerLeaves => user.point(&gtk_window, &before),
+        Call::Key => user.press(RETURN),
+        Call::Draw => area.queue_draw(),
+        Call::Resize => area.set_content_height(60),
+        Call::Tick => {}
+        Call::Timeout => call.connect(&area, run),
+    }
+    wait_until("the call", || is_called.get());
+    let left = app.borrow().clone();
+    match &left {
+        Some(app) => idle(app),
+        None => wait_until("the end", || !gtk_window.is_mapped()),
+    }
+
+    let children = |control: &gtk4::Widget| -> Vec<gtk4::Widget> {
+        std::iter::successors(control.first_child(), WidgetExt::next_sibling).collect()
+    };
+    let expected = match change {
+        Change::Replace => [vec![next.clone().upcast()], vec![]],
+        Change::Move => [vec![], vec![widget.clone()]],
+        _ => [vec![], vec![]],
+    };
+    assert_eq!([&host_control, &other_control].map(children), expected);
+    let is_moved = matches!(change, Change::Move);
+    assert_eq!(widget.parent(), is_moved.then_some(other_control));
+
+    // Nobody else holds a widget, but for GTK until it has drawn.
+    let weak = [
+        widget.downgrade(),
+        next.upcast_ref::<gtk4::Widget>().downgrade(),
+    ];
+    let is_held = || weak.each_ref().map(|weak| weak.upgrade().is_some());
+    drop((widget, area, next, expected));
+    let is_replaced = matches!(change, Change::Replace);
+    wait_until("the release", || is_held() == [is_moved, is_replaced]);
+    drop((left, app.take()));
+    wait_until("the end", || {
+        is_held() == [false; 2] && !gtk_window.is_mapped()
+    });
+}
+
+/// Runs the turns that were asked for, and what else is waiting.
+#[track_caller]
+fn idle(app: &nativane_core::Application) {
+    wait_until("the turn", || !app.is_turn_requested());
+    let is_idle = Rc::new(Cell::new(false));
+    let idle = Rc::clone(&is_idle);
+    glib::idle_add_local_once(move || idle.set(true));
+    wait_until("an idle loop", || is_idle.get());
 }

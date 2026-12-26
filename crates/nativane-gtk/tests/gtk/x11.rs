@@ -128,13 +128,18 @@ impl User {
         }
     }
 
-    /// Clicks in the middle of a widget.
-    pub fn click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
+    /// Moves the pointer to the middle of a widget.
+    pub fn point(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         let bounds = widget.compute_bounds(window).unwrap();
         let (dx, dy) = window.surface_transform();
         let x = f64::from(bounds.x() + bounds.width() / 2.0) + dx;
         let y = f64::from(bounds.y() + bounds.height() / 2.0) + dy;
         self.send(MOTION, 0, x as i16, y as i16);
+    }
+
+    /// Clicks in the middle of a widget.
+    pub fn click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
+        self.point(window, widget);
         self.send(BUTTON_PRESS, 1, 0, 0);
         self.send(BUTTON_RELEASE, 1, 0, 0);
     }

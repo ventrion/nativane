@@ -195,3 +195,35 @@ fn run_ends_for_an_application_that_is_finished_at_once() {
         assert!(result.is_ok(), "{result:?}");
     });
 }
+
+/// No loop runs any more that could release it, also after an error.
+#[test]
+fn a_hosted_widget_is_free_when_run_returns() {
+    gtk_test(|| {
+        for fails in [false, true] {
+            let area = gtk4::DrawingArea::new();
+            // In no window, so it is there until the application ends.
+            let spare = gtk4::DrawingArea::new();
+            let (hosted, kept) = (area.clone(), spare.clone());
+            let was_shown = Rc::new(Cell::new(false));
+            let shown = Rc::clone(&was_shown);
+            let result = nativane_gtk::run("dev.nativane.Test", move |app| {
+                let window = app.create(WidgetKind::Window)?;
+                let host = app.create(WidgetKind::NativeHost)?;
+                app.append(window, host)?;
+                nativane_gtk::attach(app, host, &hosted)?;
+                nativane_gtk::attach(app, app.create(WidgetKind::NativeHost)?, &kept)?;
+                let weak = app.downgrade();
+                hosted.connect_map(move |_| {
+                    shown.set(kept.parent().is_some());
+                    weak.upgrade().unwrap().close(window).unwrap();
+                });
+                if fails { Err("no data".into()) } else { Ok(()) }
+            });
+            assert_eq!(result.is_err(), fails);
+            assert_eq!(was_shown.get(), !fails);
+            assert_eq!(area.parent(), None);
+            assert_eq!(spare.parent(), None);
+        }
+    });
+}
