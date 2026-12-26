@@ -5,7 +5,8 @@ use std::rc::Rc;
 use std::thread;
 
 use veyra_core::{
-    EventKind, InputError, InputEvent, Op, PropertyId, TurnError, UsageError, Value, WidgetKind,
+    Capability, EventKind, InputError, InputEvent, Op, PropertyId, TurnError, UsageError, Value,
+    WidgetKind,
 };
 
 use crate::recording::Harness;
@@ -297,4 +298,21 @@ fn rule_7_other_threads_post_to_the_ui_thread() {
     assert_eq!(receiver.try_recv(), Ok(thread::current().id()));
     let title = harness.value(window, PropertyId::Title);
     assert_eq!(title, "from elsewhere".into());
+}
+
+/// Section 3: a backend without `multiple_windows` gets at most one Window.
+#[test]
+fn a_second_window_needs_the_capability_multiple_windows() {
+    let harness = Harness::with_capabilities(&[]);
+    let app = &harness.app;
+    let window = harness.create(WidgetKind::Window);
+    let refused = UsageError::MissingCapability(Capability::MultipleWindows);
+    assert_eq!(app.create(WidgetKind::Window), Err(refused.clone()));
+    assert!(refused.to_string().contains("multiple_windows"));
+    assert_eq!(app.roots(), [window]);
+
+    // Once it is destroyed there is room for another.
+    app.destroy(window).unwrap();
+    app.create(WidgetKind::Window).unwrap();
+    harness.turn();
 }

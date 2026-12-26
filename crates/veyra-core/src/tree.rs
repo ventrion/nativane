@@ -135,6 +135,12 @@ impl Tree {
         Ok(id)
     }
 
+    /// Whether a Window exists. Every Window is a root.
+    pub fn has_window(&self) -> bool {
+        let is_window = |id: &NodeId| self.node(*id).is_ok_and(|n| n.kind == WidgetKind::Window);
+        self.roots.iter().any(is_window)
+    }
+
     pub fn add_root(&mut self, id: NodeId) -> Result<(), UsageError> {
         if self.node(id)?.parent.is_some() {
             return Err(UsageError::HasParent);

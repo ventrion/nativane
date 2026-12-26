@@ -1,8 +1,8 @@
 //! What can go wrong when the core is used, or misused.
 
 use crate::{
-    BackendError, EffectId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId, SignalId,
-    Size, WidgetKind,
+    BackendError, Capability, EffectId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId,
+    SignalId, Size, WidgetKind,
 };
 
 /// A call the application may not make. It changed nothing.
@@ -61,6 +61,10 @@ pub enum UsageError {
     /// This kind is a root for as long as it exists.
     #[error("a {} is always a root", .0.name())]
     AlwaysRoot(WidgetKind),
+    /// The backend does not have the capability the call needs: a second
+    /// Window without `multiple_windows`.
+    #[error("the backend does not have the capability \"{}\"", .0.name())]
+    MissingCapability(Capability),
     /// Handles are 32-bit slots, and all of them are taken.
     #[error("there are too many nodes")]
     TooManyNodes,

@@ -12,8 +12,9 @@ use crate::signals::Graph;
 use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
-    Action, ActionError, Backend, BackendError, BackendInfo, CaptureError, Event, EventKind, Image,
-    InputSink, NodeId, Observed, Poster, PropertyId, UsageError, Value, WidgetKind,
+    Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Event,
+    EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, UsageError, Value,
+    WidgetKind,
 };
 
 /// A running application: its tree, its handlers and its backend.
@@ -98,7 +99,17 @@ impl Application {
     /// once; any other node is not shown until it is inserted into a parent or
     /// becomes a root.
     pub fn create(&self, kind: WidgetKind) -> Result<NodeId, UsageError> {
-        self.change(|tree| tree.create(kind))
+        let one_window = !self
+            .inner
+            .info
+            .capabilities
+            .contains(&Capability::MultipleWindows);
+        self.change(|tree| {
+            if one_window && kind == WidgetKind::Window && tree.has_window() {
+                return Err(UsageError::MissingCapability(Capability::MultipleWindows));
+            }
+            tree.create(kind)
+        })
     }
 
     /// Sets a property. This never emits an event.

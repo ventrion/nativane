@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use veyra_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Children,
-    Event, EventKind, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed,
-    Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Children, Event, EventKind, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId,
+    Observed, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind,
 };
 
 /// An application on a recording backend.
@@ -22,6 +22,7 @@ pub struct Harness {
 /// The imitated platform: what the user sees and operates.
 pub struct Platform {
     pub sink: InputSink,
+    capabilities: &'static [Capability],
     controls: RefCell<HashMap<NodeId, Control>>,
     batches: RefCell<Vec<Vec<Op>>>,
     turn_requests: Arc<AtomicUsize>,
@@ -63,9 +64,13 @@ impl Drop for RecordingBackend {
 
 impl Harness {
     pub fn new() -> Harness {
+        Harness::with_capabilities(&[Capability::MultipleWindows])
+    }
+
+    pub fn with_capabilities(capabilities: &'static [Capability]) -> Harness {
         let mut platform = None;
         let app = Application::new(|sink| {
-            let shared = Rc::new(Platform::new(sink));
+            let shared = Rc::new(Platform::new(sink, capabilities));
             platform = Some(Rc::clone(&shared));
             Ok(RecordingBackend(shared))
         });
@@ -142,9 +147,10 @@ impl Harness {
 }
 
 impl Platform {
-    fn new(sink: InputSink) -> Platform {
+    fn new(sink: InputSink, capabilities: &'static [Capability]) -> Platform {
         Platform {
             sink,
+            capabilities,
             controls: RefCell::default(),
             batches: RefCell::default(),
             turn_requests: Arc::default(),
@@ -346,7 +352,7 @@ impl Backend for RecordingBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
             name: "recording",
-            capabilities: &[],
+            capabilities: self.0.capabilities,
             // The layout has its tests with the headless backend.
             layout: LayoutMode::Platform,
         }

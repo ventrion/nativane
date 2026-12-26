@@ -124,7 +124,7 @@ An input event whose value the property does not allow, or that does not fit the
 
 ### Tree
 
-A Window is a root from its creation and never a child. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
+A Window is a root from its creation and never a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
 
 A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `veyra-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
 
