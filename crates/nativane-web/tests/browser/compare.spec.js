@@ -1,4 +1,5 @@
-// The core's layout equals Chromium's (architecture, section 5). More trees:
+// The core's layout equals Chromium's (architecture, section 5), and depends
+// on the tree and the size only. More trees:
 //
 //   NATIVANE_COMPARE_TREES=5000 NATIVANE_COMPARE_SEEDS=5,6,7,8 scripts/check.sh web
 //
@@ -138,6 +139,21 @@ for (const seed of seeds) {
     // Section 5 leaves rounding open, but random trees hardly reach it: one
     // that looks like it may as well be a difference that hides as it.
     expect(result.rounding, failure('differ as rounding would', result.smallestRounding)).toBe(0);
+  });
+}
+
+// What was shown before does not count. A tree is laid out five times here, so
+// half as many do.
+const resized = Math.ceil(trees / 2);
+for (const seed of seeds) {
+  test(`resizes there and back leave ${resized} random trees of seed ${seed} as they were`, async ({ page }) => {
+    test.setTimeout(30_000 + resized * 50);
+    await load(page);
+    const result = await page.evaluate(
+      ([seed, trees, report]) => window.compare.runResized(seed, trees, report),
+      [seed, resized, report],
+    );
+    expect(result.differ, `seed ${seed}: the smallest of the trees that differ\n\n${result.smallest.join('\n\n')}`).toBe(0);
   });
 }
 

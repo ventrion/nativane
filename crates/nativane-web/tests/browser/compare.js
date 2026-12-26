@@ -1,12 +1,13 @@
 // Compares the core's layout with Chromium's, in one page: random trees from a
 // seed, built once through the core with the headless backend
 // (examples/compare.rs) and once as the CSS of the architecture document,
-// section 5. Used by compare.spec.js.
+// section 5. Also compares the core's layout with its own after resizes. Used
+// by compare.spec.js.
 //
 // A tree is `[kind, properties, ...children]` with the names of the API spec,
 // and starts at a Window or at a `Root`: a content area of exactly the size the
 // host reports for a root that is no Window.
-import init, { core_layout } from '/pkg/compare.js';
+import init, { core_layout, core_resized } from '/pkg/compare.js';
 import initFixture, { Fixture } from '/pkg/fixture.js';
 
 export const load = () => Promise.all([init(), initFixture()]);
@@ -195,7 +196,7 @@ export function compare(trees) {
 }
 
 /** A difference as text: the tree, and both frames of every node. */
-export function describe(tree, { core, chromium }) {
+export function describe(tree, { core, chromium }, [left, right] = ['core', 'chromium']) {
   const names = [];
   const name = ([kind, , ...children], depth) => {
     names.push(`${'  '.repeat(depth)}${kind}`);
@@ -206,7 +207,7 @@ export function describe(tree, { core, chromium }) {
   const show = (frame) => (frame ? frame.map((value) => +value.toFixed(3)).join(' ') : '-');
   const lines = names.map((node, i) => {
     const [ours, theirs] = [show(core[i]), show(chromium[i])];
-    return `  ${node.padEnd(24)} core ${ours.padEnd(22)} ${ours === theirs ? '' : `chromium ${theirs}`}`;
+    return `  ${node.padEnd(24)} ${left} ${ours.padEnd(22)} ${ours === theirs ? '' : `${right} ${theirs}`}`;
   });
   return `${JSON.stringify(tree)}\n${lines.join('\n')}`;
 }
@@ -396,8 +397,11 @@ function* smaller(name, value) {
   }
 }
 
-/** The smallest tree found that still differs, or still is what `wanted` finds. */
-export function shrink(tree, wanted = violation) {
+/**
+ * The smallest tree found that still differs, or still is what `wanted` finds.
+ * `differences` says for each of some trees what differs, or null.
+ */
+export function shrink(tree, wanted = violation, differences = compare) {
   let size = weight(tree);
   search: for (;;) {
     const candidates = [];
@@ -408,8 +412,8 @@ export function shrink(tree, wanted = violation) {
     }
     for (let at = 0; at < candidates.length; at += 50) {
       const batch = candidates.slice(at, at + 50);
-      const differences = compare(batch.map(([candidate]) => candidate));
-      const found = differences.findIndex((difference, i) => difference && wanted(batch[i][0]));
+      const found = differences(batch.map(([candidate]) => candidate))
+        .findIndex((difference, i) => difference && wanted(batch[i][0]));
       if (found >= 0) {
         [tree, size] = batch[found];
         continue search;
@@ -495,6 +499,64 @@ export function run(seed, count, report) {
       return isRounding(tree, difference);
     }),
   };
+}
+
+// ---------------------------------------------------------------- resizes ----
+
+/**
+ * Sizes to give a tree before its first one again: wide, any, and then the
+ * smallest, so that the way back is one to a greater width.
+ */
+function sizes(seed, index) {
+  const r = random(Math.imul(seed, 0x2545f491) + index);
+  return [1000, 1000, r.between(0, 400), r.between(0, 400), 0, 0];
+}
+
+/**
+ * What differs in a tree once it has other sizes and then its first one again,
+ * or null.
+ */
+function resized(tree, others) {
+  const frames = core_resized(tree, Float64Array.from(others));
+  const length = frames.length / 3;
+  const frame = (from) => {
+    const values = [...frames.subarray(from, from + 4)];
+    return Number.isNaN(values[0]) ? null : values;
+  };
+  const layout = (start) => {
+    const list = [];
+    for (let at = start; at < start + length - 2; at += 4) list.push(frame(at));
+    // A Root has no node for its area.
+    if (tree[0] === 'Root') list.unshift([0, 0, tree[1].width, tree[1].height]);
+    list.push([...frames.subarray(start + length - 2, start + length)]);
+    return list;
+  };
+  // Right after the way back, and after the same size once more.
+  for (const start of [length, 2 * length]) {
+    const differs = frames.subarray(0, length).some((value, i) => !Object.is(value, frames[start + i]));
+    if (differs) return { core: layout(0), chromium: layout(start) };
+  }
+  return null;
+}
+
+/**
+ * Lays out `count` trees of a seed, gives each other sizes and then its first
+ * one again. Returns how many differ from their first layout then, and the
+ * smallest ones of the first `report`, described.
+ */
+export function runResized(seed, count, report) {
+  const differing = [];
+  for (let index = 0; index < count; index++) {
+    const tree = generate(seed, index);
+    const others = sizes(seed, index);
+    if (resized(tree, others)) differing.push({ tree, others });
+  }
+  const smallest = differing.slice(0, report).map(({ tree, others }) => {
+    const of = (trees) => trees.map((tree) => resized(tree, others));
+    const small = shrink(tree, () => true, of);
+    return `sizes ${others}: ${describe(small, resized(small, others), ['first', 'then'])}`;
+  });
+  return { differ: differing.length, smallest };
 }
 
 // ------------------------------------------------------- the web backend ----
