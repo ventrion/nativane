@@ -1,0 +1,6 @@
+main  Window  "Counter"  0,0 280x96
+  'main/column[0]'  Column  0,0 280x96
+    count  Label  "Count: 3"  16,16 248x18
+    'main/column[0]/row[0]'  Row  16,46 248x34
+      reset  Button  "Reset"  56,0 75x34  focused
+      increment  Button  "Increment"  139,0 109x34

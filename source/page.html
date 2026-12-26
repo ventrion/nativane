@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nativane</title>
+<meta name="description" content="A user interface toolkit written in Rust. One description of the interface, shown with GTK4 controls on Linux and HTML controls in the browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2h12v12H2z' fill='none' stroke='%23c81e6a' stroke-width='2'/%3E%3Cpath d='M5 8h6v3H5z' fill='%23c81e6a'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#f6f8fa, #12171d);
+  --panel: light-dark(#ffffff, #1a2129);
+  --ink: light-dark(#17212b, #e4eaf0);
+  --soft: light-dark(#52606d, #9fadba);
+  --line: light-dark(#d3dce4, #2f3a45);
+  --mark: light-dark(#c81e6a, #ff7ab0);
+  --string: light-dark(#0b6b61, #7fd1c2);
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--ground); color: var(--ink);
+  font: 1.0625rem/1.6 system-ui, sans-serif;
+}
+.page { max-width: 68rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); }
+a { color: inherit; text-decoration-color: var(--mark); text-underline-offset: .2em; }
+a:hover { color: var(--mark); }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+header { display: flex; justify-content: space-between; align-items: baseline; padding: 1.5rem 0; }
+header strong { font-size: 1.125rem; }
+h1 {
+  font-size: clamp(2.25rem, 6vw, 4rem); line-height: 1.05; letter-spacing: -.03em;
+  font-weight: 700; margin: clamp(2rem, 7vw, 5rem) 0 1.25rem; max-width: 17ch; text-wrap: balance;
+}
+h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; letter-spacing: -.015em; margin: 0 0 .75rem; text-wrap: balance; }
+p { max-width: 62ch; margin: 0 0 1rem; }
+.lead { font-size: 1.25rem; line-height: 1.5; max-width: 46ch; }
+.stage { color: var(--soft); }
+section { padding: clamp(2.5rem, 6vw, 4.5rem) 0 0; }
+code, pre, .tree { font-family: var(--mono); font-size: .875rem; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+
+.both { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 2rem; margin-top: 1.5rem; align-items: start; }
+pre code { font-size: .8125rem; }
+pre { margin: 0; padding: 1.25rem; overflow-x: auto; line-height: 1.55; tab-size: 4; }
+.k { font-weight: 650; }
+.s { color: var(--string); }
+.c { color: var(--soft); }
+.both > div { position: sticky; top: 1.5rem; }
+figure { margin: 0 0 1.75rem; }
+figcaption { font-size: .9375rem; line-height: 1.45; color: var(--soft); margin-top: .5rem; }
+figcaption b { color: var(--ink); font-weight: 600; }
+.app { display: block; width: 280px; max-width: 100%; height: 96px; border: 0; outline: 1px solid var(--line); }
+img.app { height: auto; }
+
+.look { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; margin-top: 1.5rem; align-items: center; }
+.tree { list-style: none; margin: 0; padding: .75rem 0; overflow-x: auto; }
+.tree li { min-width: max-content; }
+.tree .cmd { padding: .2rem 1rem; color: var(--soft); }
+.tree button {
+  all: unset; box-sizing: border-box; display: block; width: 100%; white-space: pre; cursor: default;
+  padding: .2rem 1rem; border-left: 3px solid transparent;
+}
+.tree button:hover, .tree button.on { background: color-mix(in srgb, var(--mark) 12%, transparent); border-left-color: var(--mark); }
+.tree button:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+.shot { position: relative; outline: 1px solid var(--line); }
+.shot img { display: block; width: 100%; height: auto; }
+.shot i { position: absolute; border: 2px solid #c81e6a; background: rgb(200 30 106 / .12); pointer-events: none; }
+
+dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); margin: 1.5rem 0 0; border-top: 1px solid var(--line); }
+dt, dd { margin: 0; padding: 1rem 0; border-bottom: 1px solid var(--line); }
+dt { font-weight: 600; }
+dd { padding-right: max(0px, 100% - 62ch); }
+footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-top: 1px solid var(--line); color: var(--soft); }
+
+@media (max-width: 52rem) {
+  .both, .look { grid-template-columns: minmax(0, 1fr); }
+  .both > div { order: -1; position: static; }
+}
+@media (max-width: 34rem) {
+  dl { grid-template-columns: minmax(0, 1fr); }
+  dt { border: 0; padding-bottom: 0; }
+  dd { padding-top: .25rem; padding-right: 0; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <strong>Nativane</strong>
+  <a href="https://github.com/ventrion/nativane/tree/foundation">Source on GitHub</a>
+</header>
+<main>
+  <h1>One interface, each platform’s own controls</h1>
+  <p class="lead">Nativane is a user interface toolkit written in Rust. You describe an interface once, in code, and each platform shows it with its own controls: GTK4 on Linux, HTML in the browser.</p>
+  <p class="stage">It is in early development. Nothing is released yet, and the API still changes.</p>
+
+  <section aria-labelledby="file">
+    <h2 id="file">The same file on both platforms</h2>
+    <p>This is the whole program. The label follows <code>count</code>, so no code updates it.</p>
+    <div class="both">
+      <pre class="panel" tabindex="0" role="region" aria-label="Source of the counter"><code>@CODE@</code></pre>
+      <div>
+        <figure>
+          <iframe class="app" src="demo/" title="The counter, running in this page"></iframe>
+          <figcaption><b>Running in your browser.</b> Try it. It is Rust compiled to WebAssembly, @SIZE@ KB to download.</figcaption>
+        </figure>
+        <figure>
+          <img class="app" src="counter-gtk.png" width="560" height="192" alt="The counter as a GTK4 program: a label that says Count: 3, and the buttons Reset and Increment">
+          <figcaption><b>On Linux with GTK4.</b> A picture of the same program.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="inspect">
+    <h2 id="inspect">Ask a running app what it shows</h2>
+    <p>Start an app with <code>NATIVANE_INSPECT=1</code>, and the <code>nativane</code> command lists its controls with their positions, finds layout problems, clicks, types and takes pictures. It is made for coding agents as much as for people. Point at a line to see the control it describes.</p>
+    <div class="look">
+      <ul class="tree panel">
+<li class="cmd">$ nativane tree</li>
+@TREE@
+      </ul>
+      <div class="shot"><img src="counter-gtk.png" width="560" height="192" alt="The GTK4 counter that the list describes"><i id="frame" hidden></i></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="state">
+    <h2 id="state">Where it stands</h2>
+    <dl>
+      <dt>Works today</dt>
+      <dd>Apps written in Rust, on Linux with GTK4 and on the web. So far they can have columns, rows, labels, buttons, text fields and checkboxes. The <code>nativane</code> command works on Linux.</dd>
+      <dt>In progress</dt>
+      <dd>Placing the platform’s own widgets, such as a browser view or a map, inside a Nativane window.</dd>
+      <dt>Planned</dt>
+      <dd>Apps written in C++, Python and Go. Microsoft Windows and macOS, each with its native controls. More kinds of controls.</dd>
+    </dl>
+  </section>
+</main>
+<footer>Apache License 2.0. <a href="https://github.com/ventrion/nativane/tree/foundation">github.com/ventrion/nativane</a></footer>
+</div>
+<script>
+const frame = document.getElementById("frame");
+const lines = [...document.querySelectorAll(".tree button")];
+function show(line) {
+  const [x, y, width, height] = line.dataset.frame.split(",").map(Number);
+  lines.forEach(other => other.classList.toggle("on", other === line));
+  Object.assign(frame.style, {
+    left: x / 2.8 + "%", top: y / .96 + "%", width: width / 2.8 + "%", height: height / .96 + "%",
+  });
+  frame.hidden = false;
+}
+for (const line of lines)
+  for (const event of ["pointerenter", "focus", "click"]) line.addEventListener(event, () => show(line));
+show(lines.at(-1));
+</script>
+</body>
+</html>
