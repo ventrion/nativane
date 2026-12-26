@@ -245,9 +245,8 @@ install_wasm_bindgen() {
 }
 
 build_wasm() {
-    # With the inspection, which the spec of the example `signup` asks for.
-    cargo build --locked -p nativane-web -p nativane --features nativane/inspect \
-        --target wasm32-unknown-unknown --lib --examples \
+    cargo build --locked -p nativane-web -p nativane --target wasm32-unknown-unknown \
+        --lib --examples \
         --message-format=json-render-diagnostics > "$logs/web/artifacts.json"
 }
 
@@ -302,12 +301,22 @@ browser_tests() {
         }' "$report"
 }
 
-# The application under test as a page, next to the others.
+# The application under test as a page, next to the others. Not built with them,
+# as it would switch on the inspection in the examples too.
 conformance_page() {
     local bindgen=$1 out=$2
     cargo build --locked -p nativane-conformance --target wasm32-unknown-unknown --bins || return
     "$bindgen" --target web --out-dir "$out/pkg" \
         "$out/wasm32-unknown-unknown/debug/nativane-conformance.wasm"
+}
+
+# The example whose spec asks the inspection for its issues, built once more.
+signup_page() {
+    local bindgen=$1 out=$2
+    cargo build --locked -p nativane --features inspect --target wasm32-unknown-unknown \
+        --example signup || return
+    "$bindgen" --target web --out-dir "$out/pkg" \
+        "$out/wasm32-unknown-unknown/debug/examples/signup.wasm"
 }
 
 # The checks run here, on the host; only the applications are in the browser.
@@ -345,6 +354,7 @@ steps_web() {
     step conformance-clippy cargo clippy --locked -p nativane-conformance \
         --target wasm32-unknown-unknown --lib --bins -- -D warnings
     step conformance-page conformance_page "$bindgen/bin/wasm-bindgen" "$out"
+    step signup-page signup_page "$bindgen/bin/wasm-bindgen" "$out"
     step conformance-build cargo test --locked "${conformance_headless[@]}" --no-run
     step npm install_node_modules
     step browser install_browser

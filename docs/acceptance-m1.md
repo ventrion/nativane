@@ -24,7 +24,7 @@ Still to come: transcript, number of steps, what the agent stumbled over, and th
 
 ## Measurements
 
-Taken on 2026-12-26 of the example `counter` on an Ampere Neoverse-N1 (aarch64, 4 cores) with Linux 6.12. GTK 4.18 (Debian trixie) with rustc 1.98, in the container of `scripts/check.sh`; the web build with the host's rustc 1.98 and the headless Chromium of Playwright 1.64.1. The 1-minute load was about 2 or less before each GTK series and 0.6 or less before each web series.
+Taken on 2026-12-26 of the example `counter` on an Ampere Neoverse-N1 (aarch64, 4 cores) with Linux 6.12. GTK 4.18 (Debian trixie) with rustc 1.98, in the container of `scripts/check.sh`; the web build with the host's rustc 1.98 and the headless Chromium of Playwright 1.64.1. The 1-minute load was 2.2 or less before each GTK series and 0.9 or less before each web series.
 
 **The virtual display renders in software** (X11 on Xvfb, `GSK_RENDERER=cairo`), and so does headless Chromium. Times and memory on a desktop with a graphics card will differ; compare the rows with each other, not with other machines.
 
@@ -44,15 +44,15 @@ The baseline is a GTK4 application in Rust with the same GTK crates that opens a
 | Build | Binary (bytes) | Startup (ms) | PSS (MiB) | Private (MiB) |
 |---|---|---|---|---|
 | counter, release | 1,291,632 | | | |
-| counter, release, with inspection | 1,885,480 | 112 (109–114) | 71.5 | 51.9 |
-| baseline, release | 582,384 | 109 (108–112) | 67.8 | 48.5 |
+| counter, release, with inspection | 1,885,480 | 118 (115–119) | 68.5 | 51.1 |
+| baseline, release | 582,384 | 112 (109–115) | 64.7 | 47.5 |
 | counter, small | 660,192 | | | |
-| counter, small, with inspection | 856,808 | 112 (110–114) | 71.1 | 51.5 |
-| baseline, small | 332,384 | 108 (107–111) | 67.6 | 48.3 |
+| counter, small, with inspection | 856,808 | 119 (116–122) | 68.0 | 50.6 |
+| baseline, small | 332,384 | 109 (108–115) | 64.5 | 47.3 |
 
 The binaries link GTK4 dynamically, so the sizes are of Nativane, the Rust code of the GTK crates and the application alone.
 
-- **Startup:** median of 10 runs (minimum–maximum), after one run that is not counted. For the counter, from the start of the process to the first answer of `tree` in which the content of the window has a frame, asked through the socket every 0.5 ms. The baseline has no inspection: its time ends when it has printed a line after painting its first frame (`GdkFrameClock::after-paint`). The two ends are not the same event, so a difference of a few milliseconds says nothing.
+- **Startup:** median of 10 runs (minimum–maximum), after one run that is not counted. For the counter, from the start of the process to the first answer of `tree` in which the content of the window has a size, asked through the socket every 0.5 ms (before its first picture GTK shows every node as 0 x 0). The baseline has no inspection: its time ends when it has printed a line after painting its first frame (`GdkFrameClock::after-paint`). The two ends are not the same event, so a difference of a few milliseconds says nothing.
 - **Memory:** `Pss` and `Private_Clean + Private_Dirty` of `/proc/<pid>/smaps_rollup`, 2 s after that, median of the same runs. The counter has three controls in its window, the baseline none.
 
 ### Web
@@ -60,10 +60,10 @@ The binaries link GTK4 dynamically, so the sizes are of Nativane, the Rust code 
 | Build | wasm (bytes) | wasm, gzip -9 | JavaScript (bytes) | JavaScript, gzip -9 | Startup (ms) | JavaScript heap (MiB) | wasm memory (MiB) |
 |---|---|---|---|---|---|---|---|
 | release | 526,757 | 160,061 | 34,550 | 6,732 | | | |
-| release, with inspection | 831,828 | 254,863 | 38,965 | 7,233 | 72 (70–75) | 1.29 | 1.19 |
+| release, with inspection | 831,828 | 254,863 | 38,965 | 7,233 | 76 (74–78) | 1.28 | 1.19 |
 | small | 263,180 | 110,314 | 34,096 | 6,654 | | | |
-| small, with inspection | 404,242 | 166,401 | 37,247 | 7,078 | 71 (70–75) | 1.28 | 1.13 |
+| small, with inspection | 404,242 | 166,401 | 37,247 | 7,078 | 73 (69–75) | 1.29 | 1.13 |
 
 - The files are those of `wasm-bindgen --target web`. `wasm-opt` was not run, and the JavaScript is not minified.
-- **Startup:** median of 10 runs, each in a new browser context with an empty cache, after one run that is not counted. From the start of the navigation (`performance.now()`) to the first answer of `tree` in which the content of the window has a frame. The files come from a server on the same machine, so no network is in it.
+- **Startup:** median of 10 runs, each in a new browser context with an empty cache, after one run that is not counted. From the start of the navigation (`performance.now()`) to the first answer of `tree` in which the content of the window has a size. The files come from a server on the same machine, so no network is in it.
 - **Memory:** the used JavaScript heap after a garbage collection (`Runtime.getHeapUsage`) and the size of the application's `WebAssembly.Memory`. What the browser itself takes for the page is not in either.

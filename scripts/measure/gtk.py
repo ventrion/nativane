@@ -18,7 +18,8 @@ TREE = b'{"jsonrpc":"2.0","id":1,"method":"tree"}\n'
 
 
 def placed(path):
-    """Whether the application answers with the frame of the window's content."""
+    """Whether the application answers with a frame of the window's content that
+    has a size. Before the first picture GTK shows every node as 0 x 0."""
     with socket.socket(socket.AF_UNIX) as client:
         try:
             client.connect(path)
@@ -26,7 +27,8 @@ def placed(path):
             return False
         client.sendall(TREE)
         roots = json.loads(client.makefile("rb").readline())["result"]["roots"]
-        return bool(roots and roots[0]["children"] and roots[0]["children"][0]["frame"])
+        frame = roots and roots[0]["children"] and roots[0]["children"][0]["frame"]
+        return bool(frame and frame[2] > 0 and frame[3] > 0)
 
 
 def memory(pid):

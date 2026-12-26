@@ -147,29 +147,23 @@ fn the_form_greets_whoever_accepts_the_terms() {
 fn the_sign_up_has_its_two_defects() {
     let place = tempfile::tempdir().unwrap();
     let mut signup = Example::start("signup", place.path());
-    // A platform may place the controls only with the next picture.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let found = loop {
-        let issues: Issues = signup.client.call(Call::Issues).unwrap().read().unwrap();
-        let mut found: Vec<_> = issues
-            .issues
-            .into_iter()
-            .map(|found| {
-                let kind = match found.issue.defect {
-                    Defect::TextClipped { .. } => "text_clipped",
-                    Defect::DuplicateId { .. } => "duplicate_id",
-                    _ => "another",
-                };
-                (found.id, kind)
-            })
-            .collect();
-        if found.len() >= 2 {
-            found.sort();
-            break found;
-        }
-        assert!(Instant::now() < deadline, "{found:?}");
-        std::thread::yield_now();
-    };
+    // Before its first picture GTK shows every node as 0 x 0, and `issues`
+    // then reports that.
+    signup.wait_for_size("main", |[wide, _]| wide > 0.0);
+    let issues: Issues = signup.client.call(Call::Issues).unwrap().read().unwrap();
+    let mut found: Vec<_> = issues
+        .issues
+        .into_iter()
+        .map(|found| {
+            let kind = match found.issue.defect {
+                Defect::TextClipped { .. } => "text_clipped",
+                Defect::DuplicateId { .. } => "duplicate_id",
+                _ => "another",
+            };
+            (found.id, kind)
+        })
+        .collect();
+    found.sort();
     assert_eq!(
         found,
         [

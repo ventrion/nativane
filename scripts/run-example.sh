@@ -131,10 +131,11 @@ start() {
     "start_$platform" "$example"
     [[ $platform != web ]] || bridge=$!
 
-    # Reachable once the command gets a tree with the places of the nodes.
+    # Reachable once the command gets a tree whose window has a size: before its
+    # first picture GTK shows every node as 0 x 0.
     deadline=$((SECONDS + 60))
     until pid=$(started "$platform") \
-        && "$nativane" --pid "$pid" tree 2> /dev/null | grep -qE ' [0-9.-]+,[0-9.-]+ [0-9.]+x[0-9.]+'; do
+        && "$nativane" --pid "$pid" tree 2> /dev/null | head -n 1 | grep -qE ' [1-9][0-9.]*x[1-9]'; do
         if ((SECONDS >= deadline)) \
             || { [[ -n $bridge$pid ]] && ! is_running "$platform" "$bridge"; }; then
             tail -n 20 "$run/$platform/log" >&2 || true

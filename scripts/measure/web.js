@@ -17,7 +17,7 @@ const page = `<!doctype html><meta charset="utf-8"><title>counter</title><body>
 window.NATIVANE_INSPECT = '1';
 const wasm = await (await import('/pkg/counter.js')).default();
 const tree = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tree' });
-const placed = async () => JSON.parse(await window.__nativane__(tree)).result.roots[0]?.children[0]?.frame;
+const placed = async () => JSON.parse(await window.__nativane__(tree)).result.roots[0]?.children[0]?.frame?.[2] > 0;
 while (!(await placed())) await new Promise(requestAnimationFrame);
 window.ready = { ms: performance.now(), wasm: wasm.memory.buffer.byteLength };
 </script>`;
