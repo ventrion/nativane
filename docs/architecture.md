@@ -240,11 +240,19 @@ The minimum size `auto` is that of CSS: in the direction of the main axis a node
 - A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
 - An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
 
+**Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px. Where a size lies within a few such steps of a threshold, the two may come down on different sides of it, and only there may their frames differ:
+
+- A text that is about as wide as its Label wraps in one and not in the other.
+- With `grow` or `shrink` factors that add up to less than 1, a share that ends exactly on a `min_*` or `max_*` size, or on zero, may count as beyond it, which changes how the rest of the line is divided.
+- With such factors, limits that fill a line exactly may not all hold. At the smallest width of a Row, where this is the normal case, the core sees to it that they do.
+
+A test compares random trees in both and shows each case (`crates/nativane-web/tests/browser/compare.spec.js`).
+
 ### Roots
 
 A root is a Window, or a node made one with `add_root`. It has a content area: a `display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start` box without padding. The child of a Window, or a root that is no Window, is the only item in it and fills it: its `grow`, `shrink` and `align_self` have no effect, and it is laid out with `align-self: auto` and `flex-grow` and `flex-shrink` 1 if its `height` is auto and 0 if not. Its `width`, `height` and limits apply, so it may be smaller than the area, at the top left, or overflow it.
 
-The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. The first frame settles the size, so it stays open while the Window is invisible. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with the size the backend has reported for it, also if that was before `add_root`, or else with its natural size.
+The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. The first frame settles the size, so it stays open while the Window is invisible, and a size the backend reports for a Window before it has no effect. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with the size the backend has reported for it, also if that was before `add_root`, or else with its natural size.
 
 On the web an application is an element in the page, and that element decides the size: the backend ignores `width` and `height` of a Window. A page switches an application off with `inert` on a container of it; the user can then not operate it, and `perform` refuses as for a node that is not shown. The `disabled` attribute of a `<fieldset>` around it does nothing, as the browser does not carry it into the backend's shadow root.
 

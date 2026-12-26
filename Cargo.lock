@@ -904,6 +904,7 @@ version = "0.0.0"
 dependencies = [
  "js-sys",
  "nativane-core",
+ "nativane-headless",
  "thiserror",
  "wasm-bindgen",
  "web-sys",

@@ -13,9 +13,7 @@ use std::collections::HashMap;
 use std::mem;
 
 use taffy::prelude as tf;
-use taffy::{
-    CacheTree, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree, MaybeResolve,
-};
+use taffy::{CacheTree, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree};
 
 use super::style;
 use crate::{MeasureRequest, NodeId, Size};
@@ -69,9 +67,8 @@ impl FlexBox {
 
     /// An automatic width within the limits of the box.
     fn limited(&self, width: f32) -> f32 {
-        let px = |limit: tf::LengthPercentageAuto| limit.maybe_resolve(None, |_, _| 0.0);
-        let min = px(self.style.min_size.width).unwrap_or(0.0);
-        let max = px(self.style.max_size.width).unwrap_or(f32::INFINITY);
+        let min = style::limit(self.style.min_size.width).unwrap_or(0.0);
+        let max = style::limit(self.style.max_size.width).unwrap_or(f32::INFINITY);
         width.min(max).max(min)
     }
 }
@@ -253,15 +250,7 @@ impl Solver<'_> {
 
     /// The height the content needs in an area of this width.
     pub fn height_at(&mut self, width: f32) -> f32 {
-        let known = tf::Size {
-            width: Some(width),
-            height: None,
-        };
-        let inputs = LayoutInput {
-            axis: taffy::RequestedAxis::Vertical,
-            ..size_question(known, tf::AvailableSpace::MaxContent)
-        };
-        self.compute_child_layout(self.area, inputs).size.height
+        self.height(self.area, width)
     }
 
     /// Lays the area out in this size.
@@ -324,6 +313,130 @@ impl Solver<'_> {
             entry.widths[usize::from(is_max)] = Some(width);
         }
         width
+    }
+
+    /// CSS takes an item out of the distribution of free space, with the size
+    /// its limits give it, if its factor for that direction is zero. Taffy 0.17
+    /// does so only if both factors are zero. That shows where a limit moves the
+    /// item off its flex base size: a `min_*` above it for an item that cannot
+    /// grow, a `max_*` below it for one that cannot shrink. CSS keeps such an
+    /// item out in the other direction too, so both factors can be zero for
+    /// Taffy. Returns the factors they had, for [`thaw`](Self::thaw).
+    ///
+    /// `known` is the size of the container. Without a size on its main axis
+    /// Taffy sizes it by its content instead.
+    fn freeze(
+        &mut self,
+        node: tf::NodeId,
+        known: tf::Size<Option<f32>>,
+    ) -> Vec<(tf::NodeId, [f32; 2])> {
+        let container = &self.entry(node).style;
+        let is_row = container.flex_direction == tf::FlexDirection::Row;
+        let (align, [padding_width, _]) = (container.align_items, style::padding(container));
+        let inner_width = known.width.map(|width| (width - padding_width).max(0.0));
+        if (is_row && known.width.is_none()) || (!is_row && known.height.is_none()) {
+            return Vec::new();
+        }
+        let mut frozen = Vec::new();
+        for index in 0..self.entry(node).children.len() {
+            let child = self.entry(node).children[index];
+            let item = &self.entry(child).style;
+            let factors = [item.flex_grow, item.flex_shrink];
+            if item.display == tf::Display::None || factors == [0.0; 2] {
+                continue;
+            }
+            let (size, min, max) = if is_row {
+                (item.size.width, item.min_size.width, item.max_size.width)
+            } else {
+                (item.size.height, item.min_size.height, item.max_size.height)
+            };
+            let min = style::limit(min).filter(|_| factors[0] == 0.0);
+            let max = style::limit(max).filter(|_| factors[1] == 0.0);
+            if min.is_none() && max.is_none() {
+                continue;
+            }
+            let base = match (size.is_auto(), is_row) {
+                (false, _) => size.value(),
+                (true, true) => self.width(child, tf::AvailableSpace::MaxContent),
+                (true, false) => {
+                    let width = self.width_in_column(child, align, inner_width.unwrap_or(0.0));
+                    self.height(child, width)
+                }
+            };
+            let [least_width, least_height] = style::padding(&self.entry(child).style);
+            let base = base.max(if is_row { least_width } else { least_height });
+            if min.is_some_and(|min| base < min) || max.is_some_and(|max| base > max) {
+                self.set_factors(child, [0.0; 2]);
+                frozen.push((child, factors));
+            }
+        }
+        frozen
+    }
+
+    /// Taffy 0.17 adds up in `f32` by how much the limits move the items of a
+    /// Row, and settles the items of one direction first unless the sum is
+    /// exactly zero. At the smallest width of a Row the limits fill it exactly,
+    /// so the sum is zero but for rounding, and with a `shrink` below 1 the
+    /// direction that rounding picks shows. A Row a hair narrower settles the
+    /// minimum sizes first, which gives every item the size CSS gives it.
+    fn off_the_tie(&mut self, node: tf::NodeId, mut inputs: LayoutInput) -> LayoutInput {
+        const HAIR: f32 = 1.0 / 1024.0;
+        let entry = self.entry(node);
+        let Some(width) = inputs.known_dimensions.width else {
+            return inputs;
+        };
+        let is_partial = |child: &tf::NodeId| {
+            let item = &self.entry(*child).style;
+            item.display != tf::Display::None && item.flex_shrink > 0.0 && item.flex_shrink < 1.0
+        };
+        if entry.style.flex_direction == tf::FlexDirection::Row
+            && entry.children.iter().any(is_partial)
+            && (width - self.content_width(node, tf::AvailableSpace::MinContent)).abs() <= HAIR
+        {
+            inputs.known_dimensions.width = Some((width - HAIR).max(0.0));
+        }
+        inputs
+    }
+
+    fn thaw(&mut self, frozen: Vec<(tf::NodeId, [f32; 2])>) {
+        for (node, factors) in frozen {
+            self.set_factors(node, factors);
+        }
+    }
+
+    fn set_factors(&mut self, node: tf::NodeId, [grow, shrink]: [f32; 2]) {
+        if let Some(entry) = self.boxes.0.get_mut(&node) {
+            entry.style.flex_grow = grow;
+            entry.style.flex_shrink = shrink;
+        }
+    }
+
+    /// The width that an item of a Column gets.
+    fn width_in_column(&mut self, node: tf::NodeId, align: tf::AlignItems, available: f32) -> f32 {
+        let item = &self.entry(node).style;
+        let width = if !item.size.width.is_auto() {
+            item.size.width.value()
+        } else if item.align_self.unwrap_or(align) == tf::AlignItems::STRETCH {
+            available
+        } else {
+            self.width(node, tf::AvailableSpace::Definite(available))
+        };
+        let entry = self.entry(node);
+        let [least_width, _] = style::padding(&entry.style);
+        entry.limited(width).max(least_width)
+    }
+
+    /// The height of a box at a width, without its own height and limits.
+    fn height(&mut self, node: tf::NodeId, width: f32) -> f32 {
+        let known = tf::Size {
+            width: Some(width),
+            height: None,
+        };
+        let inputs = LayoutInput {
+            axis: taffy::RequestedAxis::Vertical,
+            ..size_question(known, tf::AvailableSpace::MaxContent)
+        };
+        self.compute_child_layout(node, inputs).size.height
     }
 
     /// The height of a leaf at a width.
@@ -427,7 +540,15 @@ impl LayoutPartialTree for Solver<'_> {
         };
         taffy::compute_cached_layout(self, node, inputs, |solver, node, inputs| {
             if solver.entry(node).leaf.is_none() {
-                return taffy::compute_flexbox_layout(solver, node, inputs);
+                // First, as it asks for a content width, which depends on the
+                // factors that `freeze` sets aside.
+                let nudged = solver.off_the_tie(node, inputs);
+                let frozen = solver.freeze(node, inputs.known_dimensions);
+                let mut output = taffy::compute_flexbox_layout(solver, node, nudged);
+                solver.thaw(frozen);
+                output.size.width = width;
+                output.size.height = known_height.unwrap_or(output.size.height);
+                return output;
             }
             let height = known_height.unwrap_or_else(|| solver.leaf_height(node, width));
             LayoutOutput::from_outer_size(tf::Size { width, height })

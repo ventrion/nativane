@@ -1,0 +1,108 @@
+//! The core's layout with the headless backend, in the page of the browser
+//! tests: `tests/browser/compare.js` compares it with the browser's.
+
+use js_sys::{Array, Object, Reflect};
+use nativane_core::{
+    Align, AlignSelf, Application, EnumValue, Insets, Justify, Length, NodeId, PropertyId, Size,
+    Value, ValueType, WidgetKind,
+};
+use wasm_bindgen::prelude::*;
+
+/// Lays out a window that is given as `[kind, properties, ...children]`.
+/// Returns x, y, width and height of each node in the order of the tree, NaN
+/// for what is not shown, and then the minimum width and height of the window.
+///
+/// The kind `Root` stands for a content area of exactly `width` by `height`, as
+/// a host may give a root that is no Window: its one child is made such a root
+/// and takes the place of the Window in the result.
+#[wasm_bindgen]
+pub fn core_layout(window: &Array) -> Result<Vec<f64>, JsError> {
+    let (app, headless) = nativane_headless::application()?;
+    let mut nodes = Vec::new();
+    if window.get(0).as_string().as_deref() == Some("Root") {
+        let size = |name: &str| Reflect::get(&window.get(1), &name.into()).ok()?.as_f64();
+        let size = size("width").zip(size("height"));
+        let (width, height) = size.ok_or_else(|| JsError::new("a Root without a size"))?;
+        let root = build(&app, &Array::from(&window.get(2)), &mut nodes)?;
+        app.add_root(root)?;
+        headless.run()?;
+        headless.resize(root, Size { width, height })?;
+    } else {
+        build(&app, window, &mut nodes)?;
+    }
+    headless.run()?;
+    let mut frames = Vec::with_capacity(nodes.len() * 4 + 2);
+    let mut min_size = [0.0; 2];
+    for (index, &node) in nodes.iter().enumerate() {
+        let control = headless.control(node);
+        let control = control.ok_or_else(|| JsError::new("no control"))?;
+        if index == 0 {
+            min_size = [control.min_size.width, control.min_size.height];
+        }
+        let frame = control.frame;
+        frames.extend(if control.visible {
+            [frame.x, frame.y, frame.width, frame.height]
+        } else {
+            [f64::NAN; 4]
+        });
+    }
+    frames.extend(min_size);
+    // Frees the tree: many are built in one page.
+    if let Some(&root) = nodes.first() {
+        app.destroy(root)?;
+        headless.run()?;
+    }
+    Ok(frames)
+}
+
+fn build(app: &Application, tree: &Array, nodes: &mut Vec<NodeId>) -> Result<NodeId, JsError> {
+    let kind = tree.get(0).as_string().unwrap_or_default();
+    let kind = WidgetKind::ALL.iter().find(|k| k.name() == kind);
+    let node = app.create(*kind.ok_or_else(|| JsError::new("no such kind"))?)?;
+    nodes.push(node);
+    let properties = Object::from(tree.get(1));
+    for name in Object::keys(&properties).iter() {
+        let value = Reflect::get(&properties, &name).unwrap_or_default();
+        let name = name.as_string().unwrap_or_default();
+        let property = PropertyId::ALL.iter().find(|p| p.name() == name);
+        let property = *property.ok_or_else(|| JsError::new("no such property"))?;
+        let value = convert(property, &value)
+            .ok_or_else(|| JsError::new(&format!("a bad value of {name}: {value:?}")))?;
+        app.set(node, property, value)?;
+    }
+    for child in tree.iter().skip(2) {
+        let child = build(app, &Array::from(&child), nodes)?;
+        app.append(node, child)?;
+    }
+    Ok(node)
+}
+
+fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
+    Some(match property.value_type() {
+        ValueType::Bool => Value::Bool(value.as_bool()?),
+        ValueType::F64 => Value::F64(value.as_f64()?),
+        ValueType::String => Value::String(value.as_string()?),
+        ValueType::Length => Value::Length(Length::px(value.as_f64()?).ok()?),
+        ValueType::Insets => {
+            let sides = Array::from(value);
+            let side = |index| sides.get(index).as_f64();
+            Value::Insets(Insets::new(side(0)?, side(1)?, side(2)?, side(3)?).ok()?)
+        }
+        ValueType::Enum(_) => Value::Enum(match (property, value.as_string()?.as_str()) {
+            (PropertyId::Align, "start") => EnumValue::Align(Align::Start),
+            (PropertyId::Align, "center") => EnumValue::Align(Align::Center),
+            (PropertyId::Align, "end") => EnumValue::Align(Align::End),
+            (PropertyId::Align, "stretch") => EnumValue::Align(Align::Stretch),
+            (PropertyId::AlignSelf, "auto") => EnumValue::AlignSelf(AlignSelf::Auto),
+            (PropertyId::AlignSelf, "start") => EnumValue::AlignSelf(AlignSelf::Start),
+            (PropertyId::AlignSelf, "center") => EnumValue::AlignSelf(AlignSelf::Center),
+            (PropertyId::AlignSelf, "end") => EnumValue::AlignSelf(AlignSelf::End),
+            (PropertyId::AlignSelf, "stretch") => EnumValue::AlignSelf(AlignSelf::Stretch),
+            (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),
+            (PropertyId::Justify, "center") => EnumValue::Justify(Justify::Center),
+            (PropertyId::Justify, "end") => EnumValue::Justify(Justify::End),
+            (PropertyId::Justify, "space_between") => EnumValue::Justify(Justify::SpaceBetween),
+            _ => return None,
+        }),
+    })
+}

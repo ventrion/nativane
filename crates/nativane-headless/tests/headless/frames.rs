@@ -591,3 +591,80 @@ fn the_deepest_tree_is_laid_out_quickly_and_in_a_small_stack() {
     let thread = std::thread::Builder::new().stack_size(1 << 20);
     thread.spawn(deep).unwrap().join().unwrap();
 }
+
+/// CSS gives an item whose factor for the direction is zero the size its limits
+/// say, before it shares out the free space. That matters where the other
+/// factors add up to less than 1, as they take that share of the space.
+#[test]
+fn an_item_that_cannot_give_way_keeps_its_limit_before_space_is_shared() {
+    // 118 are free beside a Label of 50: a quarter of them.
+    row("a min_width above the content of an item that cannot grow")
+        .first(&[length(MinWidth, 50.)])
+        .second(&[number(Grow, 0.25)])
+        .frames([0., 0., 50., 16.], [50., 0., 61.5, 16.])
+        .check();
+    let mut column = row("a min_height above the content of an item that cannot grow");
+    column.container = WidgetKind::Column;
+    column
+        .set(&[align(Align::Start)])
+        .first(&[length(MinHeight, 30.)])
+        .second(&[number(Grow, 0.25)])
+        // 100 - 30 - 16 are free.
+        .frames([0., 0., 32., 30.], [0., 30., 32., 29.5])
+        .check();
+    // Of 80, a max_width leaves 40 to the item that cannot shrink: the other one
+    // gives up a quarter of the 20 that are too many.
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let limited_row = ui.add(column, WidgetKind::Row, &[length(Width, 80.)]);
+    let set = [
+        length(Width, 60.),
+        length(MaxWidth, 40.),
+        number(Shrink, 0.),
+    ];
+    let limited = ui.add(limited_row, WidgetKind::Column, &set);
+    let set = [length(Width, 60.), number(Shrink, 0.25)];
+    let shrinking = ui.add(limited_row, WidgetKind::Column, &set);
+    ui.run();
+    assert_eq!(ui.size(limited), [40., 0.]);
+    assert_eq!(ui.frame(shrinking), [40., 0., 55., 0.]);
+}
+
+/// No box is narrower than its padding, also not one that a `min_width` below
+/// it would let shrink further.
+#[test]
+fn a_box_does_not_shrink_below_its_padding() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let set = [length(Width, 40.), justify(Justify::End)];
+    let row = ui.add(column, WidgetKind::Row, &set);
+    let label = ui.add(row, WidgetKind::Label, &[text("abcd"), number(Shrink, 0.)]);
+    let set = [length(MinWidth, 0.), padding(0., 0., 0., 10.)];
+    let padded = ui.add(row, WidgetKind::Row, &set);
+    ui.add(padded, WidgetKind::Label, &[text("ab")]);
+    ui.run();
+    assert_eq!(ui.frame(padded), [30., 0., 10., 16.]);
+    assert_eq!(ui.frame(label), [-2., 0., 32., 16.]);
+}
+
+/// At the smallest width of a Row, the minimum sizes and the `max_width` fill it
+/// exactly: every item ends at its limit, whatever the factors are.
+#[test]
+fn limits_that_fill_a_line_exactly_hold_every_item() {
+    let ui = Ui::new();
+    let window = ui.window(0., 100.);
+    let row = ui.add(window, WidgetKind::Row, &[]);
+    let set = [number(Shrink, 0.7)];
+    let column = ui.add(row, WidgetKind::Column, &set);
+    let words = text(" abc abcd abcdefghi a");
+    ui.add(column, WidgetKind::Label, &[words]);
+    let set = [length(MaxWidth, 0.)];
+    let limited = ui.add(row, WidgetKind::Row, &set);
+    ui.add(limited, WidgetKind::Checkbox, &[]);
+    ui.run();
+    assert_eq!(ui.size(window), [72., 100.]);
+    assert_eq!(ui.frame(column), [0., 0., 72., 48.]);
+    assert_eq!(ui.frame(limited), [72., 0., 0., 16.]);
+}

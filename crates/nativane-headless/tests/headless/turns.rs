@@ -433,6 +433,27 @@ fn a_hidden_window_opens_with_the_size_of_what_it_shows_then() {
     assert_eq!(ui.size(window), [48., 16.]);
 }
 
+/// Only the first frame says what `auto` means: a size the backend reports
+/// before it, for a hidden window say, is not one the user chose.
+#[test]
+fn a_size_reported_for_a_window_before_its_first_frame_is_ignored() {
+    // The second one is the size the window opens with anyway.
+    for reported in [size(600., 400.), size(32., 16.)] {
+        let ui = Ui::new();
+        let window = ui.app.create(WidgetKind::Window).unwrap();
+        ui.set(window, Visible, false);
+        ui.add(window, WidgetKind::Label, &[text("aaaa")]);
+        ui.run();
+        ui.headless.resize(window, reported).unwrap();
+        ui.run();
+        assert_eq!(frames_sent(&ui), []);
+        ui.set(window, Visible, true);
+        ui.run();
+        assert_eq!(frames_sent(&ui)[0], window);
+        assert_eq!(ui.size(window), [32., 16.]);
+    }
+}
+
 /// Every root gets a first frame, also one of the size it has already.
 #[test]
 fn a_size_reported_before_add_root_is_used() {

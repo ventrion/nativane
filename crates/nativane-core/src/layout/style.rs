@@ -1,8 +1,8 @@
 //! The style that Taffy gets for the properties of a node: the table "As CSS"
 //! in section 5 of the architecture document.
 
-use taffy::ResolveOrZero;
 use taffy::prelude as tf;
+use taffy::{MaybeResolve, ResolveOrZero};
 
 use crate::{Align, AlignSelf, EnumValue, Justify, Length, PropertyId, Value, WidgetKind};
 
@@ -84,6 +84,34 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
 pub(super) fn padding(style: &tf::Style) -> [f32; 2] {
     let padding = style.padding.resolve_or_zero(None, |_, _| 0.0);
     [padding.left + padding.right, padding.top + padding.bottom]
+}
+
+/// The pixels of a `min_*` or `max_*`, `None` for `auto`.
+pub(super) fn limit(limit: tf::LengthPercentageAuto) -> Option<f32> {
+    limit.maybe_resolve(None, |_, _| 0.0)
+}
+
+/// No border box is smaller than its padding. Taffy 0.17 keeps that for the
+/// flex base size, but not for an item that shrinks to a `min_*` or `max_*`
+/// below it.
+pub(super) fn floor_at_padding(style: &mut tf::Style) {
+    let [width, height] = padding(style);
+    for size in [&mut style.min_size, &mut style.max_size] {
+        let floor = |bound: &mut tf::LengthPercentageAuto, least: f32| {
+            if let Some(px) = limit(*bound) {
+                *bound = tf::LengthPercentageAuto::length(px.max(least));
+            }
+        };
+        floor(&mut size.width, width);
+        floor(&mut size.height, height);
+    }
+    let floor = |size: &mut tf::Dimension, least: f32| {
+        if !size.is_auto() {
+            *size = tf::Dimension::length(size.value().max(least));
+        }
+    };
+    floor(&mut style.size.width, width);
+    floor(&mut style.size.height, height);
 }
 
 /// Writes one property into the style.

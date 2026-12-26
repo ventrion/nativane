@@ -54,7 +54,7 @@ struct Root {
     /// Whether it got its first frame, which every root does.
     is_open: bool,
     /// The size of the content area. Known once the root is open, or before
-    /// if the backend has reported one.
+    /// for a root that is no Window, if the backend has reported one.
     size: Option<[f32; 2]>,
     /// The directions in which `width` or `height` changed since.
     requested: [bool; 2],
@@ -265,6 +265,7 @@ impl Engine {
             style.flex_shrink = fills;
             style.align_self = None;
         }
+        style::floor_at_padding(&mut style);
         self.boxes.set_style(node, style);
     }
 
@@ -281,12 +282,13 @@ impl Engine {
 
     /// The backend reports the size of a root, or of a node that may become
     /// one. For an open root it counts as the frame the backend has, so that
-    /// it is not sent back.
+    /// it is not sent back. A Window that is not open yet ignores it: its
+    /// first frame follows from what the application asked for.
     fn resized(&mut self, node: NodeId, size: Size) {
         let Some(entry) = self.nodes.get_mut(&node) else {
             return;
         };
-        if entry.parent.is_some() {
+        if entry.parent.is_some() || (entry.kind == WidgetKind::Window && !entry.root.is_open) {
             return;
         }
         let size = [size.width, size.height].map(style::pixels);
@@ -296,10 +298,9 @@ impl Engine {
         entry.root.size = Some(size);
         if entry.root.is_open {
             entry.frame = Some(rect([0.0; 2], size));
-        } else if entry.kind != WidgetKind::Window {
-            // Its `width` and `height` are not about the content area, unless
-            // they change later. A Window that has not opened yet does so with
-            // what the application asked for.
+        } else {
+            // The `width` and `height` of a root that is no Window are not
+            // about the content area, unless they change later.
             entry.root.requested = [false; 2];
         }
     }

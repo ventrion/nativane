@@ -238,6 +238,8 @@ enum Change {
     Move(usize, usize),
     Destroy(usize),
     Add(usize, String),
+    /// The user resizes the window.
+    Resize(u16, u16),
 }
 
 fn change() -> impl Strategy<Value = Change> {
@@ -250,11 +252,17 @@ fn change() -> impl Strategy<Value = Change> {
         (at(), at()).prop_map(|(node, to)| Change::Move(node, to)),
         at().prop_map(Change::Destroy),
         (at(), "[a-z ]{0,30}").prop_map(|(node, text)| Change::Add(node, text)),
+        (0..300u16, 0..300u16).prop_map(|(width, height)| Change::Resize(width, height)),
     ]
 }
 
 /// Makes the change if the tree allows it.
 fn make(ui: &Ui, nodes: &mut Vec<NodeId>, change: &Change) {
+    if let Change::Resize(width, height) = change {
+        let size = crate::support::size(f64::from(*width), f64::from(*height));
+        ui.headless.resize(nodes[0], size).unwrap();
+        return;
+    }
     // The window stays.
     let pick = |number: usize| nodes[1 + number % (nodes.len() - 1).max(1)];
     if nodes.len() < 2 {
@@ -288,6 +296,7 @@ fn make(ui: &Ui, nodes: &mut Vec<NodeId>, change: &Change) {
                 nodes.push(ui.add(parent, WidgetKind::Label, &[text(content)]));
             }
         }
+        Change::Resize(..) => unreachable!("made above"),
     }
 }
 
@@ -367,25 +376,35 @@ proptest! {
         prop_assert_eq!(first.tap.batches.take(), Vec::<Vec<nativane_core::Op>>::new());
     }
 
-    /// What was laid out change by change equals a layout from scratch. The
-    /// tap also refuses every frame that is sent without a change.
+    /// What was laid out change by change equals a layout from scratch, in
+    /// windows so narrow that texts wrap. The tap also refuses every frame that
+    /// is sent without a change.
     #[test]
     fn changes_give_the_layout_of_a_new_application(
         tree in tree(),
         changes in prop::collection::vec(change(), 1..8),
+        width in 0..300u16,
+        height in 0..300u16,
     ) {
-        // Large enough for any of these trees, so that the size stays.
-        let (ui, mut nodes) = open(&tree, Some([20_000., 20_000.]));
+        // A window grows to the minimum size of its content.
+        let size = Some([f64::from(width), f64::from(height)]);
+        let (ui, mut nodes) = open(&tree, size);
         for change in &changes {
             make(&ui, &mut nodes, change);
             ui.run();
             let fresh = Ui::new();
             let window = copy(&ui, nodes[0], &fresh, None);
+            // The platform decides the size of an open window.
+            let [width, height] = ui.size(nodes[0]);
+            fresh.set(window, PropertyId::Width, px(width));
+            fresh.set(window, PropertyId::Height, px(height));
             fresh.run();
             let (mut got, mut expected) = (Vec::new(), Vec::new());
             shown_frames(&ui, nodes[0], &mut got);
             shown_frames(&fresh, window, &mut expected);
             prop_assert_eq!(got, expected, "after {:?}", change);
+            let min_size = |ui: &Ui, node| ui.headless.control(node).unwrap().min_size;
+            prop_assert_eq!(min_size(&ui, nodes[0]), min_size(&fresh, window), "after {:?}", change);
         }
     }
 }
