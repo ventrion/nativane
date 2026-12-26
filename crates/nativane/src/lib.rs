@@ -99,6 +99,26 @@
 //! name, as in `for_each(Label::destroy)`, is called in the standard library,
 //! and the error names a line there.
 //!
+//! # Widgets of the platform
+//!
+//! What no kind of node offers, such as a browser view, a map or a drawing of
+//! one's own, is a widget of the platform in a [`NativeHost`]. The layout, the
+//! tab order and the inspection treat it like any other node. The widget itself
+//! is written for one platform, so the method that takes it is in the module
+//! for that platform, and the rest of the interface stays portable:
+//!
+//! ```ignore
+//! #[cfg(target_os = "linux")]
+//! use nativane::gtk::HostContent;
+//! #[cfg(target_arch = "wasm32")]
+//! use nativane::web::HostContent;
+//!
+//! // A `gtk4::Widget` on Linux, a `web_sys::Element` in a browser.
+//! let host = ui.native_host().grow(1).content(&my_chart());
+//! ```
+//!
+//! `examples/dots.rs` draws on both.
+//!
 //! # What the compiler finds
 //!
 //! Each kind has only the methods for its own properties and events. A label
@@ -160,11 +180,15 @@
 mod app;
 mod error;
 mod generated;
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+pub mod gtk;
 mod node;
 mod platform;
 mod property;
 mod signal;
 mod ui;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub mod web;
 
 pub use nativane_core as untyped;
 #[cfg(feature = "headless")]

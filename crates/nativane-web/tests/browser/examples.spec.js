@@ -45,3 +45,41 @@ test('an application that cannot start says so in the console', async ({ page })
   await start(page, 'counter').catch(() => {});
   expect((await message).text()).toContain('nativane: the application cannot start:');
 });
+
+test('the dots are drawn in a field that follows the layout', async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 300 });
+  await page.goto('/');
+  await start(page, 'dots');
+  const field = page.locator('dot-field');
+  const [help, clear] = [page.getByRole('checkbox'), page.getByRole('button', { name: 'Clear' })];
+  const box = await field.boundingBox();
+  expect(box.width).toBe(360 - 2 * 16);
+  await page.setViewportSize({ width: 460, height: 400 });
+  expect(await field.boundingBox()).toEqual({ ...box, width: box.width + 100, height: box.height + 100 });
+  await help.click();
+  expect((await field.boundingBox()).height).toBeLessThan(box.height + 100 - 10);
+
+  // It is between the Checkbox and the Button in the tab order.
+  await page.keyboard.press('Tab');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByText('Dots: 4')).toBeVisible();
+  await field.click();
+  await expect(page.getByText('Dots: 5')).toBeVisible();
+  // The canvas has as many pixels as its box, and dots in it.
+  const dots = await field.evaluate((element) => {
+    const canvas = element.shadowRoot.querySelector('canvas');
+    const pixel = canvas.getContext('2d').getImageData(100, 20, 1, 1).data;
+    return [canvas.width === element.clientWidth, canvas.height === element.clientHeight, pixel[3]];
+  });
+  expect(dots).toEqual([true, true, 255]);
+  await page.screenshot({ path: info.outputPath('dots.png') });
+
+  await page.keyboard.press('Tab');
+  await expect(clear).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(field).toBeFocused();
+  await clear.click();
+  await expect(page.getByText('Dots: 0')).toBeVisible();
+  expect(await field.getAttribute('dots')).toBe('0');
+});

@@ -52,6 +52,10 @@ web-sys = { version = "0.3.108", features = ["console"], optional = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 proptest.workspace = true
 
+# The example `dots` has a custom element, which is a class in JavaScript.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen = "0.2.131"
+
 [target.'cfg(unix)'.dev-dependencies]
 nativane-inspect = { path = "../nativane-inspect" }
 tempfile.workspace = true

@@ -82,6 +82,20 @@ impl Example {
         }
     }
 
+    /// The width and height of a node, once they fit. A platform may place the
+    /// controls only with the next picture, so after the answer to an action.
+    fn wait_for_size(&mut self, target: &str, fits: impl Fn([f64; 2]) -> bool) -> [f64; 2] {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let size = self.node(target).frame.map(|f| [f.width, f.height]);
+            if let Some(size) = size.filter(|&size| fits(size)) {
+                return size;
+            }
+            assert!(Instant::now() < deadline, "{target} is {size:?}");
+            std::thread::yield_now();
+        }
+    }
+
     fn close(mut self) {
         assert!(self.act("main", ActionKind::Close, None).is_none());
         assert!(self.process.wait().unwrap().success());
@@ -121,4 +135,67 @@ fn the_form_greets_whoever_accepts_the_terms() {
     form.act("name", ActionKind::Submit, None);
     assert_eq!(form.text("result"), "Welcome, Grace!");
     form.close();
+}
+
+/// With GTK there is a drawing area in the host; without a screen, nothing.
+#[test]
+fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
+    let place = tempfile::tempdir().unwrap();
+    let mut dots = Example::start("dots", place.path());
+    let is_gtk = cfg!(all(target_os = "linux", feature = "gtk"));
+    let content = dots.node("field").content;
+    assert_eq!(content.as_deref(), is_gtk.then_some("GtkDrawingArea"));
+    let [wide, high] = dots.wait_for_size("field", |[w, h]| w >= 200.0 && h >= 120.0);
+
+    // The help takes its space from the field.
+    dots.act("show-help", ActionKind::Toggle, None);
+    let [_, help] = dots.wait_for_size("help", |[_, h]| h > 10.0);
+    dots.wait_for_size("field", |[w, h]| w == wide && h <= high - help);
+    dots.act("show-help", ActionKind::Toggle, None);
+    dots.wait_for_size("field", |size| size == [wide, high]);
+
+    assert_eq!(dots.text("count"), "Dots: 3");
+    dots.act("clear", ActionKind::Click, None);
+    assert_eq!(dots.text("count"), "Dots: 0");
+    dots.close();
+}
+
+/// Only a platform has widgets that could be refused, so this checks nothing
+/// without one.
+#[test]
+fn a_widget_that_cannot_be_hosted_is_an_error_with_its_line() {
+    #[cfg(all(target_os = "linux", feature = "gtk"))]
+    {
+        use nativane::gtk::{HostContent, gtk4};
+        use nativane::{App, RunError};
+
+        // Before the call, on the line of the first `content` below.
+        let line = line!() + 5;
+        let result = App::new("dev.nativane.Test").run(|ui| {
+            let (area, row) = (gtk4::DrawingArea::new(), ui.row());
+            let hosts = [ui.native_host(), ui.native_host()];
+            hosts[0].content(&area).width(10);
+            hosts[1].content(&area).height(10);
+            hosts[0].remove_content();
+            hosts[1].content(&area);
+            hosts[0].destroy();
+            hosts[0].remove_content();
+            ui.window().child(row);
+        });
+        let Err(RunError::Interface { errors, .. }) = result else {
+            panic!("{result:?}");
+        };
+        let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        let [parent, gone] = &errors[..] else {
+            panic!("{errors:?}");
+        };
+        assert!(
+            parent.contains(&format!("examples.rs:{line}:"))
+                && parent.ends_with(
+                    "NativeHost.content: the widget cannot be hosted: it has a parent already"
+                ),
+            "{parent}"
+        );
+        assert!(gone.contains("NativeHost.remove_content: node"), "{gone}");
+    }
 }

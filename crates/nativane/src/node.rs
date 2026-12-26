@@ -47,7 +47,7 @@ impl Node {
 
     /// Does something with the node, and reports the error.
     #[track_caller]
-    fn change(
+    pub(crate) fn change(
         &self,
         method: &'static str,
         change: impl FnOnce(&Application, NodeId, Call) -> Result<(), UsageError>,

@@ -404,13 +404,8 @@ fn exports(sources: &[&str]) -> Vec<String> {
                 syn::Item::Struct(i) => (&i.vis, &i.ident),
                 syn::Item::Trait(i) => (&i.vis, &i.ident),
                 syn::Item::Type(i) => (&i.vis, &i.ident),
-                syn::Item::Mod(i) => {
-                    assert!(
-                        matches!(i.vis, syn::Visibility::Inherited),
-                        "teach this test about public modules"
-                    );
-                    continue;
-                }
+                // What is in it has the module in its path, and hides nothing.
+                syn::Item::Mod(i) => (&i.vis, &i.ident),
                 syn::Item::Use(i) if matches!(i.vis, syn::Visibility::Public(_)) => {
                     used(&i.tree, out);
                     continue;
@@ -539,7 +534,8 @@ fn a_property_may_not_take_the_name_of_a_fixed_method() {
     let mut fixed = methods(&source, "Button");
     assert_eq!(fixed.len(), 12, "{fixed:?}");
     fixed.retain(|name| name != "gap" && name != "padding");
-    fixed.extend(["clone", "eq", "on_submit"].map(String::from));
+    let others = ["clone", "eq", "on_submit", "content", "remove_content"];
+    fixed.extend(others.map(String::from));
     for name in fixed {
         let error = error("name = \"gap\"", &format!("name = \"{name}\""));
         assert_eq!(
