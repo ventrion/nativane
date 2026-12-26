@@ -21,8 +21,30 @@ use crate::{schedule, style};
 const ZERO_WIDTH_SPACE: char = '\u{200b}';
 
 /// The style of the host, which the style sheets of the page can reach.
+///
+/// What the page's inherited properties, and those that `all` does not cover,
+/// do to the application:
+///
+/// - Shielded, as they would change the look or the layout: fonts, `color`,
+///   line height, spacing, everything about text (`text-*`, `white-space`,
+///   `word-break`, `overflow-wrap`, `line-break`, `hyphens`, `tab-size`),
+///   `writing-mode`, `cursor`, `caret-color`, `accent-color` and every other
+///   inherited property, all by `all: initial`; `direction` and
+///   `unicode-bidi`, which `all` leaves out, by name.
+/// - Followed, as the page uses them to hide the application or to take it out
+///   of use: `visibility` and `pointer-events`. `display: none`, `opacity`,
+///   `content-visibility`, transforms and `zoom` of an ancestor, and the
+///   `inert` attribute and `interactivity`, work on the whole subtree whatever
+///   the host says.
+/// - Followed: `color-scheme`, and the language (`lang`), which is no property.
+/// - Custom properties, which `all` leaves out too, pass; no rule here reads one.
+///
+/// The `disabled` attribute of a `<fieldset>` around the application is no
+/// property and does not reach into the shadow root.
 const HOST_STYLE: &str = "all: initial !important; display: block !important; \
-    width: 100% !important; color-scheme: inherit !important; color: CanvasText !important; \
+    width: 100% !important; direction: ltr !important; unicode-bidi: isolate !important; \
+    visibility: inherit !important; pointer-events: inherit !important; \
+    color-scheme: inherit !important; color: CanvasText !important; \
     font: 14px/20px system-ui, sans-serif !important;";
 
 /// The part of the page that belongs to one application.
@@ -249,7 +271,13 @@ impl Page {
         })
     }
 
-    fn apply_op(&self, nodes: &mut HashMap<NodeId, Node>, op: &Op) -> Result<(), BackendError> {
+    /// `focused` is the element that had the focus when the batch began.
+    fn apply_op(
+        &self,
+        nodes: &mut HashMap<NodeId, Node>,
+        op: &Op,
+        focused: Option<&Element>,
+    ) -> Result<(), BackendError> {
         match *op {
             Op::Create { node, kind } => {
                 let created = self.create(node, kind)?;
@@ -263,7 +291,7 @@ impl Page {
             } => {
                 let state = nodes.get_mut(&node).ok_or_else(|| unknown(node))?;
                 state.properties.insert(property, value.clone());
-                self.set(nodes, node, property)?;
+                self.set(nodes, node, property, focused)?;
             }
             Op::Insert {
                 parent,
@@ -310,6 +338,7 @@ impl Page {
         if let Some(node) = nodes.get(&child) {
             node.element.remove();
         }
+        end_compositions(nodes, child);
         self.move_to(nodes, child, None);
     }
 
@@ -329,6 +358,7 @@ impl Page {
         nodes: &mut HashMap<NodeId, Node>,
         id: NodeId,
         property: PropertyId,
+        focused: Option<&Element>,
     ) -> Result<(), BackendError> {
         let node = nodes.get(&id).ok_or_else(|| unknown(id))?;
         match property {
@@ -349,8 +379,13 @@ impl Page {
                 // composition.
                 if let Some(input) = node.control.dyn_ref::<HtmlInputElement>() {
                     let value = node.string(property);
-                    if input.value() != value {
-                        input.set_value(value);
+                    let old = input.value();
+                    if old != value {
+                        // A node that moves is out of the document by now and
+                        // gets its focus back after the batch.
+                        let focused = self.is_focused(&node.control)
+                            || focused.is_some_and(|f| f.is_same_node(Some(&node.control)));
+                        rewrite(input, &old, value, focused)?;
                         // No event says that the composition is over.
                         node.composing.set(false);
                     }
@@ -422,8 +457,7 @@ impl Page {
         let nodes = self.nodes.try_borrow().ok()?;
         let node = nodes.get(&id)?;
         let element = &node.element;
-        // No box: hidden, or below something that is.
-        if !element.is_connected() || element.get_client_rects().length() == 0 {
+        if !is_shown(element) {
             return None;
         }
         let mut root = node;
@@ -468,9 +502,82 @@ impl Page {
         })
     }
 
+    fn end_composition(&self, node: NodeId) {
+        if let Some(node) = self.nodes.borrow().get(&node) {
+            node.composing.set(false);
+        }
+    }
+
     fn is_focused(&self, element: &HtmlElement) -> bool {
         let active = self.shadow.active_element();
         active.is_some_and(|active| active.is_same_node(Some(element)))
+    }
+}
+
+/// Puts another value into a text input. A caret at the end of the old content
+/// goes to the end of the new one; any other keeps its distance from the start,
+/// counted in characters and limited to the new length; a selection collapses
+/// to the caret (rule 5).
+fn rewrite(
+    input: &HtmlInputElement,
+    old: &str,
+    new: &str,
+    focused: bool,
+) -> Result<(), BackendError> {
+    let backward = input.selection_direction().map_err(failed)?;
+    let caret = if backward.is_some_and(|direction| direction == "backward") {
+        input.selection_start()
+    } else {
+        input.selection_end()
+    };
+    let caret = caret.map_err(failed)?;
+    input.set_value(new);
+    // In some browsers a selection takes the focus, so an input without it
+    // keeps what the browser does.
+    let Some(caret) = caret.filter(|_| focused) else {
+        return Ok(());
+    };
+    // The browser counts UTF-16 units and has put the caret at the end.
+    let Some(characters) = characters_before(old, caret) else {
+        return Ok(());
+    };
+    let content = input.value();
+    let units = content.chars().take(characters).map(char::len_utf16);
+    let at = u32::try_from(units.sum::<usize>()).unwrap_or(u32::MAX);
+    input.set_selection_range(at, at).map_err(failed)
+}
+
+/// The number of characters before a position given in UTF-16 units, or `None`
+/// if it is the end of the text.
+fn characters_before(text: &str, position: u32) -> Option<usize> {
+    let mut units = 0;
+    for (characters, character) in text.chars().enumerate() {
+        if units >= position as usize {
+            return Some(characters);
+        }
+        units += character.len_utf16();
+    }
+    None
+}
+
+/// Whether the browser shows the element: it has a box, and neither it nor the
+/// page around the application has made it invisible.
+fn is_shown(element: &HtmlElement) -> bool {
+    if !element.is_connected() || element.get_client_rects().length() == 0 {
+        return false;
+    }
+    let style = web_sys::window().and_then(|window| window.get_computed_style(element).ok()?);
+    let visibility = style.and_then(|style| style.get_property_value("visibility").ok());
+    visibility.is_none_or(|visibility| visibility == "visible")
+}
+
+/// Forgets the compositions in the subtree, which leaves the document: a browser
+/// need not say that they are over, nor that the focus has gone.
+fn end_compositions(nodes: &HashMap<NodeId, Node>, id: NodeId) {
+    let mut waiting = vec![id];
+    while let Some(node) = waiting.pop().and_then(|id| nodes.get(&id)) {
+        node.composing.set(false);
+        waiting.extend(&node.children);
     }
 }
 
@@ -632,7 +739,9 @@ impl Backend for WebBackend {
             let focused = page.shadow.active_element();
             let result = {
                 let mut nodes = page.nodes.borrow_mut();
-                ops.iter().try_for_each(|op| page.apply_op(&mut nodes, op))
+                let focused = focused.as_ref();
+                ops.iter()
+                    .try_for_each(|op| page.apply_op(&mut nodes, op, focused))
             };
             // A node that moves leaves the document for a moment, and loses
             // the focus with it.
@@ -663,7 +772,7 @@ impl Backend for WebBackend {
             let state = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
             (state.kind, state.control.clone(), state.composing.get())
         };
-        if !control.is_connected() || control.get_client_rects().length() == 0 {
+        if !is_shown(&control) {
             return Err(ActionError::Hidden);
         }
         let refused = |error: JsValue| ActionError::Failed(failed(error).to_string());
@@ -677,6 +786,8 @@ impl Backend for WebBackend {
                     .map_err(|error| ActionError::Failed(error.to_string()))?;
                 if let Value::String(text) = value {
                     input.set_value(text);
+                    // No event says that a composition is over.
+                    page.end_composition(node);
                 }
                 let init = EventInit::new();
                 init.set_bubbles(true);

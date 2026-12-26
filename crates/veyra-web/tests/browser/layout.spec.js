@@ -1,4 +1,4 @@
-const { test, expect, load, mount, call, set, observe, expectFrame } = require('./helpers');
+const { test, expect, load, mount, call, set, log, observe, expectFrame } = require('./helpers');
 
 // A page that does what it can to change the layout of others.
 const hostile = `
@@ -10,6 +10,9 @@ const hostile = `
   div { padding: 17px !important; display: inline !important; }
   body { font-size: 40px; text-transform: uppercase; }
   veyra-app { margin: 50px !important; display: none !important; height: 7px !important; }
+  veyra-app { direction: rtl !important; visibility: hidden !important; pointer-events: none !important; }
+  html, body, main { direction: rtl; unicode-bidi: bidi-override; writing-mode: vertical-rl; }
+  main { text-align: right; text-indent: 40px; white-space: nowrap; word-spacing: 20px; }
 `;
 
 // Every frame follows from explicit sizes by the rules of section 5.
@@ -65,7 +68,7 @@ for (const [title, options, into] of [
   ['in the body', {}, undefined],
   ['in an element of a foreign page with hostile styles', {
     style: hostile,
-    body: '<h1>Theirs</h1><main id="app" style="width: 600px; height: 400px"></main><button id="theirs">x</button>',
+    body: '<h1>Theirs</h1><main dir="rtl" id="app" style="width: 600px; height: 400px"></main><button id="theirs">x</button>',
   }, '#app'],
 ]) {
   test(`frames follow section 5 ${title}`, async ({ page }) => {
@@ -81,6 +84,41 @@ for (const [title, options, into] of [
     expect((await observe(page, 'b')).at).toEqual([135, 148]);
   });
 }
+
+// What the page hides or takes out of use stays so.
+for (const [how, container] of [
+  ['hidden', 'style="visibility: hidden; pointer-events: none"'],
+  ['only invisible', 'style="visibility: hidden"'],
+  ['only closed to the pointer', 'style="pointer-events: none"'],
+  ['inert by its style', 'style="interactivity: inert"'],
+  ['inert by its attribute', 'inert'],
+]) {
+  test(`an application in a container that is ${how} stays so`, async ({ page }) => {
+    await load(page, { body: `<div ${container}><div id="app" style="height: 100px"></div></div>` });
+    await mount(page, ['Window', {}, ['Column', {}, ['Button', { name: 'button', text: 'ours' }]]], { into: '#app' });
+    await call(page, 'on', '@button', 'click');
+    const box = await page.locator('button').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await log(page)).toEqual([]);
+    if (how.includes('visib') || how === 'hidden') {
+      await expect(page.locator('button')).toBeHidden();
+      expect(await observe(page, 'button')).toBeNull();
+      expect(await call(page, 'perform', '@button', 'click')).toContain('not shown');
+    }
+  });
+}
+
+test('a button does not shrink below its text', async ({ page }) => {
+  await load(page);
+  const button = (name) => ['Button', { name, text: 'A rather long label' }];
+  await mount(page, ['Window', {}, ['Column', {},
+    ['Row', { width: 500 }, button('free')],
+    ['Row', { width: 60 }, button('narrow')],
+  ]]);
+  const natural = (await observe(page, 'free')).frame[2];
+  expect(natural).toBeGreaterThan(100);
+  expect((await observe(page, 'narrow')).frame[2]).toBeCloseTo(natural, 0);
+});
 
 test('the page keeps its own styles and title beside an embedded application', async ({ page }) => {
   await load(page, {

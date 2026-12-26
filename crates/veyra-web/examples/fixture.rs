@@ -98,6 +98,19 @@ impl Fixture {
                     }
                     _ => Ok(()),
                 },
+                Some(edit @ ("digits" | "thousands")) => match &event.value {
+                    Some(Value::String(text)) => {
+                        let mut digits: String =
+                            text.chars().filter(char::is_ascii_digit).collect();
+                        if edit == "thousands" {
+                            for at in (1..digits.len()).rev().skip(2).step_by(3) {
+                                digits.insert(at, ',');
+                            }
+                        }
+                        handled.set(event.node, PropertyId::Value, digits)
+                    }
+                    _ => Ok(()),
+                },
                 Some("write-back") => match event.value.clone() {
                     Some(value) => handled.set(event.node, PropertyId::Value, value),
                     None => Ok(()),

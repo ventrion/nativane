@@ -62,10 +62,10 @@ test('destroyed nodes and unmounted applications leave no listener', async ({ pa
     ['Button'],
   ]]);
   const listeners = () => page.evaluate(() => listenersOfVeyra());
-  // click; input, keydown and two of a composition; change; the other click.
-  expect(await listeners()).toBe(7);
+  // click; input, keydown, blur and two of a composition; change; the other click.
+  expect(await listeners()).toBe(8);
   await call(page, 'detach', '@row');
-  expect(await listeners()).toBe(7);
+  expect(await listeners()).toBe(8);
   await call(page, 'destroy', '@row');
   expect(await listeners()).toBe(1);
   await call(page, 'unmount');

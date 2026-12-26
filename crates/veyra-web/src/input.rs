@@ -131,7 +131,14 @@ impl Input {
         let start = Listener::new(control, "compositionstart", move |_| flag.set(true));
         let flag = Rc::clone(composing);
         let end = Listener::new(control, "compositionend", move |_| flag.set(false));
-        [edit, enter, start, end].into_iter().flatten().collect()
+        // What the page does, such as moving the application, can end a
+        // composition without `compositionend`; it takes the focus too.
+        let flag = Rc::clone(composing);
+        let blur = Listener::new(control, "blur", move |_| flag.set(false));
+        [edit, enter, start, end, blur]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }
 
