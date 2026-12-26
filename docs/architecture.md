@@ -59,16 +59,17 @@ Window behaviour: with no `close_requested` handler the window closes. With one 
 
 ## 3. Core and backend
 
-The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event.
+The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event. `observe` and `capture` look at the control for inspection and platform layout only.
 
 ```rust
 pub trait Backend {
     fn info(&self) -> BackendInfo;                 // name, capabilities, layout mode
+    fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync>;
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
     fn observe(&self, node: NodeId) -> Option<Observed>;
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
-    fn capture(&mut self, target: CaptureTarget) -> Result<Image, CaptureError>;
+    fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
 }
 
 pub enum Op {
@@ -79,28 +80,84 @@ pub enum Op {
     Destroy { node: NodeId },
     SetFrame { node: NodeId, frame: Rect },
 }
+
+pub enum InputEvent {
+    Edit { node: NodeId, value: Value },           // the property is the one in EventSignature
+    Click { node: NodeId },
+    Submit { node: NodeId },
+    CloseRequested { node: NodeId },
+}
 ```
 
-Names and signatures may be refined while implementing `veyra-core`; the rules below may not.
+`Application::new` builds the backend and gives it an `InputSink` with three functions: `push(InputEvent)`, `run_turn()` and `is_finished()`. The documentation of these types in `veyra-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
-2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, and request a turn. They never call into application code directly.
+2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
 3. **User edits.** For a value the user changed, the core stores the value from the input event, does not send it back as an op, and then emits `change`.
 4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
 5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not.
 6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window or a cycle returns an error and changes nothing.
 7. **One UI thread.** Everything runs on the thread that created the application. The only call allowed from another thread is `post(callback)`.
 
+### What a backend does
+
+It must:
+
+- own the platform's loop, or connect to it: run one turn for each request, handle the error the turn returns, and leave the loop when `is_finished()` is true after a turn. The core never owns a loop;
+- return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
+- write every spec default explicitly at `Create` where the platform's own differs;
+- take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
+- keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
+- leave the window open when the user asks to close it, and push `CloseRequested`;
+- compare the text of a text control before it applies one (rule 5).
+
+It must not:
+
+- run a turn or call application code from a platform callback or from its own methods;
+- push input that the user did not cause. The core refuses input pushed during any method except `perform`, but it cannot recognize an echo that the platform delivers later;
+- push an input event of its own from `perform`, if the control stays silent;
+- panic, or return an error from `apply` for something it can recover from.
+
+An input event whose value the property does not allow, or that does not fit the node's kind, is a bug in the backend. It changes nothing, and the turn returns an error.
+
+### Tree
+
+A Window is a root from its creation and never a child. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
+
+Inserting a node that has a parent moves it. Destroying a node destroys its subtree and emits nothing. A node has at most one handler per event.
+
+Hiding or disabling a node covers its subtree. The core drops clicks and submits that were already queued for a node that is no longer shown or enabled, but still stores a user edit, because the control shows it.
+
+A handle consists of a slot and its generation. A slot whose generations have run out is not used again, so an old handle never becomes valid.
+
+**Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
+
 ### Turn
 
 A turn runs these steps until nothing is pending:
 
-1. Take one input event, update the core's value, call its handlers.
+1. Take one piece of work, and handle it: an input event (update the core's value, call its handler), a window to close, or a posted callback.
 2. Settle signals (section 4).
 3. Send the collected ops as one batch.
-4. If layout is stale and the backend uses core layout: compute it and send the changed frames.
+4. If layout is stale and the backend uses core layout: compute it and send the changed frames as a batch of their own.
 
-No internal borrow is held while application code runs, so a handler may call any API, including destroying its own node. An event for a node destroyed earlier in the turn is dropped. A turn that does not settle within 100 rounds stops and reports an error instead of hanging.
+A batch holds the difference between the tree and what was sent before, not the history of calls. A node that came and went, or a value that was changed back, does not show up in it, and a batch is never empty.
+
+No internal borrow is held while application code runs, so a handler may call any API, including destroying its own node. An event for a node destroyed earlier in the turn is dropped. A turn inside a turn, or inside a method of the backend, is refused with an error; if the platform's loop asked for it, the core requests it again afterwards.
+
+**Requests.** Every change outside a turn, every input event and every posted callback requests a turn. A callback posted during a turn runs in the next one.
+
+**Fast typing.** While an edit waits in the queue, the control shows it already. The core therefore holds back a change of the same property until it has handled the edit, instead of overwriting what the user typed. So an edit wins over a value that the application set before the edit was handled; the application learns of it through `change`.
+
+**Limit.** A turn that does not settle within 100 rounds stops and reports an error instead of hanging. One round handles one piece of work, and what was already waiting when the turn began does not count.
+
+**Errors.** An error ends the turn. The tree stays valid and complete, and what was not handled stays queued.
+
+| Error | State afterwards |
+|---|---|
+| Invalid input | The input was dropped. Another turn is requested if work is left. |
+| `apply` failed | The core counts the batch as sent and never repeats it, as it cannot know what was applied. The mirror may be wrong from now on, so the application should normally end. Another turn is requested if work is left. |
+| Not settled | The mirror is up to date. The next turn continues, but is not requested, because it would only repeat the error. |
 
 ## 4. Signals
 

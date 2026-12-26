@@ -1,7 +1,29 @@
 //! The portable part of Veyra. It has no OS, GUI or browser dependency.
+//!
+//! An [`Application`] owns the tree of nodes and every property value. A
+//! [`Backend`] mirrors that tree onto one platform's controls: it receives
+//! batches of [`Op`]s and reports what the user does as [`InputEvent`]s. The
+//! documentation of [`Backend`] is the complete contract for its author.
 
+mod application;
+mod arena;
+mod backend;
+mod diff;
+mod error;
+mod event;
 mod generated;
+mod post;
+mod tree;
+mod turn;
 mod value;
 
+pub use application::Application;
+pub use backend::{
+    Action, ActionError, AvailableSpace, Backend, BackendError, BackendInfo, CaptureError, Image,
+    LayoutMode, MeasureRequest, Observed, Op,
+};
+pub use error::{ApplicationGone, InputError, TurnError, UsageError};
+pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
+pub use post::Poster;
 pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Value, ValueType};

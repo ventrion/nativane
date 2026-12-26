@@ -1,0 +1,372 @@
+//! The tree and its rules. Nothing here runs application code or calls the
+//! backend.
+//!
+//! Each node also remembers how the backend's mirror differs from it, see
+//! [`Sent`]. [`Tree::take_ops`] in `diff.rs` turns that into ops.
+
+use std::mem;
+
+use crate::arena::Arena;
+use crate::event::Handler;
+use crate::{Children, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
+
+pub(crate) struct Tree {
+    pub(crate) nodes: Arena<Node>,
+    roots: Vec<NodeId>,
+    had_root: bool,
+    /// Nodes that may differ from the mirror, in the order of their first
+    /// change. May contain destroyed nodes.
+    pub(crate) unsent: Vec<NodeId>,
+    /// Destroyed nodes that the mirror still has.
+    pub(crate) destroyed: Vec<Destroyed>,
+}
+
+pub(crate) struct Node {
+    kind: WidgetKind,
+    parent: Option<NodeId>,
+    pub(crate) children: Vec<NodeId>,
+    /// Only values that differ from the default.
+    properties: Vec<(PropertyId, Value)>,
+    handlers: Vec<(EventKind, Handler)>,
+    /// `close` was called, `closed` has not been handled yet.
+    closing: bool,
+    pub(crate) sent: Sent,
+}
+
+/// How the mirror differs from a node.
+pub(crate) struct Sent {
+    /// Whether the node is in [`Tree::unsent`].
+    pub queued: bool,
+    /// Whether the mirror has the node.
+    pub created: bool,
+    /// The values the mirror has, for properties that were set since. Any
+    /// other property is the same on both sides.
+    pub properties: Vec<(PropertyId, Value)>,
+    /// The children the mirror has, if they may differ.
+    pub children: Option<Vec<NodeId>>,
+}
+
+pub(crate) struct Destroyed {
+    pub node: NodeId,
+    /// The children the mirror has.
+    pub children: Vec<NodeId>,
+}
+
+/// Why the user cannot operate a node.
+pub(crate) enum Obstacle {
+    Hidden,
+    Disabled,
+}
+
+impl Tree {
+    pub fn new() -> Self {
+        Tree {
+            nodes: Arena::new(),
+            roots: Vec::new(),
+            had_root: false,
+            unsent: Vec::new(),
+            destroyed: Vec::new(),
+        }
+    }
+
+    pub fn node(&self, id: NodeId) -> Result<&Node, UsageError> {
+        self.nodes.get(id).ok_or(UsageError::StaleNode(id))
+    }
+
+    fn node_mut(&mut self, id: NodeId) -> Result<&mut Node, UsageError> {
+        self.nodes.get_mut(id).ok_or(UsageError::StaleNode(id))
+    }
+
+    pub fn roots(&self) -> &[NodeId] {
+        &self.roots
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.had_root && self.roots.is_empty()
+    }
+
+    pub fn has_unsent(&self) -> bool {
+        !self.unsent.is_empty() || !self.destroyed.is_empty()
+    }
+
+    pub fn create(&mut self, kind: WidgetKind) -> Result<NodeId, UsageError> {
+        let node = Node {
+            kind,
+            parent: None,
+            children: Vec::new(),
+            properties: Vec::new(),
+            handlers: Vec::new(),
+            closing: false,
+            sent: Sent {
+                queued: false,
+                created: false,
+                properties: Vec::new(),
+                children: Some(Vec::new()),
+            },
+        };
+        let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
+        self.mark(id);
+        if is_always_root(kind) {
+            self.push_root(id);
+        }
+        Ok(id)
+    }
+
+    pub fn add_root(&mut self, id: NodeId) -> Result<(), UsageError> {
+        if self.node(id)?.parent.is_some() {
+            return Err(UsageError::HasParent);
+        }
+        if !self.roots.contains(&id) {
+            self.push_root(id);
+        }
+        Ok(())
+    }
+
+    fn push_root(&mut self, id: NodeId) {
+        self.roots.push(id);
+        self.had_root = true;
+    }
+
+    /// `None` as the index appends.
+    pub fn insert(
+        &mut self,
+        parent: NodeId,
+        child: NodeId,
+        index: Option<usize>,
+    ) -> Result<(), UsageError> {
+        let (parent_node, child_node) = (self.node(parent)?, self.node(child)?);
+        let kind = parent_node.kind;
+        if is_always_root(child_node.kind) || kind.children() == Children::None {
+            return Err(UsageError::InvalidParent {
+                parent: kind,
+                child: child_node.kind,
+            });
+        }
+        if self.path_to_top(parent).any(|(id, _)| id == child) {
+            return Err(UsageError::Cycle);
+        }
+        let moves_within = child_node.parent == Some(parent);
+        let len = parent_node.children.len() - usize::from(moves_within);
+        if kind.children() == Children::One && len > 0 {
+            return Err(UsageError::SecondChild(kind));
+        }
+        let index = index.unwrap_or(len);
+        if index > len {
+            return Err(UsageError::IndexOutOfRange { index, len });
+        }
+
+        self.unlink(child);
+        self.children_mut(parent)?.insert(index, child);
+        self.node_mut(child)?.parent = Some(parent);
+        Ok(())
+    }
+
+    pub fn detach(&mut self, id: NodeId) -> Result<(), UsageError> {
+        let kind = self.node(id)?.kind;
+        if is_always_root(kind) {
+            return Err(UsageError::AlwaysRoot(kind));
+        }
+        self.unlink(id);
+        Ok(())
+    }
+
+    /// Returns the nodes, because dropping their handlers may run application
+    /// code. The caller must release its borrow of the tree first.
+    #[must_use = "drop the nodes only when the tree is no longer borrowed"]
+    pub fn destroy(&mut self, id: NodeId) -> Result<Vec<Node>, UsageError> {
+        self.node(id)?;
+        self.unlink(id);
+        let mut removed = Vec::new();
+        let mut waiting = vec![id];
+        while let Some(id) = waiting.pop() {
+            let Some(mut node) = self.nodes.remove(id) else {
+                continue;
+            };
+            waiting.extend(&node.children);
+            if node.sent.created {
+                let sent = node.sent.children.take();
+                self.destroyed.push(Destroyed {
+                    node: id,
+                    children: sent.unwrap_or_else(|| mem::take(&mut node.children)),
+                });
+            }
+            removed.push(node);
+        }
+        Ok(removed)
+    }
+
+    /// Takes a node away from its parent or from the roots.
+    fn unlink(&mut self, id: NodeId) {
+        let parent = self.nodes.get_mut(id).and_then(|node| node.parent.take());
+        match parent {
+            Some(parent) => {
+                if let Ok(children) = self.children_mut(parent) {
+                    children.retain(|child| *child != id);
+                }
+            }
+            None => self.roots.retain(|root| *root != id),
+        }
+    }
+
+    /// The only way to change children, because the mirror's must be kept.
+    fn children_mut(&mut self, id: NodeId) -> Result<&mut Vec<NodeId>, UsageError> {
+        self.mark(id);
+        let node = self.node_mut(id)?;
+        if node.sent.children.is_none() {
+            node.sent.children = Some(node.children.clone());
+        }
+        Ok(&mut node.children)
+    }
+
+    /// The application sets a property.
+    pub fn set(
+        &mut self,
+        id: NodeId,
+        property: PropertyId,
+        value: Value,
+    ) -> Result<(), UsageError> {
+        let node = self.node_mut(id)?;
+        node.check_property(property)?;
+        property.check(&value)?;
+        let old = node.value(property);
+        if old == value {
+            return Ok(());
+        }
+        node.store(property, value);
+        let sent = &mut node.sent.properties;
+        if !sent.iter().any(|(sent, _)| *sent == property) {
+            sent.push((property, old));
+        }
+        self.mark(id);
+        Ok(())
+    }
+
+    /// The user edited a property, whose control shows `value` already. The
+    /// caller has checked the value. Returns whether it is a change.
+    pub fn store_edit(&mut self, id: NodeId, property: PropertyId, value: Value) -> bool {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return false;
+        };
+        node.sent.properties.retain(|(sent, _)| *sent != property);
+        let changed = node.value(property) != value;
+        node.store(property, value);
+        changed
+    }
+
+    /// Returns whether the window was not being closed yet.
+    pub fn start_closing(&mut self, id: NodeId) -> Result<bool, UsageError> {
+        let node = self.node_mut(id)?;
+        node.check_event(EventKind::Closed)?;
+        Ok(!mem::replace(&mut node.closing, true))
+    }
+
+    /// Returns the previous handler, which the caller must drop only after it
+    /// has released its borrow of the tree.
+    #[must_use = "drop the handler only when the tree is no longer borrowed"]
+    pub fn set_handler(
+        &mut self,
+        id: NodeId,
+        event: EventKind,
+        handler: Option<Handler>,
+    ) -> Result<Option<Handler>, UsageError> {
+        let node = self.node_mut(id)?;
+        node.check_event(event)?;
+        let old = node.handlers.iter().position(|(kind, _)| *kind == event);
+        let old = old.map(|index| node.handlers.swap_remove(index).1);
+        node.handlers
+            .extend(handler.map(|handler| (event, handler)));
+        Ok(old)
+    }
+
+    /// What keeps the user from operating a node, if anything. Hiding or
+    /// disabling a node covers its subtree.
+    pub fn obstacle(&self, id: NodeId) -> Option<Obstacle> {
+        let is_off = |property| move |(_, node): (NodeId, &Node)| node.is_off(property);
+        let shown = self
+            .path_to_top(id)
+            .last()
+            .is_some_and(|(top, _)| self.roots.contains(&top));
+        if !shown || self.path_to_top(id).any(is_off(PropertyId::Visible)) {
+            Some(Obstacle::Hidden)
+        } else if self.path_to_top(id).any(is_off(PropertyId::Enabled)) {
+            Some(Obstacle::Disabled)
+        } else {
+            None
+        }
+    }
+
+    /// The node, its parent and so on.
+    fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
+        let entry = |id| Some((id, self.nodes.get(id)?));
+        std::iter::successors(entry(id), move |(_, node)| entry(node.parent?))
+    }
+
+    fn mark(&mut self, id: NodeId) {
+        if let Some(node) = self.nodes.get_mut(id)
+            && !mem::replace(&mut node.sent.queued, true)
+        {
+            self.unsent.push(id);
+        }
+    }
+}
+
+impl Node {
+    pub fn kind(&self) -> WidgetKind {
+        self.kind
+    }
+
+    pub fn parent(&self) -> Option<NodeId> {
+        self.parent
+    }
+
+    pub fn handler(&self, event: EventKind) -> Option<&Handler> {
+        let mut handlers = self.handlers.iter();
+        handlers
+            .find(|(kind, _)| *kind == event)
+            .map(|(_, handler)| handler)
+    }
+
+    /// The current value. The kind must have the property.
+    pub fn value(&self, property: PropertyId) -> Value {
+        let mut properties = self.properties.iter();
+        properties
+            .find(|(stored, _)| *stored == property)
+            .map_or_else(|| property.default_value(), |(_, value)| value.clone())
+    }
+
+    fn store(&mut self, property: PropertyId, value: Value) {
+        self.properties.retain(|(stored, _)| *stored != property);
+        if value != property.default_value() {
+            self.properties.push((property, value));
+        }
+    }
+
+    fn is_off(&self, property: PropertyId) -> bool {
+        self.properties
+            .iter()
+            .any(|(stored, value)| *stored == property && *value == Value::Bool(false))
+    }
+
+    pub fn check_property(&self, property: PropertyId) -> Result<(), UsageError> {
+        let kind = self.kind;
+        if kind.has_property(property) {
+            Ok(())
+        } else {
+            Err(UsageError::NoSuchProperty { kind, property })
+        }
+    }
+
+    pub fn check_event(&self, event: EventKind) -> Result<(), UsageError> {
+        let kind = self.kind;
+        match kind.event(event) {
+            Some(_) => Ok(()),
+            None => Err(UsageError::NoSuchEvent { kind, event }),
+        }
+    }
+}
+
+/// Such a node is a root from its creation to its end and never a child. Other
+/// kinds become roots through [`Tree::add_root`].
+fn is_always_root(kind: WidgetKind) -> bool {
+    kind == WidgetKind::Window
+}

@@ -1,0 +1,132 @@
+//! Input events, which go from the backend to the core, and events, which go
+//! from the core to the application's handlers.
+
+use std::cell::{OnceCell, RefCell};
+use std::rc::{Rc, Weak};
+
+use crate::application::{Application, Inner};
+use crate::turn::Work;
+use crate::{EventKind, EventSignature, NodeId, TurnError, Value, WidgetKind};
+
+/// What a handler is told.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// The node that emits the event.
+    pub node: NodeId,
+    /// The kind of the event.
+    pub kind: EventKind,
+    /// The value it carries, if its [`EventSignature`] has one.
+    pub value: Option<Value>,
+}
+
+/// An application's handler. It is shared so that it can run, and outlive its
+/// node or its replacement, while nothing in the core is borrowed.
+pub(crate) type Handler = Rc<RefCell<dyn FnMut(&Event)>>;
+
+/// Something the user did to a platform control.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InputEvent {
+    /// The user changed the value the control holds: the text of a TextInput
+    /// or the check mark of a Checkbox. The property it belongs to is the one
+    /// the [`EventSignature`] of the node's kind names.
+    Edit {
+        /// The edited node.
+        node: NodeId,
+        /// The whole new value, not the difference.
+        value: Value,
+    },
+    /// The user activated a Button, by pointer, keyboard or otherwise.
+    Click {
+        /// The button.
+        node: NodeId,
+    },
+    /// The user confirmed a TextInput, usually with the Enter key.
+    Submit {
+        /// The text input.
+        node: NodeId,
+    },
+    /// The user asked to close a Window. The platform must leave the window
+    /// open: the core sends `Destroy` if it is to go.
+    CloseRequested {
+        /// The window.
+        node: NodeId,
+    },
+}
+
+impl InputEvent {
+    /// The node the user acted on.
+    pub const fn node(&self) -> NodeId {
+        match self {
+            InputEvent::Edit { node, .. }
+            | InputEvent::Click { node }
+            | InputEvent::Submit { node }
+            | InputEvent::CloseRequested { node } => *node,
+        }
+    }
+
+    /// The event it becomes on a node of this kind, if it fits the kind.
+    pub(crate) fn signature(&self, kind: WidgetKind) -> Option<EventSignature> {
+        match self {
+            // A kind has at most one editable property; a test checks this.
+            InputEvent::Edit { .. } => {
+                let mut events = kind.events().iter().copied();
+                events.find(|event| event.property.is_some())
+            }
+            InputEvent::Click { .. } => kind.event(EventKind::Click),
+            InputEvent::Submit { .. } => kind.event(EventKind::Submit),
+            InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
+        }
+    }
+}
+
+/// The backend's connection to the core, given to it at construction.
+///
+/// It belongs to the UI thread and does not keep the application alive, so
+/// the backend may clone it into any platform callback. While the backend is
+/// still being built there is no application yet, and the sink does nothing.
+#[derive(Clone)]
+pub struct InputSink(Rc<OnceCell<Weak<Inner>>>);
+
+impl InputSink {
+    pub(crate) fn new() -> Self {
+        InputSink(Rc::default())
+    }
+
+    /// Called once, when the application exists.
+    pub(crate) fn connect(&self, inner: &Rc<Inner>) {
+        let _ = self.0.set(Rc::downgrade(inner));
+    }
+
+    /// Queues what the user did and requests a turn. It never runs
+    /// application code, so a platform callback may call it at any time.
+    ///
+    /// Push events in the order in which they happened. Input for a node that
+    /// is destroyed by the time it is handled is dropped without an error, as
+    /// is everything once the application no longer exists.
+    pub fn push(&self, event: InputEvent) {
+        if let Some(app) = self.application() {
+            let echo = app.inner.is_echo();
+            app.inner.enqueue(Work::Input { event, echo });
+        }
+    }
+
+    /// The same as [`Application::run_turn`]. The platform loop calls it for
+    /// every requested turn. Does nothing once the application no longer
+    /// exists.
+    pub fn run_turn(&self) -> Result<(), TurnError> {
+        self.application().map_or(Ok(()), |app| app.run_turn())
+    }
+
+    /// The same as [`Application::is_finished`], and `true` once the
+    /// application no longer exists. The platform loop asks after every turn
+    /// and ends when it is `true`.
+    pub fn is_finished(&self) -> bool {
+        let is_connected = self.0.get().is_some();
+        is_connected && self.application().is_none_or(|app| app.is_finished())
+    }
+
+    fn application(&self) -> Option<Application> {
+        let inner = self.0.get()?.upgrade()?;
+        Some(Application { inner })
+    }
+}

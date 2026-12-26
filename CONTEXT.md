@@ -44,6 +44,14 @@ _Avoid_: Command, patch, mutation
 One pass of the core: handle input events, settle state, apply ops, lay out.
 _Avoid_: Tick, frame, render
 
+**Input event**:
+What the user did to a platform control, reported by the backend to the core.
+_Avoid_: Platform event, signal
+
+**Event**:
+What the core tells the application's handler, defined in the API spec.
+_Avoid_: Callback, notification
+
 **Signal**:
 A changeable value that properties can be bound to. The value lives in the host language, the ordering in the core.
 _Avoid_: Store, observable, atom

@@ -9,6 +9,7 @@ version = "0.0.0"
 publish = false
 
 [workspace.dependencies]
+proptest = { version = "1.7", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 syn = { version = "3.0.10", features = ["full"] }
 tempfile = "3.27.0"
