@@ -4,8 +4,9 @@
 //! the page apply to it. Its `slot` attribute names the slot in the element of
 //! the node, which is where it is shown. Nothing else says that it is attached:
 //! an element that the application removes itself is no longer the content.
-//! Connecting and removing an element can run code of the application at once,
-//! that of a custom element, so nothing may be borrowed then.
+//! Connecting and removing an element and its `slot` attribute can run code of
+//! the application at once, that of a custom element or of an event such as
+//! `blur`, so nothing may be borrowed then.
 
 use std::cell::Cell;
 
@@ -47,7 +48,8 @@ impl Hosts {
     }
 
     /// The slot for the element of a NativeHost. What is in it has the writing
-    /// direction of the page around the application, not that of Nativane.
+    /// direction of the page around the application, not that of Nativane. It is
+    /// read here once and does not follow the page.
     pub fn slot(&self, document: &Document, node: NodeId) -> Result<HtmlElement, BackendError> {
         let slot = create_element(document, "slot")?;
         slot.set_attribute("name", &slot_name(node))
@@ -96,7 +98,7 @@ impl Hosts {
         }
         self.check_content(element)?;
         if let Some(old) = old {
-            release(&old);
+            self.release(&old);
             // Code of the old content may have done anything.
             self.check(node)?;
             self.check_content(element)?;
@@ -106,18 +108,29 @@ impl Hosts {
             }
         }
         let refused = |_| UsageError::InvalidContent("the page refuses it");
-        element
-            .set_attribute("slot", &slot_name(node))
-            .map_err(refused)?;
-        self.app.append_child(element).map_err(refused)?;
-        Ok(())
+        let slot = slot_name(node);
+        element.set_attribute("slot", &slot).map_err(refused)?;
+        // A custom element can watch the attribute, so again anything may have
+        // happened.
+        let content = self.content(node);
+        let checked = match &content {
+            Some(_) => Ok(()),
+            None => self.check(node).and_then(|()| self.check_content(element)),
+        };
+        if content.is_none() && checked.is_ok() {
+            self.app.append_child(element).map_err(refused)?;
+        } else if content.as_ref() != Some(element) && element.get_attribute("slot") == Some(slot) {
+            // Cannot fail for a valid name.
+            let _ = element.remove_attribute("slot");
+        }
+        checked
     }
 
     pub fn detach(&self, node: NodeId) -> Result<Option<Element>, UsageError> {
         self.check(node)?;
         let content = self.content(node);
         if let Some(content) = &content {
-            release(content);
+            self.release(content);
         }
         Ok(content)
     }
@@ -175,16 +188,19 @@ impl Hosts {
         for element in unused {
             // Unless the code of another one has put it elsewhere.
             if element.parent_node().as_ref() == Some(&self.app) {
-                release(&element);
+                self.release(&element);
             }
         }
     }
-}
 
-/// Leaves the element without a parent, as it came.
-fn release(element: &Element) {
-    // Before it is removed, which may attach it somewhere else. Cannot fail for
-    // a valid name.
-    let _ = element.remove_attribute("slot");
-    element.remove();
+    /// Leaves the element without a parent, as it came.
+    fn release(&self, element: &Element) {
+        // Before it is removed, so that it is no longer the content while code
+        // of the application runs. Cannot fail for a valid name.
+        let _ = element.remove_attribute("slot");
+        if element.parent_node().as_ref() == Some(&self.app) {
+            // Fails if a handler of `blur` has removed it already.
+            let _ = self.app.remove_child(element);
+        }
+    }
 }

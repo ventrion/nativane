@@ -109,6 +109,36 @@ test('an element gets the frame whatever its kind and its own style', async ({ p
   }
 });
 
+test('an element gets the frame when its content is larger', async ({ page }) => {
+  await start(page, { style: '.tall { min-height: 90px }' });
+  const inside = '<div style="width: 120px; height: 200px"></div>';
+  await set(page, 'host', 'width', 50);
+  await set(page, 'host', 'height', 80);
+  await attach(page, `<my-element>${inside}</my-element>`);
+  expect(await box(page)).toEqual([0, 0, 50, 80]);
+  await attach(page, `<button>${inside}</button>`);
+  expect(await box(page)).toEqual([0, 0, 50, 80]);
+  // Only what the page itself says keeps it larger.
+  await attach(page, `<my-element class="tall">${inside}</my-element>`);
+  expect(await box(page)).toEqual([0, 0, 50, 90]);
+});
+
+test('a rule of the page does not take the frame from an element', async ({ page }) => {
+  await start(page, { style: 'my-element { flex: none; align-self: start }' });
+  await attach(page, '<my-element>x</my-element>');
+  await set(page, 'host', 'width', 200);
+  await set(page, 'host', 'height', 80);
+  expect(await box(page)).toEqual([0, 0, 200, 80]);
+});
+
+test('an element that is positioned stays in its host', async ({ page }) => {
+  await start(page);
+  await set(page, 'host', 'width', 200);
+  await set(page, 'host', 'height', 80);
+  await attach(page, '<div style="position: absolute; inset: 0"></div>');
+  expect(await box(page)).toEqual([0, 0, 200, 80]);
+});
+
 test('an element can need more height when it is narrow, and changes its size itself', async ({ page }) => {
   await start(page);
   await attach(page, '<p style="margin: 0">one two three</p>');
@@ -470,6 +500,142 @@ test('an element that goes may change its host', async ({ page }) => {
     return [type, destroyed, error, last.parentNode];
   });
   expect(result).toEqual(['my-element', expect.stringContaining('node'), 'unmounted', null]);
+});
+
+// Code of the application runs in the middle of a change of the host: that of a
+// custom element, and that of an event which the browser sends at once. All of
+// it may change the host again.
+test('an element may change its host in any callback', async ({ page }) => {
+  await start(page);
+  const emitted = await page.evaluate(async (tree) => {
+    customElements.define('reacting-element', class extends HTMLElement {
+      static observedAttributes = ['slot'];
+      connectedCallback() { this.react?.('connected'); }
+      disconnectedCallback() { this.react?.('disconnected'); }
+      attributeChangedCallback() { this.react?.('attribute'); }
+    });
+    const emitted = new Set();
+    const change = async (cause, moment, reaction) => {
+      if (app.finished()) {
+        window.ids = {};
+        window.app = new Fixture();
+        ids.window = build(app, tree);
+      }
+      const host = app.create('NativeHost');
+      app.append(ids.column, host);
+      await turns();
+      const root = document.querySelector('nativane-app');
+      const element = make('<reacting-element><button>Inside</button></reacting-element>');
+      const [next, other] = [make('<p>next</p>'), make('<p>other</p>')];
+      const shadow = root.shadowRoot;
+      if (cause !== 'attach') {
+        app.attach(host, element);
+        await turns();
+        element.firstChild.focus();
+      }
+
+      let error;
+      let isDone = false;
+      element.react = (seen) => {
+        if (seen !== moment || isDone) return;
+        isDone = true;
+        try {
+          ({
+            attach: () => app.attach(host, other),
+            detach: () => app.detach_content(host),
+            remove: () => element.remove(),
+            destroy: () => app.destroy(host),
+            unmount: () => app.unmount(),
+          })[reaction]();
+        } catch (e) { error = e.message; }
+      };
+      for (const type of ['blur', 'focusout']) {
+        element.addEventListener(type, () => element.react(type), true);
+      }
+      const onSlot = () => element.react('slotchange');
+      shadow.addEventListener('slotchange', onSlot);
+      let refused;
+      try {
+        ({
+          attach: () => app.attach(host, element),
+          replace: () => app.attach(host, next),
+          detach: () => app.detach_content(host),
+          destroy: () => app.destroy(host),
+          unmount: () => app.unmount(),
+        })[cause]();
+      } catch (e) { refused = e.message; }
+      await turns();
+      shadow.removeEventListener('slotchange', onSlot);
+      const clean = async () => {
+        try { app.destroy(host); } catch { /* It is gone. */ }
+        await turns();
+      };
+      if (!isDone) {
+        await clean();
+        return undefined;
+      }
+      emitted.add(`${cause} ${moment}`);
+
+      const ends = ['destroy', 'unmount'];
+      const isGone = ends.includes(cause) || ends.includes(reaction);
+      const isIn = (one) => one.parentNode === root && one.assignedSlot !== null;
+      // The page that removes it itself leaves the attribute.
+      const isOut = (one) => one.parentNode === null
+        && (reaction === 'remove' || !one.hasAttribute('slot'));
+      const all = { element, next, other };
+      const content = Object.keys(all).filter((name) => isIn(all[name]));
+      const isClean = Object.values(all).every((one) => isIn(one) || isOut(one));
+      let expected = [];
+      if (!isGone) {
+        // The element is not there yet when it gets the attribute, and when
+        // its slot changes everything has happened.
+        const isEarly = cause === 'attach' && moment === 'attribute';
+        const isLate = moment === 'slotchange' && reaction === 'detach';
+        if (reaction === 'attach') expected = ['other'];
+        else if (isEarly) expected = ['element'];
+        else if (cause === 'replace' && !isLate) expected = ['next'];
+      }
+      const isFine = isClean && content.join() === expected.join()
+        && (isGone || (error === undefined && refused === undefined));
+      await clean();
+      return isFine ? undefined : { isClean, content, expected, error, refused };
+    };
+    const wrong = {};
+    for (const cause of ['attach', 'replace', 'detach', 'destroy', 'unmount']) {
+      for (const moment of ['connected', 'disconnected', 'attribute', 'blur', 'focusout', 'slotchange']) {
+        for (const reaction of ['attach', 'detach', 'remove', 'destroy', 'unmount']) {
+          const result = await change(cause, moment, reaction);
+          if (result) wrong[`${cause} ${moment} ${reaction}`] = result;
+        }
+      }
+    }
+    return { wrong, emitted: [...emitted] };
+  }, tree);
+  expect(emitted.wrong).toEqual({});
+  expect(emitted.emitted).toEqual(expect.arrayContaining([
+    'attach connected', 'attach attribute', 'attach slotchange',
+    'replace disconnected', 'replace attribute', 'detach disconnected', 'detach attribute',
+    'destroy disconnected', 'unmount disconnected',
+  ]));
+});
+
+test('the host is focused while the focus is anywhere inside its element', async ({ page }) => {
+  await start(page);
+  await attach(page, '<div><p><button>Deep</button></p><my-element></my-element></div>');
+  const isFocused = async () => (await observe(page, 'host')).focused;
+  expect(await isFocused()).toBe(false);
+  await page.getByRole('button', { name: 'Deep' }).focus();
+  expect(await isFocused()).toBe(true);
+  await call(page, 'perform', '@before', 'focus');
+  expect(await isFocused()).toBe(false);
+  // Also in a shadow root of its own.
+  await page.evaluate(() => {
+    const root = content.querySelector('my-element').attachShadow({ mode: 'open' });
+    root.append(make('<button>Deeper</button>'));
+    root.firstChild.focus();
+  });
+  expect(await focused(page)).toBe('Deeper');
+  expect(await isFocused()).toBe(true);
 });
 
 test('the focus is noticed in an application in a shadow root', async ({ page }) => {

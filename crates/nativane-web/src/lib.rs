@@ -53,11 +53,14 @@
 //!
 //! - Its rules in the style sheets of the page apply, and `document` finds it.
 //!   What it only inherits, such as the font and the colour, comes from the
-//!   application, but the writing direction from the page around it.
-//! - It gets the frame of the node, also if a style sheet gives it a height. A
-//!   width from a style sheet counts as its natural width, and then stays; use
-//!   the properties of the NativeHost instead. A percentage of an unknown size
-//!   counts as none.
+//!   application, but the writing direction from the page around it. That is
+//!   read once, in the turn that creates the NativeHost: a page that changes its
+//!   direction later sets that of the element itself.
+//! - It gets the frame of the node, also if a style sheet gives it a height or
+//!   its content is larger; only a `min-height` keeps it higher. An absolute
+//!   position is one in the frame. A width from a style sheet counts as its
+//!   natural width, and then stays; use the properties of the NativeHost
+//!   instead. A percentage of an unknown size counts as none.
 //! - The browser lays it out, and does so again whenever its size changes.
 //! - A NativeHost that is not enabled makes it `inert`: the user cannot reach
 //!   it with the pointer or the keyboard. It looks the same as before, because
@@ -303,5 +306,25 @@ fn unmount(id: u32) {
     for root in instance.app.roots() {
         // A root that a destruction before has taken with it is no error.
         let _ = instance.app.destroy(root);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nativane_core::WidgetKind;
+    use wasm_bindgen::JsCast;
+
+    use super::*;
+
+    #[test]
+    fn an_application_of_another_backend_is_refused() -> Result<(), Box<dyn Error>> {
+        let (app, _) = nativane_headless::application()?;
+        let host = app.create(WidgetKind::NativeHost)?;
+        // There is no page here. The element is not looked at.
+        let element: Element = JsValue::NULL.unchecked_into();
+        let refused = UsageError::MissingCapability(Capability::NativeHost);
+        assert_eq!(attach(&app, host, &element), Err(refused.clone()));
+        assert_eq!(detach(&app, host), Err(refused));
+        Ok(())
     }
 }

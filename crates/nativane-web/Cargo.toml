@@ -27,8 +27,8 @@ thiserror.workspace = true
 nativane-core.workspace = true
 wasm-bindgen = "0.2.131"
 
-# For the example that compares the two layouts.
 [dev-dependencies]
+# For an application of another backend, and for the example that compares the two layouts.
 nativane-headless = { path = "../nativane-headless" }
 
 [dependencies.web-sys]
