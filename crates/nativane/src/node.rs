@@ -52,7 +52,7 @@ impl Node {
         method: &'static str,
         change: impl FnOnce(&Application, NodeId, Call) -> Result<(), UsageError>,
     ) {
-        let call = self.ui.call(Some(self.kind), method);
+        let call = self.ui.call(self.kind.name(), method);
         let Some(id) = self.id else {
             return;
         };
@@ -64,14 +64,21 @@ impl Node {
 
     #[track_caller]
     pub(crate) fn set(&self, property: PropertyId, value: Property) {
+        if let Source::Signal(signal) = &value.0
+            && signal.id.is_none()
+            && self.ui.application().is_none()
+        {
+            // The signal was refused for the same reason, and reported.
+            return;
+        }
         self.change(property.name(), |app, id, call| match value.0 {
             Source::Value(value) => app.set(id, property, value?),
             Source::Signal(signal) => {
-                if signal.app != *self.ui.app() {
+                if signal.id.is_some() && signal.ui != self.ui {
                     return Err(UsageError::OtherApplication);
                 }
                 let (ui, mut read) = (self.ui.clone(), signal.read);
-                app.bind(id, property, &[signal.id], move |_| {
+                app.bind(id, property, signal.id.as_slice(), move |_| {
                     let value = read()?;
                     let checked = value.and_then(|value| property.check(&value).map(|()| value));
                     checked
@@ -84,29 +91,28 @@ impl Node {
 
     /// Sets the handler of an event without a value.
     #[track_caller]
-    pub(crate) fn on<R: Outcome>(
+    pub(crate) fn on(
         &self,
         event: EventKind,
         method: &'static str,
-        mut handler: impl FnMut() -> R + 'static,
+        mut handler: impl FnMut() + 'static,
     ) {
-        self.handle(event, method, move |_| handler().into_result());
+        self.handle(event, method, move |_| handler());
     }
 
     /// Sets the handler of an event with a value.
     #[track_caller]
-    pub(crate) fn on_value<T: FromValue, R: Outcome>(
+    pub(crate) fn on_value<T: FromValue>(
         &self,
         event: EventKind,
         method: &'static str,
-        mut handler: impl FnMut(T) -> R + 'static,
+        mut handler: impl FnMut(T) + 'static,
     ) {
         self.handle(event, method, move |event| {
             // Always there: the type comes from the spec, as does the check
             // of the core.
-            match event.value.clone().and_then(T::from_value) {
-                Some(value) => handler(value).into_result(),
-                None => Ok(()),
+            if let Some(value) = event.value.clone().and_then(T::from_value) {
+                handler(value);
             }
         });
     }
@@ -116,16 +122,9 @@ impl Node {
         &self,
         event: EventKind,
         method: &'static str,
-        mut handler: impl FnMut(&Event) -> Result<(), UsageError> + 'static,
+        handler: impl FnMut(&Event) + 'static,
     ) {
-        self.change(method, |app, id, call| {
-            let ui = self.ui.clone();
-            app.set_handler(id, event, move |event| {
-                if let Err(error) = handler(event) {
-                    ui.report(call.error(error));
-                }
-            })
-        });
+        self.change(method, |app, id, _| app.set_handler(id, event, handler));
     }
 
     #[track_caller]
@@ -195,32 +194,5 @@ pub trait Child {
 impl<C: Child> Child for &C {
     fn node(&self) -> &Node {
         (*self).node()
-    }
-}
-
-/// What a handler may return: nothing, the result of a call such as
-/// [`State::set`](crate::State::set), or a node, which is ignored so that a
-/// handler can be a single call.
-///
-/// An error that a handler returns goes where all errors go, see
-/// [`Error`](crate::Error).
-#[diagnostic::on_unimplemented(
-    message = "a handler cannot return `{Self}`",
-    label = "returns `{Self}`",
-    note = "a handler returns nothing or `Result<(), UsageError>`, as `State::set` does",
-    note = "end the handler with `;`, and handle errors of the application inside, for example by showing them in a label"
-)]
-pub trait Outcome: Sized {
-    #[doc(hidden)]
-    fn into_result(self) -> Result<(), UsageError> {
-        Ok(())
-    }
-}
-
-impl Outcome for () {}
-
-impl Outcome for Result<(), UsageError> {
-    fn into_result(self) -> Result<(), UsageError> {
-        self
     }
 }

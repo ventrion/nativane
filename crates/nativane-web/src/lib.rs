@@ -84,7 +84,7 @@ pub enum MountError {
     Backend(#[from] BackendError),
     /// The function that builds the UI returned an error.
     #[error("the application could not be built: {0}")]
-    Build(#[source] Box<dyn Error>),
+    Build(#[source] Box<dyn Error + Send + Sync>),
 }
 
 /// Mounts an application into `element`, or into the body of the document, and
@@ -93,7 +93,7 @@ pub enum MountError {
 /// handle is kept or not.
 pub fn mount(
     element: Option<&Element>,
-    build: impl FnOnce(&Application) -> Result<(), Box<dyn Error>>,
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn Error + Send + Sync>>,
 ) -> Result<Mounted, MountError> {
     let id = NEXT_ID.with(|next| next.replace(next.get() + 1));
     let mut parts = None;

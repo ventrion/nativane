@@ -5,14 +5,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use nativane::core::{Application, PropertyId, Value};
-use nativane::{State, TurnError, UsageError, WidgetKind};
-
-use crate::recording::Harness;
-
-#[path = "../../nativane-core/tests/core/recording.rs"]
-#[allow(dead_code)]
-mod recording;
+use nativane::headless::Headless;
+use nativane::untyped::{Application, WidgetKind};
+use nativane::{App, Column, Error, Signal, State, TurnError, Ui, UsageError, Window};
 
 #[path = "signals/random.rs"]
 mod random;
@@ -20,42 +15,84 @@ mod random;
 /// A shared log of what was seen.
 type Log<T> = Rc<RefCell<Vec<T>>>;
 
-#[test]
-fn a_property_follows_a_signal() {
-    let harness = Harness::new();
-    let (app, (_, column)) = (&harness.app, harness.window());
-    let label = harness.child(column, WidgetKind::Label);
-    let count = State::new(app, 1).unwrap();
-    let text = count.map(|n| format!("{n} items")).unwrap();
-    text.effect(label, move |app, text| {
-        app.set(label, PropertyId::Text, text.as_str()).unwrap();
-    })
-    .unwrap();
-    harness.turn();
-    assert_eq!(harness.value(label, PropertyId::Text), "1 items".into());
+/// A running application whose window has an empty column.
+struct Harness {
+    ui: Ui,
+    app: Application,
+    headless: Headless,
+    window: Window,
+    column: Column,
+    errors: Log<Error>,
+}
 
-    count.update(|n| *n += 1).unwrap();
-    harness.turn();
-    assert_eq!(
-        harness.value(label, PropertyId::Text),
-        Value::from("2 items")
-    );
+impl Harness {
+    fn new() -> Harness {
+        let errors: Log<Error> = Rc::default();
+        let log = Rc::clone(&errors);
+        let mut parts = None;
+        let (app, headless) = App::new("dev.nativane.Test")
+            .on_error(move |error| log.borrow_mut().push(error.clone()))
+            .start_headless(|ui| {
+                let column = ui.column();
+                parts = Some((ui.clone(), ui.window().child(&column), column));
+            })
+            .unwrap();
+        let (ui, window, column) = parts.unwrap();
+        let harness = Harness {
+            ui,
+            app,
+            headless,
+            window,
+            column,
+            errors,
+        };
+        harness.turn();
+        harness
+    }
+
+    /// Runs the turns that were requested, which have to settle.
+    fn turn(&self) {
+        self.headless.run().unwrap();
+    }
+
+    /// Runs `apply` with the value whenever it has changed, as long as the
+    /// window is there.
+    fn effect<T: Clone + PartialEq + 'static>(
+        &self,
+        signal: &Signal<T>,
+        mut apply: impl FnMut(T) + 'static,
+    ) {
+        let node = self.window.node_id().unwrap();
+        let (id, signal) = (signal.signal_id().unwrap(), signal.clone());
+        self.app
+            .create_effect(node, &[id], move |_| apply(signal.get()))
+            .unwrap();
+    }
+
+    /// The errors since the last call, without the place, which is in this
+    /// file.
+    fn errors(&self) -> Vec<String> {
+        let errors = self.errors.take();
+        let texts = errors.iter().map(|error| {
+            assert_eq!(error.location.file(), file!());
+            format!("{}.{}: {}", error.receiver, error.method, error.source)
+        });
+        texts.collect()
+    }
 }
 
 #[test]
 fn an_effect_never_sees_old_and_new_state_at_once() {
     let harness = Harness::new();
-    let (app, (window, _)) = (&harness.app, harness.window());
-    let source = State::new(app, 1).unwrap();
-    let left = source.map(|n| n * 10).unwrap();
-    let right = source.map(|n| n * 100).unwrap();
-    let both = left.combine(&right, |a, b| (*a, *b)).unwrap();
+    let source = harness.ui.state(1);
+    let left = source.map(|n| n * 10);
+    let right = source.map(|n| n * 100);
+    let both = left.combine(&right, |a, b| (*a, *b));
     let seen: Log<(i32, i32)> = Rc::default();
     let log = Rc::clone(&seen);
-    both.effect(window, move |_, pair| log.borrow_mut().push(*pair))
-        .unwrap();
+    harness.effect(&both, move |pair| log.borrow_mut().push(pair));
     harness.turn();
-    source.set(2).unwrap();
+    source.set(2);
     harness.turn();
     assert_eq!(*seen.borrow(), [(10, 100), (20, 200)]);
 }
@@ -63,20 +100,16 @@ fn an_effect_never_sees_old_and_new_state_at_once() {
 #[test]
 fn an_equal_value_does_nothing_and_stops_the_propagation() {
     let harness = Harness::new();
-    let (app, (window, _)) = (&harness.app, harness.window());
-    let source = State::new(app, 1).unwrap();
+    let source = harness.ui.state(1);
     let runs = Rc::new(Cell::new(0));
     let count = Rc::clone(&runs);
-    let parity = source.map(|n| n % 2).unwrap();
-    parity
-        .effect(window, move |_, _| count.set(count.get() + 1))
-        .unwrap();
+    let parity = source.map(|n| n % 2);
+    harness.effect(&parity, move |_| count.set(count.get() + 1));
     harness.turn();
-    harness.platform.take_turn_requests();
 
-    source.set(1).unwrap();
-    assert_eq!(harness.platform.take_turn_requests(), 0);
-    source.set(3).unwrap();
+    source.set(1);
+    assert!(!harness.app.is_turn_requested());
+    source.set(3);
     harness.turn();
     assert_eq!(runs.get(), 1);
 }
@@ -84,19 +117,16 @@ fn an_equal_value_does_nothing_and_stops_the_propagation() {
 #[test]
 fn reading_is_current_and_computes_once() {
     let harness = Harness::new();
-    let app = &harness.app;
-    let source = State::new(app, 1).unwrap();
+    let source = harness.ui.state(1);
     let runs = Rc::new(Cell::new(0));
     let count = Rc::clone(&runs);
-    let double = source
-        .map(move |n| {
-            count.set(count.get() + 1);
-            n * 2
-        })
-        .unwrap();
-    let more = double.map(|n| n + 1).unwrap();
+    let double = source.map(move |n| {
+        count.set(count.get() + 1);
+        n * 2
+    });
+    let more = double.map(|n| n + 1);
     assert_eq!(runs.get(), 1);
-    source.set(5).unwrap();
+    source.set(5);
     assert_eq!(more.get(), 11);
     assert_eq!(double.get(), 10);
     harness.turn();
@@ -106,115 +136,151 @@ fn reading_is_current_and_computes_once() {
 #[test]
 fn an_effect_that_sets_its_source_settles_or_ends_with_the_error() {
     let harness = Harness::new();
-    let (app, (window, _)) = (&harness.app, harness.window());
-    let source = State::new(app, 0).unwrap();
+    let source = harness.ui.state(0);
     let limit = Rc::new(Cell::new(10));
     let (state, end) = (source.clone(), Rc::clone(&limit));
-    source
-        .effect(window, move |_, n| {
-            state.set((n + 1).min(end.get())).unwrap()
-        })
-        .unwrap();
+    harness.effect(&source, move |n| state.set((n + 1).min(end.get())));
     harness.turn();
     assert_eq!(source.get(), 10);
     limit.set(i32::MAX);
-    source.set(20).unwrap();
-    assert_eq!(app.run_turn(), Err(TurnError::Unsettled));
+    source.set(20);
+    assert_eq!(harness.app.run_turn(), Err(TurnError::Unsettled));
 }
 
 #[test]
 fn a_signal_lives_as_long_as_it_is_needed() {
     let harness = Harness::new();
-    let (app, (window, column)) = (&harness.app, harness.window());
     let marker = Rc::new(());
-    let source = State::new(app, 1).unwrap();
+    let source = harness.ui.state(1);
     let held = Rc::clone(&marker);
-    let derived = source
-        .map(move |n| {
-            let _ = &held;
-            *n
-        })
-        .unwrap();
+    let derived = source.map(move |n| {
+        let _ = &held;
+        *n
+    });
+    let label = harness.ui.label().grow(&derived);
+    harness.column.child(&label);
     let held = Rc::clone(&marker);
     // The effect holds a handle to what it depends on: no cycle, because the
     // node ends both.
-    let again = derived.clone();
-    derived
-        .effect(column, move |_, _| {
-            let _ = (&held, &again);
-        })
-        .unwrap();
+    harness.effect(&derived, move |_| {
+        let _ = &held;
+    });
     drop(derived);
-    source.set(2).unwrap();
+    source.set(2);
     harness.turn();
     assert_eq!(Rc::strong_count(&marker), 3);
-    app.destroy(window).unwrap();
+    harness
+        .app
+        .destroy(harness.window.node_id().unwrap())
+        .unwrap();
     assert_eq!(Rc::strong_count(&marker), 1);
 }
 
 #[test]
 fn signals_do_not_keep_the_application_alive() {
     let harness = Harness::new();
-    let (window, _) = harness.window();
-    let source = State::new(&harness.app, 1).unwrap();
+    let source = harness.ui.state(1);
     let marker = Rc::new(());
     let (state, held) = (source.clone(), Rc::clone(&marker));
-    let derived = source
-        .map(move |n| {
-            let _ = (&state, &held);
-            *n
-        })
-        .unwrap();
-    let (state, held) = (derived.clone(), Rc::clone(&marker));
-    derived
-        .effect(window, move |_, _| {
-            let _ = (&state, &held);
-        })
-        .unwrap();
-    drop(derived);
-    let platform = Rc::clone(&harness.platform);
-    drop(harness);
-    assert!(platform.is_backend_dropped.get());
+    let derived = source.map(move |n| {
+        let _ = (&state, &held);
+        *n
+    });
+    let held = Rc::clone(&marker);
+    harness.effect(&derived, move |_| {
+        let _ = &held;
+    });
+    let Harness { ui, app, .. } = harness;
+    drop(app);
+    assert!(ui.application().is_none());
     assert_eq!(Rc::strong_count(&marker), 1);
+    assert_eq!((source.get(), derived.get()), (1, 1));
+}
 
-    assert_eq!(source.set(2), Err(UsageError::ApplicationGone));
+/// Each wrong call is one error, however much is done with what it returns.
+#[test]
+fn signals_of_an_application_that_has_ended_stay_as_they_are() {
+    let mut harness = Harness::new();
+    let source = harness.ui.state(1);
+    drop(std::mem::replace(&mut harness.app, Harness::new().app));
+    let gone = UsageError::ApplicationGone;
+
+    source.set(2);
+    source.update(|n| *n += 1);
     assert_eq!(source.get(), 1);
-    assert_eq!(
-        source.map(|n| *n).map(drop),
-        Err(UsageError::ApplicationGone)
-    );
+    let expected = ["State.set", "State.update"].map(|call| format!("{call}: {gone}"));
+    assert_eq!(harness.errors(), expected);
+
+    let runs = Rc::new(Cell::new(0));
+    let count = Rc::clone(&runs);
+    let next = source.map(move |n| {
+        count.set(count.get() + 1);
+        n + 1
+    });
+    assert_eq!(next.signal_id(), None);
+    assert_eq!(harness.errors(), [format!("Signal.map: {gone}")]);
+    let last = next.map(|n| n * 10).combine(&source, |a, b| a + b);
+    assert_eq!((next.get(), last.get(), runs.get()), (2, 21, 1));
+
+    let late = harness.ui.state(5);
+    assert_eq!(harness.errors(), [format!("Ui.state: {gone}")]);
+    late.set(6);
+    late.update(|n| *n += 1);
+    assert_eq!(late.map(|n| n + 1).get(), 6);
+    harness.column.gap(&late);
+    assert_eq!(harness.errors(), [""; 0]);
 }
 
 #[test]
 fn a_derived_closure_sets_nothing() {
     let harness = Harness::new();
-    let app = &harness.app;
-    let [source, other]: [State<i32>; 2] = [1, 1].map(|n| State::new(app, n).unwrap());
-    let results: Log<Result<(), UsageError>> = Rc::default();
-    let (log, state) = (Rc::clone(&results), other.clone());
-    let derived = source
-        .map(move |n| {
-            log.borrow_mut().push(state.set(n + 10));
-            log.borrow_mut().push(state.update(|value| *value += 1));
-            *n
-        })
-        .unwrap();
-    assert_eq!(
-        *results.borrow(),
-        [const { Err(UsageError::Recomputing) }; 2]
-    );
-    source.set(2).unwrap();
+    let [source, other] = [1, 1].map(|n| harness.ui.state(n));
+    let state = other.clone();
+    let line = line!() + 2;
+    let derived = source.map(move |n| {
+        state.set(n + 10);
+        state.update(|value| *value += 1);
+        *n
+    });
+    let lines: Vec<_> = harness
+        .errors
+        .borrow()
+        .iter()
+        .map(|e| e.location.line())
+        .collect();
+    assert_eq!(lines, [line, line + 1]);
+    let refused = UsageError::Recomputing;
+    let expected = ["State.set", "State.update"].map(|call| format!("{call}: {refused}"));
+    assert_eq!(harness.errors(), expected);
+    source.set(2);
     assert_eq!((derived.get(), other.get()), (2, 1));
-    other.set(5).unwrap();
+    assert_eq!(harness.errors(), expected);
+    other.set(5);
+    assert_eq!(other.get(), 5);
+    assert_eq!(harness.errors(), [""; 0]);
 }
 
 #[test]
 fn signals_of_two_applications_are_not_combined() {
-    let (first, second) = (Harness::new(), Harness::new());
-    let a = State::new(&first.app, 1).unwrap();
-    let b = State::new(&second.app, 2).unwrap();
-    let combined = a.combine(&b, |a, b| a + b);
-    assert_eq!(combined.map(drop), Err(UsageError::OtherApplication));
+    let [first, second] = [(); 2].map(|()| Harness::new());
+    let (a, b) = (first.ui.state(1), second.ui.state(2));
+    let line = line!() + 1;
+    let sum = a.combine(&b.map(|b| b * 10), |a, b| a + b);
+    assert_eq!(first.errors.borrow()[0].location.line(), line);
+    let message = UsageError::OtherApplication;
+    assert_eq!(first.errors(), [format!("Signal.combine: {message}")]);
+
+    // It has the value of that moment, and can be used.
+    let double = sum.map(|n| n * 2);
+    first.column.gap(&double);
+    first.turn();
+    assert_eq!((sum.get(), double.get()), (21, 42));
+    a.set(5);
+    b.set(5);
+    first.turn();
+    second.turn();
+    assert_eq!((sum.get(), double.get()), (21, 42));
+    assert_eq!((first.errors(), second.errors()), (vec![], vec![]));
 }
 
 thread_local! {
@@ -225,29 +291,33 @@ thread_local! {
 #[test]
 fn values_are_compared_cloned_and_dropped_with_nothing_borrowed() {
     let harness = Harness::new();
-    let (app, (window, _)) = (&harness.app, harness.window());
-    PROBE.set(Some(State::new(app, 0).unwrap()));
+    PROBE.set(Some(harness.ui.state(0)));
     let drops = Rc::new(Cell::new(0));
     let value = |number| Probe {
         number,
-        app: app.clone(),
+        app: harness.app.clone(),
         drops: Rc::clone(&drops),
     };
-    let source = State::new(app, value(1)).unwrap();
-    let derived = source.map(Probe::clone).unwrap();
-    derived.effect(window, |_, _| {}).unwrap();
+    let source = harness.ui.state(value(1));
+    let derived = source.map(Probe::clone);
+    harness.effect(&derived, |_| {});
     harness.turn();
 
     let before = drops.get();
-    source.set(value(1)).unwrap();
+    source.set(value(1));
     assert!(drops.get() > before, "the equal value is dropped");
-    source.set(value(2)).unwrap();
+    source.set(value(2));
     assert_eq!(derived.get().number, 2);
-    source.update(|probe| probe.number = 3).unwrap();
+    source.update(|probe| probe.number = 3);
     harness.turn();
     drop((source, derived));
-    app.destroy(window).unwrap();
+    harness
+        .app
+        .destroy(harness.window.node_id().unwrap())
+        .unwrap();
     PROBE.set(None);
+    let refused = format!("State.update: {}", UsageError::Recomputing);
+    assert!(harness.errors().iter().all(|error| *error == refused));
 }
 
 /// A value whose `PartialEq`, `Clone` and `Drop` use signals and the tree.
@@ -265,9 +335,8 @@ impl Probe {
             return;
         };
         // Refused while a derived signal is computed.
-        let updated = probe.update(|n| *n += 1);
-        assert!(matches!(updated, Ok(()) | Err(UsageError::Recomputing)));
-        let next = probe.map(|n| *n).unwrap();
+        probe.update(|n| *n += 1);
+        let next = probe.map(|n| *n);
         assert_eq!(next.get(), probe.get());
     }
 }

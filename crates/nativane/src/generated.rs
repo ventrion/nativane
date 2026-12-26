@@ -6,7 +6,7 @@
 pub use nativane_core::{Align, AlignSelf, Justify};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
-use crate::node::{Child, Node, Outcome};
+use crate::node::{Child, Node};
 use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
 use crate::{Insets, Length};
@@ -25,7 +25,8 @@ impl Ui {
 
     /// Makes a [`Column`]. Lays out its children from top to bottom.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn column(&self) -> Column {
         Column(self.create(WidgetKind::Column, "column"))
@@ -33,7 +34,8 @@ impl Ui {
 
     /// Makes a [`Row`]. Lays out its children from left to right.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn row(&self) -> Row {
         Row(self.create(WidgetKind::Row, "row"))
@@ -41,7 +43,8 @@ impl Ui {
 
     /// Makes a [`Label`]. A piece of read-only text.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn label(&self) -> Label {
         Label(self.create(WidgetKind::Label, "label"))
@@ -49,7 +52,8 @@ impl Ui {
 
     /// Makes a [`Button`]. A push button.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn button(&self) -> Button {
         Button(self.create(WidgetKind::Button, "button"))
@@ -57,7 +61,8 @@ impl Ui {
 
     /// Makes a [`TextInput`]. A single-line text field.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn text_input(&self) -> TextInput {
         TextInput(self.create(WidgetKind::TextInput, "text_input"))
@@ -65,7 +70,8 @@ impl Ui {
 
     /// Makes a [`Checkbox`]. A box the user can check, with a label.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn checkbox(&self) -> Checkbox {
         Checkbox(self.create(WidgetKind::Checkbox, "checkbox"))
@@ -73,7 +79,8 @@ impl Ui {
 
     /// Makes a [`NativeHost`]. Hosts one platform widget supplied by the application.
     ///
-    /// It is not shown until it is the child of another node.
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
     #[track_caller]
     pub fn native_host(&self) -> NativeHost {
         NativeHost(self.create(WidgetKind::NativeHost, "native_host"))
@@ -164,7 +171,7 @@ impl Window {
     ///
     /// It replaces the handler set before.
     #[track_caller]
-    pub fn on_close_requested<R: Outcome>(&self, handler: impl FnMut() -> R + 'static) -> Window {
+    pub fn on_close_requested(&self, handler: impl FnMut() + 'static) -> Window {
         self.0
             .on(EventKind::CloseRequested, "on_close_requested", handler);
         self.clone()
@@ -174,7 +181,7 @@ impl Window {
     ///
     /// It replaces the handler set before.
     #[track_caller]
-    pub fn on_closed<R: Outcome>(&self, handler: impl FnMut() -> R + 'static) -> Window {
+    pub fn on_closed(&self, handler: impl FnMut() + 'static) -> Window {
         self.0.on(EventKind::Closed, "on_closed", handler);
         self.clone()
     }
@@ -200,8 +207,6 @@ impl Window {
         self.0.id()
     }
 }
-
-impl Outcome for Window {}
 
 /// Lays out its children from top to bottom.
 ///
@@ -418,6 +423,9 @@ impl Column {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -436,8 +444,6 @@ impl Column {
         self.0.id()
     }
 }
-
-impl Outcome for Column {}
 
 impl Child for Column {
     fn node(&self) -> &Node {
@@ -657,6 +663,9 @@ impl Row {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -675,8 +684,6 @@ impl Row {
         self.0.id()
     }
 }
-
-impl Outcome for Row {}
 
 impl Child for Row {
     fn node(&self) -> &Node {
@@ -849,6 +856,9 @@ impl Label {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -867,8 +877,6 @@ impl Label {
         self.0.id()
     }
 }
-
-impl Outcome for Label {}
 
 impl Child for Label {
     fn node(&self) -> &Node {
@@ -1035,7 +1043,7 @@ impl Button {
     ///
     /// It replaces the handler set before.
     #[track_caller]
-    pub fn on_click<R: Outcome>(&self, handler: impl FnMut() -> R + 'static) -> Button {
+    pub fn on_click(&self, handler: impl FnMut() + 'static) -> Button {
         self.0.on(EventKind::Click, "on_click", handler);
         self.clone()
     }
@@ -1049,6 +1057,9 @@ impl Button {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -1067,8 +1078,6 @@ impl Button {
         self.0.id()
     }
 }
-
-impl Outcome for Button {}
 
 impl Child for Button {
     fn node(&self) -> &Node {
@@ -1247,7 +1256,7 @@ impl TextInput {
     ///
     /// It replaces the handler set before.
     #[track_caller]
-    pub fn on_change<R: Outcome>(&self, handler: impl FnMut(String) -> R + 'static) -> TextInput {
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> TextInput {
         self.0.on_value(EventKind::Change, "on_change", handler);
         self.clone()
     }
@@ -1256,7 +1265,7 @@ impl TextInput {
     ///
     /// It replaces the handler set before.
     #[track_caller]
-    pub fn on_submit<R: Outcome>(&self, handler: impl FnMut() -> R + 'static) -> TextInput {
+    pub fn on_submit(&self, handler: impl FnMut() + 'static) -> TextInput {
         self.0.on(EventKind::Submit, "on_submit", handler);
         self.clone()
     }
@@ -1270,6 +1279,9 @@ impl TextInput {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -1288,8 +1300,6 @@ impl TextInput {
         self.0.id()
     }
 }
-
-impl Outcome for TextInput {}
 
 impl Child for TextInput {
     fn node(&self) -> &Node {
@@ -1467,7 +1477,7 @@ impl Checkbox {
     ///
     /// It replaces the handler set before.
     #[track_caller]
-    pub fn on_change<R: Outcome>(&self, handler: impl FnMut(bool) -> R + 'static) -> Checkbox {
+    pub fn on_change(&self, handler: impl FnMut(bool) + 'static) -> Checkbox {
         self.0.on_value(EventKind::Change, "on_change", handler);
         self.clone()
     }
@@ -1481,6 +1491,9 @@ impl Checkbox {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -1499,8 +1512,6 @@ impl Checkbox {
         self.0.id()
     }
 }
-
-impl Outcome for Checkbox {}
 
 impl Child for Checkbox {
     fn node(&self) -> &Node {
@@ -1655,6 +1666,9 @@ impl NativeHost {
     }
 
     /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
     #[track_caller]
     pub fn detach(&self) {
         self.0.detach();
@@ -1673,8 +1687,6 @@ impl NativeHost {
         self.0.id()
     }
 }
-
-impl Outcome for NativeHost {}
 
 impl Child for NativeHost {
     fn node(&self) -> &Node {

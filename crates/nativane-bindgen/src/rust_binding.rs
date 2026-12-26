@@ -16,6 +16,7 @@ const CLOSED: &str = "closed";
 /// Types that the binding exports, or that the generated code uses.
 const TYPES: &[&str] = &[
     "App",
+    "BuildResult",
     "Child",
     "Clone",
     "Error",
@@ -31,7 +32,6 @@ const TYPES: &[&str] = &[
     "NodeId",
     "None",
     "Option",
-    "Outcome",
     "PropertyId",
     "RunError",
     "Signal",
@@ -47,7 +47,6 @@ const TYPES: &[&str] = &[
 /// Methods of `Ui`, which has one for each kind besides. `ui.rs` of the binding
 /// defines them, also those that are not public.
 const UI_METHODS: &[&str] = &[
-    "app",
     "application",
     "call",
     "create",
@@ -124,7 +123,7 @@ fn source(spec: &Spec) -> String {
         "{HEADER}\n//! The widget kinds of the API spec as types.\n\n\
          use nativane_core::{{EventKind, NodeId, PropertyId, WidgetKind}};\n\
          pub use nativane_core::{{{}}};\n\n\
-         use crate::node::{{Child, Node, Outcome}};\n\
+         use crate::node::{{Child, Node}};\n\
          use crate::property::{{IntoProperty, enum_values}};\n\
          use crate::ui::Ui;\n\
          use crate::{{Insets, Length}};\n\n\
@@ -136,7 +135,10 @@ fn source(spec: &Spec) -> String {
     for kind in &spec.kinds {
         let name = &kind.name;
         let shown = match is_item(kind) {
-            true => "It is not shown until it is the child of another node.",
+            true => {
+                "It is not shown until it is the child of another node. One that never is stays,\n\
+                 /// with its handlers, until it is destroyed or the application ends."
+            }
             false => "It is shown when the function that makes it has returned.",
         };
         let _ = writeln!(
@@ -202,7 +204,9 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
     }
     if is_item(kind) {
         out.push_str(
-            "/// Takes it out of its parent. It keeps its state and can be a child again.\n\
+            "/// Takes it out of its parent. It keeps its state and can be a child again.\n///\n\
+             /// Until then it is alive, with its handlers and what they hold: use\n\
+             /// [`destroy`](Self::destroy) if it is not needed again.\n\
              #[track_caller]\n\
              pub fn detach(&self) { self.0.detach(); }\n\n\
              /// Destroys it with all that is in it. Its handlers are dropped, and using it\n\
@@ -215,8 +219,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         out,
         "/// The node in the core, for tools and tests that work below this API. `None` if it\n\
          /// could not be made, which is an error of its own.\n\
-         pub fn node_id(&self) -> Option<NodeId> {{ self.0.id() }}\n}}\n\n\
-         impl Outcome for {name} {{}}\n"
+         pub fn node_id(&self) -> Option<NodeId> {{ self.0.id() }}\n}}\n"
     );
     if is_item(kind) {
         let _ = writeln!(
@@ -267,7 +270,7 @@ fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
         out,
         "/// {doc}\n///\n/// {gets}It replaces the handler set before.\n\
          #[track_caller]\n\
-         pub fn {HANDLER}{name}<R: Outcome>(&self, handler: impl FnMut({argument}) -> R + 'static) -> {kind} {{\n\
+         pub fn {HANDLER}{name}(&self, handler: impl FnMut({argument}) + 'static) -> {kind} {{\n\
          self.0.{method}(EventKind::{}, \"{HANDLER}{name}\", handler); self.clone() }}\n",
         pascal(name),
     );

@@ -15,6 +15,9 @@
 //!   sets the text, whether the interface is being built or a handler runs an
 //!   hour later. Each such method returns the handle, so that calls can be
 //!   chained. A clone refers to the same node.
+//! - **A signal computes from others.** [`Signal::map`] and
+//!   [`Signal::combine`] return the new one, to go on with or to give to a
+//!   property.
 //! - **A property takes a value or a signal.** With a [`State`], or a
 //!   [`Signal`] derived from it, it follows the changes. See [`IntoProperty`]
 //!   for what can be passed.
@@ -23,9 +26,8 @@
 //!   replaced but not added to; it lives as long as its node.
 //! - **Errors need no `?`.** A wrong value, or the use of a node that was
 //!   destroyed, never panics. [`App::run`] returns all [`Error`]s made while
-//!   the interface is built, with file, line, kind and property;
-//!   [`App::on_error`] gets those made later. Only [`Signal::map`] and
-//!   [`Signal::combine`] return a `Result`, which a property takes as it is.
+//!   the interface is built, with file, line and method; [`App::on_error`] gets
+//!   those made later.
 //!
 //! # Changing the interface later
 //!
@@ -54,6 +56,11 @@
 //! );
 //! # }
 //! ```
+//!
+//! The line in an error is that of the call. So write
+//! `labels.iter().for_each(|label| label.destroy())`: a method passed by its
+//! name, as in `for_each(Label::destroy)`, is called in the standard library,
+//! and the error names a line there.
 //!
 //! # What the compiler finds
 //!
@@ -110,8 +117,8 @@
 //!
 //! # Below this API
 //!
-//! [`core`] has the untyped API that this one stands on, for tools and tests.
-//! An application does not need it.
+//! [`untyped`] has the API of the core, on which this one stands, for tools and
+//! tests. An application does not need it.
 
 mod app;
 mod error;
@@ -122,15 +129,15 @@ mod property;
 mod signal;
 mod ui;
 
-pub use nativane_core as core;
+pub use nativane_core as untyped;
 #[cfg(feature = "headless")]
 pub use nativane_headless as headless;
 
-pub use app::{App, RunError};
+pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
 pub use nativane_core::{Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind};
-pub use node::{Child, Outcome};
+pub use node::Child;
 pub use property::{IntoProperty, IntoValue};
 pub use signal::{Signal, State};
 pub use ui::Ui;

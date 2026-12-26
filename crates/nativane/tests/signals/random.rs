@@ -3,10 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use nativane::untyped::Application;
 use nativane::{Signal, State};
 use proptest::prelude::*;
 
-use crate::recording::Harness;
+use crate::Harness;
 
 /// A derived signal over one or two earlier ones, chosen modulo their number.
 /// A small `modulus` makes unchanged values likely.
@@ -118,14 +119,13 @@ proptest! {
         batches in proptest::collection::vec(proptest::collection::vec(set(), 0..5), 1..8),
     ) {
         let harness = Harness::new();
-        let (app, (window, _)) = (&harness.app, harness.window());
         let states: Vec<State<u32>> = sources
             .iter()
-            .map(|&value| State::new(app, value).unwrap())
+            .map(|&value| harness.ui.state(value))
             .collect();
         let mut signals: Vec<Signal<u32>> = states.iter().map(|s| (**s).clone()).collect();
-        let computed: Vec<Rc<Calls>> = rules.iter().map(|_| Rc::default()).collect();
-        for (rule, calls) in rules.iter().zip(&computed) {
+        let computed: Rc<[Rc<Calls>]> = rules.iter().map(|_| Rc::default()).collect();
+        for (rule, calls) in rules.iter().zip(&*computed) {
             let (rule, calls) = (rule.clone(), Rc::clone(calls));
             let left = signals[rule.left % signals.len()].clone();
             let next = match rule.right {
@@ -141,14 +141,21 @@ proptest! {
                     rule.apply(*a, 0)
                 }),
             };
-            signals.push(next.unwrap());
+            signals.push(next);
         }
         let seen: Vec<Rc<RefCell<Vec<u32>>>> = watched.iter().map(|_| Rc::default()).collect();
         for (&at, seen) in watched.iter().zip(&seen) {
             let seen = Rc::clone(seen);
-            signals[at % signals.len()]
-                .effect(window, move |_, value| seen.borrow_mut().push(*value))
-                .unwrap();
+            let (signal, computed) = (signals[at % signals.len()].clone(), Rc::clone(&computed));
+            let count = move || computed.iter().map(|calls| calls.count.get()).sum::<u32>();
+            let id = signal.signal_id().unwrap();
+            let effect = move |_: &Application| {
+                let before = count();
+                seen.borrow_mut().push(signal.get());
+                assert_eq!(count(), before, "it was not up to date");
+            };
+            let window = harness.window.node_id().unwrap();
+            harness.app.create_effect(window, &[id], effect).unwrap();
         }
         let ranges = source_ranges(sources.len(), &rules);
         // The highest source that can reach each source through writers.
@@ -167,14 +174,12 @@ proptest! {
             highest[target] = highest[target].max(high);
             let (state, writes, wrote) = (states[target].clone(), Rc::clone(&writes), Rc::clone(&wrote));
             let own = Rc::new(Calls::default());
-            signals[from]
-                .effect(window, move |_, value| {
-                    own.record((*value, 0));
-                    wrote.repeats.set(wrote.repeats.get() + own.repeats.take());
-                    writes.set(writes.get() + 1);
-                    state.set(*value).unwrap();
-                })
-                .unwrap();
+            harness.effect(&signals[from], move |value| {
+                own.record((value, 0));
+                wrote.repeats.set(wrote.repeats.get() + own.repeats.take());
+                writes.set(writes.get() + 1);
+                state.set(value);
+            });
         }
         harness.turn();
 
@@ -192,7 +197,7 @@ proptest! {
             for set in batch {
                 let source = set.source % sources.len();
                 is_plain &= !std::mem::replace(&mut touched[source], true);
-                states[source].set(set.value).unwrap();
+                states[source].set(set.value);
                 if let Some(read) = set.read {
                     let read = read % signals.len();
                     let now: Vec<u32> = states.iter().map(|state| state.get()).collect();
@@ -207,7 +212,7 @@ proptest! {
             let expected = calculate(&now, &rules);
             let writes = writes.get();
             is_plain &= writes == 0;
-            for calls in &computed {
+            for calls in &*computed {
                 let count = calls.count.get();
                 prop_assert!(count <= 1 + reads + writes, "computed {} times", count);
                 if is_plain {

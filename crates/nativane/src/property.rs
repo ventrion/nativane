@@ -1,8 +1,9 @@
 //! What a property can be given: a value or a signal.
 
-use nativane_core::{Insets, InvalidValue, Length, SignalId, UsageError, Value, WeakApplication};
+use nativane_core::{Insets, InvalidValue, Length, SignalId, Value};
 
 use crate::signal::{Signal, State};
+use crate::ui::Ui;
 
 /// What the method of a property takes, where `T` is the type of the property:
 /// a value, or a signal of such values, which the property then follows.
@@ -17,9 +18,8 @@ use crate::signal::{Signal, State};
 /// | an enum | its values |
 ///
 /// In place of a value stands a [`Signal`] or a [`State`] of one of these
-/// types, by value or by reference. The results of [`Signal::map`],
-/// [`Signal::combine`], [`Insets::new`] and [`Length::px`] need no `?`: an
-/// error in them is one of the property.
+/// types, by value or by reference. The results of [`Insets::new`] and
+/// [`Length::px`] need no `?`: an error in them is one of the property.
 ///
 /// ```
 /// # fn build(ui: &nativane::Ui) {
@@ -59,18 +59,19 @@ pub struct Property(pub(crate) Source);
 
 impl Property {
     pub(crate) fn from_value(value: Result<Value, InvalidValue>) -> Property {
-        Property(Source::Value(value.map_err(UsageError::from)))
+        Property(Source::Value(value))
     }
 }
 
 pub(crate) enum Source {
-    Value(Result<Value, UsageError>),
+    Value(Result<Value, InvalidValue>),
     Signal(Reader),
 }
 
 pub(crate) struct Reader {
-    pub app: WeakApplication,
-    pub id: SignalId,
+    pub ui: Ui,
+    /// `None` for a signal that could not be made and never changes.
+    pub id: Option<SignalId>,
     /// The current value of the signal. Holds a handle, so that the signal
     /// lives as long as this.
     pub read: Box<dyn FnMut() -> Option<Result<Value, InvalidValue>>>,
@@ -116,8 +117,8 @@ impl FromValue for String {
 macro_rules! values {
     ($($property:ty: $from:ty => $convert:expr;)*) => { $(
         impl $crate::IntoValue<$property> for $from {
-            fn into_value(self) -> Result<$crate::core::Value, $crate::InvalidValue> {
-                let convert: fn($from) -> Result<$crate::core::Value, $crate::InvalidValue> =
+            fn into_value(self) -> Result<$crate::untyped::Value, $crate::InvalidValue> {
+                let convert: fn($from) -> Result<$crate::untyped::Value, $crate::InvalidValue> =
                     $convert;
                 convert(self)
             }
@@ -161,9 +162,9 @@ values! {
 
 impl<T, V: IntoValue<T> + Clone + PartialEq + 'static> IntoProperty<T> for Signal<V> {
     fn into_property(self) -> Property {
-        let (app, id) = (self.app().clone(), self.id());
+        let (ui, id) = (self.ui().clone(), self.signal_id());
         let read = Box::new(move || self.last().map(|value| V::clone(&value).into_value()));
-        Property(Source::Signal(Reader { app, id, read }))
+        Property(Source::Signal(Reader { ui, id, read }))
     }
 }
 
@@ -182,16 +183,5 @@ impl<T, V: IntoValue<T> + Clone + PartialEq + 'static> IntoProperty<T> for State
 impl<T, V: IntoValue<T> + Clone + PartialEq + 'static> IntoProperty<T> for &State<V> {
     fn into_property(self) -> Property {
         Signal::clone(self).into_property()
-    }
-}
-
-impl<T, V: IntoValue<T> + Clone + PartialEq + 'static> IntoProperty<T>
-    for Result<Signal<V>, UsageError>
-{
-    fn into_property(self) -> Property {
-        match self {
-            Ok(signal) => signal.into_property(),
-            Err(error) => Property(Source::Value(Err(error))),
-        }
     }
 }

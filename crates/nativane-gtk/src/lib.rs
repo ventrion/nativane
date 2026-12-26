@@ -80,7 +80,7 @@ pub enum RunError {
     Backend(#[from] BackendError),
     /// The closure that builds the user interface failed.
     #[error("cannot build the user interface: {0}")]
-    Build(Box<dyn std::error::Error>),
+    Build(Box<dyn std::error::Error + Send + Sync>),
     /// A turn failed. The first such error is returned. All but a failure of
     /// `apply` leave the application running, and are also printed to stderr
     /// when they happen.
@@ -112,7 +112,7 @@ pub fn application() -> Result<(Application, Gtk), BackendError> {
 /// application of its own.
 pub fn run(
     application_id: &str,
-    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error>> + 'static,
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>> + 'static,
 ) -> Result<(), RunError> {
     if !gio::Application::id_is_valid(application_id) {
         return Err(RunError::Id(application_id.to_owned()));
@@ -157,7 +157,7 @@ pub fn run(
 
 fn start(
     platform: &gtk4::Application,
-    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error>>,
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
 ) -> Result<(Application, Gtk), RunError> {
     let (app, gtk) = application()?;
     let quit = platform.downgrade();

@@ -9,7 +9,7 @@ use nativane_core::{Application, UsageError, WeakApplication, WidgetKind};
 
 use crate::error::{Call, Error};
 use crate::node::Node;
-use crate::signal::{State, upgrade};
+use crate::signal::State;
 
 pub(crate) type ErrorHandler = Box<dyn FnMut(&Error)>;
 
@@ -77,10 +77,10 @@ impl Ui {
     /// ```
     #[track_caller]
     pub fn state<T: PartialEq + 'static>(&self, value: T) -> State<T> {
-        let call = self.call(None, "state");
-        let result = upgrade(&self.0.app).and_then(|app| app.create_source());
+        let call = self.call("Ui", "state");
+        let result = self.upgrade().and_then(|app| app.create_source());
         let id = result.map_err(|error| self.report(call.error(error))).ok();
-        State::from_source(&self.0.app, id, value)
+        State::from_source(self.clone(), id, value)
     }
 
     /// The application in the core, for tools and tests that work below this
@@ -92,28 +92,24 @@ impl Ui {
     /// Makes a node, for the methods that are named after the kinds.
     #[track_caller]
     pub(crate) fn create(&self, kind: WidgetKind, method: &'static str) -> Node {
-        let call = self.call(None, method);
-        let result = upgrade(&self.0.app).and_then(|app| app.create(kind));
+        let call = self.call("Ui", method);
+        let result = self.upgrade().and_then(|app| app.create(kind));
         let id = result.map_err(|error| self.report(call.error(error))).ok();
         Node::new(self.clone(), kind, id)
     }
 
     #[track_caller]
-    pub(crate) fn call(&self, kind: Option<WidgetKind>, method: &'static str) -> Call {
+    pub(crate) fn call(&self, receiver: &'static str, method: &'static str) -> Call {
         let location = Location::caller();
         Call {
-            kind,
+            receiver,
             method,
             location,
         }
     }
 
     pub(crate) fn upgrade(&self) -> Result<Application, UsageError> {
-        upgrade(&self.0.app)
-    }
-
-    pub(crate) fn app(&self) -> &WeakApplication {
-        &self.0.app
+        self.application().ok_or(UsageError::ApplicationGone)
     }
 
     /// The one place where the errors of all calls arrive.

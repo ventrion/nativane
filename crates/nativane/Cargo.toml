@@ -28,6 +28,10 @@ name = "interface"
 required-features = ["headless"]
 
 [[test]]
+name = "signals"
+required-features = ["headless"]
+
+[[test]]
 name = "examples"
 required-features = ["inspect"]
 

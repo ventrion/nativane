@@ -9,6 +9,8 @@ use crate::error::Error;
 use crate::platform;
 use crate::ui::{ErrorHandler, Ui};
 
+type BoxError = Box<dyn StdError + Send + Sync>;
+
 /// An application: its name, and what it does with errors. [`run`](Self::run)
 /// shows its interface.
 #[must_use = "an application starts with `run`"]
@@ -32,7 +34,8 @@ impl App {
 
     /// Calls `handler` for each wrong call made after the interface was built,
     /// for example to write it to a log. Without a handler they go to stderr,
-    /// or to the console of the browser.
+    /// or to the console of the browser. So do those that `handler` itself
+    /// makes.
     ///
     /// Errors made while the interface is built are returned by
     /// [`run`](Self::run) instead.
@@ -42,7 +45,8 @@ impl App {
     }
 
     /// Builds the interface with `build`, shows it, and runs until the last
-    /// window has closed.
+    /// window has closed. `build` returns nothing, or a `Result` if it does
+    /// something that may fail, such as reading a file. See [`BuildResult`].
     ///
     /// # Code after `run` is not portable
     ///
@@ -61,7 +65,6 @@ impl App {
     ///         let last = notes.clone();
     ///         ui.window().on_closed(move || save(&last.get()));
     ///         // ...
-    ///         Ok(())
     ///     })
     ///     // Not here: a browser gets here while the window is open.
     /// }
@@ -82,15 +85,16 @@ impl App {
     /// The target decides on the backend: GTK4 on Linux and the web on
     /// `wasm32`, each with the cargo feature of its name (`gtk`, `web`), which
     /// are on by default. With `default-features = false` and the feature
-    /// `headless` there is no screen, and only the inspection can close the
-    /// window. Other targets have only `headless` so far.
+    /// `headless` there is no screen, so that nobody closes the window but the
+    /// inspection, or the application with [`close`](crate::Window::close).
+    /// Other targets have only `headless` so far.
     ///
     /// With the feature `inspect`, an application that is started with
     /// `NATIVANE_INSPECT=1` can be inspected and operated by another program.
-    /// Not in a browser yet.
-    pub fn run(
+    /// It has no effect in a browser and on Windows yet.
+    pub fn run<R: BuildResult>(
         self,
-        build: impl FnOnce(&Ui) -> Result<(), Box<dyn StdError>> + 'static,
+        build: impl FnOnce(&Ui) -> R + 'static,
     ) -> Result<(), RunError> {
         check_id(&self.id)?;
         #[cfg(all(feature = "inspect", unix))]
@@ -118,7 +122,7 @@ impl App {
     /// the controls, and [`Application::perform`] does what a user does.
     ///
     /// ```
-    /// # use nativane::core::Action;
+    /// # use nativane::untyped::Action;
     /// # use nativane::App;
     /// let mut button = None;
     /// let (app, headless) = App::new("org.example.Test").start_headless(|ui| {
@@ -127,22 +131,21 @@ impl App {
     ///     let new = ui.button().text(clicks.map(|n| format!("{n} clicks")));
     ///     button = new.on_click(move || more.update(|n| *n += 1)).node_id();
     ///     ui.window().child(new);
-    ///     Ok(())
     /// })?;
     /// headless.run()?;
     /// let button = button.ok_or("no button")?;
     /// app.perform(button, &Action::Click)?;
     /// headless.run()?;
-    /// let text = app.property(button, nativane::core::PropertyId::Text)?;
+    /// let text = app.property(button, nativane::untyped::PropertyId::Text)?;
     /// assert_eq!(text, "1 clicks".into());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// [`Headless`]: nativane_headless::Headless
     #[cfg(feature = "headless")]
-    pub fn start_headless(
+    pub fn start_headless<R: BuildResult>(
         self,
-        build: impl FnOnce(&Ui) -> Result<(), Box<dyn StdError>>,
+        build: impl FnOnce(&Ui) -> R,
     ) -> Result<(Application, nativane_headless::Headless), RunError> {
         check_id(&self.id)?;
         let (app, headless) =
@@ -152,14 +155,51 @@ impl App {
     }
 }
 
+/// What the function that builds the interface may return: nothing, or a
+/// `Result` with any error, which ends the start.
+///
+/// ```no_run
+/// # use nativane::App;
+/// App::new("org.example.Notes").run(|ui| {
+///     let notes = std::fs::read_to_string("notes.txt")?;
+///     ui.window().child(ui.text_input().value(notes));
+///     Ok(())
+/// })?;
+/// # Ok::<(), nativane::RunError>(())
+/// ```
+///
+/// A function of its own says `Result<(), Box<dyn Error + Send + Sync>>`.
+#[diagnostic::on_unimplemented(
+    message = "the function that builds the interface cannot return `{Self}`",
+    label = "returns `{Self}`",
+    note = "it returns nothing, or `Result<(), Box<dyn std::error::Error + Send + Sync>>`",
+    note = "if it is to return nothing, end its last line with `;`"
+)]
+pub trait BuildResult {
+    #[doc(hidden)]
+    fn into_result(self) -> Result<(), Box<dyn StdError + Send + Sync>>;
+}
+
+impl BuildResult for () {
+    fn into_result(self) -> Result<(), BoxError> {
+        Ok(())
+    }
+}
+
+impl BuildResult for Result<(), BoxError> {
+    fn into_result(self) -> Result<(), BoxError> {
+        self
+    }
+}
+
 /// Builds the interface.
-fn start(
+fn start<R: BuildResult>(
     app: &Application,
     on_error: Option<ErrorHandler>,
-    build: impl FnOnce(&Ui) -> Result<(), Box<dyn StdError>>,
+    build: impl FnOnce(&Ui) -> R,
 ) -> Result<(), RunError> {
     let ui = Ui::new(app, on_error);
-    let returned = build(&ui).err();
+    let returned = build(&ui).into_result().err();
     let errors = ui.finish();
     if !errors.is_empty() || returned.is_some() {
         return Err(RunError::Interface { errors, returned });
@@ -194,15 +234,15 @@ pub enum RunError {
     /// The platform cannot run it, for lack of a display for example, or the
     /// application id is not valid.
     #[error("the application cannot start: {0}")]
-    Start(Box<dyn StdError>),
+    Start(BoxError),
     /// The function that builds the interface has made wrong calls, or has
     /// returned an error, or both.
-    #[error("the interface cannot be built:{}", Lines(errors, returned.as_deref()))]
+    #[error("the interface cannot be built:{}", Lines(errors, returned.as_ref()))]
     Interface {
         /// The wrong calls, in their order.
         errors: Vec<Error>,
         /// What the function has returned.
-        returned: Option<Box<dyn StdError>>,
+        returned: Option<BoxError>,
     },
     /// The function that builds the interface has not made a window, so that
     /// the application would never end.
@@ -219,7 +259,7 @@ impl fmt::Debug for RunError {
     }
 }
 
-struct Lines<'a>(&'a [Error], Option<&'a dyn StdError>);
+struct Lines<'a>(&'a [Error], Option<&'a BoxError>);
 
 impl fmt::Display for Lines<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

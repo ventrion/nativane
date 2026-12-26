@@ -1,30 +1,27 @@
 //! A form: the state follows what the user enters, and the interface follows
 //! the state.
 
-use std::error::Error;
-
 use nativane::{Align, AlignSelf, App, Child, RunError, State, TextInput, Ui};
 
 fn main() -> Result<(), RunError> {
     App::new("dev.nativane.Form").run(build)
 }
 
-fn build(ui: &Ui) -> Result<(), Box<dyn Error>> {
+fn build(ui: &Ui) {
     let name = ui.state(String::new());
     let accepted = ui.state(false);
     let result = ui.state(String::new());
     let is_complete = name.combine(&accepted, |name, accepted| {
         !name.trim().is_empty() && *accepted
-    })?;
+    });
 
     // Enter in the text field does the same as the button.
     let submit = {
         let (name, is_complete, result) = (name.clone(), is_complete.clone(), result.clone());
         move || {
             if is_complete.get() {
-                result.set(format!("Welcome, {}!", name.get().trim()))?;
+                result.set(format!("Welcome, {}!", name.get().trim()));
             }
-            Ok(())
         }
     };
 
@@ -45,7 +42,6 @@ fn build(ui: &Ui) -> Result<(), Box<dyn Error>> {
             )
             .child(ui.label().id("result").text(result)),
     );
-    Ok(())
 }
 
 fn name_field(ui: &Ui, name: &State<String>) -> TextInput {

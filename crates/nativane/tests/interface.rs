@@ -4,14 +4,13 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
-use std::error::Error as StdError;
 use std::rc::Rc;
 
-use nativane::core::{Action, ActionError, Application, NodeId, PropertyId, Value};
 use nativane::headless::Headless;
+use nativane::untyped::{Action, ActionError, Application, NodeId, PropertyId, Value};
 use nativane::{
     Align, App, Button, Column, Error, Insets, Label, Length, RunError, State, TextInput, Ui,
-    UsageError, WidgetKind,
+    UsageError,
 };
 
 /// A started application and what its test needs of it.
@@ -22,18 +21,13 @@ struct Running<T> {
     errors: Rc<RefCell<Vec<Error>>>,
 }
 
-fn try_start<T: 'static>(
-    build: impl FnOnce(&Ui) -> Result<T, Box<dyn StdError>>,
-) -> Result<Running<T>, RunError> {
+fn try_start<T: 'static>(build: impl FnOnce(&Ui) -> T) -> Result<Running<T>, RunError> {
     let errors: Rc<RefCell<Vec<Error>>> = Rc::default();
     let log = Rc::clone(&errors);
     let mut parts = None;
     let (app, headless) = App::new("dev.nativane.Test")
         .on_error(move |error| log.borrow_mut().push(error.clone()))
-        .start_headless(|ui| {
-            parts = Some(build(ui)?);
-            Ok(())
-        })?;
+        .start_headless(|ui| parts = Some(build(ui)))?;
     headless.run().unwrap();
     Ok(Running {
         app,
@@ -44,7 +38,7 @@ fn try_start<T: 'static>(
 }
 
 fn start<T: 'static>(build: impl FnOnce(&Ui) -> T) -> Running<T> {
-    try_start(|ui| Ok(build(ui))).unwrap()
+    try_start(build).unwrap()
 }
 
 impl<T> Running<T> {
@@ -125,7 +119,7 @@ fn every_kind_of_value_arrives() {
 fn a_property_follows_a_state_and_what_is_derived_from_it() {
     let running = start(|ui| {
         let count = ui.state(1);
-        let even = count.map(|n| n % 2 == 0).unwrap();
+        let even = count.map(|n| n % 2 == 0);
         // The signal of a `&'static str`, too, is one of texts.
         let word = even.map(|even| if *even { "even" } else { "odd" });
         let label = ui.label().text(word).visible(&even).grow(&count);
@@ -137,7 +131,7 @@ fn a_property_follows_a_state_and_what_is_derived_from_it() {
     let shows = |property| running.shows(label.node_id(), property);
     assert_eq!(shows(PropertyId::Text), "odd".into());
     assert_eq!(shows(PropertyId::Visible), false.into());
-    count.set(2).unwrap();
+    count.set(2);
     running.headless.run().unwrap();
     assert_eq!(shows(PropertyId::Text), "even".into());
     assert_eq!(shows(PropertyId::Visible), true.into());
@@ -145,7 +139,7 @@ fn a_property_follows_a_state_and_what_is_derived_from_it() {
 
     // A fixed value ends it, for this property only.
     label.text("fixed");
-    count.set(3).unwrap();
+    count.set(3);
     running.headless.run().unwrap();
     assert_eq!(shows(PropertyId::Text), "fixed".into());
     assert_eq!(shows(PropertyId::Visible), false.into());
@@ -153,7 +147,7 @@ fn a_property_follows_a_state_and_what_is_derived_from_it() {
     // The same method binds it again, and another node to the same state.
     label.text(count.map(|n| format!("{n}")));
     input.placeholder(count.map(i32::to_string));
-    count.set(4).unwrap();
+    count.set(4);
     running.headless.run().unwrap();
     assert_eq!(shows(PropertyId::Text), "4".into());
     let placeholder = running.shows(input.node_id(), PropertyId::Placeholder);
@@ -236,16 +230,23 @@ fn children_come_move_and_go() {
 
 #[test]
 fn the_errors_of_the_interface_surface_together() {
+    let foreign = start(|ui| {
+        ui.window();
+        ui.state(1.0)
+    });
+    let foreign = foreign.parts;
     let line = line!() + 3;
     let result = try_start(|ui| {
         let other = ui.label();
         let column = ui.column().gap(-8).padding(f64::NAN);
         let window = ui.window().width(-1).child(&column).child(&other);
         column.child(&column).insert(7, &other);
-        let bad = ui.state(-1.0);
+        let [bad, good] = [-1.0, 1.0].map(|n| ui.state(n));
         other.grow(&bad).shrink(bad.map(|n| n * 2.0));
         window.id("late");
-        Ok(())
+        let _ = good.combine(&foreign, |a, b| a + b);
+        let refused = bad.clone();
+        let _ = good.map(move |n| refused.set(*n));
     });
     let Err(RunError::Interface { errors, returned }) = result else {
         panic!("it was built");
@@ -264,9 +265,11 @@ fn the_errors_of_the_interface_surface_together() {
             "Column.insert: index 7 is past the end of 0 children".into(),
             format!("Label.grow: {} -1", number("grow")),
             format!("Label.shrink: {} -2", number("shrink")),
+            format!("Signal.combine: {}", UsageError::OtherApplication),
+            format!("State.set: {}", UsageError::Recomputing),
         ]
     );
-    assert_eq!(errors[0].kind, Some(WidgetKind::Column));
+    assert_eq!(errors[0].receiver, "Column");
     assert_eq!(errors[0].method, "gap");
     assert_eq!(errors[0].location.line(), line);
     let shown = RunError::Interface {
@@ -281,22 +284,54 @@ fn the_errors_of_the_interface_surface_together() {
 
 #[test]
 fn an_error_of_the_application_ends_the_start() {
-    let result = try_start(|_| Err::<(), _>("no such file".into()));
+    // Any error, and the type need not be named.
+    let result = App::new("dev.nativane.Test").start_headless(|ui| {
+        ui.window();
+        String::from_utf8(vec![0xff])?;
+        Ok(())
+    });
     let Err(RunError::Interface { errors, returned }) = result else {
         panic!("it was built");
     };
     assert!(errors.is_empty());
-    assert_eq!(returned.unwrap().to_string(), "no such file");
+    let error = returned.unwrap();
+    assert!(error.is::<std::string::FromUtf8Error>(), "{error}");
+}
+
+/// So that `?` works in a `main` that returns the error type of another crate,
+/// and the error can be sent to another thread.
+#[test]
+fn the_error_of_a_start_is_sent_and_shared() {
+    fn boxed(error: RunError) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+        error.into()
+    }
+    let result = App::new("Notes").run(|_| ());
+    assert!(boxed(result.unwrap_err()).is::<RunError>());
+}
+
+/// What the binding exports hides no name of the standard library.
+mod imports {
+    use nativane::*;
+
+    use core::fmt;
+
+    #[test]
+    fn everything_can_be_imported_at_once() {
+        fn text(value: &dyn fmt::Display) -> String {
+            format!("{value}")
+        }
+        assert_eq!(text(&WidgetKind::Label.name()), "Label");
+    }
 }
 
 #[test]
 fn an_application_needs_an_id_and_a_window() {
-    let result = try_start(|ui| Ok(ui.label()));
+    let result = try_start(Ui::label);
     assert!(matches!(result, Err(RunError::NoWindow)));
     for id in ["", "Notes", "org.", "org.1st", "org.example.No tes"] {
-        let result = App::new(id).start_headless(|_| Ok(()));
+        let result = App::new(id).start_headless(|_| ());
         assert!(matches!(result, Err(RunError::Start(_))), "{id:?}");
-        let result = App::new(id).run(|_| Ok(()));
+        let result = App::new(id).run(|_| ());
         assert!(matches!(result, Err(RunError::Start(_))), "{id:?}");
     }
 }
@@ -311,14 +346,20 @@ fn later_errors_go_to_the_handler() {
             gone.destroy();
             gone.text("too late").text("and again");
         });
-        let refused = Err(UsageError::Recomputing);
-        let fail = ui.button().on_click(move || refused.clone());
+        let refused = size.clone();
+        let fail = ui.button().on_click({
+            let size = size.clone();
+            move || {
+                let refused = refused.clone();
+                let _ = size.map(move |_| refused.set(0.0));
+            }
+        });
         let column = ui.column().child(&label).child(&destroy).child(&fail);
         ui.window().child(column);
         (size, label, destroy, fail)
     });
     let (size, label, destroy, fail) = &running.parts;
-    size.set(-2.0).unwrap();
+    size.set(-2.0);
     running.headless.run().unwrap();
     assert_eq!(
         running.errors(),
@@ -329,7 +370,7 @@ fn later_errors_go_to_the_handler() {
         running.shows(label.node_id(), PropertyId::Shrink),
         1.0.into()
     );
-    size.set(3.0).unwrap();
+    size.set(3.0);
     running.headless.run().unwrap();
     assert_eq!(
         running.shows(label.node_id(), PropertyId::Shrink),
@@ -337,7 +378,7 @@ fn later_errors_go_to_the_handler() {
     );
 
     running.click(fail);
-    let expected = format!("Button.on_click: {}", UsageError::Recomputing);
+    let expected = format!("State.set: {}", UsageError::Recomputing);
     assert_eq!(running.errors(), [expected]);
     running.click(destroy);
     let errors = running.errors();
@@ -354,7 +395,6 @@ fn a_late_error_survives_a_broken_stderr() {
         let built = App::new("dev.nativane.Test").start_headless(|ui| {
             label = Some(ui.label());
             ui.window();
-            Ok(())
         });
         let (label, _app) = (label.unwrap(), built.unwrap());
         label.destroy();
@@ -437,7 +477,7 @@ fn nothing_that_an_application_holds_keeps_it_alive() {
     assert_eq!(Rc::strong_count(&marker), 1);
     let (ui, text, button): &(Ui, State<String>, Button) = &parts;
     assert!(ui.application().is_none());
-    assert_eq!(text.set("x".into()), Err(UsageError::ApplicationGone));
+    text.set("x".into());
     button.text("x");
     // What cannot be made is one error, however much is done with it.
     let label = ui.label().text("x").visible(false);
@@ -447,7 +487,7 @@ fn nothing_that_an_application_holds_keeps_it_alive() {
     let gone = UsageError::ApplicationGone;
     assert_eq!(
         errors,
-        ["Button.text", "Ui.label", "Ui.state"].map(|call| format!("{call}: {gone}"))
+        ["State.set", "Button.text", "Ui.label", "Ui.state"].map(|call| format!("{call}: {gone}"))
     );
 }
 
