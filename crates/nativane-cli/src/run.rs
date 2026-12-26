@@ -1,8 +1,9 @@
 //! What each subcommand does.
 
 use std::error::Error as _;
-use std::fs::OpenOptions;
+use std::fs::Permissions;
 use std::io::{ErrorKind, IsTerminal, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use nativane_inspect::Directory;
@@ -116,7 +117,8 @@ fn issues(cli: &Cli) -> Result<Done, Failure> {
 }
 
 fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
-    perform(cli, &mut connect(cli)?, target, action, None)
+    let (done, _) = perform(cli, &mut connect(cli)?, target, action, None)?;
+    Ok(done)
 }
 
 fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
@@ -130,7 +132,8 @@ fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
         return set_checked(cli, &mut client, target, value, &node, &reply);
     }
     let value = Some(Scalar::String(value.into()));
-    perform(cli, &mut client, target, ActionKind::SetValue, value)
+    let (done, _) = perform(cli, &mut client, target, ActionKind::SetValue, value)?;
+    Ok(done)
 }
 
 /// No control takes `set_value` for a check mark: a user can only toggle it, so
@@ -149,8 +152,22 @@ fn set_checked(
             text::quoted(value)
         )));
     };
-    if wanted != (node.properties.get("checked") == Some(&PropertyValue::Bool(true))) {
-        return perform(cli, client, target, ActionKind::Toggle, None);
+    let state = |checked| if checked { "checked" } else { "unchecked" };
+    if wanted != is_checked(node) {
+        let (mut done, after) = perform(cli, client, target, ActionKind::Toggle, None)?;
+        // The state may have changed between the look at it and the toggle.
+        if let Some(after) = after
+            && is_checked(&after) != wanted
+        {
+            done.code = crate::FAILED;
+            done.add_note(format!(
+                "{} is {}, not as asked: something else has changed it, or the application has \
+                 set it back. Look at it before you try again.",
+                text::visible(target),
+                state(!wanted)
+            ));
+        }
+        return Ok(done);
     }
     // Nothing to do. The JSON has the form of the result of an action.
     let mut done = if cli.json {
@@ -158,9 +175,16 @@ fn set_checked(
     } else {
         printed(text::line(node, &targets(client), false) + "\n")
     };
-    let state = if wanted { "checked" } else { "unchecked" };
-    done.note = Some(format!("{} is {state} already", text::visible(target)));
+    done.add_note(format!(
+        "{} is {} already",
+        text::visible(target),
+        state(wanted)
+    ));
     Ok(done)
+}
+
+fn is_checked(node: &Node) -> bool {
+    node.properties.get("checked") == Some(&PropertyValue::Bool(true))
 }
 
 fn perform(
@@ -169,7 +193,7 @@ fn perform(
     target: &str,
     action: ActionKind,
     value: Option<Scalar>,
-) -> Result<Done, Failure> {
+) -> Result<(Done, Option<Node>), Failure> {
     let params = ActionParams {
         target: target.into(),
         action,
@@ -187,12 +211,12 @@ fn perform(
     };
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;
-        done.note = Some(format!(
+        done.add_note(format!(
             "the action was performed, but the application could not handle it: {}",
             text::visible(error)
         ));
     }
-    Ok(done)
+    Ok((done, result.node))
 }
 
 fn screenshot(
@@ -228,17 +252,7 @@ fn screenshot(
             ..Done::default()
         });
     };
-    let mut options = OpenOptions::new();
-    options.write(true);
-    if force {
-        options.create(true).truncate(true);
-    } else {
-        options.create_new(true);
-    }
-    let written = options
-        .open(file)
-        .and_then(|mut to| to.write_all(&picture.png));
-    match written {
+    match save(file, &picture.png, force) {
         Ok(()) => Ok(Done::default()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(exists(file)),
         Err(error) => Err(Failure::failed(format!(
@@ -246,6 +260,24 @@ fn screenshot(
             file.display()
         ))),
     }
+}
+
+/// Writes a file whole or not at all: into a temporary one next to it, which
+/// then takes its name, and is removed if that does not happen. Without `force`
+/// only if nothing has the name, not even a dangling link.
+fn save(file: &Path, content: &[u8], force: bool) -> std::io::Result<()> {
+    let directory = file.parent().filter(|path| !path.as_os_str().is_empty());
+    let mut temporary = tempfile::Builder::new()
+        // Less the umask, as for any new file.
+        .permissions(Permissions::from_mode(0o666))
+        .tempfile_in(directory.unwrap_or(Path::new(".")))?;
+    temporary.write_all(content)?;
+    let renamed = if force {
+        temporary.persist(file)
+    } else {
+        temporary.persist_noclobber(file)
+    };
+    renamed.map(drop).map_err(|error| error.error)
 }
 
 fn exists(file: &Path) -> Failure {
@@ -263,6 +295,17 @@ fn failure(error: ClientError) -> Failure {
         )),
         ClientError::Several(apps) => several(&apps),
         ClientError::Refused(error) => refused(&error),
+        ClientError::Connection(cause)
+            if matches!(
+                cause.kind(),
+                ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+            ) =>
+        {
+            Failure::failed(format!(
+                "the application closed the connection before it answered: it may have ended. \
+                 An action may still have taken effect. ({cause})"
+            ))
+        }
         error => {
             let causes = std::iter::successors(error.source(), |&cause| cause.source());
             let causes: String = causes.map(|cause| format!(": {cause}")).collect();

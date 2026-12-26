@@ -49,13 +49,13 @@ impl Place {
         finish(command)
     }
 
-    /// Runs a line of bash, in which `$NATIVANE` is the binary.
-    pub fn shell(&self, line: &str) -> Output {
+    /// Runs a line of bash in this locale, in which `$NATIVANE` is the binary.
+    pub fn shell(&self, locale: &str, line: &str) -> Output {
         let mut command = self.prepare(Command::new("bash"));
         command
             .args(["-c", line])
             .env("NATIVANE", BINARY)
-            .env("LC_ALL", "C.UTF-8")
+            .env("LC_ALL", locale)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         finish(command)
@@ -141,7 +141,10 @@ impl Drop for App {
 pub struct FakeApp;
 
 /// The result of a request, or its error.
-type Answer = Result<Value, Value>;
+pub type Answer = Result<Value, Value>;
+
+/// The answer of an application that ends instead of giving one.
+pub const HANG_UP: Answer = Err(Value::Null);
 
 impl FakeApp {
     /// Serves until the tests end, under the number of this process.
@@ -167,6 +170,7 @@ impl FakeApp {
                         let request: Value = serde_json::from_str(&request).unwrap();
                         let mut response = json!({ "jsonrpc": "2.0", "id": request["id"] });
                         match answer(&request) {
+                            Err(Value::Null) => break,
                             Ok(result) => response["result"] = result,
                             Err(error) => response["error"] = error,
                         }

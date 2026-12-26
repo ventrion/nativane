@@ -663,6 +663,7 @@ dependencies = [
  "nativane-core",
  "nativane-headless",
  "nativane-inspect",
+ "regex-syntax",
  "rustix",
  "serde_json",
  "tempfile",

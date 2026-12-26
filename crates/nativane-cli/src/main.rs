@@ -36,6 +36,10 @@ Exit codes:
      among several applications
   3  failed: no application, no such node, a refused action or any other error";
 
+const SET_VALUE_HELP: &str = "\
+A value that starts with `-` goes behind `--`, or it may be taken for an option:
+  nativane set-value name -- --help";
+
 /// Look at and operate a running Nativane application.
 #[derive(Debug, Parser)]
 #[command(name = "nativane", version, after_help = HELP)]
@@ -61,6 +65,7 @@ enum Command {
     /// Click a control
     Click { target: String },
     /// Replace the content of a control; `true` or `false` for a Checkbox
+    #[command(after_help = SET_VALUE_HELP)]
     SetValue {
         target: String,
         #[arg(allow_hyphen_values = true)]
@@ -95,6 +100,14 @@ struct Done {
     note: Option<String>,
     /// The exit code.
     code: u8,
+}
+
+impl Done {
+    /// Adds a line to what goes to stderr.
+    fn add_note(&mut self, line: String) {
+        let note = self.note.take().map(|note| note + "\n");
+        self.note = Some(note.unwrap_or_default() + &line);
+    }
 }
 
 /// Why a command has not done its work.

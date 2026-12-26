@@ -26,10 +26,19 @@ path = "../nativane-inspect/examples/sign_up.rs"
 clap = { version = "4.6", features = ["derive"] }
 # The client only, without the core.
 nativane-inspect = { path = "../nativane-inspect", default-features = false }
+# Unicode's properties of characters, to tell what has to be escaped.
+regex-syntax = { version = "0.8", default-features = false, features = [
+    "std",
+    "unicode-bool",
+    "unicode-gencat",
+] }
+
+[target.'cfg(unix)'.dependencies]
+# Writes the picture whole or not at all.
+tempfile.workspace = true
 
 [dev-dependencies]
 serde_json = "1.0.157"
-tempfile.workspace = true
 # For the example.
 nativane-core.workspace = true
 nativane-headless = { path = "../nativane-headless" }

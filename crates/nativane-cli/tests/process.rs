@@ -9,9 +9,32 @@ use std::fs::File;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
-use support::{App, FakeApp, Place, code, err, out};
+use support::{App, FakeApp, HANG_UP, Place, code, err, out};
 
 const ENABLING: &str = "NATIVANE_INSPECT=1";
+
+/// A shell may or may not read its arguments as UTF-8.
+const LOCALES: [&str; 2] = ["C", "C.UTF-8"];
+
+/// Characters without a shape of their own, or that steer what is around them,
+/// of each kind: controls, format characters, separators, other spaces,
+/// unassigned, private use, others that are ignored, and at the end all of
+/// Unicode's Bidi_Control.
+const UNSEEN: &str = concat!(
+    "\u{1b}\u{7f}\u{9b}",
+    "\u{ad}\u{200b}\u{200c}\u{200d}\u{feff}\u{e0001}",
+    "\u{2028}\u{2029}",
+    "\u{a0}\u{3000}",
+    "\u{378}",
+    "\u{e000}\u{10fffd}",
+    "\u{34f}\u{3164}\u{fe0f}",
+    "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}",
+    "\u{2066}\u{2067}\u{2068}\u{2069}",
+);
+
+/// Text that is to be read as it is: letters with marks, joined or not, and
+/// pictures.
+const SEEN: &str = "\u{e9} e\u{301} \u{6f22} \u{928}\u{92e}\u{938}\u{94d}\u{924}\u{947} \u{1f389}";
 
 /// The result that `--json` has printed, on one line.
 fn parsed(output: &Output) -> Value {
@@ -27,10 +50,22 @@ fn targets(listing: &str) -> Vec<&str> {
     lines.map(|line| line.split_once("  ").unwrap().0).collect()
 }
 
-/// Nothing but the line breaks of the listing controls the terminal.
+/// Nothing but the line breaks of the listing controls the terminal, and nothing
+/// is there that cannot be seen.
 fn assert_harmless(text: &str) {
-    let found = text.chars().find(|c| c.is_control() && *c != '\n');
+    let found = text
+        .chars()
+        .find(|c| *c != '\n' && (c.is_control() || UNSEEN.contains(*c)));
     assert_eq!(found, None, "{text:?}");
+}
+
+/// A node as an application reports it, shown nowhere.
+fn button(id: &str, path: &str) -> Value {
+    json!({
+        "id": id, "path": path, "kind": "Button", "visible": true, "enabled": true,
+        "focused": false, "frame": null, "window_frame": null, "properties": {},
+        "issues": [], "children": []
+    })
 }
 
 #[test]
@@ -62,8 +97,11 @@ fn every_printed_target_can_be_pasted_back_into_a_shell() {
     let place = Place::new();
     let _app = App::start(&place);
     let tree = out(&place.run(&["tree"]));
-    for target in targets(&tree) {
-        let node = place.shell(&format!("\"$NATIVANE\" node {target}"));
+    for (target, locale) in targets(&tree)
+        .into_iter()
+        .flat_map(|t| LOCALES.map(|l| (t, l)))
+    {
+        let node = place.shell(locale, &format!("\"$NATIVANE\" node {target}"));
         assert_eq!(code(&node), 0, "{target}: {}", err(&node));
         assert_eq!(targets(&out(&node))[0], target);
     }
@@ -321,21 +359,14 @@ fn text_of_the_application_cannot_drive_the_terminal() {
 #[test]
 fn hostile_names_paths_and_messages_are_written_out() {
     let place = Place::new();
-    let node = |id: &str, path: &str| {
-        json!({
-            "id": id, "path": path, "kind": "Button", "visible": true, "enabled": true,
-            "focused": false, "frame": null, "window_frame": null, "properties": {},
-            "issues": [], "children": []
-        })
-    };
     // The same id twice, one that looks like an option, one with a quote and a
     // line break, and a root whose path has to be quoted.
-    let mut root = node("-it's\u{1b}", "-it's\u{1b}");
+    let mut root = button("-it's\u{1b}", "-it's\u{1b}");
     root["children"] = json!([
-        node("twice", "r/button[0]"),
-        node("twice", "r/button[1]"),
-        node("a\nb", "r/button[2]"),
-        node("it's", "r/button[3]"),
+        button("twice", "r/button[0]"),
+        button("twice", "r/button[1]"),
+        button("a\nb", "r/button[2]"),
+        button("it's", "r/button[3]"),
     ]);
     let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
         Some("tree") => Ok(json!({ "backend": "fake", "roots": [root] })),
@@ -361,8 +392,10 @@ fn hostile_names_paths_and_messages_are_written_out() {
             r"'it'\''s'",
         ]
     );
-    let echoed = place.shell(&format!("printf %s {}", targets(&listing)[0]));
-    assert_eq!(out(&echoed), "/-it's\u{1b}");
+    for locale in LOCALES {
+        let echoed = place.shell(locale, &format!("printf %s {}", targets(&listing)[0]));
+        assert_eq!(out(&echoed), "/-it's\u{1b}", "{locale}");
+    }
 
     let ambiguous = place.run(&["node", "twice"]);
     assert_eq!(code(&ambiguous), 3);
@@ -457,4 +490,214 @@ fn screenshot_does_not_write_to_a_terminal() {
     let output = support::finish(command);
     assert_eq!(code(&output), 2, "{}", err(&output));
     assert!(err(&output).contains("--output"), "{}", err(&output));
+}
+
+#[test]
+fn what_cannot_be_seen_in_a_value_is_written_out() {
+    let value = format!("{SEEN}|{UNSEEN}|");
+    let place = Place::new();
+    let _app = App::start(&place);
+    for arguments in [
+        &["set-value", "name", &value] as &[_],
+        &["toggle", "terms"],
+        // Copies the name into the label `status`.
+        &["click", "submit"],
+    ] {
+        let output = place.run(arguments);
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        assert_harmless(&out(&output));
+    }
+    let written: String = UNSEEN
+        .chars()
+        .map(|c| c.escape_unicode().to_string())
+        .collect();
+    for command in [&["tree"] as &[_], &["node", "status"]] {
+        let listing = out(&place.run(command));
+        assert_harmless(&listing);
+        assert!(
+            listing.contains(&format!("\"{SEEN}|{written}|\"")),
+            "{listing}"
+        );
+        let mut json = command.to_vec();
+        json.push("--json");
+        let json = place.run(&json);
+        assert_harmless(&out(&json));
+        assert!(out(&json).contains(SEEN), "{}", out(&json));
+        parsed(&json);
+    }
+    let json = parsed(&place.run(&["node", "status", "--json"]));
+    assert_eq!(json["properties"]["text"], value);
+}
+
+#[test]
+fn what_cannot_be_seen_in_a_target_is_written_out_and_can_be_pasted_back() {
+    // A line break cannot be in a root id that is its path, but nothing relies
+    // on that.
+    let path = format!("r\u{e9}'\\{UNSEEN}z");
+    let place = Place::new();
+    let root = button(&path, &path);
+    let _app = FakeApp::start(&place, move |_| {
+        Ok(json!({ "backend": "fake", "roots": [root] }))
+    });
+
+    let tree = place.run(&["tree"]);
+    assert_eq!(code(&tree), 0, "{}", err(&tree));
+    let listing = out(&tree);
+    assert_harmless(&listing);
+    let target = targets(&listing)[0];
+    for locale in LOCALES {
+        let echoed = place.shell(locale, &format!("printf %s {target}"));
+        assert_eq!(out(&echoed), path, "{locale}: {target}");
+    }
+
+    let json = place.run(&["tree", "--json"]);
+    assert_harmless(&out(&json));
+    assert_eq!(parsed(&json)["roots"][0]["path"], path);
+}
+
+#[test]
+fn a_picture_that_cannot_be_written_leaves_the_old_one() {
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
+    let file = place.path().join("picture.png");
+    // No file may grow, and writing says so instead of killing the process.
+    let limited = "trap '' XFSZ; ulimit -f 0; exec \"$NATIVANE\" screenshot -o picture.png";
+    let entries = || std::fs::read_dir(place.path()).unwrap().count();
+
+    let failed = place.shell("C", limited);
+    assert_eq!(code(&failed), 3, "{}", err(&failed));
+    assert!(err(&failed).contains("cannot write"), "{}", err(&failed));
+    // Only the directory of the socket.
+    assert_eq!(entries(), 1);
+
+    std::fs::write(&file, "keep").unwrap();
+    let failed = place.shell("C", &format!("{limited} --force"));
+    assert_eq!(code(&failed), 3, "{}", err(&failed));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+    assert_eq!(entries(), 2);
+}
+
+#[test]
+fn a_picture_does_not_replace_what_appeared_in_the_meantime() {
+    let place = Place::new();
+    let file = place.path().join("picture.png");
+    let link = place.path().join("link.png");
+    let (other, dangling) = (file.clone(), link.clone());
+    let _app = FakeApp::start(&place, move |request| {
+        // Somebody else creates the file while the picture is taken.
+        match request["params"]["target"].as_str() {
+            Some("file") => std::fs::write(&other, "keep").unwrap(),
+            _ => std::os::unix::fs::symlink("nowhere.png", &dangling).unwrap(),
+        }
+        Ok(json!({ "png": "iVBORw0KGgoA/w==" }))
+    });
+    for (target, name) in [("file", "picture.png"), ("link", "link.png")] {
+        let refused = place.run(&["screenshot", target, "-o", name]);
+        assert_eq!(code(&refused), 2, "{}", err(&refused));
+        assert!(err(&refused).contains("--force"), "{}", err(&refused));
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+    assert_eq!(
+        std::fs::read_link(&link).unwrap().to_str(),
+        Some("nowhere.png")
+    );
+    assert!(!place.path().join("nowhere.png").exists());
+    // The directory of the socket, the file and the link: nothing is left over.
+    assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn a_check_mark_that_has_changed_in_between_is_reported() {
+    let place = Place::new();
+    let checkbox = |checked: bool| {
+        let mut node = button("t", "r/checkbox[0]");
+        node["kind"] = json!("Checkbox");
+        node["properties"] = json!({ "checked": checked });
+        node
+    };
+    // Unchecked when it is read, and checked by somebody else before the toggle
+    // arrives, which therefore unchecks it.
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(checkbox(false)),
+        Some("action") => Ok(json!({ "node": checkbox(false) })),
+        _ => Ok(json!({ "backend": "fake", "roots": [checkbox(false)] })),
+    });
+    for json in [false, true] {
+        let mut arguments = vec!["set-value", "t", "true"];
+        arguments.extend(json.then_some("--json"));
+        let output = place.run(&arguments);
+        assert_eq!(code(&output), 3, "{}", err(&output));
+        assert!(out(&output).contains("Checkbox"), "{}", out(&output));
+        assert!(
+            err(&output).contains("t is unchecked, not as asked"),
+            "{}",
+            err(&output)
+        );
+    }
+}
+
+#[test]
+fn the_help_of_set_value_says_how_to_give_a_value_that_starts_with_a_dash() {
+    const EXAMPLE: &str = "nativane set-value name -- --help";
+    let place = Place::new();
+    let _app = App::start(&place);
+    let help = place.run(&["set-value", "--help"]);
+    assert_eq!(code(&help), 0);
+    assert!(out(&help).contains(EXAMPLE), "{}", out(&help));
+
+    let set = place.shell("C", &EXAMPLE.replace("nativane", "\"$NATIVANE\""));
+    assert_eq!(code(&set), 0, "{}", err(&set));
+    assert!(out(&set).contains("value=\"--help\""), "{}", out(&set));
+}
+
+#[test]
+fn node_tells_the_nodes_own_state_from_that_of_a_parent() {
+    let place = Place::new();
+    let off = |path: &str, own: bool| {
+        let mut node = button("", path);
+        node["enabled"] = json!(false);
+        node["visible"] = json!(false);
+        if own {
+            node["properties"] = json!({ "enabled": false, "visible": false });
+        }
+        node
+    };
+    let mut root = off("r", true);
+    root["children"] = json!([off("r/button[0]", false)]);
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(root.clone()),
+        _ => Ok(json!({ "backend": "fake", "roots": [root] })),
+    });
+    let node = place.run(&["node", "r"]);
+    assert_eq!(code(&node), 0, "{}", err(&node));
+    assert_eq!(
+        out(&node),
+        "r  Button  enabled=false  visible=false  disabled  hidden\n  \
+         'r/button[0]'  Button  disabled  hidden\n"
+    );
+}
+
+#[test]
+fn an_application_that_ends_during_a_request() {
+    for method in ["tree", "action"] {
+        let place = Place::new();
+        let _app = FakeApp::start(&place, |_| HANG_UP);
+        let arguments: &[&str] = match method {
+            "tree" => &["tree"],
+            _ => &["click", "submit"],
+        };
+        let output = place.run(arguments);
+        assert_eq!((code(&output), out(&output).as_str()), (3, ""));
+        let message = err(&output);
+        assert!(message.contains("may have ended"), "{message}");
+        assert!(message.contains("may still have taken effect"), "{message}");
+    }
+    // And one that still says so.
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| {
+        Err(json!({ "code": -32005, "message": "the application is ending" }))
+    });
+    let output = place.run(&["tree"]);
+    assert_eq!(code(&output), 3);
+    assert!(err(&output).contains("is ending"), "{}", err(&output));
 }

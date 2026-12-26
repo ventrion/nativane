@@ -1,16 +1,38 @@
 //! What is printed. Everything an application says passes through here, so that
 //! it cannot drive the terminal.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
+use std::sync::LazyLock;
 
 use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue};
+use regex_syntax::hir::{Class, ClassUnicode, Hir, HirKind};
 
-/// Whether a character does more to a terminal than show itself: controls, the
-/// separators of lines and paragraphs, and what reorders the text around it.
+/// Whether a character is written as an escape, because it has no visible shape
+/// of its own or steers what is around it. Unicode's properties decide: the
+/// categories C (controls, format characters, unassigned, private use) and Z
+/// (separators and spaces) apart from U+0020, and what is to be ignored by
+/// default, such as fillers and variation selectors.
 fn is_unsafe(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    static UNSAFE: LazyLock<ClassUnicode> = LazyLock::new(|| {
+        let pattern = r"[[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]--\x20]";
+        match regex_syntax::parse(pattern).map(Hir::into_kind) {
+            Ok(HirKind::Class(Class::Unicode(class))) => class,
+            // The pattern is a constant, and whatever is printed reads it.
+            _ => unreachable!("{pattern} is a class of characters"),
+        }
+    });
+    let found = UNSAFE.ranges().binary_search_by(|range| {
+        if range.end() < c {
+            Ordering::Less
+        } else if range.start() > c {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    });
+    found.is_ok()
 }
 
 fn escape(out: &mut String, c: char) {
@@ -57,11 +79,11 @@ fn argument(target: &str) -> String {
     for c in target.chars() {
         match c {
             '\'' | '\\' => out.extend(['\\', c]),
-            c if is_unsafe(c) && c.is_ascii() => {
-                let _ = write!(out, "\\x{:02x}", u32::from(c));
-            }
+            // Byte by byte, as `\u` means another thing in each locale.
             c if is_unsafe(c) => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
+                for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                    let _ = write!(out, "\\x{byte:02x}");
+                }
             }
             c => out.push(c),
         }
@@ -89,9 +111,11 @@ pub(crate) fn json_line(json: &str) -> String {
         match c {
             // Only between the values, where a string cannot have them.
             '\t' | '\r' | '\n' => out.push(' '),
-            // All of them are in the first plane.
+            // JSON writes one beyond the first plane as two halves.
             c if is_unsafe(c) => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
             }
             c => out.push(c),
         }
@@ -173,8 +197,10 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         parts.push(format!("value={}", value(content)));
     }
     if all_properties {
-        // Those that are on the line already, as a value or as a state.
-        let shown = ["id", "value", "checked", "enabled", "visible", text];
+        // Those that are on the line already. `enabled` and `visible` are
+        // not among them: the states `disabled` and `hidden` also come from a
+        // parent, and these say that the node itself is off.
+        let shown = ["id", "value", "checked", text];
         let others = node.properties.iter();
         let others = others.filter(|(name, _)| !shown.contains(&name.as_str()));
         parts.extend(others.map(|(name, set)| format!("{}={}", visible(name), value(set))));
