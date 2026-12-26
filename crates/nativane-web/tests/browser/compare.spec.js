@@ -59,6 +59,16 @@ const fixed = {
       ['Column', { shrink: 0.7 }, ['Label', { text: ' abc abcd abcdefghi a' }]],
       ['Row', { max_width: 0 }, ['Checkbox', {}]]],
   ],
+  'a max_width below a min_width does not stop an item from growing': [
+    'Window', { width: 300 }, ['Row', {},
+      ['Column', { width: 100, max_width: 50, min_width: 120, grow: 0.25, shrink: 0 }],
+      ['Column', { width: 10, grow: 0.25 }]],
+  ],
+  'a max_height below a min_height does not stop an item from growing': [
+    'Window', { height: 100 }, ['Column', {},
+      ['Column', { height: 40, max_height: 20, min_height: 50, grow: 0.25, shrink: 0 }],
+      ['Column', { height: 10, grow: 0.25 }]],
+  ],
 };
 
 for (const [what, tree] of Object.entries(fixed)) {

@@ -668,3 +668,44 @@ fn limits_that_fill_a_line_exactly_hold_every_item() {
     assert_eq!(ui.frame(column), [0., 0., 72., 48.]);
     assert_eq!(ui.frame(limited), [72., 0., 0., 16.]);
 }
+
+/// Where the limits contradict each other, `min_*` wins over `max_*`. A
+/// `min_width` above the `width` raises the item, so a `max_width` below both
+/// does not take an item that cannot shrink out of a line that grows.
+#[test]
+fn a_max_below_a_min_does_not_stop_an_item_from_growing() {
+    let ui = Ui::new();
+    let window = ui.window(300., 100.);
+    let row = ui.add(window, WidgetKind::Row, &[]);
+    let set = [
+        length(Width, 100.),
+        length(MaxWidth, 50.),
+        length(MinWidth, 120.),
+        number(Grow, 0.25),
+        number(Shrink, 0.),
+    ];
+    let raised = ui.add(row, WidgetKind::Column, &set);
+    let set = [length(Width, 10.), number(Grow, 0.25)];
+    let growing = ui.add(row, WidgetKind::Column, &set);
+    ui.run();
+    assert_eq!(ui.frame(raised), [0., 0., 120., 0.]);
+    // Both factors count: a quarter of the 190 that the widths leave.
+    assert_eq!(ui.frame(growing), [120., 0., 57.5, 0.]);
+
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let set = [
+        length(Height, 40.),
+        length(MaxHeight, 20.),
+        length(MinHeight, 50.),
+        number(Grow, 0.25),
+        number(Shrink, 0.),
+    ];
+    let raised = ui.add(column, WidgetKind::Column, &set);
+    let set = [length(Height, 10.), number(Grow, 0.25)];
+    let growing = ui.add(column, WidgetKind::Column, &set);
+    ui.run();
+    assert_eq!(ui.frame(raised), [0., 0., 0., 50.]);
+    assert_eq!(ui.frame(growing), [0., 50., 0., 22.5]);
+}

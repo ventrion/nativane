@@ -262,7 +262,35 @@ function item(r) {
   if (r.chance(0.35)) properties.grow = r.of(FACTORS);
   if (r.chance(0.3)) properties.shrink = r.of(FACTORS);
   if (r.chance(0.2)) properties.align_self = r.of(ALIGNS);
+  if (r.chance(0.1)) limit(r, properties, r.of(['width', 'height']));
   return properties;
+}
+
+// Often 0 or below 1, which is where taking an item out of a line shows.
+const LIMIT_FACTORS = [0, 0, 0.1, 0.25, 0.5, 1, 2];
+
+/**
+ * A size and both limits in any order, so often ones that contradict each
+ * other, with factors that act on them.
+ */
+function limit(r, properties, side) {
+  for (const name of [side, `min_${side}`, `max_${side}`]) if (r.chance(0.8)) properties[name] = length(r, 150);
+  for (const name of ['grow', 'shrink']) properties[name] = r.of(LIMIT_FACTORS);
+}
+
+/**
+ * A single line of such items. In the deeper trees of `node` too few lines have
+ * two of them and space to share.
+ */
+function line(r) {
+  const [kind, side] = r.of([['Row', 'width'], ['Column', 'height']]);
+  const items = [];
+  for (let count = r.between(2, 4); count > 0; count--) {
+    const properties = r.chance(0.3) ? { text: text(r, true) } : {};
+    limit(r, properties, side);
+    items.push([properties.text === undefined ? 'Column' : 'Label', properties]);
+  }
+  return ['Window', { [side]: r.between(20, 400) }, [kind, {}, ...items]];
 }
 
 function node(r, depth, budget) {
@@ -291,6 +319,7 @@ function node(r, depth, budget) {
 
 export function generate(seed, index) {
   const r = random(Math.imul(seed, 0x9e3779b1) + index);
+  if (r.chance(0.25)) return line(r);
   const content = node(r, 0, { nodes: 30 });
   // A host may give any size; a Window is not smaller than its content allows.
   if (r.chance(0.25)) return ['Root', { width: r.between(0, 400), height: r.between(0, 400) }, content];

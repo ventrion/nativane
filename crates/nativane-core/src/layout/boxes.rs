@@ -319,7 +319,8 @@ impl Solver<'_> {
     /// its limits give it, if its factor for that direction is zero. Taffy 0.17
     /// does so only if both factors are zero. That shows where a limit moves the
     /// item off its flex base size: a `min_*` above it for an item that cannot
-    /// grow, a `max_*` below it for one that cannot shrink. CSS keeps such an
+    /// grow, a `max_*` below it for one that cannot shrink, unless a `min_*`,
+    /// which wins, holds the item at or above the base size. CSS keeps such an
     /// item out in the other direction too, so both factors can be zero for
     /// Taffy. Returns the factors they had, for [`thaw`](Self::thaw).
     ///
@@ -350,9 +351,10 @@ impl Solver<'_> {
             } else {
                 (item.size.height, item.min_size.height, item.max_size.height)
             };
-            let min = style::limit(min).filter(|_| factors[0] == 0.0);
-            let max = style::limit(max).filter(|_| factors[1] == 0.0);
-            if min.is_none() && max.is_none() {
+            let min = style::limit(min);
+            let max = style::limit(max);
+            // No limit can take the item out.
+            if !(min.is_some() && factors[0] == 0.0 || max.is_some() && factors[1] == 0.0) {
                 continue;
             }
             let base = match (size.is_auto(), is_row) {
@@ -365,7 +367,11 @@ impl Solver<'_> {
             };
             let [least_width, least_height] = style::padding(&self.entry(child).style);
             let base = base.max(if is_row { least_width } else { least_height });
-            if min.is_some_and(|min| base < min) || max.is_some_and(|max| base > max) {
+            let raised = factors[0] == 0.0 && min.is_some_and(|min| base < min);
+            let lowered = factors[1] == 0.0
+                && max.is_some_and(|max| base > max)
+                && min.is_none_or(|min| base > min);
+            if raised || lowered {
                 self.set_factors(child, [0.0; 2]);
                 frozen.push((child, factors));
             }
