@@ -244,6 +244,42 @@ for (const [order, first, second] of [['in the order of mounting', 0, 1], ['in t
   }
 }
 
+test('the title is that of the application left that set one last', async ({ page }) => {
+  await load(page);
+  const theirs = await page.title();
+  await page.evaluate(async () => {
+    window.apps = [];
+    window.windows = [];
+    window.open = async (index, properties) => {
+      apps[index] = new Fixture();
+      window.ids = {};
+      windows[index] = build(apps[index], ['Window', properties]);
+      await turns();
+    };
+    for (const [index, properties] of [{ title: 'one' }, { title: 'two' }, {}].entries()) {
+      await open(index, properties);
+    }
+  });
+  const unmount = (index) => page.evaluate((index) => apps[index].unmount(), index);
+  expect(await page.title()).toBe('two');
+  await unmount(1);
+  expect(await page.title()).toBe('one');
+
+  await page.evaluate(async () => {
+    await open(1, { title: 'two' });
+    apps[0].set(windows[0], 'title', 'uno');
+    await turns();
+  });
+  expect(await page.title()).toBe('uno');
+  await unmount(0);
+  expect(await page.title()).toBe('two');
+  // The one that is left has set none.
+  await unmount(1);
+  expect(await page.title()).toBe(theirs);
+  await unmount(2);
+  expect(await page.title()).toBe(theirs);
+});
+
 test('a body that replaces another is owned too', async ({ page }) => {
   await load(page);
   await mount(page, ['Window', {}, ['Column']]);

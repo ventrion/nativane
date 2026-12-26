@@ -167,7 +167,15 @@ pub(crate) fn caret_after(
     // end it limits to the end.
     let caret = entry.position();
     let is_at_end = usize::try_from(caret).is_ok_and(|caret| caret == old.chars().count());
-    Some(if is_at_end { -1 } else { caret })
+    // The core has removed the line breaks the user put in, so those before
+    // the caret are not among the characters it stays behind.
+    let before = old.chars().take(usize::try_from(caret).unwrap_or(0));
+    let breaks = before.map(|c| i32::from(matches!(c, '\r' | '\n')));
+    Some(if is_at_end {
+        -1
+    } else {
+        caret - breaks.sum::<i32>()
+    })
 }
 
 /// Puts the caret of a text control at a position, without a selection.

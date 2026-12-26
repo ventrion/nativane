@@ -68,6 +68,9 @@ struct Owned {
     margin: Vec<Declaration>,
     color_scheme: Option<(HtmlElement, Declaration)>,
     title: String,
+    /// The titles the applications in the body have set, by their host
+    /// elements, the one set last at the end.
+    titles: Vec<(HtmlElement, String)>,
     /// How many applications in the body there are.
     applications: usize,
 }
@@ -195,7 +198,7 @@ impl Page {
         let was_gone = page.is_gone.replace(true);
         page.host.remove();
         if page.is_owned && !was_gone {
-            disown(&page.document);
+            disown(&page.document, &page.host);
         }
         match page.nodes.try_borrow_mut() {
             // Dropping the nodes removes their listeners.
@@ -378,8 +381,9 @@ impl Page {
             PropertyId::AccessibleLabel => set_name(node)?,
             PropertyId::AccessibleDescription => self.set_description(nodes, id)?,
             PropertyId::Title => {
-                if self.is_owned {
-                    self.document.set_title(node.string(property));
+                // Not after the application has given the page back.
+                if self.is_owned && !self.is_gone.get() {
+                    set_title(&self.document, &self.host, node.string(property));
                 }
                 set_name(node)?;
             }
@@ -659,18 +663,39 @@ fn own(document: &Document, body: HtmlElement) -> Result<(), BackendError> {
             margin,
             color_scheme,
             title: document.title(),
+            titles: Vec::new(),
             applications: 1,
         });
         Ok(())
     })
 }
 
-/// Gives the page back once the last application in the body is gone.
-fn disown(document: &Document) {
+/// Sets the title of the document for the application of `host`.
+fn set_title(document: &Document, host: &HtmlElement, title: &str) {
+    OWNED.with_borrow_mut(|owned| {
+        if let Some(owned) = owned {
+            owned.titles.retain(|(of, _)| of != host);
+            owned.titles.push((host.clone(), title.to_owned()));
+        }
+    });
+    document.set_title(title);
+}
+
+/// Gives the page back once the last application in the body is gone. Until
+/// then the title is the one set last among those left.
+fn disown(document: &Document, host: &HtmlElement) {
     let last = OWNED.with_borrow_mut(|owned| {
         let remaining = owned.as_mut()?;
         remaining.applications -= 1;
+        let titles = remaining.titles.len();
+        remaining.titles.retain(|(of, _)| of != host);
         if remaining.applications > 0 {
+            // A title the page has set itself stays, unless this application
+            // had set one.
+            if remaining.titles.len() < titles {
+                let last = remaining.titles.last();
+                document.set_title(last.map_or(&remaining.title, |(_, title)| title));
+            }
             return None;
         }
         owned.take()
@@ -693,7 +718,8 @@ fn disown(document: &Document) {
 fn take_margin(body: &HtmlElement) -> Result<Vec<Declaration>, BackendError> {
     let style = body.style();
     // The shorthand says nothing if only some sides are set, and the sides say
-    // nothing if the shorthand has a variable.
+    // nothing if the shorthand has a variable. So a margin with `var()` in the
+    // shorthand and a side set after it is only partly restored: that side.
     let shorthand = declaration(&style, "margin")?;
     let margin = if shorthand.value.is_empty() {
         ["margin-top", "margin-right", "margin-bottom", "margin-left"]

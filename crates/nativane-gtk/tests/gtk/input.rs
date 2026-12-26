@@ -270,6 +270,13 @@ fn typing_goes_on_where_it_was_after_a_handler_formats() {
     });
 }
 
+/// Does what Ctrl+V does in the entry with this text in the clipboard.
+fn paste(entry: &gtk4::Entry, clipboard: &str) {
+    entry.clipboard().set_text(clipboard);
+    let delegate = entry.delegate().unwrap();
+    delegate.emit_by_name::<()>("paste-clipboard", &[]);
+}
+
 /// A TextInput has one line. GTK would hold and show a line break, so the
 /// entry gets the value the core has.
 #[test]
@@ -295,13 +302,7 @@ fn a_text_input_holds_no_line_breaks() {
         // The user pastes at the end.
         entry.grab_focus_without_selecting();
         entry.set_position(2);
-        let paste = |clipboard: &str| {
-            entry.clipboard().set_text(clipboard);
-            let delegate = entry.delegate().unwrap();
-            // What Ctrl+V does.
-            delegate.emit_by_name::<()>("paste-clipboard", &[]);
-        };
-        paste("x\ny");
+        paste(&entry, "x\ny");
         wait_until("the paste", || entry.text() == "abxy");
         ui.settle();
         assert_eq!(ui.take_events(), changed("abxy"));
@@ -311,7 +312,7 @@ fn a_text_input_holds_no_line_breaks() {
         let edits = Rc::new(Cell::new(0));
         let count = Rc::clone(&edits);
         entry.connect_changed(move |_| count.set(count.get() + 1));
-        paste("\r\n");
+        paste(&entry, "\r\n");
         wait_until("the paste", || edits.get() > 0);
         ui.settle();
         assert_eq!(ui.take_events(), []);
@@ -323,6 +324,41 @@ fn a_text_input_holds_no_line_breaks() {
         assert_eq!(ui.take_events(), changed("ef"));
         assert_eq!(ui.value(input, PropertyId::Value), text("ef"));
         assert_eq!(entry.text(), "ef");
+    });
+}
+
+#[test]
+fn typing_goes_on_behind_a_paste_that_had_line_breaks() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, column) = form(&ui);
+        let input = ui.add(column, WidgetKind::TextInput, &[]);
+        ui.settle();
+        let entry: gtk4::Entry = ui.widget(input);
+        entry.grab_focus_without_selecting();
+        let user = User::at(&ui.gtk_window(window));
+        let edits = Rc::new(Cell::new(0));
+        let count = Rc::clone(&edits);
+        entry.connect_changed(move |_| count.set(count.get() + 1));
+        // What is pasted between "a" and "bcdef", and what typing gives then.
+        let cases = [
+            ("x\n", "axZbcdef"),
+            ("\n", "aZbcdef"),
+            ("x\r\ny", "axyZbcdef"),
+        ];
+        for (clipboard, expected) in cases {
+            ui.set(input, PropertyId::Value, "abcdef");
+            ui.settle();
+            entry.set_position(1);
+            edits.set(0);
+            paste(&entry, clipboard);
+            wait_until("the paste", || edits.get() > 0);
+            ui.settle();
+            user.type_text("Z");
+            wait_until("the letter", || entry.text().contains('Z'));
+            ui.settle();
+            assert_eq!(entry.text(), expected, "{clipboard:?}");
+        }
     });
 }
 
