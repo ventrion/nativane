@@ -5,8 +5,8 @@
 use std::num::NonZeroU64;
 
 use veyra_core::{
-    Align, AlignSelf, Children, EventKind, Insets, Length, NodeId, PropertyId, Value, ValueType,
-    WidgetKind,
+    Align, AlignSelf, Children, EventKind, Insets, InvalidValue, Justify, Length, NodeId,
+    PropertyId, Value, ValueType, WidgetKind,
 };
 
 #[test]
@@ -92,4 +92,76 @@ fn kinds_know_their_properties_events_and_children() {
     assert_eq!(WidgetKind::Row.children(), Children::Any);
     assert_eq!(WidgetKind::Label.children(), Children::None);
     assert_eq!(WidgetKind::TextInput.name(), "TextInput");
+}
+
+#[test]
+fn check_accepts_every_default_and_allowed_values() {
+    for &property in PropertyId::ALL {
+        assert_eq!(property.check(&property.default_value()), Ok(()));
+    }
+    assert_eq!(PropertyId::Gap.check(&Value::F64(0.0)), Ok(()));
+    assert_eq!(
+        PropertyId::Width.check(&Length::px(10.0).unwrap().into()),
+        Ok(())
+    );
+}
+
+#[test]
+fn check_refuses_and_names_the_property() {
+    assert_eq!(
+        PropertyId::Gap.check(&Value::Bool(true)),
+        Err(InvalidValue::WrongType {
+            property: "gap",
+            expected: ValueType::F64,
+            found: ValueType::Bool,
+        })
+    );
+    assert!(matches!(
+        PropertyId::Align.check(&Justify::Start.into()),
+        Err(InvalidValue::WrongType {
+            property: "align",
+            ..
+        })
+    ));
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(
+            PropertyId::Grow.check(&Value::F64(bad)),
+            Err(InvalidValue::NotFinite {
+                property: "grow",
+                ..
+            })
+        ));
+    }
+    for property in [PropertyId::Gap, PropertyId::Grow, PropertyId::Shrink] {
+        assert_eq!(
+            property.check(&Value::F64(-1.0)),
+            Err(InvalidValue::BelowMin {
+                property: property.name(),
+                value: -1.0,
+                min: 0.0,
+            })
+        );
+    }
+    let insets = Insets::new(0.0, 0.0, -2.0, 0.0).unwrap();
+    assert_eq!(
+        PropertyId::Padding.check(&insets.into()),
+        Err(InvalidValue::BelowMin {
+            property: "padding",
+            value: -2.0,
+            min: 0.0,
+        })
+    );
+}
+
+#[test]
+fn an_edit_event_names_the_property_it_updates() {
+    let edited = |kind: WidgetKind| kind.event(EventKind::Change).and_then(|e| e.property);
+    assert_eq!(edited(WidgetKind::TextInput), Some(PropertyId::Value));
+    assert_eq!(edited(WidgetKind::Checkbox), Some(PropertyId::Checked));
+    assert_eq!(
+        WidgetKind::Button
+            .event(EventKind::Click)
+            .and_then(|e| e.property),
+        None
+    );
 }

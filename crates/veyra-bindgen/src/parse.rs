@@ -10,7 +10,9 @@ use crate::{
     Property, Spec, SpecError, Type,
 };
 
-/// Enum names that would collide with a type of the generated code.
+/// Enum names that would collide with another type of `veyra-core` (a test
+/// compares this list with the crate's exports) or with a standard name the
+/// generated code uses.
 const RESERVED: &[&str] = &[
     "Capability",
     "Children",
@@ -18,11 +20,18 @@ const RESERVED: &[&str] = &[
     "EnumValue",
     "EventKind",
     "EventSignature",
+    "From",
     "Insets",
+    "InvalidValue",
     "Length",
+    "NodeId",
+    "None",
     "Option",
     "PropertyId",
+    "Rect",
     "Self",
+    "Size",
+    "Some",
     "String",
     "Value",
     "ValueType",
@@ -70,6 +79,7 @@ struct RawProperty {
     #[serde(rename = "type")]
     ty: String,
     default: Value,
+    min: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +109,7 @@ struct RawKind {
 struct RawKindEvent {
     name: String,
     payload: Option<RawPayload>,
+    property: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -138,11 +149,13 @@ impl Spec {
                 let entry = names.add(&p.name, &p.doc)?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
+                let min = min(&entry, &ty, p.min.as_ref(), &default)?;
                 Ok(Property {
                     name: p.name,
                     doc: p.doc,
                     ty,
                     default,
+                    min,
                 })
             })
             .collect::<Result<_, SpecError>>()?;
@@ -182,7 +195,7 @@ impl Spec {
             .into_iter()
             .map(|k| {
                 let entry = names.add(&k.name, &k.doc)?;
-                kind(&entry, k, &property_names, &groups, &events, &enums)
+                kind(&entry, k, &properties, &groups, &events, &enums)
             })
             .collect::<Result<_, SpecError>>()?;
 
@@ -235,23 +248,24 @@ fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
 fn kind(
     entry: &str,
     raw: RawKind,
-    property_names: &HashSet<&str>,
+    properties: &[Property],
     groups: &[Group],
     events: &[Event],
     enums: &[Enum],
 ) -> Result<Kind, SpecError> {
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;
-    references(entry, "property", &raw.properties, property_names)?;
+    let property_names = properties.iter().map(|p| p.name.as_str()).collect();
+    references(entry, "property", &raw.properties, &property_names)?;
 
-    let mut seen = HashSet::new();
+    let mut own = HashSet::new();
     let of_groups = raw
         .groups
         .iter()
         .filter_map(|name| groups.iter().find(|g| g.name == *name))
         .flat_map(|g| &g.properties);
     for property in of_groups.chain(&raw.properties) {
-        if !seen.insert(property) {
+        if !own.insert(property.as_str()) {
             return Err(SpecError::Duplicate {
                 entry: format!("{entry}, property \"{property}\""),
             });
@@ -274,19 +288,22 @@ fn kind(
             if !seen.insert(e.name.clone()) {
                 return Err(SpecError::Duplicate { entry: event });
             }
-            let payload = e
-                .payload
-                .map(|p| {
+            let payload = match (e.payload, e.property) {
+                (Some(_), Some(_)) => return Err(SpecError::PayloadAndProperty { entry: event }),
+                (Some(p), None) => {
                     let mut names = Names::new("payload", Case::Snake).within(&event);
                     let entry = names.add(&p.name, &p.doc)?;
                     let ty = value_type(&entry, &p.ty, enums)?;
-                    Ok::<_, SpecError>(Payload {
+                    Some(Payload {
                         name: p.name,
                         doc: p.doc,
                         ty,
+                        property: None,
                     })
-                })
-                .transpose()?;
+                }
+                (None, Some(name)) => Some(edited(event, name, &own, properties)?),
+                (None, None) => None,
+            };
             Ok(KindEvent {
                 name: e.name,
                 payload,
@@ -301,6 +318,31 @@ fn kind(
         groups: raw.groups,
         properties: raw.properties,
         events: kind_events,
+    })
+}
+
+/// The payload of an event that reports a user edit of property `name`.
+fn edited(
+    entry: String,
+    name: String,
+    of_kind: &HashSet<&str>,
+    properties: &[Property],
+) -> Result<Payload, SpecError> {
+    let Some(property) = properties.iter().find(|p| p.name == name) else {
+        return Err(SpecError::UnknownReference {
+            entry,
+            what: "property",
+            name,
+        });
+    };
+    if !of_kind.contains(name.as_str()) {
+        return Err(SpecError::NotAKindProperty { entry, name });
+    }
+    Ok(Payload {
+        doc: property.doc.clone(),
+        ty: property.ty.clone(),
+        property: Some(name.clone()),
+        name,
     })
 }
 
@@ -401,6 +443,34 @@ fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Defa
     })
 }
 
+fn min(
+    entry: &str,
+    ty: &Type,
+    min: Option<&Value>,
+    default: &Default,
+) -> Result<Option<f64>, SpecError> {
+    let Some(min) = min else {
+        return Ok(None);
+    };
+    let min = number(min)
+        .filter(|_| matches!(ty, Type::F64 | Type::Insets))
+        .ok_or_else(|| SpecError::InvalidMin {
+            entry: entry.to_owned(),
+        })?;
+    let below = match default {
+        Default::F64(value) => *value < min,
+        Default::Insets(sides) => sides.iter().any(|side| *side < min),
+        _ => false,
+    };
+    if below {
+        return Err(SpecError::DefaultBelowMin {
+            entry: entry.to_owned(),
+            min,
+        });
+    }
+    Ok(Some(min))
+}
+
 /// A finite number, written as a TOML integer or float.
 fn number(value: &Value) -> Option<f64> {
     match value {
@@ -421,12 +491,16 @@ impl Case {
     /// names never become the same PascalCase identifier.
     fn matches(self, name: &str) -> bool {
         match self {
-            Case::Snake => name.split('_').all(|part| {
-                part.starts_with(|c: char| c.is_ascii_lowercase())
-                    && part
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-            }),
+            // `self` would become the keyword `Self`, the only one in PascalCase.
+            Case::Snake => {
+                name != "self"
+                    && name.split('_').all(|part| {
+                        part.starts_with(|c: char| c.is_ascii_lowercase())
+                            && part
+                                .chars()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                    })
+            }
             Case::Pascal => {
                 name != "Self"
                     && name.starts_with(|c: char| c.is_ascii_uppercase())
@@ -437,8 +511,8 @@ impl Case {
 
     fn description(self) -> &'static str {
         match self {
-            Case::Snake => "snake_case, with a letter after every underscore",
-            Case::Pascal => "PascalCase",
+            Case::Snake => "snake_case with a letter after every underscore, and not `self`",
+            Case::Pascal => "PascalCase, and not `Self`",
         }
     }
 }

@@ -251,6 +251,7 @@ name = "veyra-bindgen"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "syn",
  "thiserror",
  "toml",
 ]

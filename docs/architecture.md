@@ -33,9 +33,9 @@ The objective is the same behaviour on every platform, not the same pixels.
 
 ## 2. API spec
 
-`spec/veyra.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
+`spec/veyra.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
 
-Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes.
+Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), and an event that reports a user edit names the property it updates, whose new value it carries.
 
 Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 

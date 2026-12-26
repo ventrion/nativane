@@ -51,6 +51,34 @@ pub enum SpecError {
         /// What the type allows.
         expected: &'static str,
     },
+    /// A `min` on a type without one, or one that is not a finite number.
+    #[error("{entry}: only f64 and insets take a min, which must be a finite number")]
+    InvalidMin {
+        /// The offending entry.
+        entry: String,
+    },
+    /// A default is smaller than the `min` of its property.
+    #[error("{entry}: the default must not be less than {min}")]
+    DefaultBelowMin {
+        /// The offending entry.
+        entry: String,
+        /// The smallest allowed number.
+        min: f64,
+    },
+    /// An event names a property its widget kind does not have.
+    #[error("{entry}: the kind has no property \"{name}\"")]
+    NotAKindProperty {
+        /// The offending entry.
+        entry: String,
+        /// The property.
+        name: String,
+    },
+    /// An event has both its own payload and a property.
+    #[error("{entry}: give either a payload or a property, not both")]
+    PayloadAndProperty {
+        /// The offending entry.
+        entry: String,
+    },
     /// A default names a value its enum does not have.
     #[error("{entry}: enum \"{name}\" has no value \"{value}\"")]
     UnknownEnumValue {

@@ -4,6 +4,8 @@
 # Types: bool, f64, string, length, insets, or the name of an enum below.
 # Defaults: a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
+# f64 and insets properties may set `min`; all numbers are finite anyway.
+# An event that reports a user edit names the property it updates.
 
 [[capability]]
 name = "multiple_windows"
@@ -118,12 +120,14 @@ doc = "Largest height the layout may give the node."
 name = "grow"
 type = "f64"
 default = 0
+min = 0
 doc = "Share of the container's free space the node takes."
 
 [[property]]
 name = "shrink"
 type = "f64"
 default = 1
+min = 0
 doc = "How readily the node gives up size when space is short."
 
 [[property]]
@@ -142,12 +146,14 @@ doc = "Title of the window."
 name = "gap"
 type = "f64"
 default = 0
+min = 0
 doc = "Space between adjacent children in logical pixels."
 
 [[property]]
 name = "padding"
 type = "insets"
 default = 0
+min = 0
 doc = "Space between the container's edges and its children."
 
 [[property]]
@@ -293,7 +299,7 @@ children = "none"
 groups = ["common", "control", "item"]
 properties = ["value", "placeholder"]
 events = [
-  { name = "change", payload = { name = "value", type = "string", doc = "The new content." } },
+  { name = "change", property = "value" },
   { name = "submit" },
 ]
 
@@ -304,7 +310,7 @@ children = "none"
 groups = ["common", "control", "item"]
 properties = ["text", "checked"]
 events = [
-  { name = "change", payload = { name = "checked", type = "bool", doc = "Whether the box is now checked." } },
+  { name = "change", property = "checked" },
 ]
 
 [[kind]]

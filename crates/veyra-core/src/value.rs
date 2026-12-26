@@ -2,9 +2,9 @@
 
 use std::num::NonZeroU64;
 
-use crate::{EnumId, EnumValue};
+use crate::{EnumId, EnumValue, PropertyId};
 
-/// A number that a value type does not allow.
+/// A value that a value type or a property does not allow.
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
 pub enum InvalidValue {
     /// A length in pixels must be finite and not negative.
@@ -13,6 +13,68 @@ pub enum InvalidValue {
     /// Each side of insets must be finite.
     #[error("each side of insets must be a finite number, not {0}")]
     Insets(f64),
+    /// The value is not of the property's type, or of another enum.
+    #[error("property \"{property}\" takes {expected:?}, not {found:?}")]
+    WrongType {
+        /// Name of the property.
+        property: &'static str,
+        /// The property's type.
+        expected: ValueType,
+        /// The type of the value.
+        found: ValueType,
+    },
+    /// A number of the value is infinite or NaN.
+    #[error("property \"{property}\" takes finite numbers, not {value}")]
+    NotFinite {
+        /// Name of the property.
+        property: &'static str,
+        /// The offending number.
+        value: f64,
+    },
+    /// A number of the value is smaller than the property allows.
+    #[error("property \"{property}\" takes numbers >= {min}, not {value}")]
+    BelowMin {
+        /// Name of the property.
+        property: &'static str,
+        /// The offending number.
+        value: f64,
+        /// The smallest allowed number.
+        min: f64,
+    },
+}
+
+impl PropertyId {
+    /// Whether a node may hold `value` in this property.
+    pub fn check(self, value: &Value) -> Result<(), InvalidValue> {
+        let property = self.name();
+        let (expected, found) = (self.value_type(), value.value_type());
+        if expected != found {
+            return Err(InvalidValue::WrongType {
+                property,
+                expected,
+                found,
+            });
+        }
+        let (numbers, min) = match value {
+            Value::F64(number) => (vec![*number], self.min()),
+            Value::Length(length) => (length.as_px().into_iter().collect(), Some(0.0)),
+            Value::Insets(i) => (vec![i.top, i.right, i.bottom, i.left], self.min()),
+            Value::Bool(_) | Value::String(_) | Value::Enum(_) => return Ok(()),
+        };
+        for value in numbers {
+            if !value.is_finite() {
+                return Err(InvalidValue::NotFinite { property, value });
+            }
+            if let Some(min) = min.filter(|min| value < *min) {
+                return Err(InvalidValue::BelowMin {
+                    property,
+                    value,
+                    min,
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `auto`, or a finite number of logical pixels that is not negative.
@@ -252,5 +314,31 @@ impl From<Length> for Value {
 impl From<Insets> for Value {
     fn from(value: Insets) -> Self {
         Value::Insets(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The public constructors cannot build these, `check` refuses them anyway.
+    #[test]
+    fn check_does_not_rely_on_the_constructors() {
+        let length = Value::Length(Length::from_spec(-1.0));
+        assert!(matches!(
+            PropertyId::Width.check(&length),
+            Err(InvalidValue::BelowMin {
+                property: "width",
+                ..
+            })
+        ));
+        let insets = Value::Insets(Insets::from_spec(0.0, f64::INFINITY, 0.0, 0.0));
+        assert!(matches!(
+            PropertyId::Padding.check(&insets),
+            Err(InvalidValue::NotFinite {
+                property: "padding",
+                ..
+            })
+        ));
     }
 }

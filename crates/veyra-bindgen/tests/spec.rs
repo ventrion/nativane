@@ -205,6 +205,44 @@ fn the_spec_holds_the_first_widget_set() {
         let actual: Vec<_> = kind.events.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(actual.join(" "), events, "{name}");
     }
+    let defaults: Vec<_> = spec
+        .properties
+        .iter()
+        .map(|p| (p.name.as_str(), p.default.clone(), p.min))
+        .collect();
+    let text = |name| (name, Default::String(String::new()), None);
+    let yes = |name| (name, Default::Bool(true), None);
+    let auto = |name| (name, Default::Length(None), None);
+    let value = |name, value: &str| (name, Default::Enum(value.to_owned()), None);
+    assert_eq!(
+        defaults,
+        [
+            text("id"),
+            yes("visible"),
+            text("accessible_label"),
+            text("accessible_description"),
+            yes("enabled"),
+            auto("width"),
+            auto("height"),
+            auto("min_width"),
+            auto("min_height"),
+            auto("max_width"),
+            auto("max_height"),
+            ("grow", Default::F64(0.0), Some(0.0)),
+            ("shrink", Default::F64(1.0), Some(0.0)),
+            value("align_self", "auto"),
+            text("title"),
+            ("gap", Default::F64(0.0), Some(0.0)),
+            ("padding", Default::Insets([0.0; 4]), Some(0.0)),
+            value("align", "start"),
+            value("justify", "start"),
+            text("text"),
+            yes("wrap"),
+            text("value"),
+            text("placeholder"),
+            ("checked", Default::Bool(false), None),
+        ]
+    );
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         capabilities,
@@ -221,4 +259,187 @@ fn generation_is_deterministic() {
         rust_core::generate(&Spec::parse(VEYRA).unwrap()).unwrap(),
         first
     );
+}
+
+#[test]
+fn every_list_refuses_a_duplicate_name() {
+    let twice = |entry: &str| {
+        Spec::parse(&format!("{entry}{entry}"))
+            .unwrap_err()
+            .to_string()
+    };
+    for (entry, expected) in [
+        (
+            "[[capability]]\nname = \"c\"\ndoc = \"d\"\n",
+            "capability \"c\"",
+        ),
+        (
+            "[[enum]]\nname = \"E\"\ndoc = \"d\"\nvalues = [{ name = \"v\", doc = \"d\" }]\n",
+            "enum \"E\"",
+        ),
+        (
+            "[[group]]\nname = \"g\"\ndoc = \"d\"\nproperties = []\n",
+            "group \"g\"",
+        ),
+        ("[[event]]\nname = \"e\"\ndoc = \"d\"\n", "event \"e\""),
+        (
+            "[[kind]]\nname = \"K\"\ndoc = \"d\"\nchildren = \"none\"\n",
+            "kind \"K\"",
+        ),
+    ] {
+        assert_eq!(twice(entry), format!("{expected}: duplicate name"));
+    }
+}
+
+#[test]
+fn an_empty_enum_and_a_doc_of_several_lines_are_refused() {
+    assert_eq!(
+        error(
+            "values = [{ name = \"start\", doc = \"d\" }]",
+            "values = []"
+        ),
+        "enum \"Align\": an enum needs at least one value"
+    );
+    assert_eq!(
+        error("doc = \"d\"", "doc = \"one\\ntwo\""),
+        "enum \"Align\": the doc text must be one non-empty line"
+    );
+}
+
+#[test]
+fn min_is_checked() {
+    assert_eq!(
+        error("default = 0\ndoc", "default = -1\nmin = 0\ndoc"),
+        "property \"gap\": the default must not be less than 0"
+    );
+    assert_eq!(
+        error(
+            "type = \"insets\"\ndefault = 0",
+            "type = \"insets\"\ndefault = [0, 0, -1, 0]\nmin = 0"
+        ),
+        "property \"padding\": the default must not be less than 0"
+    );
+    for bad in ["default = 0\nmin = inf", "default = 0\nmin = \"0\""] {
+        assert!(error("default = 0", bad).starts_with("property \"gap\": only f64"));
+    }
+    assert!(
+        error(
+            "type = \"f64\"\ndefault = 0",
+            "type = \"bool\"\ndefault = true\nmin = 0"
+        )
+        .starts_with("property \"gap\": only f64")
+    );
+}
+
+#[test]
+fn an_edit_event_takes_its_payload_from_a_property_of_the_kind() {
+    let linked = |property: &str| {
+        SMALL.replace(
+            "{ name = \"click\" }",
+            &format!("{{ name = \"click\", property = \"{property}\" }}"),
+        )
+    };
+    let spec = Spec::parse(&linked("gap")).unwrap();
+    let payload = spec.kinds[0].events[0].payload.as_ref().unwrap();
+    assert_eq!(
+        (
+            payload.name.as_str(),
+            &payload.ty,
+            payload.property.as_deref()
+        ),
+        ("gap", &Type::F64, Some("gap"))
+    );
+    assert_eq!(
+        Spec::parse(&linked("size")).unwrap_err().to_string(),
+        "kind \"Button\", event \"click\": unknown property \"size\""
+    );
+    let other = linked("gap").replace("groups = [\"box\"]", "");
+    assert_eq!(
+        Spec::parse(&other).unwrap_err().to_string(),
+        "kind \"Button\", event \"click\": the kind has no property \"gap\""
+    );
+    assert_eq!(
+        error(
+            "{ name = \"click\" }",
+            "{ name = \"click\", property = \"gap\", \
+             payload = { name = \"v\", doc = \"d\", type = \"f64\" } }"
+        ),
+        "kind \"Button\", event \"click\": give either a payload or a property, not both"
+    );
+}
+
+#[test]
+fn a_name_that_becomes_a_keyword_is_refused() {
+    assert!(error("name = \"gap\"", "name = \"self\"").starts_with("property \"self\":"));
+    assert!(
+        error("name = \"start\"", "name = \"self\"").starts_with("enum \"Align\", value \"self\":")
+    );
+    assert!(error("name = \"Button\"", "name = \"Self\"").starts_with("kind \"Self\":"));
+}
+
+/// The names `veyra-core` exports, read from its source.
+fn core_exports() -> Vec<String> {
+    fn names(source: &str, out: &mut Vec<String>) {
+        for item in syn::parse_file(source).unwrap().items {
+            let (visibility, name) = match &item {
+                syn::Item::Enum(i) => (&i.vis, &i.ident),
+                syn::Item::Struct(i) => (&i.vis, &i.ident),
+                syn::Item::Trait(i) => (&i.vis, &i.ident),
+                syn::Item::Type(i) => (&i.vis, &i.ident),
+                syn::Item::Mod(i) => {
+                    assert!(
+                        matches!(i.vis, syn::Visibility::Inherited),
+                        "teach this test about public modules"
+                    );
+                    continue;
+                }
+                syn::Item::Use(i) if matches!(i.vis, syn::Visibility::Public(_)) => {
+                    used(&i.tree, out);
+                    continue;
+                }
+                _ => continue,
+            };
+            if matches!(visibility, syn::Visibility::Public(_)) {
+                out.push(name.to_string());
+            }
+        }
+    }
+    fn used(tree: &syn::UseTree, out: &mut Vec<String>) {
+        match tree {
+            syn::UseTree::Path(path) => {
+                if matches!(*path.tree, syn::UseTree::Glob(_)) {
+                    assert_eq!(path.ident, "generated", "teach this test about this glob");
+                } else {
+                    used(&path.tree, out);
+                }
+            }
+            syn::UseTree::Name(name) => out.push(name.ident.to_string()),
+            syn::UseTree::Rename(rename) => out.push(rename.rename.to_string()),
+            syn::UseTree::Group(group) => group.items.iter().for_each(|tree| used(tree, out)),
+            syn::UseTree::Glob(_) => panic!("teach this test about this glob"),
+        }
+    }
+
+    let mut out = Vec::new();
+    names(include_str!("../../veyra-core/src/lib.rs"), &mut out);
+    names(include_str!("../../veyra-core/src/generated.rs"), &mut out);
+    out
+}
+
+#[test]
+fn an_enum_may_not_take_the_name_of_a_type_of_the_core() {
+    let spec = Spec::parse(VEYRA).unwrap();
+    let exports = core_exports();
+    assert!(exports.iter().any(|name| name == "NodeId"));
+    assert!(exports.iter().any(|name| name == "WidgetKind"));
+    for name in exports {
+        if spec.enums.iter().any(|e| e.name == name) {
+            continue;
+        }
+        let error = error("name = \"Align\"", &format!("name = \"{name}\""));
+        assert!(
+            error.starts_with(&format!("enum \"{name}\": the name must be")),
+            "{error}"
+        );
+    }
 }

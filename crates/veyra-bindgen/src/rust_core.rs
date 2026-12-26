@@ -179,6 +179,17 @@ fn properties(out: &mut String, spec: &Spec) {
         );
     }
     out.push_str(
+        "} }\n\n/// The smallest number the property allows, if it sets one.\n\
+         pub const fn min(self) -> Option<f64> { match self {\n",
+    );
+    for p in &spec.properties {
+        let min = match p.min {
+            Some(min) => format!("Some({min:?})"),
+            None => "None".to_owned(),
+        };
+        let _ = writeln!(out, "PropertyId::{} => {min},", pascal(&p.name));
+    }
+    out.push_str(
         "} }\n\n/// The value the property has on a new node.\n\
          pub fn default_value(self) -> Value { match self {\n",
     );
@@ -201,7 +212,9 @@ fn kinds(out: &mut String, spec: &Spec) {
          /// An event as one widget kind emits it.\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct EventSignature {\n\
          /// The kind of the event.\npub kind: EventKind,\n\
-         /// The type of the value it carries, if any.\npub payload: Option<ValueType>,\n}\n\n",
+         /// The type of the value it carries, if any.\npub payload: Option<ValueType>,\n\
+         /// The property a user edit changed, whose new value the event carries.\n\
+         pub property: Option<PropertyId>,\n}\n\n",
     );
     named_enum(
         out,
@@ -247,9 +260,13 @@ fn kinds(out: &mut String, spec: &Spec) {
                 Some(payload) => format!("Some({})", type_expr(&payload.ty)),
                 None => "None".to_owned(),
             };
+            let property = match event.payload.as_ref().and_then(|p| p.property.as_ref()) {
+                Some(property) => format!("Some(PropertyId::{})", pascal(property)),
+                None => "None".to_owned(),
+            };
             let _ = write!(
                 out,
-                "EventSignature {{ kind: EventKind::{}, payload: {payload} }},",
+                "EventSignature {{ kind: EventKind::{}, payload: {payload}, property: {property} }},",
                 pascal(&event.name)
             );
         }

@@ -103,6 +103,8 @@ pub struct Property {
     pub ty: Type,
     /// The value of a new node.
     pub default: Default,
+    /// The smallest allowed number, for `f64` and `insets`.
+    pub min: Option<f64>,
 }
 
 /// A named list of properties.
@@ -172,4 +174,7 @@ pub struct Payload {
     pub doc: String,
     /// The type of the value.
     pub ty: Type,
+    /// The property this value is the new content of, if the event reports a
+    /// user edit. Name, doc and type are then those of the property.
+    pub property: Option<String>,
 }

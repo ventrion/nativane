@@ -387,6 +387,36 @@ impl PropertyId {
         }
     }
 
+    /// The smallest number the property allows, if it sets one.
+    pub const fn min(self) -> Option<f64> {
+        match self {
+            PropertyId::Id => None,
+            PropertyId::Visible => None,
+            PropertyId::AccessibleLabel => None,
+            PropertyId::AccessibleDescription => None,
+            PropertyId::Enabled => None,
+            PropertyId::Width => None,
+            PropertyId::Height => None,
+            PropertyId::MinWidth => None,
+            PropertyId::MinHeight => None,
+            PropertyId::MaxWidth => None,
+            PropertyId::MaxHeight => None,
+            PropertyId::Grow => Some(0.0),
+            PropertyId::Shrink => Some(0.0),
+            PropertyId::AlignSelf => None,
+            PropertyId::Title => None,
+            PropertyId::Gap => Some(0.0),
+            PropertyId::Padding => Some(0.0),
+            PropertyId::Align => None,
+            PropertyId::Justify => None,
+            PropertyId::Text => None,
+            PropertyId::Wrap => None,
+            PropertyId::Value => None,
+            PropertyId::Placeholder => None,
+            PropertyId::Checked => None,
+        }
+    }
+
     /// The value the property has on a new node.
     pub fn default_value(self) -> Value {
         match self {
@@ -436,6 +466,8 @@ pub struct EventSignature {
     pub kind: EventKind,
     /// The type of the value it carries, if any.
     pub payload: Option<ValueType>,
+    /// The property a user edit changed, whose new value the event carries.
+    pub property: Option<PropertyId>,
 }
 
 /// The type of a node.
@@ -651,10 +683,12 @@ impl WidgetKind {
                 EventSignature {
                     kind: EventKind::CloseRequested,
                     payload: None,
+                    property: None,
                 },
                 EventSignature {
                     kind: EventKind::Closed,
                     payload: None,
+                    property: None,
                 },
             ],
             WidgetKind::Column => &[],
@@ -663,20 +697,24 @@ impl WidgetKind {
             WidgetKind::Button => &[EventSignature {
                 kind: EventKind::Click,
                 payload: None,
+                property: None,
             }],
             WidgetKind::TextInput => &[
                 EventSignature {
                     kind: EventKind::Change,
                     payload: Some(ValueType::String),
+                    property: Some(PropertyId::Value),
                 },
                 EventSignature {
                     kind: EventKind::Submit,
                     payload: None,
+                    property: None,
                 },
             ],
             WidgetKind::Checkbox => &[EventSignature {
                 kind: EventKind::Change,
                 payload: Some(ValueType::Bool),
+                property: Some(PropertyId::Checked),
             }],
             WidgetKind::NativeHost => &[],
         }

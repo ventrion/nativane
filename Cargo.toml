@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
+syn = { version = "3.0.10", features = ["full"] }
 tempfile = "3.27.0"
 thiserror = "2.0.24"
 toml = "1.2.3"
@@ -17,7 +18,7 @@ veyra-bindgen = { path = "crates/veyra-bindgen" }
 
 [workspace.lints.rust]
 missing_docs = "warn"
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 expect_used = "warn"
