@@ -1,4 +1,4 @@
-//! A check mark shows and hides a part of the interface.
+//! A check mark shows and hides a part of the interface, or all of it.
 
 use nativane::Ui;
 use nativane::untyped::PropertyId;
@@ -11,6 +11,14 @@ pub const VISIBILITY: Scenario = Scenario {
     needs: &[],
     build,
     check,
+};
+
+/// What is in a window that is not shown is not shown either.
+pub const HIDDEN_WINDOW: Scenario = Scenario {
+    name: "hidden_window",
+    needs: &[],
+    build: build_window,
+    check: check_window,
 };
 
 fn build(ui: Ui) {
@@ -77,6 +85,9 @@ fn check(ui: &mut Driver) {
             at.inside("note", "details");
             at.inside("details", "all");
             at.at_least("height of the hint", at.height("hint"), 8.0);
+            // The box alone is about as wide as high.
+            let least = at.height("more") + 16.0;
+            at.at_least("width with the text", at.width("more"), least);
         });
     };
 
@@ -97,5 +108,38 @@ fn check(ui: &mut Driver) {
     ui.expect_focused("note", false);
     ui.toggle("more", &["more.change: true"]);
     is_shown(ui);
+    ui.expect_focused("note", false);
     ui.expect("note", PropertyId::Value, "kept");
+}
+
+fn build_window(ui: Ui) {
+    let log = Log::new(ui);
+    let is_visible = ui.state(true);
+    ui.window().id("main").visible(is_visible).child(
+        ui.column()
+            .id("all")
+            .child(
+                ui.checkbox()
+                    .id("hide")
+                    .text("Hide")
+                    .on_change(move |is_on| {
+                        log.event_with("hide", "change", is_on);
+                        is_visible.set(!is_on);
+                    }),
+            )
+            .child(log.label()),
+    );
+}
+
+fn check_window(ui: &mut Driver) {
+    for target in ["main", "all", "hide"] {
+        ui.expect_shown(target, true);
+    }
+    // The user has no way back from here.
+    ui.toggle("hide", &["hide.change: true"]);
+    ui.expect("main", PropertyId::Visible, false);
+    for target in ["main", "all", "hide"] {
+        ui.expect_shown(target, false);
+    }
+    ui.expect_refused("hide", ActionKind::Toggle, Refusal::Hidden);
 }

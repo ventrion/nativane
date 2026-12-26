@@ -87,7 +87,7 @@ impl Snapshot {
             path: above.path.clone(),
             visible,
             enabled,
-            observed: app.observe(node).ok().flatten().filter(|_| visible),
+            observed: app.observe(node).ok().flatten(),
             issues: Vec::new(),
             properties: properties(app, node, kind),
         });

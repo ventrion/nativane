@@ -54,7 +54,7 @@ const OWED: &[(&str, &str)] = &[
     ),
     (
         "property Window",
-        "accessible_description accessible_label height visible width",
+        "accessible_description accessible_label height width",
     ),
     ("event Button", "click"),
     ("action Button", "click focus"),

@@ -18,5 +18,6 @@ pub static SCENARIOS: &[Scenario] = &[
     native_host::HOSTED_WIDGET,
     row::ROW,
     text_input::TEXT_INPUT,
+    visibility::HIDDEN_WINDOW,
     visibility::VISIBILITY,
 ];
