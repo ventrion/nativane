@@ -3,14 +3,18 @@
 //! Nothing is declared by hand: a property counts when a check has read it at a
 //! value that is not the default, an event when its handler has run because of
 //! an action, an action when it was performed, and a capability when a scenario
-//! that needs it has passed.
+//! that needs it has passed. Each value of an enum other than the default is an
+//! entry of its own, for each property, covered when a check has read it.
 //!
 //! An entry is written `property Label.text`, `event Button.click`,
-//! `action Checkbox.toggle` or `capability screenshot`.
+//! `action Checkbox.toggle`, `value align.center` or `capability screenshot`.
 
 use std::collections::BTreeSet;
 
-use nativane::untyped::{Capability, EventKind, PropertyId, ValueType, WidgetKind};
+use nativane::untyped::{
+    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, Value,
+    ValueType, WidgetKind,
+};
 use nativane_inspect::protocol::ActionKind;
 
 /// Properties of which the inspection shows nothing but the value that the core
@@ -61,6 +65,10 @@ impl Coverage {
         self.0.insert(format!("property {kind}.{property}"));
     }
 
+    pub(crate) fn value(&mut self, property: PropertyId, value: &str) {
+        self.0.insert(format!("value {}.{value}", property.name()));
+    }
+
     pub(crate) fn event(&mut self, kind: &str, event: &str) {
         self.0.insert(format!("event {kind}.{event}"));
     }
@@ -78,6 +86,17 @@ impl Coverage {
     /// Adds what another scenario covers.
     pub fn add(&mut self, other: &Coverage) {
         self.0.extend(other.0.iter().cloned());
+    }
+
+    /// The values of enums, such as `align.center`.
+    pub fn values(&self) -> Vec<String> {
+        let names = self.0.iter().filter_map(|e| e.strip_prefix("value "));
+        names.map(Into::into).collect()
+    }
+
+    /// Whether this value, such as `align.center`, is covered.
+    pub fn has_value(&self, name: &str) -> bool {
+        self.0.contains(&format!("value {name}"))
     }
 
     /// The properties, such as `Label.text`.
@@ -112,6 +131,11 @@ fn spec(capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
         let name = kind.name();
         for property in kind.properties() {
             entries.property(name, property.name());
+            for value in enum_values(*property) {
+                if property.default_value() != Value::Enum(value) {
+                    entries.value(*property, value.name());
+                }
+            }
         }
         for event in kind.events() {
             entries.event(name, event.kind.name());
@@ -134,6 +158,24 @@ fn spec(capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
         list.capability(*capability);
     }
     (entries.0, impossible.0)
+}
+
+/// Every value that a property of an enum can have; none for any other.
+pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
+    let ValueType::Enum(id) = property.value_type() else {
+        return Vec::new();
+    };
+    match id {
+        EnumId::Align => Align::ALL.iter().copied().map(EnumValue::Align).collect(),
+        EnumId::AlignSelf => {
+            let values = AlignSelf::ALL.iter().copied();
+            values.map(EnumValue::AlignSelf).collect()
+        }
+        EnumId::Justify => {
+            let values = Justify::ALL.iter().copied();
+            values.map(EnumValue::Justify).collect()
+        }
+    }
 }
 
 /// What a user does to cause an event. The spec does not list the actions, but
@@ -180,6 +222,7 @@ mod tests {
         assert!(is_there("event Window.closed") && is_there("action Window.close"));
         assert!(is_there("action Checkbox.toggle") && is_there("action TextInput.set_value"));
         assert!(is_there("action Button.focus") && !is_there("action Label.focus"));
+        assert!(is_there("value align.center") && !is_there("value align.start"));
         assert!(!is_there("capability screenshot"));
         assert!(
             spec(&["screenshot".into()])

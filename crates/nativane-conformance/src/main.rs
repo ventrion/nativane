@@ -23,8 +23,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// `without Label.text` for a backend that ignores this property of this kind,
-/// `only at first Label.text` for one that ignores its changes, and `none` for
-/// one that differs from it in nothing else.
+/// `only at first Label.text` for one that ignores its changes, `without value
+/// align.center` for one that ignores this value, and `none` for one that
+/// differs from it in nothing else.
 #[cfg(feature = "headless")]
 fn fault(text: &str) -> Result<nativane_headless::fault::Fault, String> {
     use nativane::untyped::WidgetKind;
@@ -32,6 +33,16 @@ fn fault(text: &str) -> Result<nativane_headless::fault::Fault, String> {
 
     if text == "none" {
         return Ok(Fault::Nothing);
+    }
+    if let Some(name) = text.strip_prefix("without value ") {
+        let mut properties = WidgetKind::ALL.iter().flat_map(|kind| kind.properties());
+        let fault = properties.find_map(|property| {
+            let value = name.strip_prefix(property.name())?.strip_prefix('.')?;
+            let mut values = nativane_conformance::enum_values(*property).into_iter();
+            let value = values.find(|one| one.name() == value)?;
+            Some(Fault::WithoutValue(*property, value))
+        });
+        return fault.ok_or_else(|| format!("there is no fault {text:?}"));
     }
     let mut pairs = WidgetKind::ALL
         .iter()

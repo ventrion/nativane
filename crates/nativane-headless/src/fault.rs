@@ -10,8 +10,9 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
-    LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, UsageError, WidgetKind,
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, EnumValue,
+    Image, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, UsageError, Value,
+    WidgetKind,
 };
 
 use crate::{Headless, HeadlessBackend};
@@ -32,6 +33,9 @@ pub enum Fault {
     /// Every change of the property after the control was made: it is applied
     /// only in the batch that creates the control.
     OnlyAtFirst(WidgetKind, PropertyId),
+    /// One value of an enum property, for every kind: the control keeps what
+    /// it had.
+    WithoutValue(PropertyId, EnumValue),
 }
 
 /// Gives the next [`application`](crate::application) of this thread a backend with this defect.
@@ -98,6 +102,9 @@ impl FaultyBackend {
                     Fault::Without(k, p) => (k, p) == (kind, property),
                     Fault::OnlyAtFirst(k, p) => {
                         (k, p) == (kind, property) && !created.contains(&node)
+                    }
+                    Fault::WithoutValue(p, ignored) => {
+                        p == property && *value == Value::Enum(ignored)
                     }
                 };
                 if is_ignored {

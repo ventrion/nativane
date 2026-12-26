@@ -91,6 +91,11 @@ mod suite {
                     trials.push(Trial::test(name, run));
                 }
             }
+            for value in suite.all_covered().values() {
+                let suite = Arc::clone(&suite);
+                let name = format!("without value {value}");
+                trials.push(Trial::test(name, move || suite.break_value(&value)));
+            }
             let suite = Arc::clone(&suite);
             let run = move || suite.break_nothing();
             trials.push(Trial::test("with_the_backend_that_can_be_broken", run));
@@ -179,6 +184,14 @@ mod suite {
                 }
             };
             Err(difference.into())
+        }
+
+        /// The same for one value of an enum, which always has an effect.
+        fn break_value(&self, value: &str) -> Result<(), Failed> {
+            let fault = format!("without value {value}");
+            let failure = self.first_to_fail(&fault, |covered| covered.has_value(value))?;
+            let unnoticed = || format!("no scenario that reads {value} fails {fault}").into();
+            failure.map(drop).ok_or_else(unnoticed)
         }
 
         /// What the first of the scenarios that `is_meant` chooses by what they

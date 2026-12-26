@@ -113,8 +113,10 @@ fn check(ui: &mut Driver) {
     ui.click("itself", &["itself.click"]);
     expect_order(ui, &["b", "c", "d"]);
     ui.expect_focused("b", true);
-    // The control still has what was typed and marked, so neither is news.
-    ui.set_value("b", "kept", &[]);
+    // The control still has what was typed and marked. Only one that is not
+    // empty reports that it was emptied.
+    ui.set_value("b", "", &["b.change: "]);
+    ui.set_value("b", "kept", &["b.change: kept"]);
     ui.toggle("mark_b", &["mark_b.change: false"]);
     ui.toggle("mark_b", &["mark_b.change: true"]);
 
@@ -124,6 +126,6 @@ fn check(ui: &mut Driver) {
     expect_order(ui, &["c", "d"]);
     ui.click("back", &["back.click"]);
     expect_order(ui, &["c", "d", "b"]);
-    ui.set_value("b", "kept", &[]);
+    ui.set_value("b", "", &["b.change: "]);
     ui.toggle("mark_b", &["mark_b.change: false"]);
 }

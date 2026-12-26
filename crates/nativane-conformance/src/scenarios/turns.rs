@@ -79,19 +79,18 @@ fn check_echo(ui: &mut Driver) {
         ui.set_value("bound", "typed", &["bound.change: typed"]);
         ui.expect("bound", PropertyId::Value, "kept");
     }
-    // Also without a handler.
+    // Also without a handler, where only the value of the core shows.
     ui.set_value("silent", "typed", &[]);
     ui.expect("silent", PropertyId::Value, "kept");
-    // The line breaks that the core takes out of an edit go out of the control
-    // too: what is left is what it has.
+    // The core takes the line breaks out of an edit.
     ui.set_value("free", "a\r\nb\n", &["free.change: ab"]);
     ui.expect("free", PropertyId::Value, "ab");
-    ui.set_value("free", "ab", &[]);
-    // A change by the application fires no event, and the control has it.
+    // A change by the application fires no event, and the control has it: one
+    // that still had the old value would not report it as an edit.
     ui.click("set", &["set.click"]);
     ui.expect("bound", PropertyId::Value, "from the application");
     ui.expect("mark", PropertyId::Checked, true);
-    ui.set_value("bound", "from the application", &[]);
+    ui.set_value("bound", "kept", &["bound.change: kept"]);
     ui.toggle("mark", &["mark.change: false"]);
 }
 

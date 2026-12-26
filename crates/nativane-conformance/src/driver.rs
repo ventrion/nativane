@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-use nativane::untyped::{Capability, PropertyId, Value, WidgetKind};
+use nativane::untyped::{Capability, PropertyId, Value, ValueType, WidgetKind};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Defect, Error, Frame, Issue, Issues, Node,
     NodeParams, PropertyValue, Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
@@ -240,6 +240,11 @@ impl Driver {
         self.expect_equal(&what, &actual, &value.into().into());
         if actual != default {
             self.coverage.property(&node.kind, property.name());
+            if let (ValueType::Enum(_), PropertyValue::String(value)) =
+                (property.value_type(), &actual)
+            {
+                self.coverage.value(property, value);
+            }
         }
     }
 
