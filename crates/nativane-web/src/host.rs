@@ -79,15 +79,33 @@ impl Hosts {
 
     /// Whether the focus is on the content or inside it.
     pub fn is_focused(&self, node: NodeId) -> bool {
+        let active = self.active_element();
+        let content = self.content(node);
+        content.is_some_and(|content| content.contains(active.as_deref()) && active.is_some())
+    }
+
+    /// The focused element as the tree around the application sees it.
+    fn active_element(&self) -> Option<Element> {
         let root = self.app.get_root_node();
-        let active = match root.dyn_ref::<ShadowRoot>() {
+        match root.dyn_ref::<ShadowRoot>() {
             Some(shadow) => shadow.active_element(),
             None => root
                 .dyn_ref::<Document>()
                 .and_then(Document::active_element),
-        };
-        let content = self.content(node);
-        content.is_some_and(|content| content.contains(active.as_deref()) && active.is_some())
+        }
+    }
+
+    /// The element that has the focus, if it is the content of a NativeHost or
+    /// inside it, and the slot that shows that content. There is none while the
+    /// node is not in the tree of a window.
+    pub fn focused(&self) -> Option<(HtmlElement, Option<HtmlElement>)> {
+        let active = self.active_element()?;
+        let mut content = active.clone();
+        while content.parent_element().as_deref() != Some(&self.app) {
+            content = content.parent_element()?;
+        }
+        let slot = content.assigned_slot().map(HtmlElement::from);
+        Some((active.dyn_into().ok()?, slot))
     }
 
     pub fn attach(&self, node: NodeId, element: &Element) -> Result<(), UsageError> {

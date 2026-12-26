@@ -935,6 +935,13 @@ impl Backend for WebBackend {
             {
                 let _ = focused.focus();
             }
+            // The browser takes the focus from what is hidden or inert, but not
+            // from an iframe, which would go on getting what the user types.
+            if let Some((focused, slot)) = page.hosts.focused()
+                && slot.is_none_or(|slot| !is_shown(&slot) || is_inert(&slot))
+            {
+                let _ = focused.blur();
+            }
             result
         })
     }
