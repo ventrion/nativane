@@ -69,5 +69,18 @@ for source in "$tests"/*.c "$tests/$backend"/*.c; do
     timeout --kill-after=5 60 "$program"
     count=$((count + 1))
 done
+
+# Once with the static library, which brings no list of what it needs itself.
+libs=(-lm -ldl -pthread)
+[[ $backend != gtk ]] || read -ra libs < <(pkg-config --libs gtk4 | sed 's/$/ -lm -ldl -pthread/')
+program=$library/application-static
+"${CC:-cc}" -std=c11 "${warnings[@]}" "${flags[@]}" -D_POSIX_C_SOURCE=200809L \
+    "$tests/application.c" "$target/debug/libnativane_ffi.a" -o "$program" "${libs[@]}"
+if ldd "$program" | grep nativane; then
+    echo 'the program uses the shared library' >&2
+    exit 1
+fi
+echo "running $(basename "$program")"
+timeout --kill-after=5 60 "$program"
 echo "$count programs ran"
 ((count > 0))

@@ -116,6 +116,32 @@ fn the_handlers_of_a_destroyed_node_and_subtree() {
     harness.turn();
 }
 
+/// What a handler drops may save a node from `clear`, or destroy it.
+#[test]
+fn the_handlers_of_a_cleared_node() {
+    let fixture = Fixture::new();
+    let (app, column, button) = (&fixture.harness.app, fixture.column, fixture.button);
+    let moved = fixture.harness.child(column, WidgetKind::Label);
+    let gone = fixture.harness.child(column, WidgetKind::Label);
+    let last = fixture.harness.child(column, WidgetKind::Label);
+    let row = app.create(WidgetKind::Row).unwrap();
+    let weak = app.downgrade();
+    let guard = AtDrop(move || {
+        let app = weak.upgrade().unwrap();
+        app.append(row, moved).unwrap();
+        app.destroy(gone).unwrap();
+    });
+    let handler = move |_: &nativane_core::Event| {
+        let _ = &guard;
+    };
+    app.set_handler(button, CLICK, handler).unwrap();
+    app.clear(column).unwrap();
+    assert_eq!(app.children(column).unwrap(), []);
+    assert_eq!(app.children(row).unwrap(), [moved]);
+    assert!(app.kind(gone).is_err() && app.kind(last).is_err());
+    fixture.harness.turn();
+}
+
 #[test]
 fn the_handlers_of_a_closed_window() {
     let fixture = Fixture::new();

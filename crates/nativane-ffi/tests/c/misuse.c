@@ -308,8 +308,10 @@ static void every_wrong_handle_is_refused(void)
         for (size_t j = 0; j < COUNT(never_made); j++)
             refuse(target, "a random number", never_made[j], NVA_ERROR_HANDLE, elsewhere);
         if (target->of == OF_APP) {
-            refuse(target, "a node", scene.nodes[KIND_label], NVA_ERROR_HANDLE,
-                   TELLS_THE_HANDLER);
+            /* What nva_app_run returns is for its caller alone. */
+            enum tells tells =
+                strcmp(target->name, "nva_app_run") == 0 ? TELLS_NOBODY : TELLS_THE_HANDLER;
+            refuse(target, "a node", scene.nodes[KIND_label], NVA_ERROR_HANDLE, tells);
             refuse(target, "an application that has ended", ended.app, NVA_ERROR_ENDED,
                    TELLS_NOBODY);
             continue;

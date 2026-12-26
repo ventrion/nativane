@@ -23,7 +23,6 @@ pub(crate) struct App {
     /// program, which are released by that.
     pub core: Application,
     platform: Platform,
-    id: String,
     on_error: RefCell<Option<Rc<Callback<ErrorFn>>>>,
     is_telling: Cell<bool>,
     /// The failed calls that build the interface.
@@ -58,8 +57,8 @@ fn posters() -> MutexGuard<'static, BTreeMap<u32, Poster>> {
 }
 
 /// Makes an application of this thread.
-pub(crate) fn create(id: String) -> Outcome<u32> {
-    let (core, platform) = Platform::start()?;
+pub(crate) fn create(id: &str) -> Outcome<u32> {
+    let (core, platform) = Platform::start(id)?;
     let next = |last: u32| (last < MAX_APPLICATION).then_some(last + 1);
     let last = LAST_NUMBER.fetch_update(Ordering::Relaxed, Ordering::Relaxed, next);
     let number = match last {
@@ -74,7 +73,6 @@ pub(crate) fn create(id: String) -> Outcome<u32> {
         number,
         core,
         platform,
-        id,
         on_error: RefCell::default(),
         is_telling: Cell::new(false),
         refused: RefCell::default(),
@@ -138,7 +136,7 @@ impl App {
     /// Shows the interface and runs until the last window has closed.
     pub fn run(&self) -> Outcome<()> {
         self.check_interface()?;
-        self.platform.run(&self.id, &self.core)
+        self.platform.run(&self.core)
     }
 
     fn check_interface(&self) -> Outcome<()> {
@@ -159,8 +157,15 @@ impl App {
         Ok(())
     }
 
+    /// Whether a function further up the stack uses the application: its loop, a
+    /// turn that the loop of another application runs, or a call into it.
+    pub fn is_in_use(self: &Rc<App>) -> bool {
+        // One is in `APPS`, the other is that of the caller.
+        Rc::strong_count(self) > 2 || self.core.is_in_turn()
+    }
+
     /// Ends the application: everything of it is released when this returns.
-    /// The caller has the last reference, as no callback is running.
+    /// The caller has the last reference, see [`is_in_use`](Self::is_in_use).
     pub fn end(self: Rc<App>) {
         // First, so that a release function finds it ended.
         posters().remove(&self.number);

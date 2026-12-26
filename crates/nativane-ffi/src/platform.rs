@@ -18,29 +18,37 @@ compile_error!(
 
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 mod gtk {
-    use nativane_gtk::{Gtk, RunError};
+    use nativane_gtk::{Gtk, RunError, gtk4};
 
     use super::*;
+    use crate::generated::status;
 
-    pub(crate) struct Platform(Gtk);
+    pub(crate) struct Platform {
+        gtk: Gtk,
+        platform: gtk4::Application,
+    }
 
     impl Platform {
-        pub fn start() -> Outcome<(Application, Platform)> {
+        pub fn start(id: &str) -> Outcome<(Application, Platform)> {
+            let platform = nativane_gtk::platform(id).map_err(failure)?;
             let (app, gtk) = nativane_gtk::application()?;
-            Ok((app, Platform(gtk)))
+            Ok((app, Platform { gtk, platform }))
         }
 
         /// Calls `handler` for every turn that fails.
         pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
-            self.0.on_error(handler);
+            self.gtk.on_error(handler);
         }
 
-        pub fn run(&self, id: &str, app: &Application) -> Outcome<()> {
-            let result = nativane_gtk::run_application(id, app, &self.0);
-            result.map_err(|error| match error {
-                RunError::Turn(error) => Failure::from(&error),
-                error => Failure::new(crate::generated::status::PLATFORM, error.to_string()),
-            })
+        pub fn run(&self, app: &Application) -> Outcome<()> {
+            nativane_gtk::run_application(&self.platform, app, &self.gtk).map_err(failure)
+        }
+    }
+
+    fn failure(error: RunError) -> Failure {
+        match error {
+            RunError::Turn(error) => Failure::from(&error),
+            error => Failure::new(status::PLATFORM, error.to_string()),
         }
     }
 }
@@ -61,7 +69,7 @@ mod headless {
     }
 
     impl Platform {
-        pub fn start() -> Outcome<(Application, Platform)> {
+        pub fn start(_: &str) -> Outcome<(Application, Platform)> {
             let (app, headless) = nativane_headless::application()?;
             let ignore: Handler = Box::new(|_| {});
             let on_error = RefCell::new(ignore);
@@ -73,7 +81,7 @@ mod headless {
             *self.on_error.borrow_mut() = Box::new(handler);
         }
 
-        pub fn run(&self, _: &str, _: &Application) -> Outcome<()> {
+        pub fn run(&self, _: &Application) -> Outcome<()> {
             // As with GTK: only a failure of the platform ends the application.
             let mut first = None;
             while let Err(error) = self.headless.run_until_finished() {

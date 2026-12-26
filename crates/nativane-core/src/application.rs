@@ -191,6 +191,18 @@ impl Application {
         Ok(())
     }
 
+    /// Destroys the children of a node.
+    pub fn clear(&self, node: NodeId) -> Result<(), UsageError> {
+        for child in self.children(node)? {
+            // What the handlers of one drop may have destroyed another, or moved
+            // it to a place of its own.
+            if self.parent(child) == Ok(Some(node)) {
+                self.destroy(child)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Closes a Window: its `closed` handler runs in the current or next turn,
     /// and then the window is destroyed with its subtree. Until then
     /// everything in it can still be used, and closing it again does nothing.
@@ -283,6 +295,11 @@ impl Application {
     /// finished.
     pub fn is_finished(&self) -> bool {
         self.inner.tree.borrow().is_finished()
+    }
+
+    /// Whether a turn is under way.
+    pub fn is_in_turn(&self) -> bool {
+        self.inner.in_turn.get()
     }
 
     /// Whether a turn has been requested and has not started yet. `false` after

@@ -93,7 +93,8 @@ pub enum RunError {
 /// become it. [`run_application`] does that until the application is finished.
 ///
 /// The controls of an application that is dropped, its windows among them, go
-/// with the next iteration of the main loop.
+/// with the next iteration of the main loop, or at once if the last one was that
+/// of [`run`] and has ended.
 pub fn application() -> Result<(Application, Gtk), BackendError> {
     init()?;
     let mut handle = None;
@@ -181,25 +182,47 @@ pub fn run(
     application_id: &str,
     build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>> + 'static,
 ) -> Result<(), RunError> {
-    check_id(application_id)?;
+    // First, so that `build` finds it as `gio::Application::default`.
+    let platform = platform(application_id)?;
     let (app, gtk) = application()?;
     build(&app).map_err(RunError::Build)?;
-    run_application(application_id, &app, &gtk)
+    run_application(&platform, &app, &gtk)
+}
+
+/// The `gtk::Application` for [`run_application`]. It is the default one of the
+/// process from now on, unless the program has another. It is registered, which
+/// GTK wants before it gets a `gtk::ApplicationWindow`, when it runs.
+pub fn platform(application_id: &str) -> Result<gtk4::Application, RunError> {
+    if !gio::Application::id_is_valid(application_id) {
+        return Err(RunError::Id(application_id.to_owned()));
+    }
+    init()?;
+    let platform = gtk4::Application::builder()
+        .application_id(application_id)
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    Ok(platform)
 }
 
 /// The loop of [`run`] for an application that [`application`] has made and that
 /// has its user interface already. Returns when it is finished, and at once if it
 /// is.
 ///
-/// Drop the application afterwards: nothing of it is shown any more, also if
-/// the loop has ended with an error.
-pub fn run_application(application_id: &str, app: &Application, gtk: &Gtk) -> Result<(), RunError> {
-    check_id(application_id)?;
-    init()?;
-    let platform = gtk4::Application::builder()
-        .application_id(application_id)
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
-        .build();
+/// Drop both applications afterwards: nothing is shown any more, also if the loop
+/// has ended with an error.
+pub fn run_application(
+    platform: &gtk4::Application,
+    app: &Application,
+    gtk: &Gtk,
+) -> Result<(), RunError> {
+    // The one that was the default when this one was made may have ended.
+    if gio::Application::default().is_none() {
+        platform.set_default();
+    }
+    // `run_with_args` only prints this error. One is that an application with the
+    // same id runs in this process.
+    let registered = platform.register(gio::Cancellable::NONE);
+    registered.map_err(|error| BackendError::new(format!("cannot register: {error}")))?;
     let (started, handle) = (app.downgrade(), gtk.clone());
     // Keeps the loop running without a window, until the core says that the
     // application is finished.
@@ -221,13 +244,6 @@ pub fn run_application(application_id: &str, app: &Application, gtk: &Gtk) -> Re
     gtk.loop_is_over();
     let first = gtk.take_errors().into_iter().next();
     first.map_or(Ok(()), |error| Err(error.into()))
-}
-
-fn check_id(id: &str) -> Result<(), RunError> {
-    match gio::Application::id_is_valid(id) {
-        true => Ok(()),
-        false => Err(RunError::Id(id.to_owned())),
-    }
 }
 
 /// `gtk4::init`, which panics on a second thread.

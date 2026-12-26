@@ -328,6 +328,25 @@ static void a_release_fails_within_a_refused_call(void)
     CHECK(nva_app_destroy(at.app) == NVA_OK);
 }
 
+static void moves_the_second(struct callback *callback)
+{
+    CHECK(nva_node_append(callback->other, at.second) == NVA_OK);
+}
+
+static void a_release_saves_a_node_from_clear(void)
+{
+    start();
+    nva_node row = nva_row_new(at.app);
+    at.a.when_released = moves_the_second;
+    at.a.other = row;
+    CHECK(on_click(at.first, &at.a) == NVA_OK && on_click(at.second, &at.b) == NVA_OK);
+    CHECK(nva_node_clear(at.column) == NVA_OK);
+    CHECK_TEXT(nva_test_describe(at.window), "Window(Column)");
+    CHECK_TEXT(nva_test_describe(row), "Row(Button +click)");
+    CHECK(at.a.releases == 1 && at.b.releases == 0);
+    CHECK(nva_app_destroy(at.app) == NVA_OK && at.b.releases == 1);
+}
+
 static void tries_to_end(struct callback *callback)
 {
     (void)callback;
@@ -339,17 +358,38 @@ static void no_callback_ends_the_application(void)
 {
     start();
     at.a.when_released = tries_to_end;
-    at.task.when_called = tries_to_end;
     CHECK(on_click(at.first, &at.a) == NVA_OK);
     CHECK(nva_button_on_click(at.first, NULL, NULL, NULL) == NVA_OK);
     CHECK(at.a.releases == 1);
-    /* That was a failed call like any other, so make it one that may run. */
     CHECK(nva_app_destroy(at.app) == NVA_OK);
     start();
     at.task.when_called = tries_to_end;
     CHECK(nva_app_post(at.app, on_task, &at.task, release) == NVA_OK);
     RUN_STEPS(at.app, close_window);
     CHECK(at.task.calls == 1 && at.task.releases == 1);
+}
+
+static void runs_the_other_one(struct callback *callback)
+{
+    CHECK_REFUSED(nva_app_run(callback->app), NVA_ERROR_STATE);
+}
+
+/* It is for the caller alone, and no reason not to run it later. */
+static void a_refused_run_is_not_held_against_the_application(void)
+{
+    struct callback error = {0};
+    nva_app other = test_app();
+    nva_node window = nva_window_new(other);
+    CHECK(nva_app_on_error(other, on_error, &error, release) == NVA_OK);
+    start();
+    at.task.when_called = runs_the_other_one;
+    at.task.app = other;
+    CHECK(nva_app_post(at.app, on_task, &at.task, release) == NVA_OK);
+    RUN_STEPS(at.app, close_window);
+    CHECK(at.task.calls == 1);
+    CHECK(nva_node_close(window) == NVA_OK);
+    CHECK(nva_app_run(other) == NVA_OK);
+    CHECK(error.calls == 0 && error.releases == 1);
 }
 
 static nva_app next_app;
@@ -525,7 +565,9 @@ int main(void)
     the_handler_for_errors_replaces_itself();
     a_release_changes_what_has_caused_it();
     a_release_fails_within_a_refused_call();
+    a_release_saves_a_node_from_clear();
     no_callback_ends_the_application();
+    a_refused_run_is_not_held_against_the_application();
     a_release_calls_while_the_application_ends();
     tasks_run_in_order();
     threads_post_while_the_application_ends();

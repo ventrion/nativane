@@ -364,13 +364,17 @@ fn by_hand() -> Vec<Section<'static>> {
                      application, also if it returns an error. If a call has failed since \
                      nva_app_new, or if there is no window, nothing is shown and the first error is \
                      returned. The error of a turn does not end it unless the platform has failed; \
-                     the first one is returned at the end. Not allowed in a callback.",
+                     the first one is returned at the end. A program quits by closing each of its \
+                     windows with nva_node_close, in one callback or task. Not allowed in a callback, \
+                     nor in a function that the platform calls while the application runs. That error \
+                     and all others are only returned, and nva_app_on_error does not learn of them.",
                 ),
                 function(
                     "app_destroy",
                     Status,
                     vec![app()],
-                    "Ends an application that is not to run. Not allowed in a callback.",
+                    "Ends an application that is not to run. Not allowed in a callback, nor in a function \
+                     that the platform calls while the application runs.",
                 ),
                 function(
                     "app_post",
@@ -379,7 +383,9 @@ fn by_hand() -> Vec<Section<'static>> {
                     "Runs a task in the next turn, on the thread of the application. The only \
                      function of an application that may be called on any thread. Tasks run in the \
                      order in which they were posted. If the application ends before that, the task \
-                     is only released.",
+                     is only released. It must not be called in a signal handler: a program that ends \
+                     with Ctrl-C receives the signal on a thread, for example with sigwait, and posts \
+                     from there.",
                 ),
                 function(
                     "app_on_error",

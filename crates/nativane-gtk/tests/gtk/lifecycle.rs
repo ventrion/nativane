@@ -4,8 +4,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use nativane_core::{Action, Capability, EventKind, PropertyId, WidgetKind};
 use nativane_gtk::RunError;
 
@@ -147,6 +147,9 @@ fn run_returns_when_the_last_window_closes() {
         let clicks = Rc::new(Cell::new(0));
         let count = Rc::clone(&clicks);
         let result = nativane_gtk::run("dev.nativane.Test", move |app| {
+            // For a dialog or an action of its own.
+            let platform = gio::Application::default().ok_or("no application")?;
+            assert_eq!(platform.application_id().unwrap(), "dev.nativane.Test");
             let window = app.create(WidgetKind::Window)?;
             let button = app.create(WidgetKind::Button)?;
             app.append(window, button)?;

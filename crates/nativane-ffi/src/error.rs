@@ -19,6 +19,8 @@ pub(crate) struct Failure {
     /// Whether the handle is 0: the call that gave no handle has left the
     /// message that matters.
     is_consequence: bool,
+    /// Whether nobody but the caller learns of it.
+    is_for_the_caller: bool,
 }
 
 pub(crate) type Outcome<T> = Result<T, Failure>;
@@ -29,7 +31,15 @@ impl Failure {
             status,
             message: message.into(),
             is_consequence: false,
+            is_for_the_caller: false,
         }
+    }
+
+    /// Does not tell the application, and does not count as a failed call that
+    /// builds its interface.
+    pub fn for_the_caller(mut self) -> Failure {
+        self.is_for_the_caller = true;
+        self
     }
 
     pub fn zero_handle() -> Failure {
@@ -181,12 +191,13 @@ pub(crate) fn tell(
         status,
         message,
         is_consequence,
+        is_for_the_caller,
     } = failure;
     if is_consequence && last_status() != status::OK {
         return;
     }
     let error = LastError::new(status, function, &message);
-    let Some(app) = app.filter(|_| !is_consequence) else {
+    let Some(app) = app.filter(|_| !is_consequence && !is_for_the_caller) else {
         set(error);
         return;
     };

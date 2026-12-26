@@ -145,13 +145,7 @@ impl Node {
 
     #[track_caller]
     pub(crate) fn clear(&self) {
-        self.change("clear", |app, id, _| {
-            for child in app.children(id)? {
-                // Dropping the handlers of one may have destroyed another.
-                let _ = app.destroy(child);
-            }
-            Ok(())
-        });
+        self.change("clear", |app, id, _| app.clear(id));
     }
 
     #[track_caller]

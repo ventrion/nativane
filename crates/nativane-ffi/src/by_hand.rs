@@ -3,10 +3,11 @@
 
 use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::rc::Rc;
 
 use nativane_core::{Application, NodeId, UsageError, is_application_id};
 
-use crate::application;
+use crate::application::{self, App};
 use crate::callback::{self, Callback, ErrorFn, TaskFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
@@ -55,22 +56,26 @@ pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
         let message = format!("{id:?} is not an application id such as \"org.example.Notes\"");
         return Err(Failure::new(status::VALUE, message));
     }
-    application::create(id.to_owned()).map(handle::from_application)
+    application::create(id).map(handle::from_application)
 }
 
-/// The application of a handle, unless a callback is running: its frames may
-/// use what the end of the application frees.
-fn to_end(app: u64) -> Outcome<std::rc::Rc<application::App>> {
+/// The application of a handle, unless a caller further up still uses it, or
+/// may do so: what the end of the application frees would be missing there.
+fn to_end(app: u64) -> Outcome<Rc<App>> {
     let app = application::of_handle(app)?;
-    if callback::is_running() {
-        let message = "an application cannot be run or ended in a callback";
-        return Err(Failure::new(status::STATE, message));
-    }
-    Ok(app)
+    let message = if callback::is_running() {
+        "an application cannot be run or ended in a callback"
+    } else if app.is_in_use() {
+        // The program was called by the platform, which no callback shows.
+        "the application is running, so it cannot be run or ended"
+    } else {
+        return Ok(app);
+    };
+    Err(Failure::new(status::STATE, message))
 }
 
 pub(crate) fn app_run(app: u64) -> Outcome<()> {
-    let app = to_end(app)?;
+    let app = to_end(app).map_err(Failure::for_the_caller)?;
     let result = catch_unwind(AssertUnwindSafe(|| app.run()));
     app.end();
     // `export` makes an error of a panic.
@@ -145,13 +150,7 @@ pub(crate) fn node_destroy(node: u64) -> Outcome<()> {
 }
 
 pub(crate) fn node_clear(node: u64) -> Outcome<()> {
-    with_node(node, |app, node| {
-        for child in app.core.children(node)? {
-            // A release function may have destroyed another one.
-            let _ = app.core.destroy(child);
-        }
-        Ok(())
-    })
+    with_node(node, |app, node| Ok(app.core.clear(node)?))
 }
 
 pub(crate) fn node_focus(node: u64) -> Outcome<()> {

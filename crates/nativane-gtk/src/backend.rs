@@ -39,6 +39,12 @@ const FONT_SETTINGS: [&str; 6] = [
 thread_local! {
     /// The backends of this thread, for the turn requests to find.
     static BACKENDS: RefCell<HashMap<u64, Weak<Shared>>> = RefCell::default();
+    /// What takes the controls apart of applications that have ended.
+    static LEFT: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::default();
+    /// Whether the last loop that has run a turn here was one of
+    /// [`run_application`](crate::run_application) and has ended, so that none
+    /// may come any more.
+    static IS_WITHOUT_LOOP: Cell<bool> = const { Cell::new(false) };
 }
 
 /// What a control tells.
@@ -138,6 +144,7 @@ impl Gtk {
     }
 
     pub(crate) fn attach(&self, application: &gtk4::Application, quit: impl Fn() + 'static) {
+        IS_WITHOUT_LOOP.set(false);
         if let Some(shared) = self.0.upgrade() {
             // Those of turns that ran before the loop did.
             for node in shared.nodes.borrow().values() {
@@ -154,6 +161,11 @@ impl Gtk {
     pub(crate) fn loop_is_over(&self) {
         if let Some(shared) = self.0.upgrade() {
             shared.is_loop_over.set(true);
+        }
+        // This was the loop that others may have counted on.
+        if glib::main_depth() == 0 {
+            IS_WITHOUT_LOOP.set(true);
+            take_left_apart();
         }
     }
 }
@@ -220,8 +232,6 @@ impl Drop for GtkBackend {
         // Whoever else has a reference to a host, its content is free.
         let hosts = shared.hosts();
         hosts.iter().for_each(|host| host.set_content(None));
-        // The application may end in a signal of GTK too.
-        let has_loop = !shared.is_loop_over.get();
         let shared = Rc::clone(shared);
         let take_apart = move || {
             shared.busy(|| {
@@ -235,11 +245,20 @@ impl Drop for GtkBackend {
                 hosts.iter().for_each(Host::take_out);
             });
         };
-        if has_loop {
-            glib::idle_add_local_once(take_apart);
-        } else {
+        if self.0.is_loop_over.get() || IS_WITHOUT_LOOP.get() {
             take_apart();
+        } else {
+            // The application may end in a signal of GTK too.
+            LEFT.with_borrow_mut(|left| left.push(Box::new(take_apart)));
+            glib::idle_add_local_once(take_left_apart);
         }
+    }
+}
+
+/// Takes the controls apart that an application has left to the main loop.
+fn take_left_apart() {
+    for take_apart in LEFT.take() {
+        take_apart();
     }
 }
 
@@ -272,6 +291,7 @@ fn run_turn(id: u64) {
     let Some(shared) = find(id) else {
         return;
     };
+    IS_WITHOUT_LOOP.set(false);
     // First, for the turn to measure it.
     shared.settle();
     shared.flush();
