@@ -54,7 +54,7 @@ impl HostContent for NativeHost {
         self.node().change("content", |app, id, _| {
             nativane_web::attach(app, id, element)
         });
-        self.clone()
+        *self
     }
 
     fn remove_content(&self) {

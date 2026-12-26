@@ -8,10 +8,9 @@ fn main() -> Result<(), RunError> {
     App::new("dev.nativane.Dots").run(build)
 }
 
-fn build(ui: &Ui) {
+fn build(ui: Ui) {
     let dots = ui.state(3);
     let has_help = ui.state(false);
-    let ask = has_help.clone();
 
     let host = ui
         .native_host()
@@ -20,13 +19,10 @@ fn build(ui: &Ui) {
         .grow(1)
         .min_width(200)
         .min_height(120);
-    let redraw = field::put_into(&host, &dots);
-    let clear = {
-        let dots = dots.clone();
-        move || {
-            dots.set(0);
-            redraw();
-        }
+    let redraw = field::put_into(host, dots);
+    let clear = move || {
+        dots.set(0);
+        redraw();
     };
 
     ui.window()
@@ -43,13 +39,13 @@ fn build(ui: &Ui) {
                     ui.checkbox()
                         .id("show-help")
                         .text("Show help")
-                        .on_change(move |on| ask.set(on)),
+                        .on_change(move |on| has_help.set(on)),
                 )
                 .child(
                     ui.label()
                         .id("help")
                         .text("Click into the field, or press the space bar in it.")
-                        .visible(&has_help),
+                        .visible(has_help),
                 )
                 .child(host)
                 .child(
@@ -76,10 +72,9 @@ mod field {
 
     /// Puts the field into the host. Call what it returns after a change of
     /// the number.
-    pub fn put_into(host: &NativeHost, dots: &State<u32>) -> impl Fn() + 'static {
+    pub fn put_into(host: NativeHost, dots: State<u32>) -> impl Fn() + 'static {
         let area = DrawingArea::new();
         area.set_focusable(true);
-        let count = dots.clone();
         area.set_draw_func(move |area, context, width, height| {
             let color = area.color();
             let [red, green, blue] = [color.red(), color.green(), color.blue()].map(f64::from);
@@ -89,7 +84,7 @@ mod field {
             // Fails only if the surface is broken, and then nothing helps.
             let _ = context.stroke();
             let columns = (width / 20 - 1).max(1) as u32;
-            for dot in 0..count.get() {
+            for dot in 0..dots.get() {
                 let (x, y) = (dot % columns, dot / columns);
                 let (x, y) = (f64::from(20 * x + 20), f64::from(20 * y + 20));
                 context.arc(x, y, 6.0, 0.0, std::f64::consts::TAU);
@@ -99,9 +94,8 @@ mod field {
         area.connect_has_focus_notify(|area| area.queue_draw());
 
         let click = GestureClick::new();
-        let count = dots.clone();
         click.connect_pressed(move |click, _, _, _| {
-            count.update(|dots| *dots += 1);
+            dots.update(|dots| *dots += 1);
             if let Some(area) = click.widget() {
                 area.grab_focus();
                 area.queue_draw();
@@ -109,12 +103,11 @@ mod field {
         });
         area.add_controller(click);
         let keys = EventControllerKey::new();
-        let count = dots.clone();
         keys.connect_key_pressed(move |keys, key, _, _| {
             if key != gdk::Key::space {
                 return glib::Propagation::Proceed;
             }
-            count.update(|dots| *dots += 1);
+            dots.update(|dots| *dots += 1);
             if let Some(area) = keys.widget() {
                 area.queue_draw();
             }
@@ -150,20 +143,18 @@ mod field {
 
     /// Puts the field into the host. Call what it returns after a change of
     /// the number.
-    pub fn put_into(host: &NativeHost, dots: &State<u32>) -> impl Fn() + 'static {
-        let count = dots.clone();
+    pub fn put_into(host: NativeHost, dots: State<u32>) -> impl Fn() + 'static {
         // Freed with the element, by the garbage collector.
         let add = Closure::<dyn Fn() -> u32>::new(move || {
-            count.update(|dots| *dots += 1);
-            count.get()
+            dots.update(|dots| *dots += 1);
+            dots.get()
         });
         let element = make_field(add.into_js_value());
-        let count = dots.clone();
         let redraw = {
             let element = element.clone();
             move || {
                 // Fails only for a name that is none.
-                let _ = element.set_attribute("dots", &count.get().to_string());
+                let _ = element.set_attribute("dots", &dots.get().to_string());
             }
         };
         redraw();
@@ -180,7 +171,7 @@ mod field {
 mod field {
     use nativane::{NativeHost, State};
 
-    pub fn put_into(_: &NativeHost, _: &State<u32>) -> impl Fn() + 'static {
+    pub fn put_into(_: NativeHost, _: State<u32>) -> impl Fn() + 'static {
         || {}
     }
 }

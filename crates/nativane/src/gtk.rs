@@ -55,7 +55,7 @@ impl HostContent for NativeHost {
         self.node().change("content", |app, id, _| {
             nativane_gtk::attach(app, id, widget.upcast_ref::<gtk4::Widget>())
         });
-        self.clone()
+        *self
     }
 
     fn remove_content(&self) {
