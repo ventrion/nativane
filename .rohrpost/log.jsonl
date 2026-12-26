@@ -102,3 +102,5 @@
 {"id":"01MASQMXTBTT6N5JM7ZMMJD5HE","ts":"2026-12-26T17:51:17.323Z","ticket":"w4e5rm","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
 {"id":"01MASSVQ797F5GYJZKNAT44TKY","ts":"2026-12-26T18:29:57.097Z","ticket":"w5tfms","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
 {"id":"01MASSVQ7ZEGRA66F2C2DZBGBY","ts":"2026-12-26T18:29:57.119Z","ticket":"1x9hs6","op":"set","actor":"runner/claude@m1","set":{"status":"in_progress","assignee":"runner/claude@m1"}}
+{"id":"01MASTBGRG0CFMVQ3J0TH6PWCJ","ts":"2026-12-26T18:38:34.768Z","ticket":"w5tfms","op":"set","actor":"runner/claude@m1","set":{"status":"done"},"reason":"landed as 1b00d4f: --force keeps the mode and the link, writes into what is no file; clap's messages escape the arguments"}
+{"id":"01MASTBGRQBN27H7MVZESAV1SJ","ts":"2026-12-26T18:38:34.775Z","ticket":"1x9hs6","op":"set","actor":"runner/claude@m1","set":{"status":"done"},"reason":"landed as a885793: the text of the application stays the name with only a description"}
