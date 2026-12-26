@@ -56,6 +56,10 @@ _Avoid_: Callback, notification
 A changeable value that properties can be bound to. The value lives in the host language, the ordering in the core.
 _Avoid_: Store, observable, atom
 
+**Effect**:
+A callback that runs after the signals it depends on have changed, and that belongs to a node.
+_Avoid_: Binding, watcher, subscription
+
 **Host language**:
 The language the application is written in.
 _Avoid_: Client language

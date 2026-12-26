@@ -49,6 +49,8 @@ pub(crate) struct Inner {
     info: BackendInfo,
     pub shared: Arc<Shared>,
     pub in_turn: Cell<bool>,
+    /// How many recomputations of derived signals are under way, nested.
+    pub recomputing: Cell<usize>,
     in_backend: Cell<Option<Caller>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
@@ -81,6 +83,7 @@ impl Application {
             info,
             shared: Arc::new(Shared::new(requester)),
             in_turn: Cell::new(false),
+            recomputing: Cell::new(0),
             in_backend: Cell::new(None),
             refused: Cell::new(false),
         });
@@ -136,15 +139,13 @@ impl Application {
     }
 
     /// Destroys a node with its subtree. Their handles go stale, their
-    /// handlers and bindings are dropped, and no event is emitted, not even `closed` for a
+    /// handlers and effects are dropped, and no event is emitted, not even `closed` for a
     /// Window; see [`close`](Self::close) for that.
     pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
         // Dropped here, after the tree has been released.
         let removed = self.change(|tree| tree.destroy(node))?;
-        let bindings = removed
-            .iter()
-            .flat_map(|node| node.bindings.iter().copied());
-        let _bindings = self.inner.signals.borrow_mut().remove_bindings(bindings);
+        let effects = removed.iter().flat_map(|node| node.effects.iter().copied());
+        let _effects = self.inner.signals.borrow_mut().remove_effects(effects);
         Ok(())
     }
 

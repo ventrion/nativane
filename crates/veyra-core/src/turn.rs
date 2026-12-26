@@ -29,17 +29,19 @@ impl Application {
     /// nothing is.
     ///
     /// The platform's loop calls this whenever the core has requested a turn.
-    /// It is an error inside a handler, a callback or a method of the backend.
+    /// It is an error inside a handler, a callback, a recomputation or a
+    /// method of the backend.
     ///
     /// Work that arises during the turn may take 100 rounds, in addition to
     /// one for everything that was waiting at the start. Each round also
-    /// settles the signals that are affected when it gets there; what bindings
+    /// settles the signals that are affected when it gets there; what effects
     /// change then waits for the next round. After that the turn
     /// ends with [`TurnError::Unsettled`] instead of hanging. [`TurnError`]
     /// says what state each error leaves.
     pub fn run_turn(&self) -> Result<(), TurnError> {
         let inner = &self.inner;
-        if inner.in_turn.get() || inner.is_backend_busy() {
+        let is_computing = inner.recomputing.get() > 0;
+        if inner.in_turn.get() || is_computing || inner.is_backend_busy() {
             inner.refused.set(true);
             return Err(TurnError::Reentrant);
         }
@@ -74,9 +76,9 @@ impl Application {
                 self.handle(work)?;
             }
             self.settle_signals();
-            // A binding created while settling runs in the next round, and
+            // An effect created while settling runs in the next round, and
             // its node should not be sent without its value.
-            if rounds_left == 1 || !inner.signals.borrow().has_new_bindings() {
+            if rounds_left == 1 || !inner.signals.borrow().has_new_effects() {
                 self.send_ops()?;
                 self.update_layout();
             }

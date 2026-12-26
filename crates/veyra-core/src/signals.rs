@@ -3,12 +3,12 @@
 //! [`Graph`] orders the work and never runs application code. Its methods hand
 //! back the callbacks they let go of, to be dropped once it is released.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU64;
 use std::rc::{Rc, Weak};
 
-use crate::application::Inner;
+use crate::application::{Inner, OnDrop};
 use crate::arena::Arena;
 use crate::{Application, NodeId, UsageError};
 
@@ -41,9 +41,9 @@ handle!(
     SignalId
 );
 handle!(
-    /// The handle of a binding. It goes stale when the binding is released or
+    /// The handle of an effect. It goes stale when the effect is released or
     /// its node destroyed.
-    BindingId
+    EffectId
 );
 
 type Recompute = Rc<RefCell<dyn FnMut(&Application) -> bool>>;
@@ -61,7 +61,7 @@ pub(crate) struct Garbage {
 #[derive(Clone, Copy)]
 enum Dependent {
     Signal(SignalId),
-    Binding(BindingId),
+    Effect(EffectId),
 }
 
 struct Signal {
@@ -83,7 +83,7 @@ struct Derived {
     recompute: Recompute,
 }
 
-struct Binding {
+struct Effect {
     order: u64,
     node: NodeId,
     deps: Vec<SignalId>,
@@ -92,15 +92,15 @@ struct Binding {
     run: Run,
 }
 
-/// A stale signal or a pending binding makes all that depends on it stale or
+/// A stale signal or a pending effect makes all that depends on it stale or
 /// pending too, until it is brought up to date itself.
 pub(crate) struct Graph {
     signals: Arena<Signal>,
-    bindings: Arena<Binding>,
+    effects: Arena<Effect>,
     /// Derived signals that may be out of date, in dependency order.
     stale: BTreeMap<u64, SignalId>,
-    /// Bindings that may have to run, in the order of their creation.
-    pending: BTreeMap<u64, BindingId>,
+    /// Effects that may have to run, in the order of their creation.
+    pending: BTreeMap<u64, EffectId>,
     created: u64,
 }
 
@@ -108,7 +108,7 @@ impl Graph {
     pub fn new() -> Self {
         Graph {
             signals: Arena::new(),
-            bindings: Arena::new(),
+            effects: Arena::new(),
             stale: BTreeMap::new(),
             pending: BTreeMap::new(),
             created: 0,
@@ -120,11 +120,11 @@ impl Graph {
         !self.stale.is_empty() || !self.pending.is_empty()
     }
 
-    /// Whether a binding still waits for its first run.
-    pub fn has_new_bindings(&self) -> bool {
+    /// Whether an effect still waits for its first run.
+    pub fn has_new_effects(&self) -> bool {
         self.pending
             .values()
-            .any(|id| self.bindings.get(id.0).is_some_and(|b| b.seen.is_none()))
+            .any(|id| self.effects.get(id.0).is_some_and(|b| b.seen.is_none()))
     }
 
     fn live(&self, id: SignalId) -> Result<&Signal, UsageError> {
@@ -144,12 +144,11 @@ impl Graph {
             .is_some_and(|signal| self.stale.contains_key(&signal.order))
     }
 
-    /// The versions of the dependencies, and whether all are up to date.
-    fn inputs(&self, deps: &[SignalId]) -> (Vec<u64>, bool) {
+    fn versions(&self, deps: &[SignalId]) -> Vec<u64> {
         let versions = deps
             .iter()
             .map(|dep| self.signals.get(dep.0).map_or(0, |signal| signal.version));
-        (versions.collect(), !deps.iter().any(|&d| self.is_stale(d)))
+        versions.collect()
     }
 
     fn add_signal(&mut self, derived: Option<Derived>) -> Result<SignalId, UsageError> {
@@ -167,7 +166,7 @@ impl Graph {
         let id = id.ok_or(UsageError::TooManySignals)?;
         if let Some(deps) = deps {
             self.connect(&deps, order, Dependent::Signal(id));
-            if !self.inputs(&deps).1 {
+            if deps.iter().any(|&dep| self.is_stale(dep)) {
                 self.stale.insert(order, id);
             }
         }
@@ -182,25 +181,25 @@ impl Graph {
         }
     }
 
-    fn add_binding(
+    fn add_effect(
         &mut self,
         node: NodeId,
         deps: &[SignalId],
         run: &Run,
-    ) -> Result<BindingId, UsageError> {
+    ) -> Result<EffectId, UsageError> {
         self.check_deps(deps)?;
         self.created += 1;
         let order = self.created;
-        let binding = Binding {
+        let effect = Effect {
             order,
             node,
             deps: deps.to_vec(),
             seen: None,
             run: Rc::clone(run),
         };
-        let id = self.bindings.insert(binding).map(BindingId);
-        let id = id.ok_or(UsageError::TooManyBindings)?;
-        self.connect(deps, order, Dependent::Binding(id));
+        let id = self.effects.insert(effect).map(EffectId);
+        let id = id.ok_or(UsageError::TooManyEffects)?;
+        self.connect(deps, order, Dependent::Effect(id));
         self.pending.insert(order, id);
         Ok(id)
     }
@@ -211,7 +210,22 @@ impl Graph {
             return;
         };
         signal.version += 1;
-        let mut waiting: Vec<Dependent> = signal.dependents.values().copied().collect();
+        let dependents = signal.dependents.values().copied().collect();
+        self.mark(dependents);
+    }
+
+    /// The recomputation of a signal did not finish, so it is stale again.
+    fn spoil(&mut self, id: SignalId) {
+        let Some(signal) = self.signals.get_mut(id.0) else {
+            return;
+        };
+        if let Some(derived) = signal.derived.as_mut() {
+            derived.seen = None;
+            self.mark(vec![Dependent::Signal(id)]);
+        }
+    }
+
+    fn mark(&mut self, mut waiting: Vec<Dependent>) {
         while let Some(dependent) = waiting.pop() {
             match dependent {
                 Dependent::Signal(id) => {
@@ -223,9 +237,9 @@ impl Graph {
                         waiting.extend(signal.dependents.values().copied());
                     }
                 }
-                Dependent::Binding(id) => {
-                    if let Some(binding) = self.bindings.get(id.0) {
-                        self.pending.insert(binding.order, id);
+                Dependent::Effect(id) => {
+                    if let Some(effect) = self.effects.get(id.0) {
+                        self.pending.insert(effect.order, id);
                     }
                 }
             }
@@ -273,21 +287,21 @@ impl Graph {
         Ok(garbage)
     }
 
-    /// Returns the node the binding belonged to.
-    fn remove_binding(&mut self, id: BindingId, garbage: &mut Garbage) -> Option<NodeId> {
-        let binding = self.bindings.remove(id.0)?;
-        self.pending.remove(&binding.order);
-        self.disconnect(&binding.deps, binding.order);
-        self.free_unused(binding.deps, garbage);
-        garbage.runs.push(binding.run);
-        Some(binding.node)
+    /// Returns the node the effect belonged to.
+    fn remove_effect(&mut self, id: EffectId, garbage: &mut Garbage) -> Option<NodeId> {
+        let effect = self.effects.remove(id.0)?;
+        self.pending.remove(&effect.order);
+        self.disconnect(&effect.deps, effect.order);
+        self.free_unused(effect.deps, garbage);
+        garbage.runs.push(effect.run);
+        Some(effect.node)
     }
 
-    /// For the bindings of destroyed nodes.
-    pub fn remove_bindings(&mut self, ids: impl IntoIterator<Item = BindingId>) -> Garbage {
+    /// For the effects of destroyed nodes.
+    pub fn remove_effects(&mut self, ids: impl IntoIterator<Item = EffectId>) -> Garbage {
         let mut garbage = Garbage::default();
         for id in ids {
-            self.remove_binding(id, &mut garbage);
+            self.remove_effect(id, &mut garbage);
         }
         garbage
     }
@@ -305,8 +319,14 @@ impl Application {
     /// after that when a dependency has changed: in the next settle step, or
     /// earlier in [`refresh`](Self::refresh).
     ///
-    /// It may do whatever a handler may. To use the application it takes the
-    /// one it is given; a captured clone would keep the application alive.
+    /// It computes and changes no source: while any recomputation of this
+    /// application runs, [`source_changed`](Self::source_changed) is refused.
+    /// Side effects belong in an effect. Otherwise it may do whatever a
+    /// handler may. To use the application it takes the one it is given; a
+    /// captured clone would keep the application alive.
+    ///
+    /// If it panics, the signal stays stale and is computed again when it is
+    /// next needed. A panic in the first run creates no signal.
     pub fn create_derived(
         &self,
         deps: &[SignalId],
@@ -327,21 +347,36 @@ impl Application {
                 recompute: Rc::clone(&recompute),
             }))?
         };
+        let unfinished = Cell::new(true);
+        let _discard = OnDrop(|| {
+            if unfinished.get() {
+                // Cannot fail, nothing else has the handle.
+                let _ = self.release_signal(id);
+            }
+        });
         self.recompute(id);
+        unfinished.set(false);
         self.request_settling();
         Ok(id)
     }
 
     /// Binds a node to signals: `run` runs in the next settle step, and then
     /// in each settle step after one of `deps` has changed. It may do whatever
-    /// a handler may. The binding lasts until the node is destroyed or
-    /// [`release_binding`](Self::release_binding) is called.
-    pub fn bind(
+    /// a handler may. The effect lasts until the node is destroyed or
+    /// [`release_effect`](Self::release_effect) is called.
+    ///
+    /// If `run` panics, the run counts: the effect runs again when a
+    /// dependency changes. The panic ends the turn, and the effects that were
+    /// still waiting run in the next one.
+    ///
+    /// A node of another application cannot be told apart: handles are only
+    /// meaningful in the application that made them.
+    pub fn create_effect(
         &self,
         node: NodeId,
         deps: &[SignalId],
         run: impl FnMut(&Application) + 'static,
-    ) -> Result<BindingId, UsageError> {
+    ) -> Result<EffectId, UsageError> {
         // Lives until both borrows have ended, also if it is refused.
         let run: Run = Rc::new(RefCell::new(run));
         let id = {
@@ -351,17 +386,24 @@ impl Application {
                 .inner
                 .signals
                 .borrow_mut()
-                .add_binding(node, deps, &run)?;
-            tree.add_binding(node, id);
+                .add_effect(node, deps, &run)?;
+            tree.add_effect(node, id);
             id
         };
         self.request_settling();
         Ok(id)
     }
 
-    /// Reports that the value of a source has changed. The host stores the new
-    /// value first, and reports nothing if it equals the old one.
+    /// Reports that the value of a source changes. The host calls this first
+    /// and stores the new value only if it succeeds. That is safe, because no
+    /// application code runs inside this call. It reports nothing if the new
+    /// value equals the old one.
+    ///
+    /// Fails with [`UsageError::Recomputing`] inside a recomputation.
     pub fn source_changed(&self, source: SignalId) -> Result<(), UsageError> {
+        if self.inner.recomputing.get() > 0 {
+            return Err(UsageError::Recomputing);
+        }
         {
             let mut graph = self.inner.signals.borrow_mut();
             if graph.live(source)?.derived.is_some() {
@@ -384,23 +426,23 @@ impl Application {
     }
 
     /// Gives up a signal's handle. The signal itself lives as long as a
-    /// derived signal or a binding depends on it; then its callback is dropped.
+    /// derived signal or an effect depends on it; then its callback is dropped.
     pub fn release_signal(&self, signal: SignalId) -> Result<(), UsageError> {
         let _garbage = self.inner.signals.borrow_mut().release_signal(signal)?;
         Ok(())
     }
 
-    /// Removes a binding and drops its callback, after it has returned if it
+    /// Removes an effect and drops its callback, after it has returned if it
     /// is running.
-    pub fn release_binding(&self, binding: BindingId) -> Result<(), UsageError> {
+    pub fn release_effect(&self, effect: EffectId) -> Result<(), UsageError> {
         let mut garbage = Garbage::default();
         let node = self
             .inner
             .signals
             .borrow_mut()
-            .remove_binding(binding, &mut garbage)
-            .ok_or(UsageError::StaleBinding(binding))?;
-        self.inner.tree.borrow_mut().remove_binding(node, binding);
+            .remove_effect(effect, &mut garbage)
+            .ok_or(UsageError::StaleEffect(effect))?;
+        self.inner.tree.borrow_mut().remove_effect(node, effect);
         Ok(())
     }
 
@@ -461,16 +503,13 @@ impl Application {
             let mut graph = self.inner.signals.borrow_mut();
             let graph = &mut *graph;
             let deps = graph.signals.get(id.0).and_then(|s| s.derived.as_ref());
-            let Some((versions, is_current)) = deps.map(|d| graph.inputs(&d.deps)) else {
+            let Some(versions) = deps.map(|d| graph.versions(&d.deps)) else {
                 return;
             };
             let Some(signal) = graph.signals.get_mut(id.0) else {
                 return;
             };
-            // A dependency that a callback has made stale again keeps it stale.
-            if is_current {
-                graph.stale.remove(&signal.order);
-            }
+            graph.stale.remove(&signal.order);
             let Some(derived) = signal.derived.as_mut() else {
                 return;
             };
@@ -478,16 +517,36 @@ impl Application {
             derived.seen = Some(versions);
             has_new_input
         };
-        if has_new_input && callback(self) {
-            self.inner.signals.borrow_mut().changed(id);
+        if !has_new_input {
+            return;
+        }
+        let inner = &self.inner;
+        inner.recomputing.set(inner.recomputing.get() + 1);
+        let changed = {
+            let unwinds = Cell::new(true);
+            let _finish = OnDrop(|| {
+                inner.recomputing.set(inner.recomputing.get() - 1);
+                if unwinds.get() {
+                    inner.signals.borrow_mut().spoil(id);
+                }
+                if inner.recomputing.get() == 0 && !inner.in_turn.get() {
+                    inner.repeat_refused_turn();
+                }
+            });
+            let changed = callback(self);
+            unwinds.set(false);
+            changed
+        };
+        if changed {
+            inner.signals.borrow_mut().changed(id);
         }
     }
 
     /// Step 2 of a round: recomputes the derived signals that are stale now,
-    /// and then runs the bindings that are pending now. What the callbacks
+    /// and then runs the effects that are pending now. What the callbacks
     /// change on the way waits for the next round.
     pub(crate) fn settle_signals(&self) {
-        let (stale, pending): (Vec<SignalId>, Vec<BindingId>) = {
+        let (stale, pending): (Vec<SignalId>, Vec<EffectId>) = {
             let graph = self.inner.signals.borrow();
             let stale = graph.stale.values().copied().collect();
             (stale, graph.pending.values().copied().collect())
@@ -496,16 +555,16 @@ impl Application {
             self.bring_up_to_date(id);
         }
         for id in pending {
-            self.run_binding(id);
+            self.run_effect(id);
         }
     }
 
-    fn run_binding(&self, id: BindingId) {
+    fn run_effect(&self, id: EffectId) {
         let deps = {
             let graph = self.inner.signals.borrow();
-            let binding = graph.bindings.get(id.0);
-            let binding = binding.filter(|b| graph.pending.contains_key(&b.order));
-            binding.map(|binding| binding.deps.clone())
+            let effect = graph.effects.get(id.0);
+            let effect = effect.filter(|b| graph.pending.contains_key(&b.order));
+            effect.map(|effect| effect.deps.clone())
         };
         let Some(deps) = deps else {
             return;
@@ -515,21 +574,17 @@ impl Application {
         }
         let run = {
             let mut graph = self.inner.signals.borrow_mut();
-            let (versions, is_current) = graph.inputs(&deps);
-            // It would see old and new state at once.
-            if !is_current {
-                return;
-            }
+            let versions = graph.versions(&deps);
             let graph = &mut *graph;
-            let Some(binding) = graph.bindings.get_mut(id.0) else {
+            let Some(effect) = graph.effects.get_mut(id.0) else {
                 return;
             };
-            graph.pending.remove(&binding.order);
-            let has_new_input = binding.seen.as_ref() != Some(&versions);
-            binding.seen = Some(versions);
-            has_new_input.then(|| Rc::clone(&binding.run))
+            graph.pending.remove(&effect.order);
+            let has_new_input = effect.seen.as_ref() != Some(&versions);
+            effect.seen = Some(versions);
+            has_new_input.then(|| Rc::clone(&effect.run))
         };
-        // Always free: bindings run only here, and turns do not nest.
+        // Always free: effects run only here, and turns do not nest.
         if let Some(run) = run
             && let Ok(mut callback) = run.try_borrow_mut()
         {
@@ -538,9 +593,18 @@ impl Application {
     }
 }
 
-/// See [`Application::downgrade`].
+/// See [`Application::downgrade`]. Two are equal if they refer to the same
+/// application.
 #[derive(Clone)]
 pub struct WeakApplication(Weak<Inner>);
+
+impl PartialEq for WeakApplication {
+    fn eq(&self, other: &WeakApplication) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl Eq for WeakApplication {}
 
 impl WeakApplication {
     /// The application, unless it no longer exists.

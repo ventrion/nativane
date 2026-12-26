@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
 
-use veyra_core::{Application, BindingId, NodeId, SignalId, UsageError, WeakApplication};
+use veyra_core::{Application, EffectId, NodeId, SignalId, UsageError, WeakApplication};
 
 /// A value and everything that may change it. `None` only until a derived
 /// signal has computed its first value.
@@ -20,13 +20,14 @@ fn current<T>(cell: &Cell<T>) -> Option<Rc<T>> {
     cell.borrow().clone()
 }
 
-/// Stores a value unless it equals the present one, and returns the one that
-/// is left over, for the caller to drop when it is done.
-fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> Result<Option<Rc<T>>, T> {
+/// Stores a value unless it equals the present one, and returns whether it
+/// did. What is left over is dropped here, with nothing borrowed.
+fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
     if current(cell).is_some_and(|old| *old == value) {
-        return Err(value);
+        return false;
     }
-    Ok(cell.replace(Some(Rc::new(value))))
+    drop(cell.replace(Some(Rc::new(value))));
+    true
 }
 
 fn upgrade(app: &WeakApplication) -> Result<Application, UsageError> {
@@ -36,11 +37,11 @@ fn upgrade(app: &WeakApplication) -> Result<Application, UsageError> {
 /// A value that changes over time, to be read and bound to properties.
 ///
 /// This is a handle; clones refer to the same signal. The signal lives as long
-/// as a handle, a derived signal or a binding needs it, so there is nothing to
+/// as a handle, a derived signal or an effect needs it, so there is nothing to
 /// release. A handle does not keep the application alive.
 ///
 /// A closure given to [`map`](Self::map), [`combine`](Self::combine) or
-/// [`bind`](Self::bind) may do whatever a handler may. It should not capture
+/// [`effect`](Self::effect) may do whatever a handler may. It should not capture
 /// the [`Application`], which would then never be dropped.
 pub struct Signal<T>(Rc<Handle<T>>);
 
@@ -97,12 +98,16 @@ impl<T: PartialEq + 'static> Signal<T> {
         })
     }
 
-    /// A signal whose value is `f` of this one's and another's.
+    /// A signal whose value is `f` of this one's and another's. Fails if the
+    /// other belongs to another application.
     pub fn combine<B: PartialEq + 'static, U: PartialEq + 'static>(
         &self,
         other: &Signal<B>,
         mut f: impl FnMut(&T, &B) -> U + 'static,
     ) -> Result<Signal<U>, UsageError> {
+        if self.0.app != other.0.app {
+            return Err(UsageError::OtherApplication);
+        }
         let (a, b) = (Rc::clone(&self.0.value), Rc::clone(&other.0.value));
         derive(&self.0.app, &[self.0.id, other.0.id], move || {
             current(&a).zip(current(&b)).map(|(a, b)| f(&a, &b))
@@ -110,15 +115,18 @@ impl<T: PartialEq + 'static> Signal<T> {
     }
 
     /// Binds a node to this signal: `apply` gets the value in the next settle
-    /// step, and after each change, to set properties with it. The binding
-    /// ends with the node, or by [`Application::release_binding`].
-    pub fn bind(
+    /// step, and after each change, to set properties with it. The effect
+    /// ends with the node, or by [`Application::release_effect`].
+    ///
+    /// A node of another application cannot be told apart, so the node has to
+    /// be one of this signal's application.
+    pub fn effect(
         &self,
         node: NodeId,
         mut apply: impl FnMut(&Application, &T) + 'static,
-    ) -> Result<BindingId, UsageError> {
+    ) -> Result<EffectId, UsageError> {
         let input = Rc::clone(&self.0.value);
-        upgrade(&self.0.app)?.bind(node, &[self.0.id], move |app| {
+        upgrade(&self.0.app)?.create_effect(node, &[self.0.id], move |app| {
             if let Some(value) = current(&input) {
                 apply(app, &value);
             }
@@ -134,8 +142,7 @@ fn derive<U: PartialEq + 'static>(
     let value: Cell<U> = Rc::default();
     let output = Rc::clone(&value);
     let id = upgrade(app)?.create_derived(deps, move |_| {
-        // The value left over is dropped here, with nothing borrowed.
-        compute().is_some_and(|next| store(&output, next).is_ok())
+        compute().is_some_and(|next| store(&output, next))
     })?;
     let app = app.clone();
     Ok(Signal(Rc::new(Handle { app, id, value })))
@@ -166,19 +173,22 @@ impl<T: PartialEq + 'static> State<T> {
         Ok(State(Signal(Rc::new(Handle { app, id, value }))))
     }
 
-    /// Changes the value. An equal value does nothing. Bindings see the new
+    /// Changes the value. An equal value does nothing. Effects see the new
     /// one in the next settle step, which this requests.
     ///
-    /// Fails, and changes nothing, once the application is gone.
+    /// Fails, and changes nothing, once the application is gone, and inside
+    /// the closure of a [`map`](Signal::map) or [`combine`](Signal::combine),
+    /// which computes and sets nothing.
     pub fn set(&self, value: T) -> Result<(), UsageError> {
         let app = upgrade(&self.0.0.app)?;
-        match store(&self.0.0.value, value) {
-            Ok(previous) => {
-                app.source_changed(self.0.0.id)?;
-                drop(previous);
-            }
-            Err(equal) => drop(equal),
+        let cell = &self.0.0.value;
+        if current(cell).is_some_and(|old| *old == value) {
+            return Ok(());
         }
+        // Nothing runs inside this call, so the value may be stored after it.
+        app.source_changed(self.0.0.id)?;
+        let previous = cell.replace(Some(Rc::new(value)));
+        drop(previous);
         Ok(())
     }
 

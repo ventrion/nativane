@@ -27,5 +27,5 @@ pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
 pub use post::Poster;
-pub use signals::{BindingId, SignalId, WeakApplication};
+pub use signals::{EffectId, SignalId, WeakApplication};
 pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Value, ValueType};

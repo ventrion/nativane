@@ -1,7 +1,7 @@
 //! What can go wrong when the core is used, or misused.
 
 use crate::{
-    BackendError, BindingId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId, SignalId,
+    BackendError, EffectId, EventKind, InputEvent, InvalidValue, NodeId, PropertyId, SignalId,
     WidgetKind,
 };
 
@@ -64,18 +64,24 @@ pub enum UsageError {
     /// The handle's signal was released, or never existed.
     #[error("signal {0:?} does not exist (any more)")]
     StaleSignal(SignalId),
-    /// The handle's binding was released, or never existed.
-    #[error("binding {0:?} does not exist (any more)")]
-    StaleBinding(BindingId),
+    /// The handle's effect was released, or never existed.
+    #[error("effect {0:?} does not exist (any more)")]
+    StaleEffect(EffectId),
     /// Only a source can be changed; a derived signal is computed.
     #[error("signal {0:?} is derived, so it cannot be changed")]
     NotASource(SignalId),
+    /// A derived signal is being recomputed, which must not change a source.
+    #[error("a source cannot be changed while a derived signal is recomputed")]
+    Recomputing,
+    /// Signals of different applications cannot be combined.
+    #[error("the signals belong to different applications")]
+    OtherApplication,
     /// Handles are 32-bit slots, and all of them are taken.
     #[error("there are too many signals")]
     TooManySignals,
     /// Handles are 32-bit slots, and all of them are taken.
-    #[error("there are too many bindings")]
-    TooManyBindings,
+    #[error("there are too many effects")]
+    TooManyEffects,
     /// Something that does not keep the application alive was used after it.
     #[error("the application no longer exists")]
     ApplicationGone,
@@ -89,11 +95,12 @@ pub enum UsageError {
 /// turn if anything is left to do.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum TurnError {
-    /// A turn was run from inside a turn or a call to the backend. Nothing
+    /// A turn was run from inside a turn, a recomputation or a call to the
+    /// backend. Nothing
     /// happened, and the turn under way continues.
-    #[error("a turn cannot run inside a turn or inside a call to the backend")]
+    #[error("a turn cannot run inside a turn, a recomputation or a call to the backend")]
     Reentrant,
-    /// Handlers kept causing new events, or bindings new changes of signals.
+    /// Handlers kept causing new events, or effects new changes of signals.
     /// The backend is up to date with the
     /// tree, except for properties with a user edit among the remaining
     /// events: their changes are held back until it is handled. The next turn
