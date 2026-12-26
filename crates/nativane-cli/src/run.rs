@@ -1,0 +1,332 @@
+//! What each subcommand does.
+
+use std::error::Error as _;
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, IsTerminal, Write};
+use std::path::Path;
+
+use nativane_inspect::Directory;
+use nativane_inspect::client::{self, App, Client, ClientError, Reply};
+use nativane_inspect::protocol::{
+    ActionKind, ActionParams, ActionResult, Call, Error, Issues, Node, NodeParams, PropertyValue,
+    Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+};
+
+use crate::text::{self, Targets};
+use crate::{Cli, Command, Done, Failure, ISSUES_FOUND};
+
+pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
+    match &cli.command {
+        Command::Tree => tree(cli),
+        Command::Node { target } => node(cli, target),
+        Command::Issues => issues(cli),
+        Command::Click { target } => act(cli, target, ActionKind::Click),
+        Command::SetValue { target, value } => set_value(cli, target, value),
+        Command::Toggle { target } => act(cli, target, ActionKind::Toggle),
+        Command::Submit { target } => act(cli, target, ActionKind::Submit),
+        Command::Focus { target } => act(cli, target, ActionKind::Focus),
+        Command::Close { target } => act(cli, target, ActionKind::Close),
+        Command::Screenshot {
+            target,
+            output,
+            force,
+        } => screenshot(cli, target.clone(), output.as_deref(), *force),
+    }
+}
+
+fn connect(cli: &Cli) -> Result<Client, Failure> {
+    client::connect(&Directory::default_path(), cli.pid).map_err(failure)
+}
+
+fn call(client: &mut Client, call: Call) -> Result<Reply, Failure> {
+    client.call(call).map_err(failure)
+}
+
+/// The ids that can be printed as targets. Without the tree, as when the
+/// application is just ending, nodes are named by their paths.
+fn targets(client: &mut Client) -> Targets {
+    let tree = client
+        .call(Call::Tree)
+        .and_then(|reply| reply.read::<Tree>());
+    tree.map(|tree| Targets::new(&tree.roots))
+        .unwrap_or_default()
+}
+
+fn printed(output: String) -> Done {
+    Done {
+        output: output.into_bytes(),
+        ..Done::default()
+    }
+}
+
+/// The result as the application has sent it.
+fn json(reply: &Reply) -> Done {
+    printed(text::json_line(reply.json()))
+}
+
+fn tree(cli: &Cli) -> Result<Done, Failure> {
+    let reply = call(&mut connect(cli)?, Call::Tree)?;
+    if cli.json {
+        return Ok(json(&reply));
+    }
+    let tree: Tree = reply.read().map_err(failure)?;
+    let targets = Targets::new(&tree.roots);
+    let mut output = String::new();
+    for root in &tree.roots {
+        text::subtree(&mut output, root, &targets, false);
+    }
+    Ok(printed(output))
+}
+
+fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
+    let mut client = connect(cli)?;
+    let params = NodeParams {
+        target: target.into(),
+    };
+    let reply = call(&mut client, Call::Node(params))?;
+    if cli.json {
+        return Ok(json(&reply));
+    }
+    let node: Node = reply.read().map_err(failure)?;
+    let mut output = String::new();
+    text::subtree(&mut output, &node, &targets(&mut client), true);
+    Ok(printed(output))
+}
+
+fn issues(cli: &Cli) -> Result<Done, Failure> {
+    let mut client = connect(cli)?;
+    let reply = call(&mut client, Call::Issues)?;
+    let found: Issues = reply.read().map_err(failure)?;
+    let mut done = if cli.json {
+        json(&reply)
+    } else if found.issues.is_empty() {
+        Done {
+            note: Some("no issues".into()),
+            ..Done::default()
+        }
+    } else {
+        let targets = targets(&mut client);
+        let lines = found.issues.iter();
+        printed(lines.map(|issue| text::issue(issue, &targets)).collect())
+    };
+    if !found.issues.is_empty() {
+        done.code = ISSUES_FOUND;
+    }
+    Ok(done)
+}
+
+fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
+    perform(cli, &mut connect(cli)?, target, action, None)
+}
+
+fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
+    let mut client = connect(cli)?;
+    let params = NodeParams {
+        target: target.into(),
+    };
+    let reply = call(&mut client, Call::Node(params))?;
+    let node: Node = reply.read().map_err(failure)?;
+    if node.kind == "Checkbox" {
+        return set_checked(cli, &mut client, target, value, &node, &reply);
+    }
+    let value = Some(Scalar::String(value.into()));
+    perform(cli, &mut client, target, ActionKind::SetValue, value)
+}
+
+/// No control takes `set_value` for a check mark: a user can only toggle it, so
+/// that is done if it is not as wanted.
+fn set_checked(
+    cli: &Cli,
+    client: &mut Client,
+    target: &str,
+    value: &str,
+    node: &Node,
+    reply: &Reply,
+) -> Result<Done, Failure> {
+    let Ok(wanted) = value.parse::<bool>() else {
+        return Err(Failure::usage(format!(
+            "a Checkbox takes `true` or `false`, not {}",
+            text::quoted(value)
+        )));
+    };
+    if wanted != (node.properties.get("checked") == Some(&PropertyValue::Bool(true))) {
+        return perform(cli, client, target, ActionKind::Toggle, None);
+    }
+    // Nothing to do. The JSON has the form of the result of an action.
+    let mut done = if cli.json {
+        printed(text::json_line(&format!("{{\"node\":{}}}", reply.json())))
+    } else {
+        printed(text::line(node, &targets(client), false) + "\n")
+    };
+    let state = if wanted { "checked" } else { "unchecked" };
+    done.note = Some(format!("{} is {state} already", text::visible(target)));
+    Ok(done)
+}
+
+fn perform(
+    cli: &Cli,
+    client: &mut Client,
+    target: &str,
+    action: ActionKind,
+    value: Option<Scalar>,
+) -> Result<Done, Failure> {
+    let params = ActionParams {
+        target: target.into(),
+        action,
+        value,
+    };
+    let reply = call(client, Call::Action(params))?;
+    let result: ActionResult = reply.read().map_err(failure)?;
+    let mut done = match &result.node {
+        _ if cli.json => json(&reply),
+        Some(node) => printed(text::line(node, &targets(client), false) + "\n"),
+        None => Done {
+            note: Some(format!("{} is gone", text::visible(target))),
+            ..Done::default()
+        },
+    };
+    if let Some(error) = &result.turn_error {
+        done.code = crate::FAILED;
+        done.note = Some(format!(
+            "the action was performed, but the application could not handle it: {}",
+            text::visible(error)
+        ));
+    }
+    Ok(done)
+}
+
+fn screenshot(
+    cli: &Cli,
+    target: Option<String>,
+    output: Option<&Path>,
+    force: bool,
+) -> Result<Done, Failure> {
+    // Before the application is asked, which may take a while.
+    match output {
+        Some(_) if cli.json => {
+            return Err(Failure::usage(
+                "--json prints the result, so it cannot be used with --output",
+            ));
+        }
+        Some(file) if !force && file.symlink_metadata().is_ok() => return Err(exists(file)),
+        None if !cli.json && std::io::stdout().is_terminal() => {
+            return Err(Failure::usage(
+                "a picture is not for a terminal: name a file with --output <FILE>, or pipe it",
+            ));
+        }
+        _ => {}
+    }
+    let params = ScreenshotParams { target };
+    let reply = call(&mut connect(cli)?, Call::Screenshot(params))?;
+    if cli.json {
+        return Ok(json(&reply));
+    }
+    let picture: Screenshot = reply.read().map_err(failure)?;
+    let Some(file) = output else {
+        return Ok(Done {
+            output: picture.png,
+            ..Done::default()
+        });
+    };
+    let mut options = OpenOptions::new();
+    options.write(true);
+    if force {
+        options.create(true).truncate(true);
+    } else {
+        options.create_new(true);
+    }
+    let written = options
+        .open(file)
+        .and_then(|mut to| to.write_all(&picture.png));
+    match written {
+        Ok(()) => Ok(Done::default()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(exists(file)),
+        Err(error) => Err(Failure::failed(format!(
+            "cannot write {}: {error}",
+            file.display()
+        ))),
+    }
+}
+
+fn exists(file: &Path) -> Failure {
+    Failure::usage(format!(
+        "{} exists already; add --force to overwrite it",
+        file.display()
+    ))
+}
+
+fn failure(error: ClientError) -> Failure {
+    match error {
+        ClientError::NoApplication { .. } => Failure::failed(format!(
+            "{error}\nAn application can be inspected if it runs with NATIVANE_INSPECT=1 and is \
+             built with the inspection feature."
+        )),
+        ClientError::Several(apps) => several(&apps),
+        ClientError::Refused(error) => refused(&error),
+        error => {
+            let causes = std::iter::successors(error.source(), |&cause| cause.source());
+            let causes: String = causes.map(|cause| format!(": {cause}")).collect();
+            Failure::failed(text::visible(&format!("{error}{causes}")))
+        }
+    }
+}
+
+fn several(apps: &[App]) -> Failure {
+    let mut message = "several applications are running, choose one with --pid <PID>:".to_string();
+    for app in apps {
+        message += &format!("\n  {}", app.pid);
+        if let Some(name) = &app.name {
+            message += &format!("  {}", text::visible(name));
+        }
+        for title in &app.titles {
+            message += &format!("  {}", text::quoted(title));
+        }
+        if !app.answers {
+            message += "  (does not answer)";
+        }
+    }
+    Failure::usage(message)
+}
+
+/// The application's own words, and what to do about them.
+fn refused(error: &Error) -> Failure {
+    let data = error.data.clone().unwrap_or_default();
+    let message = text::visible(&error.message);
+    if error.code == codes::TARGET_AMBIGUOUS && !data.paths.is_empty() {
+        let paths = data.paths.iter().map(|path| text::path_argument(path));
+        let paths: Vec<_> = paths.collect();
+        return Failure::failed(format!(
+            "{message}\nUse one of these targets:\n  {}",
+            paths.join("\n  ")
+        ));
+    }
+    let Some(reason) = data.reason else {
+        return Failure::failed(message);
+    };
+    let (reason, advice) = match reason {
+        Refusal::Hidden => (
+            "hidden",
+            "The node or a parent is not shown. Do what shows it first; `nativane tree` marks \
+             what is hidden.",
+        ),
+        Refusal::Disabled => (
+            "disabled",
+            "Do what enables it first, such as filling in what is required; `nativane tree` \
+             marks what is disabled.",
+        ),
+        Refusal::Unsupported => (
+            "unsupported",
+            "This control or backend cannot do that; `nativane tree` shows the kind of each node.",
+        ),
+        Refusal::NotReady => (
+            "not_ready",
+            "The application has not settled. Try again, and look at its output if it stays so.",
+        ),
+        Refusal::Failed => (
+            "failed",
+            "The platform failed. Look at the application's output, and at `nativane tree` for \
+             the state it is in now.",
+        ),
+    };
+    Failure::failed(format!("refused ({reason}): {message}\n{advice}"))
+}

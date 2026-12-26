@@ -1,0 +1,39 @@
+[package]
+name = "nativane-cli"
+description = "The `nativane` command: inspects and operates a running Nativane application"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "nativane"
+path = "src/main.rs"
+# The documentation of the crate `nativane` has this name already.
+doc = false
+
+# The application that the tests inspect: the example of the inspection crate.
+# It has another name here, because two packages cannot build the same file.
+[[example]]
+name = "cli_sign_up"
+path = "../nativane-inspect/examples/sign_up.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+# The client only, without the core.
+nativane-inspect = { path = "../nativane-inspect", default-features = false }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile.workspace = true
+# For the example.
+nativane-core.workspace = true
+nativane-headless = { path = "../nativane-headless" }
+nativane-inspect = { path = "../nativane-inspect" }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1.7", features = ["fs", "process", "pty"] }

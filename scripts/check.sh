@@ -100,6 +100,9 @@ steps_core() {
         --target wasm32-unknown-unknown
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
+    # Alone and without its tests, the command gets no more of that crate than
+    # it asks for, so it does not compile if it uses the application's side.
+    step cli-client cargo check --locked -p nativane-cli
     step generated cargo --locked xtask gen --check
 }
 

@@ -325,6 +325,26 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 
 The transport has a thread for each connection, which hands requests to the UI thread with `post_after_turn`. The UI thread never waits for a client, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer.
 
+### The command
+
+`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close` and `screenshot [target] [--output <file>]`. It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
+
+- With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
+- By default the output is one line for each node (target, kind, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
+- A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back.
+- Control characters and what reorders text are written as escapes, in JSON as `\u` escapes, so that an application cannot drive the terminal.
+- `set-value` on a Checkbox takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark otherwise.
+- `screenshot` writes the PNG to the file or to stdout, never to a terminal, and overwrites a file only with `--force`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | `issues` has found issues |
+| 2 | wrong usage: the command line has to change, also to choose among several applications |
+| 3 | failed: no application, no such node, a refused action, a `turn_error` or any other error |
+
+On Windows there is no transport yet; the command says so.
+
 ## 8. C ABI
 
 To be implemented after the first milestone, but the core must not prevent it (ADR 0006):
