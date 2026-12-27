@@ -216,7 +216,9 @@ mod composing {
                 assert_eq!(TISSelectInputSource(&own), 0);
             }
             assert!(self.wait(|| id(&current()) == wanted), "{wanted} is not on");
-            for _ in 0..30 {
+            // Until then the key is a plain letter, so the tries follow each other fast.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < deadline {
                 Self::press(key);
                 let soon = Instant::now() + Duration::from_secs(1);
                 self.wait_until(soon, &mut || !self.shown().is_empty());
