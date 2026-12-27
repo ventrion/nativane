@@ -1,0 +1,310 @@
+//! The interface `every` of the suite for bindings: what each binding sets, and
+//! what the driver then expects to find. See section 9 of the architecture
+//! document.
+//!
+//! The generator of a binding writes its program from [`every`], and the driver
+//! derives its expectations from the same list, so that both agree. A new kind,
+//! property, event or enum value is in the list without another line here.
+//!
+//! The values are chosen so that a binding that confuses two methods is
+//! noticed: no two properties of one type have the same value, and none has its
+//! default.
+
+use crate::{Default, Kind, Property, Spec, Type};
+
+/// The id of the window that holds every node which is not a window.
+pub const WINDOW: &str = "window";
+
+/// Properties whose value that differs from the default hides a node or keeps
+/// the user from it. Each is set on a node of its own.
+const BLOCKING: &[&str] = &["visible", "enabled"];
+
+/// The event after which its node is gone. It is on a node of its own.
+const CLOSED: &str = "closed";
+
+/// The kind whose nodes are not put into another one.
+const WINDOW_KIND: &str = "Window";
+
+/// A value that a program gives to a property, in the form that its language
+/// takes it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sample {
+    /// A truth value.
+    Bool(bool),
+    /// A number, for an `f64`, or for a `length` in pixels.
+    Number(f64),
+    /// A text.
+    Text(String),
+    /// The length `auto`.
+    Auto,
+    /// Insets as four numbers: top, right, bottom, left.
+    Insets([f64; 4]),
+    /// Insets given as one number, for all four sides.
+    Uniform(f64),
+    /// A value of an enum: its name in the spec, and that of the value.
+    Enum(String, String),
+}
+
+/// One node of the interface.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleNode {
+    /// Unique in the interface, and the value of the property `id`.
+    pub id: String,
+    /// The name of its kind, in PascalCase.
+    pub kind: String,
+    /// The calls of property methods, in their order, apart from that of `id`.
+    /// A property may be set twice: the second value is the one that stays.
+    pub sets: Vec<(String, Sample)>,
+    /// The events that get a handler.
+    pub events: Vec<SampleEvent>,
+}
+
+/// An event with a handler, which writes `<id>.<event>` to the log, or
+/// `<id>.<event>: <payload>` with `true` or `false` for a truth value and a
+/// text as it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleEvent {
+    /// The name in the spec.
+    pub name: String,
+    /// The type of the payload, if it has one.
+    pub payload: Option<Type>,
+}
+
+impl SampleNode {
+    /// Whether it is a window, and so not put into another node.
+    pub fn is_window(&self) -> bool {
+        self.kind == WINDOW_KIND
+    }
+}
+
+/// The nodes of the interface, in the order in which they are made. The first
+/// is the window [`WINDOW`]. Its child is a column without an id, whose
+/// children are the other nodes that are no windows, in their order, and after
+/// them the log.
+pub fn every(spec: &Spec) -> Vec<SampleNode> {
+    let mut nodes = Vec::new();
+    for kind in &spec.kinds {
+        nodes.push(main_node(spec, kind));
+    }
+    nodes.sort_by_key(|node| node.id != WINDOW);
+    for kind in &spec.kinds {
+        for property in properties(spec, kind) {
+            if BLOCKING.contains(&property.name.as_str()) {
+                let id = format!("{}_{}", crate::rust::snake(&kind.name), property.name);
+                let set = (property.name.clone(), sample(spec, kind, property));
+                nodes.push(node(id, kind, vec![set], Vec::new()));
+            }
+        }
+        for event in events(kind).into_iter().filter(|e| e.name == CLOSED) {
+            let id = format!("{}_{}", crate::rust::snake(&kind.name), event.name);
+            nodes.push(node(id, kind, Vec::new(), vec![event]));
+        }
+    }
+    values_of_enums(spec, &mut nodes);
+    other_forms(spec, &mut nodes);
+    nodes
+}
+
+/// The node of a kind that has all but the blocking properties, and the events.
+fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
+    let sets = properties(spec, kind)
+        .filter(|p| p.name != "id" && !BLOCKING.contains(&p.name.as_str()))
+        .map(|p| (p.name.clone(), sample(spec, kind, p)))
+        .collect();
+    let events = events(kind).into_iter().filter(|e| e.name != CLOSED);
+    node(crate::rust::snake(&kind.name), kind, sets, events.collect())
+}
+
+/// A node for each value of each enum, of the first kind that has a property of
+/// it. The default is set after another value, so that a binding that ignores
+/// it is noticed.
+fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
+    for property in &spec.properties {
+        let Type::Enum(name) = &property.ty else {
+            continue;
+        };
+        let values = spec.enums.iter().find(|e| e.name == *name);
+        let Some((kind, values)) = first_kind_with(spec, &property.name).zip(values) else {
+            continue;
+        };
+        let value = |value: &str| {
+            let sample = Sample::Enum(name.clone(), value.into());
+            (property.name.clone(), sample)
+        };
+        for one in &values.values {
+            let mut sets = vec![value(&one.name)];
+            let is_default = property.default == Default::Enum(one.name.clone());
+            if let Some(other) = values.values.iter().find(|v| v.name != one.name)
+                && is_default
+            {
+                sets.insert(0, value(&other.name));
+            }
+            let id = format!("{}_{}", property.name, one.name);
+            nodes.push(node(id, kind, sets, Vec::new()));
+        }
+    }
+}
+
+/// The other ways to write a value: `auto` for a length, which is set after a
+/// number, and one number for insets.
+fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
+    let is_item = |kind: &&Kind| kind.name != WINDOW_KIND;
+    let has = |kind: &&Kind, ty: &Type| properties(spec, kind).any(|p| p.ty == *ty);
+    if let Some(kind) = spec
+        .kinds
+        .iter()
+        .filter(is_item)
+        .find(|k| has(k, &Type::Length))
+    {
+        let sets = properties(spec, kind)
+            .filter(|p| p.ty == Type::Length)
+            .flat_map(|p| {
+                let number = (p.name.clone(), sample(spec, kind, p));
+                [number, (p.name.clone(), Sample::Auto)]
+            })
+            .collect();
+        nodes.push(node("length_auto".into(), kind, sets, Vec::new()));
+    }
+    if let Some(kind) = spec
+        .kinds
+        .iter()
+        .filter(is_item)
+        .find(|k| has(k, &Type::Insets))
+    {
+        let sets = properties(spec, kind)
+            .filter(|p| p.ty == Type::Insets)
+            .map(|p| (p.name.clone(), Sample::Uniform(number(spec, p))))
+            .collect();
+        nodes.push(node("insets_uniform".into(), kind, sets, Vec::new()));
+    }
+}
+
+fn node(
+    id: String,
+    kind: &Kind,
+    sets: Vec<(String, Sample)>,
+    events: Vec<SampleEvent>,
+) -> SampleNode {
+    let kind = kind.name.clone();
+    SampleNode {
+        id,
+        kind,
+        sets,
+        events,
+    }
+}
+
+fn properties<'a>(spec: &'a Spec, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
+    spec.kind_properties(kind)
+        .filter_map(|name| spec.properties.iter().find(|p| p.name == name))
+}
+
+fn first_kind_with<'a>(spec: &'a Spec, property: &str) -> Option<&'a Kind> {
+    let mut kinds = spec.kinds.iter();
+    kinds.find(|kind| spec.kind_properties(kind).any(|name| name == property))
+}
+
+fn events(kind: &Kind) -> Vec<SampleEvent> {
+    let events = kind.events.iter().map(|event| SampleEvent {
+        name: event.name.clone(),
+        payload: event.payload.as_ref().map(|p| p.ty.clone()),
+    });
+    events.collect()
+}
+
+/// A number of its own for each property, above any default and minimum.
+fn number(spec: &Spec, property: &Property) -> f64 {
+    let index = spec.properties.iter().position(|p| p.name == property.name);
+    let index = u32::try_from(index.unwrap_or_default()).unwrap_or_default();
+    let base = match property.ty {
+        // Large enough to click on.
+        Type::Length => 100.0,
+        _ => 2.0,
+    };
+    base + f64::from(index) + property.min.unwrap_or_default().max(0.0)
+}
+
+/// The value that the method of a property gets, which is not the default.
+fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
+    match &property.ty {
+        Type::Bool => Sample::Bool(property.default != Default::Bool(true)),
+        Type::F64 | Type::Length => Sample::Number(number(spec, property)),
+        // With characters of two and four bytes.
+        Type::String => Sample::Text(format!("{} of {} é🙂", property.name, kind.name)),
+        Type::Insets => {
+            let first = number(spec, property);
+            Sample::Insets([first, first + 1.0, first + 2.0, first + 3.0])
+        }
+        Type::Enum(name) => {
+            let values = spec.enums.iter().find(|e| e.name == *name);
+            let mut values = values.into_iter().flat_map(|e| &e.values);
+            let other = values.find(|v| property.default != Default::Enum(v.name.clone()));
+            let other = other.map_or_else(std::string::String::new, |v| v.name.clone());
+            Sample::Enum(name.clone(), other)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    fn spec() -> Spec {
+        let text = include_str!("../../../spec/nativane.toml");
+        Spec::parse(text).expect("the spec of the project is valid")
+    }
+
+    #[test]
+    fn every_property_and_event_of_every_kind_is_used() {
+        let spec = spec();
+        let nodes = every(&spec);
+        for kind in &spec.kinds {
+            let of_kind = || nodes.iter().filter(|n| n.kind == kind.name);
+            for property in properties(&spec, kind).filter(|p| p.name != "id") {
+                let is_set = of_kind().any(|n| n.sets.iter().any(|s| s.0 == property.name));
+                assert!(is_set, "{}.{}", kind.name, property.name);
+            }
+            for event in &kind.events {
+                let is_handled = of_kind().any(|n| n.events.iter().any(|e| e.name == event.name));
+                assert!(is_handled, "{}.{}", kind.name, event.name);
+            }
+        }
+        assert!(nodes.first().is_some_and(|n| n.id == WINDOW));
+        let ids: BTreeSet<_> = nodes.iter().map(|n| &n.id).collect();
+        assert_eq!(ids.len(), nodes.len(), "the ids are unique");
+    }
+
+    #[test]
+    fn a_method_that_is_confused_with_another_changes_the_tree() {
+        let spec = spec();
+        for kind in &spec.kinds {
+            let samples: Vec<_> = properties(&spec, kind)
+                .filter(|p| !BLOCKING.contains(&p.name.as_str()))
+                .map(|p| (p, sample(&spec, kind, p)))
+                .collect();
+            for (index, (property, value)) in samples.iter().enumerate() {
+                let is_default = match (&property.default, value) {
+                    (Default::Bool(a), Sample::Bool(b)) => a == b,
+                    (Default::F64(a), Sample::Number(b)) => a == b,
+                    (Default::String(a), Sample::Text(b)) => a == b,
+                    (Default::Length(a), Sample::Number(b)) => *a == Some(*b),
+                    (Default::Insets(a), Sample::Insets(b)) => a == b,
+                    (Default::Enum(a), Sample::Enum(_, b)) => a == b,
+                    _ => false,
+                };
+                assert!(!is_default, "{} has its default", property.name);
+                for (other, its_value) in &samples[index + 1..] {
+                    assert!(
+                        value != its_value,
+                        "{}.{} and {} have the same value",
+                        kind.name,
+                        property.name,
+                        other.name
+                    );
+                }
+            }
+        }
+    }
+}

@@ -55,6 +55,10 @@ pub struct Driver {
     lines_read: usize,
     /// The issues that are there on purpose.
     issues: Vec<String>,
+    /// Whether the issues of the interface are not compared at all.
+    ignores_issues: bool,
+    /// The lines of the output that are there on purpose.
+    printed: Vec<String>,
     has_ended: bool,
     coverage: Coverage,
 }
@@ -74,6 +78,8 @@ impl Driver {
             kinds: BTreeMap::new(),
             lines_read: 0,
             issues: Vec::new(),
+            ignores_issues: false,
+            printed: Vec::new(),
             has_ended: false,
             coverage: Coverage::default(),
         };
@@ -142,7 +148,12 @@ impl Driver {
     /// Nothing is left then that could tell of events.
     #[track_caller]
     pub fn close_last(&mut self, target: &str) {
-        let result = self.perform(target, ActionKind::Close, None);
+        self.act_to_end(target, ActionKind::Close);
+    }
+
+    #[track_caller]
+    fn act_to_end(&mut self, target: &str, action: ActionKind) {
+        let result = self.perform(target, action, None);
         if let Some(node) = result.node {
             self.fail(format!("{} is still there after it was closed", node.path));
         }
@@ -152,6 +163,13 @@ impl Driver {
                 "the application should end with its last window, but {instead}"
             ));
         }
+    }
+
+    /// Clicks on a node whose handler closes the last window, and expects that
+    /// the application ends with it.
+    #[track_caller]
+    pub fn click_to_end(&mut self, target: &str) {
+        self.act_to_end(target, ActionKind::Click);
     }
 
     /// Expects that an action is refused for this reason, and does nothing.
@@ -299,6 +317,110 @@ impl Driver {
         self.expect_equal(&format!("{target} has content"), &is_named, &has_content);
     }
 
+    /// Expects that a NativeHost has a widget of this type, as the platform
+    /// names it, so that one widget can be told from another.
+    #[track_caller]
+    pub fn expect_content_type(&mut self, target: &str, name: &str) {
+        let content = self.node(target).content.unwrap_or_default();
+        let what = format!("the content of {target}");
+        self.expect_equal(&what, &content, &name.to_owned());
+    }
+
+    /// Expects that a node is of this kind and has exactly these properties: its
+    /// own values that differ from the default, and those that the user edits.
+    /// The id is not among them, as `target` is one.
+    #[track_caller]
+    pub fn expect_node(
+        &mut self,
+        target: &str,
+        kind: &str,
+        properties: &BTreeMap<String, PropertyValue>,
+    ) {
+        let node = self.node(target);
+        self.expect_equal(&format!("kind of {target}"), &node.kind, &kind.to_owned());
+        self.expect_equal(
+            &format!("properties of {target}"),
+            &node.properties,
+            properties,
+        );
+        self.record(&node);
+    }
+
+    /// Expects the children of a node, by their ids, in this order.
+    #[track_caller]
+    pub fn expect_children(&mut self, target: &str, ids: &[&str]) {
+        let children = self.node(target).children;
+        let found: Vec<String> = children.into_iter().map(|child| child.id).collect();
+        let expected = ids.iter().map(ToString::to_string).collect();
+        self.expect_equal(&format!("the children of {target}"), &found, &expected);
+    }
+
+    /// The `text` of a node, for a check that cannot say all of it.
+    #[track_caller]
+    pub fn text(&mut self, target: &str) -> String {
+        let node = self.node(target);
+        self.record(&node);
+        match node.properties.get(PropertyId::Text.name()) {
+            Some(PropertyValue::String(text)) => text.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// Waits until a node has this `text`, for work that another thread has
+    /// handed over, which nothing else tells of. Gives up after the patience of
+    /// this driver.
+    #[track_caller]
+    pub fn wait_for_text(&mut self, target: &str, text: &str) {
+        let deadline = Instant::now() + self.patience;
+        loop {
+            let found = self.text(target);
+            if found == text {
+                return;
+            }
+            if Instant::now() >= deadline {
+                let patience = self.patience;
+                self.fail(format!(
+                    "text of {target}: still {found:?} after {patience:?}, not {text:?}"
+                ));
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    /// Expects one line in what the application has printed that `is_meant`
+    /// picks. It is no error then, also if it starts with `nativane`.
+    #[track_caller]
+    pub fn expect_printed(&mut self, what: &str, is_meant: impl Fn(&str) -> bool) {
+        let output = self.transport.output();
+        let lines: Vec<_> = output.lines().filter(|line| is_meant(line)).collect();
+        match lines[..] {
+            [line] => self.printed.push(line.to_owned()),
+            _ => self.fail(format!("{what}: expected one printed line, got {lines:?}")),
+        }
+    }
+
+    /// Records the properties of a node that have been read.
+    fn record(&mut self, node: &Node) {
+        for (name, value) in &node.properties {
+            let property = WidgetKind::ALL
+                .iter()
+                .find(|kind| kind.name() == node.kind)
+                .and_then(|kind| kind.properties().iter().find(|p| p.name() == name));
+            let Some(property) = property else {
+                continue;
+            };
+            if *value == PropertyValue::from(property.default_value()) {
+                continue;
+            }
+            self.coverage.property(&node.kind, name);
+            if let (ValueType::Enum(_), PropertyValue::String(value)) =
+                (property.value_type(), value)
+            {
+                self.coverage.value(*property, value);
+            }
+        }
+    }
+
     /// Expects that no node has this id or path.
     #[track_caller]
     pub fn expect_gone(&mut self, target: &str) {
@@ -363,6 +485,12 @@ impl Driver {
         }
     }
 
+    /// Leaves the issues of the interface unchecked: for a scenario that sets
+    /// values to read them, whatever they look like.
+    pub fn ignore_issues(&mut self) {
+        self.ignores_issues = true;
+    }
+
     /// Compares frames: `relations` is called with those of one moment, that
     /// after the last action. An unexpected `frame_mismatch` is a difference as
     /// well: with it, the frames could fit by accident.
@@ -388,11 +516,15 @@ impl Driver {
     pub fn finish(mut self) -> Coverage {
         if !self.has_ended {
             self.expect_events(&[]);
-            self.compare_issues();
+            if !self.ignores_issues {
+                self.compare_issues();
+            }
         }
         // The platform's libraries may print what they like.
         let output = self.transport.output();
-        let is_ours = |line: &&str| line.starts_with("nativane");
+        let is_ours = |line: &&str| {
+            line.starts_with("nativane") && !self.printed.iter().any(|expected| expected == line)
+        };
         if let Some(line) = output.lines().find(is_ours) {
             self.fail(format!("the application reports an error: {line}"));
         }

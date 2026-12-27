@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use nativane_bindgen::{Spec, c_header, c_tests, rust_binding, rust_core, rust_ffi};
+use nativane_bindgen::{Spec, c_header, c_tests, rust_binding, rust_core, rust_every, rust_ffi};
 
 const SPEC: &str = "spec/nativane.toml";
 const CORE: &str = "crates/nativane-core/src/generated.rs";
@@ -13,6 +13,7 @@ const RUST: &str = "crates/nativane/src/generated.rs";
 const FFI: &str = "crates/nativane-ffi/src/generated.rs";
 const HEADER: &str = "crates/nativane-ffi/include/nativane.h";
 const C_TESTS: &str = "crates/nativane-ffi/tests/c/every.h";
+const EVERY: &str = "crates/nativane-conformance/src/bin/nativane-binding/every.rs";
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Returns the paths that were out of date.
@@ -25,6 +26,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (FFI, rust_ffi::generate(&spec)?),
         (HEADER, c_header::generate(&spec)),
         (C_TESTS, c_tests::generate(&spec)),
+        (EVERY, rust_every::generate(&spec)?),
     ];
 
     let mut stale = Vec::new();
@@ -48,7 +50,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 5] = [CORE, RUST, FFI, HEADER, C_TESTS];
+    const ALL: [&str; 6] = [CORE, RUST, FFI, HEADER, C_TESTS, EVERY];
 
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();

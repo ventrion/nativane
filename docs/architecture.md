@@ -551,6 +551,28 @@ A new entry of the spec fails the suite until a scenario covers it. Coverage is 
 
 **A failure** names the backend, the scenario, the line of the check, and what was expected and found.
 
+### Bindings
+
+A second test of the crate, `bindings`, tells whether a binding does what that of Rust does. It takes a program that was written with the binding, starts it once for each scenario and checks it through the inspection, with the same driver. It compares names, values and events, not how an interface looks. The program in Rust, `src/bin/nativane-binding/`, is the reference; the comment in its `main.rs` says what a program does and prints.
+
+**Connecting a language** takes a program with these interfaces:
+
+- `every`, written by a generator of the binding from the spec: one node of each kind, each property set through its method, each event with a handler, each value of each enum. The nodes and the values come from `nativane_bindgen::samples`, from which the driver derives what it expects, so that both agree. `nativane_bindgen::rust_every` is the generator for Rust.
+- The others, written by hand like those in Rust: `signals`, `children`, `windows`, `errors`, `no_window`, `later_errors`, `content`, `post`, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
+
+Then run the test with its command line, against the library with the backend that the test is built for:
+
+```sh
+NATIVANE_BINDING="python3 bindings/python/conformance.py" \
+    cargo test -p nativane-conformance --test bindings
+```
+
+Several languages run one after the other in the same way, each with its command. The process that is started has to be the one that runs the application, so a script ends with `exec`. A language that cannot tell the line of a call sets `NATIVANE_BINDING_WITHOUT_LINES=1`.
+
+**Coverage** is that of the spec, as recorded from what the checks have read and caused: a new kind, property, event or value of an enum fails a program that does not use it, and nothing has to be listed for it. That the suite notices a wrong binding is tested with the program in Rust, which can break its interface `every` as a wrong method would: without a screen, each property is left unset and confused with another, each enum value and the order of insets are changed, and each handler is left out, one at a time.
+
+The suite does not see a property method that does something besides, if that does not show in the tree; whether the binding releases what it holds; what it does from a wrong thread; nor a wrong line of an error that is still in the order of the calls. The kinds share the methods for children and the focus, so these are not checked for each kind.
+
 ## 10. Bindings
 
 A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`.

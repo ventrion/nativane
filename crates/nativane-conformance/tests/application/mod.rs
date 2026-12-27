@@ -19,8 +19,9 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Starts applications of one backend.
 pub enum Launcher {
-    /// Each is a process.
-    Programs,
+    /// Each is a process of this program: the command line, to which the name
+    /// of a scenario is added.
+    Programs(Vec<String>),
     /// Each is a page in the same browser.
     Pages(Mutex<Browser>),
 }
@@ -34,7 +35,8 @@ pub struct Browser {
 impl Launcher {
     pub fn new() -> Launcher {
         if std::env::var_os("NATIVANE_WEB_PKG").is_none() {
-            return Launcher::Programs;
+            let program = env!("CARGO_BIN_EXE_nativane-conformance");
+            return Launcher::Programs(vec![program.into()]);
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut process = Command::new("node")
@@ -50,8 +52,8 @@ impl Launcher {
     pub fn backend(&self) -> &'static str {
         match self {
             Launcher::Pages(_) => "web",
-            Launcher::Programs if cfg!(all(target_os = "linux", feature = "gtk")) => "gtk4",
-            Launcher::Programs => "headless",
+            Launcher::Programs(_) if cfg!(all(target_os = "linux", feature = "gtk")) => "gtk4",
+            Launcher::Programs(_) => "headless",
         }
     }
 
@@ -63,13 +65,9 @@ impl Launcher {
         let directory = tempfile::tempdir().map_err(fail)?;
         let output = directory.path().join("output");
         let running = match self {
-            Launcher::Programs => {
-                let process = Command::new(env!("CARGO_BIN_EXE_nativane-conformance"))
-                    .arg(scenario)
+            Launcher::Programs(command) => {
+                let process = program(command, scenario, directory.path())?
                     .args(fault)
-                    .env("NATIVANE_INSPECT", "1")
-                    .env("XDG_RUNTIME_DIR", directory.path())
-                    .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(File::create(&output).map_err(fail)?)
                     .spawn();
@@ -94,6 +92,49 @@ impl Launcher {
         application.connect()?;
         Ok(application)
     }
+}
+
+/// The command of a program that is to build `scenario`, with the place for its
+/// socket.
+fn program(command: &[String], scenario: &str, place: &Path) -> Result<Command, String> {
+    let (program, arguments) = command.split_first().ok_or("the command is empty")?;
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .arg(scenario)
+        .env("NATIVANE_INSPECT", "1")
+        .env("XDG_RUNTIME_DIR", place)
+        .stdin(Stdio::null());
+    Ok(command)
+}
+
+/// Runs a program that is to end by itself before anybody inspects it, and
+/// returns how it has ended and what it has printed, on both of its outputs.
+#[allow(dead_code)] // For the test of bindings.
+pub fn run_to_end(command: &[String], scenario: &str) -> Result<(ExitStatus, String), String> {
+    let fail = |error: std::io::Error| format!("the application cannot start: {error}");
+    let directory = tempfile::tempdir().map_err(fail)?;
+    let output = directory.path().join("output");
+    let file = File::create(&output).map_err(fail)?;
+    let mut process = program(command, scenario, directory.path())?
+        .stdout(file.try_clone().map_err(fail)?)
+        .stderr(file)
+        .spawn()
+        .map_err(fail)?;
+    let deadline = Instant::now() + PATIENCE;
+    let status = loop {
+        if let Some(status) = process.try_wait().map_err(fail)? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = process.kill();
+            let _ = process.wait();
+            return Err(format!("it is still running after {PATIENCE:?}"));
+        }
+        std::thread::yield_now();
+    };
+    let printed = std::fs::read(&output).map_err(fail)?;
+    Ok((status, String::from_utf8_lossy(&printed).into_owned()))
 }
 
 impl Drop for Browser {

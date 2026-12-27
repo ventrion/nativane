@@ -231,6 +231,10 @@ steps_gtk_inside() {
     step conformance timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test conformance
     step conformance-ran some_tests_ran "$logs/gtk/conformance.log"
+    # The program of each binding; so far that in Rust.
+    step bindings timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-conformance --test bindings
+    step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
 }
 
 wasm_bindgen_version() {

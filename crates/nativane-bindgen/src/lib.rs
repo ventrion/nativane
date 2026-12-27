@@ -12,7 +12,9 @@ mod parse;
 mod rust;
 pub mod rust_binding;
 pub mod rust_core;
+pub mod rust_every;
 pub mod rust_ffi;
+pub mod samples;
 
 pub use error::SpecError;
 pub use model::{

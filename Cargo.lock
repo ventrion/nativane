@@ -982,6 +982,7 @@ version = "0.0.0"
 dependencies = [
  "libtest-mimic",
  "nativane",
+ "nativane-bindgen",
  "nativane-headless",
  "nativane-inspect",
  "serde",
