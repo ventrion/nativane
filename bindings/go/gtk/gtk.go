@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 // Package gtk shows widgets of GTK4 inside an interface of Nativane, on Linux.
 //

@@ -48,6 +48,14 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **`win32.Content(host, window)`** is like `gtk.Content`. The parameter is any type that is a `uintptr`, as `syscall.Handle` and the `HWND` of `golang.org/x/sys/windows` are. The packages are built only where they are of use, `gtk` not on Windows, so that `./...` works on both.
 
+## On macOS
+
+**The first thread is that of main already,** because the package locks the goroutine of main to it when it is initialized. An application has to do nothing for it but call `Run` from `main`. Elsewhere the library refuses to start, before anything of AppKit is touched, and `Run` returns that error. To hand the call over to main instead would need main to wait for it, which only the application can do. The tests do that in `TestMain`, as `go test` runs each in a goroutine of its own.
+
+**`appkit.Content(host, view)`** is like `gtk.Content`. The package is built on macOS only, and `gtk` no longer there.
+
+**The linker warns** of an `-rpath` and a library that it is given more than once, as cgo passes `CGO_LDFLAGS` for each package. It ignores the second, so the warnings are harmless.
+
 ## Numbers
 
 A release build without a screen, Go 1.27 on an ARM server, in nanoseconds:

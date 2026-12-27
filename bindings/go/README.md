@@ -75,8 +75,20 @@ go run .\examples\counter
 
 The package [win32](win32/win32.go) shows windows of Win32 in a native host, given by their `HWND`, and makes the controls of Windows for it.
 
+## On macOS
+
+It needs the command line tools of Xcode (`xcode-select --install`), and the commands are the same as on Linux. The library is `libnativane_ffi.dylib`.
+
+- **The goroutine of main** is the only one that may have windows, as macOS wants the first thread of the process for them. The package keeps main on it, so call `Run` from `main` and nothing else is to be done. On another goroutine it returns an error.
+- **Tests** run on goroutines of their own. One that runs an application needs a `TestMain` that runs the tests in a goroutine and does on its own what they send it, as in [appkit_test.go](appkit/appkit_test.go).
+- **The linker warns** of a duplicate `-rpath` and library, which it ignores.
+- **A program for others** has the library next to it, with `-Wl,-rpath,@executable_path`, or in it: if the directory of `-L` has `libnativane_ffi.a` alone, `CGO_LDFLAGS` also needs `-framework AppKit -framework Foundation -framework CoreFoundation -lobjc -liconv`.
+- **In the Dock and the menu bar** it has the name of its file. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
+
+The package [appkit](appkit/appkit.go) shows views of AppKit in a native host, given by the address of the `NSView`. cgo compiles Objective-C itself, with `#cgo CFLAGS: -x objective-c`; [reference.go](internal/appkittest/reference.go) is an example.
+
 ## Widgets of GTK
 
 The package [gtk](gtk/gtk.go) shows widgets of GTK in a native host. It takes a pointer to a `GtkWidget`, so it works with any binding of GTK4 for Go, and with cgo.
 
-`scripts/binding-tests.sh go gtk` runs the tests, and `go win32` in Git Bash those on Windows; AGENTS.md has the rest.
+`scripts/binding-tests.sh go gtk` runs the tests, `go win32` in Git Bash those on Windows, and `go appkit` those on macOS; AGENTS.md has the rest.

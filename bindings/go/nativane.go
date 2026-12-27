@@ -92,7 +92,8 @@
 //	export CGO_LDFLAGS="-L/opt/nativane/lib -Wl,-rpath,/opt/nativane/lib"
 //
 // On Windows the library is nativane_ffi.dll and cgo needs a GCC, such as MinGW-w64.
-// There is no -rpath: the library has to be next to the program or in PATH.
+// There is no -rpath: the library has to be next to the program or in PATH. On macOS it
+// is libnativane_ffi.dylib, and cgo needs the command line tools of Xcode.
 //
-// Widgets of the platform are in packages of their own, gtk and win32.
+// Widgets of the platform are in packages of their own, gtk, win32 and appkit.
 package nativane
