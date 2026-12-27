@@ -6,6 +6,7 @@ import contextlib
 import io
 import os
 import sys
+import threading
 import traceback
 import unittest
 from collections.abc import Callable, Iterator
@@ -244,6 +245,21 @@ class WhileItRuns(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as printed:
             run(interface, handle)
         self.assertEqual(printed.getvalue(), "")
+
+    def test_an_error_that_comes_too_late_for_the_handler_is_printed(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            def closed() -> None:
+                thread = threading.Thread(target=lambda: ui.label())
+                thread.start()
+                thread.join()
+
+            ui.window().on_closed(closed)
+            yield
+
+        # The handler would get it in the next turn, which never comes.
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            run(interface, lambda error: None)
+        self.assertIn("Ui.label: the application belongs", printed.getvalue())
 
     def test_an_error_handler_that_fails(self) -> None:
         def handle(error: Error) -> None:

@@ -151,9 +151,7 @@ class UiBase:
             # The handler may use states, but not on that thread, nor while a
             # signal is computed. The next turn is soon enough.
             later = _Report(self, error)
-            posted = library.nva_app_post(self._app, run_task, hold(later), release)
-            if posted != OK:
-                show(error)
+            library.nva_app_post(self._app, run_task, hold(later), release)
         else:
             self._tell(error)
 
@@ -219,13 +217,20 @@ class Task:
 
 
 class _Report:
-    """An error on its way to the thread of the application."""
+    """An error on its way to the thread of the application. If that ends before,
+    it is printed."""
 
-    __slots__ = ("_error", "_ui")
+    __slots__ = ("_error", "_is_told", "_ui")
 
     def __init__(self, ui: UiBase, error: Error) -> None:
         self._ui = ui
         self._error = error
+        self._is_told = False
+
+    def __del__(self) -> None:
+        if not self._is_told:
+            show(self._error)
 
     def run(self) -> None:
+        self._is_told = True
         self._ui._tell(self._error)
