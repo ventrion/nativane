@@ -12,7 +12,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, graphene, gsk};
 use nativane_core::NodeId;
 
-use crate::backend::{Shared, find};
+use crate::backend::{Shared, find, round};
 use crate::container::Container;
 use crate::host::Host;
 
@@ -24,6 +24,15 @@ const MAX_CONFIRMATIONS: u8 = 2;
 /// that there is nothing to draw, or a widget changes with every picture.
 const MAX_REPETITIONS: u8 = 2;
 
+/// A size of the content area that GTK was asked for.
+#[derive(Clone, Copy)]
+struct Asked {
+    size: (i32, i32),
+    /// The default size that the window was given with the request. GTK
+    /// replaces it with the size that the window gets, also one from a user.
+    default: (i32, i32),
+}
+
 /// What is known about the pictures of a window.
 #[derive(Default)]
 pub(crate) struct Drawing {
@@ -31,8 +40,8 @@ pub(crate) struct Drawing {
     is_current: bool,
     /// Whether somebody waits for that.
     is_wanted: bool,
-    /// The size of the content area that GTK was asked for, until it has it.
-    asked: Option<(i32, i32)>,
+    /// What GTK was asked for last, until a picture has it or gives it up.
+    asked: Option<Asked>,
     /// How many pictures had another size than that.
     confirmations: u8,
     /// How many calls of [`Shared::resize_later`] are still to be carried out.
@@ -44,6 +53,13 @@ pub(crate) struct Drawing {
     /// The last picture of the content area, and its size. GTK drops its own as
     /// soon as something changes.
     picture: Option<(gsk::RenderNode, (i32, i32))>,
+}
+
+/// Whether GTK has given a window and its content area a size.
+pub(crate) fn is_laid_out(window: &gtk4::Window, content: &Container) -> bool {
+    // A window that has been hidden has no size until GTK has laid it out
+    // again, while its content still has the old one.
+    window.width() > 0 && content.width() > 0 && content.height() > 0
 }
 
 impl Shared {
@@ -75,12 +91,40 @@ impl Shared {
         }
     }
 
-    /// GTK is about to be asked for a size of the content area.
-    pub fn set_asked(&self, window: NodeId, size: (i32, i32)) {
+    /// Asks GTK for a size of the content area of a window by giving the
+    /// window the default size `default`. With -1 for both, GTK takes the
+    /// natural size of the window.
+    pub fn ask(
+        &self,
+        window: NodeId,
+        widget: &gtk4::Window,
+        size: (i32, i32),
+        default: (i32, i32),
+    ) {
         self.with_drawing(window, |drawing| {
-            drawing.asked = Some(size);
+            drawing.asked = Some(Asked { size, default });
             drawing.confirmations = 0;
         });
+        widget.set_default_size(default.0, default.1);
+    }
+
+    /// The size of the content area that a window has or is about to get: what
+    /// GTK was asked for last as long as the window does not have it, and else
+    /// what GTK has given it.
+    pub fn coming_size(&self, window: NodeId) -> Option<(i32, i32)> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&window)?;
+        let widget = entry.widget.downcast_ref::<gtk4::Window>()?;
+        let content = entry.host.as_ref()?;
+        let asked = entry.drawing.as_ref()?.asked;
+        if !is_laid_out(widget, content) {
+            let frame = (round(entry.frame.width), round(entry.frame.height));
+            return Some(asked.map_or(frame, |asked| asked.size));
+        }
+        // With another default size, GTK has given the window a size since.
+        let asked = asked.filter(|asked| asked.default == widget.default_size());
+        let has = (content.width(), content.height());
+        Some(asked.map_or(has, |asked| asked.size))
     }
 
     /// Has GTK ask a window for its size again, but not now: GTK does not take
@@ -240,8 +284,9 @@ impl Shared {
             // `settle` asks for another one.
             return;
         }
-        let is_off =
-            |asked: (i32, i32)| (asked.0 - size.0).abs() > 1 || (asked.1 - size.1).abs() > 1;
+        let is_off = |Asked { size: asked, .. }: Asked| {
+            (asked.0 - size.0).abs() > 1 || (asked.1 - size.1).abs() > 1
+        };
         let is_awaited = self.with_drawing(window, |drawing| {
             if drawing.resizing > 0 {
                 return None;

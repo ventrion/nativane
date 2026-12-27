@@ -16,6 +16,7 @@ use taffy::prelude as tf;
 use crate::application::Inner;
 use crate::{LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
 use boxes::Boxes;
+pub use style::MAX_LENGTH;
 
 /// What the sink has been told and the engine has not yet seen. The engine is
 /// borrowed while it calls `measure`, the rest never is.

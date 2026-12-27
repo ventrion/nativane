@@ -20,7 +20,7 @@ use nativane_core::{
 
 use crate::container::{Container, Role};
 use crate::controls;
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 
 /// The name in [`BackendInfo`].
@@ -63,7 +63,7 @@ pub(crate) struct Node {
     pub host: Option<Container>,
     pub parent: Option<NodeId>,
     children: Vec<NodeId>,
-    frame: Rect,
+    pub frame: Rect,
     has_frame: bool,
     min_size: Size,
     padding: [f64; 4],
@@ -363,7 +363,7 @@ fn grab_focus_in(widget: &gtk4::Widget) -> bool {
 pub(crate) const MAX_SIZE: i32 = 8_192;
 
 /// An edge in whole pixels, within what GTK's arithmetic can take.
-fn round(edge: f64) -> i32 {
+pub(crate) fn round(edge: f64) -> i32 {
     const LIMIT: f64 = (1 << 26) as f64;
     edge.round().clamp(-LIMIT, LIMIT) as i32
 }
@@ -730,7 +730,11 @@ impl Shared {
             // width. At a greater one it may need less, so this is no limit
             // there: else a window that is widened and flattened in one step
             // would keep the old height. The core then says the new minimum.
-            if orientation == gtk4::Orientation::Vertical && for_size > minimum_holds_to(entry) {
+            // Without a width (-1), GTK asks for the least height at any
+            // width, which the core does not know, and warns of a window that
+            // is lower than the answer.
+            let is_another_width = for_size < 0 || for_size > minimum_holds_to(entry);
+            if orientation == gtk4::Orientation::Vertical && is_another_width {
                 min = 0;
             }
             (min, frame.max(min))
@@ -1093,8 +1097,6 @@ impl Shared {
             (entry.parent, window, is_first)
         };
         if let Some(window) = window {
-            let limit = |length: f64| round(length).min(MAX_SIZE);
-            self.set_asked(node, (limit(frame.width), limit(frame.height)));
             self.size_window(&window, node, frame, is_first);
         } else if let Some(parent) = parent {
             if let Some(host) = self.host(parent) {
@@ -1110,21 +1112,23 @@ impl Shared {
         let Some(content) = self.host(node) else {
             return;
         };
-        let (width, height) = (content.width(), content.height());
-        // A window that has been hidden has no size until GTK has laid it out
-        // again, while its content still has the old one: no difference to
-        // take the decoration from.
-        if is_first || window.width() == 0 || width == 0 || height == 0 {
+        let size = (
+            round(frame.width).min(MAX_SIZE),
+            round(frame.height).min(MAX_SIZE),
+        );
+        // Without a layout there is no difference to take the decoration from.
+        if is_first || !is_laid_out(window, &content) {
             // The natural size of the window then is the frame, plus the
             // title bar if GTK draws one.
-            window.set_default_size(-1, -1);
+            self.ask(node, window, size, (-1, -1));
             content.queue_resize();
         } else {
-            let decoration = (window.width() - width, window.height() - height);
-            window.set_default_size(
-                round(frame.width).min(MAX_SIZE) + decoration.0,
-                round(frame.height).min(MAX_SIZE) + decoration.1,
+            let decoration = (
+                window.width() - content.width(),
+                window.height() - content.height(),
             );
+            let default = (size.0 + decoration.0, size.1 + decoration.1);
+            self.ask(node, window, size, default);
             content.queue_allocate();
         }
         // A window that the application keeps invisible gets no frame.
@@ -1149,36 +1153,34 @@ impl Shared {
         if window.is_maximized() || window.is_fullscreen() {
             return;
         }
-        let entry = {
-            let nodes = self.nodes.borrow();
-            let entry = nodes.get(&node);
-            entry.and_then(|entry| Some((entry.host.clone()?, entry.frame)))
-        };
-        let Some((content, frame)) = entry else {
+        let (Some(content), Some(current)) = (self.host(node), self.coming_size(node)) else {
             return;
-        };
-        // What the window has besides its content is a title bar that GTK
-        // draws itself. Before the first layout neither is known.
-        let is_laid_out = window.width() > 0 && content.width() > 0 && content.height() > 0;
-        let (current, around) = if is_laid_out {
-            let current = (content.width(), content.height());
-            let around = (window.width() - current.0, window.height() - current.1);
-            (current, around)
-        } else {
-            ((round(frame.width), round(frame.height)), (0, 0))
         };
         let wanted = |length: Option<f64>, current| {
             length.map_or(current, |length| round(length).clamp(1, MAX_SIZE))
+        };
+        let (width, height) = (wanted(width, current.0), wanted(height, current.1));
+        // What the window has besides its content is a title bar that GTK
+        // draws itself. It adds to the height, which the measures tell also
+        // before the first layout.
+        let around_width = if is_laid_out(window, &content) {
+            window.width() - content.width()
+        } else {
+            0
         };
         // GTK would give a window that is asked to be smaller than its minimum
         // that minimum. Asking for it at once leaves nothing to wait for. The
         // width first, as GTK warns of a height asked for a narrower one.
         let least_width = window.measure(gtk4::Orientation::Horizontal, -1).0;
-        let width = (wanted(width, current.0) + around.0).max(least_width);
-        let least_height = window.measure(gtk4::Orientation::Vertical, width).0;
-        let height = (wanted(height, current.1) + around.1).max(least_height);
-        self.set_asked(node, (width - around.0, height - around.1));
-        window.set_default_size(width, height);
+        let width = (width + around_width).max(least_width);
+        let (least_height, natural, ..) = window.measure(gtk4::Orientation::Vertical, width);
+        let content_natural = content
+            .measure(gtk4::Orientation::Vertical, width - around_width)
+            .1;
+        let around_height = natural - content_natural;
+        let height = (height + around_height).max(least_height);
+        let size = (width - around_width, height - around_height);
+        self.ask(node, window, size, (width, height));
         content.queue_allocate();
     }
 

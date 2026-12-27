@@ -337,6 +337,17 @@ fn resize_answers_with_the_size_that_the_window_got() {
 }
 
 #[test]
+fn a_size_beyond_the_largest_length_counts_as_that_length() {
+    let ui = Ui::new();
+    ui.window("main");
+    ui.headless.run().unwrap();
+    let huge = "9".repeat(39);
+    let value = format!("{huge}x{huge}");
+    assert_eq!(resized(&ui, &value), [33_554_432.0, 33_554_432.0]);
+    assert_eq!(ui.issues(), []);
+}
+
+#[test]
 fn a_widened_window_grows_to_a_minimum_height_that_has_not_changed() {
     let ui = Ui::new();
     let (window, column) = ui.window("main");

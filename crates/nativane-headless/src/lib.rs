@@ -75,8 +75,8 @@ use std::thread::{self, Thread};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
+    Children, Image, InputEvent, InputSink, LayoutMode, MAX_LENGTH, MeasureRequest, NodeId,
+    Observed, Op, PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
 };
 
 use drawing::Drawing;
@@ -773,9 +773,12 @@ impl Backend for HeadlessBackend {
             }
             (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
             (&Action::Resize { width, height }, WidgetKind::Window) => {
+                let wanted = |length: Option<f64>, current| {
+                    length.map_or(current, |length| length.min(MAX_LENGTH))
+                };
                 let size = Size {
-                    width: width.unwrap_or(frame.width),
-                    height: height.unwrap_or(frame.height),
+                    width: wanted(width, frame.width),
+                    height: wanted(height, frame.height),
                 };
                 let resized = headless.resize(node, size);
                 resized.map_err(|error| ActionError::Failed(error.to_string()))?;

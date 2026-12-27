@@ -28,6 +28,7 @@ pub use backend::{
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
+pub use layout::MAX_LENGTH;
 pub use post::Poster;
 pub use signals::{EffectId, SignalId, WeakApplication};
 pub use tree::MAX_DEPTH;
