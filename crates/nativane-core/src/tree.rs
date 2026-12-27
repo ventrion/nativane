@@ -132,7 +132,12 @@ impl Tree {
     }
 
     pub fn has_unsent(&self) -> bool {
-        !self.unsent.is_empty() || !self.destroyed.is_empty()
+        self.unsent_len() > 0
+    }
+
+    /// How many nodes the next batch may be about.
+    pub fn unsent_len(&self) -> usize {
+        self.unsent.len() + self.destroyed.len()
     }
 
     pub fn create(&mut self, kind: WidgetKind) -> Result<NodeId, UsageError> {

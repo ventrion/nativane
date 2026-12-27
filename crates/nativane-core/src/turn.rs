@@ -1,5 +1,6 @@
 //! The turn loop: section 3 of the architecture document.
 
+use std::mem;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::thread;
@@ -15,6 +16,22 @@ use crate::{
 /// How many rounds the work that arises during a turn may take. One round
 /// handles one piece of work and settles the signals once.
 pub(crate) const MAX_ROUNDS: usize = 100;
+
+/// How many nodes may wait for the batch that posted callbacks share. Making their
+/// controls takes far longer than the callbacks, and nothing interrupts a batch. So
+/// it is small enough that the longest turn is no longer than with a batch for each
+/// callback; measured with GTK and on macOS.
+const SHARED_BATCH: usize = 20;
+
+/// What a round begins with.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    /// `quit`, or the first piece of work in the queue, if there is any.
+    Work,
+    Posted,
+    /// Nothing: it only settles the signals.
+    Settle,
+}
 
 /// Something a turn has to handle, besides posted callbacks and `quit`.
 pub(crate) enum Work {
@@ -160,9 +177,19 @@ impl Application {
         // waited then. An application may save in its handlers for `closed`, so
         // these find what the user has typed.
         let mut before_quit = None;
-        // Whether this round runs a posted callback. That is decided at the end of
-        // the one before, which sends nothing if both do.
-        let mut is_posted = first == 0 && inner.has_posted();
+        // Decided at the end of the round before, together with whether that one
+        // sends its changes.
+        let mut step = match () {
+            // A panic has ended the last turn before its batch.
+            () if inner.is_put_off.get() => Step::Settle,
+            () if first == 0 && inner.has_posted() => Step::Posted,
+            () => Step::Work,
+        };
+        // Whether posted callbacks may have changed what is put off. Then nothing
+        // but another one runs before the batch.
+        let mut is_shared = step == Step::Settle;
+        // How many rounds have only settled since the last posted callback.
+        let mut settled = 0;
         loop {
             if inner.has_to_quit() && before_quit.is_none() {
                 let waiting = inner.queue.borrow().len();
@@ -170,23 +197,30 @@ impl Application {
                 // What has arisen in this turn has waited by now as well.
                 rounds_left += waiting.saturating_sub(first);
             }
-            if is_posted {
-                budget.begin();
-                // It has waited before the turn, so its round does not count.
-                rounds_left += 1;
-                let callback = inner.posted.borrow_mut().pop_front();
-                if let Some(callback) = callback {
-                    inner.posted_run.set(inner.posted_run.get() + 1);
-                    callback(self);
+            match step {
+                Step::Posted => {
+                    budget.begin();
+                    // It has waited before the turn, so its round does not count, nor
+                    // do those that the ones before it needed for their batch.
+                    rounds_left += 1 + mem::take(&mut settled);
+                    is_shared = true;
+                    let callback = inner.posted.borrow_mut().pop_front();
+                    if let Some(callback) = callback {
+                        inner.posted_run.set(inner.posted_run.get() + 1);
+                        callback(self);
+                    }
                 }
-            } else if before_quit == Some(0) && inner.has_to_quit() {
-                self.close_windows();
-            } else {
-                first = first.saturating_sub(1);
-                before_quit = before_quit.map(|left: usize| left.saturating_sub(1));
-                let work = inner.queue.borrow_mut().pop_front();
-                if let Some(work) = work {
-                    self.handle(work)?;
+                Step::Settle => settled += 1,
+                Step::Work if before_quit == Some(0) && inner.has_to_quit() => {
+                    self.close_windows();
+                }
+                Step::Work => {
+                    first = first.saturating_sub(1);
+                    before_quit = before_quit.map(|left: usize| left.saturating_sub(1));
+                    let work = inner.queue.borrow_mut().pop_front();
+                    if let Some(work) = work {
+                        self.handle(work)?;
+                    }
                 }
             }
             self.settle_signals();
@@ -194,20 +228,32 @@ impl Application {
                 // Opened by the handlers, or by an effect just now.
                 self.destroy_roots();
             }
-            let was_posted = is_posted;
-            is_posted = first == 0 && inner.has_posted() && budget.is_left();
-            // Between two posted callbacks the platform draws nothing, and nothing
-            // else runs that could tell. An effect created while settling runs in
-            // the next round, and its node should not be sent without its value.
-            let is_followed = (was_posted && is_posted) || inner.signals.borrow().has_new_effects();
-            inner.is_put_off.set(is_followed && rounds_left > 1);
+            let may_post = || first == 0 && inner.has_posted() && budget.is_left();
+            let mut is_posted = may_post();
+            let is_full = inner.tree.borrow().unsent_len() >= SHARED_BATCH;
+            // Between two posted callbacks no handler runs and nothing is drawn, so
+            // only a callback can tell that the controls are behind: `perform`,
+            // `observe` and a loop of the platform do. An effect created while
+            // settling runs in the next round, and its node should not be sent
+            // without its value.
+            let is_followed = step == Step::Posted && is_posted && !is_full;
+            let is_put_off = is_followed || inner.signals.borrow().has_new_effects();
+            inner.is_put_off.set(is_put_off && rounds_left > 1);
             if !inner.is_put_off.get() {
                 self.send_ops()?;
                 inner.update_layout()?;
+                is_shared = false;
+                // The batch and the layout have taken some of the time.
+                is_posted = may_post();
             }
+            step = match () {
+                () if is_shared && (is_full || !is_posted) => Step::Settle,
+                () if is_posted => Step::Posted,
+                () => Step::Work,
+            };
 
             rounds_left -= 1;
-            if !inner.has_work() && !is_posted {
+            if !inner.has_work() && step != Step::Posted {
                 inner.give_focus(self);
                 // The control that lost the focus may have reported an edit.
                 if !inner.has_work() {

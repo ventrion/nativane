@@ -123,6 +123,15 @@ test('a callback that posts itself leaves the page responsive', async ({ page })
   await expect.poll(() => page.evaluate(() => app.posted())).toBe(200);
 });
 
+// A page has no clock that ends the turn before.
+test('no number of batches of posted callbacks is too much for a turn', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { name: 'column', visible: false }]]);
+  await call(page, 'post_batches', '@column');
+  expect(await page.evaluate(() => app.posted())).toBe(150);
+  expect(await log(page)).toEqual([]);
+});
+
 test('errors of a turn reach the console and the callback', async ({ page }) => {
   const messages = [];
   page.on('console', (message) => messages.push(`${message.type()} ${message.text()}`));

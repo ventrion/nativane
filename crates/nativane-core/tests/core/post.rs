@@ -72,6 +72,15 @@ impl Flood {
         self.said()
     }
 
+    /// As many turns as the callbacks need, which is a matter of time.
+    fn turns(&self) -> Vec<&'static str> {
+        let mut said = self.turn();
+        while self.harness.app.is_behind() {
+            said.extend(self.turn());
+        }
+        said
+    }
+
     /// What the control of the button has.
     fn shown(&self, property: PropertyId) -> Value {
         let platform = &self.harness.platform;
@@ -208,6 +217,79 @@ fn posted_callbacks_that_follow_each_other_share_a_batch() {
     }
 }
 
+/// A window that gets much to show goes on to react meanwhile.
+#[test]
+fn a_batch_of_posted_callbacks_has_a_bound() {
+    const CALLBACKS: usize = 1000;
+    /// More than the core lets wait, and far fewer than all of them are.
+    const BOUND: usize = 200;
+    fn add_row(app: &Application, column: NodeId) {
+        let row = app.create(WidgetKind::Row).unwrap();
+        for _ in 0..2 {
+            let label = app.create(WidgetKind::Label).unwrap();
+            app.append(row, label).unwrap();
+        }
+        app.append(column, row).unwrap();
+    }
+    fn add_row_later(app: &Application, column: NodeId) {
+        app.create_effect(column, &[], move |app| {
+            app.create_effect(column, &[], move |app| add_row(app, column))
+                .unwrap();
+        })
+        .unwrap();
+    }
+    fn remove_row(app: &Application, column: NodeId) {
+        app.destroy(app.children(column).unwrap()[0]).unwrap();
+    }
+    type Change = fn(&Application, NodeId);
+    let changes: [(Change, usize); 3] = [
+        (add_row, CALLBACKS),
+        (remove_row, 0),
+        (add_row_later, CALLBACKS),
+    ];
+    let harness = Harness::new();
+    let (_, column) = harness.window();
+    for (change, rows) in changes {
+        for _ in 0..CALLBACKS {
+            let change = move |app: &Application| change(app, column);
+            harness.app.poster().post(change).unwrap();
+        }
+        while harness.app.is_turn_requested() {
+            harness.app.run_turn().unwrap();
+            for batch in harness.platform.take_batches() {
+                let is_node = |op: &&Op| matches!(op, Op::Create { .. } | Op::Destroy { .. });
+                let nodes = batch.iter().filter(is_node).count();
+                assert!(nodes <= BOUND, "{nodes} nodes in a batch");
+            }
+        }
+        harness.check_mirror();
+        assert_eq!(harness.app.children(column).unwrap().len(), rows);
+    }
+}
+
+#[test]
+fn the_batch_uses_the_time_of_posted_callbacks() {
+    let flood = Flood::new();
+    let window = flood.window;
+    let fill = move |app: &Application| {
+        let column = app.children(window).unwrap()[0];
+        for _ in 0..200 {
+            let label = app.create(WidgetKind::Label).unwrap();
+            app.append(column, label).unwrap();
+        }
+    };
+    flood.poster.post(fill).unwrap();
+    let sender = flood.sender.clone();
+    let next = move |_: &Application| sender.send("next").unwrap();
+    flood.poster.post(next).unwrap();
+    let platform = &flood.harness.platform;
+    let hook: Box<dyn FnOnce()> = Box::new(use_up_the_budget);
+    *platform.during_call.borrow_mut() = Some(hook);
+    assert_eq!(flood.turn(), [""; 0]);
+    assert!(flood.harness.app.is_behind());
+    assert_eq!(flood.turn(), ["next"]);
+}
+
 /// Effects may count on seeing every change, unlike the backend.
 #[test]
 fn signals_settle_after_each_posted_callback() {
@@ -232,11 +314,7 @@ fn signals_settle_after_each_posted_callback() {
         };
         flood.poster.post(change).unwrap();
     }
-    let mut said = flood.turn();
-    while app.is_behind() {
-        said.extend(flood.turn());
-    }
-    assert_eq!(said, ["one", "effect", "two", "effect"]);
+    assert_eq!(flood.turns(), ["one", "effect", "two", "effect"]);
     assert_eq!(flood.shown(PropertyId::AccessibleLabel), "two".into());
 }
 
@@ -244,11 +322,10 @@ fn signals_settle_after_each_posted_callback() {
 #[test]
 fn handlers_find_what_posted_callbacks_have_changed() {
     type Cause = fn(&Application, NodeId, NodeId);
-    let causes: [(EventKind, Cause); 3] = [
+    let causes: [(EventKind, Cause); 2] = [
         (EventKind::Closed, |app, window, _| {
             app.close(window).unwrap();
         }),
-        (EventKind::Closed, |app, _, _| app.quit()),
         (EventKind::Click, |app, _, button| {
             app.perform(button, &Action::Click).unwrap();
         }),
@@ -275,10 +352,61 @@ fn handlers_find_what_posted_callbacks_have_changed() {
             app.set(button, PropertyId::Text, "first").unwrap();
         };
         flood.poster.post(first).unwrap();
-        // Does not run after `quit`.
         let second = move |app: &Application| app.set(button, PropertyId::Text, "second").unwrap();
         flood.poster.post(second).unwrap();
         assert_eq!(flood.turn(), ["handled"]);
+    }
+}
+
+/// Also after `quit`, when the batch waits for a new effect, and when a callback has
+/// panicked.
+#[test]
+fn handlers_wait_for_the_batch_of_posted_callbacks() {
+    type Change = fn(&Application, NodeId);
+    let nest: Change = |app, window| {
+        app.create_effect(window, &[], move |app| {
+            app.create_effect(window, &[], |_| {}).unwrap();
+        })
+        .unwrap();
+    };
+    let close: Change = |app, window| app.close(window).unwrap();
+    let quit: Change = |app, _| app.quit();
+    let close_and_panic: Change = |app, window| {
+        app.close(window).unwrap();
+        panic!("a callback panics");
+    };
+    let changes: [&[Change]; 5] = [
+        &[quit],
+        &[close, nest],
+        &[nest, close],
+        &[nest, quit],
+        &[close_and_panic],
+    ];
+    for changes in changes {
+        let flood = Flood::new();
+        let (window, button) = (flood.window, flood.button);
+        let platform = Rc::clone(&flood.harness.platform);
+        let sender = flood.sender.clone();
+        flood.harness.on(window, EventKind::Closed, move |_| {
+            let shown = platform.control(button, |c| c.properties[&PropertyId::Text].clone());
+            assert_eq!(shown, "new".into());
+            sender.send("handled").unwrap();
+        });
+        let set = move |app: &Application| app.set(button, PropertyId::Text, "new").unwrap();
+        flood.poster.post(set).unwrap();
+        for &change in changes {
+            let change = move |app: &Application| change(app, window);
+            flood.poster.post(change).unwrap();
+        }
+        let app = &flood.harness.app;
+        while app.is_turn_requested() {
+            let turn = std::panic::AssertUnwindSafe(|| app.run_turn());
+            // A callback has, not the handler.
+            if std::panic::catch_unwind(turn).is_err() {
+                assert_eq!(flood.said(), [""; 0]);
+            }
+        }
+        assert_eq!(flood.said(), ["handled"]);
     }
 }
 
@@ -297,10 +425,7 @@ fn a_posted_callback_gives_the_focus_to_what_it_creates() {
     let change = move |app: &Application| app.set(button, PropertyId::Text, "x").unwrap();
     flood.poster.post(change).unwrap();
     let app = &flood.harness.app;
-    flood.turn();
-    while app.is_behind() {
-        flood.turn();
-    }
+    flood.turns();
     let column = app.children(window).unwrap()[0];
     let new = app.children(column).unwrap()[1];
     assert_eq!(flood.harness.platform.focus.get(), Some(new));

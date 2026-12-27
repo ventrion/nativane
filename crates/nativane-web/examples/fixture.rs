@@ -210,6 +210,31 @@ impl Fixture {
         Ok(())
     }
 
+    /// Posts 150 callbacks, each with a batch of its own that has to wait until an
+    /// effect has created another one.
+    pub fn post_batches(&self, parent: f64) -> Result<(), JsError> {
+        let parent = id(parent)?;
+        for _ in 0..150 {
+            let count = Arc::clone(&self.posted);
+            let fill = move |app: &Application| {
+                for _ in 0..50 {
+                    let _ = app
+                        .create(WidgetKind::Label)
+                        .and_then(|label| app.append(parent, label));
+                }
+                let _ = app.create_effect(parent, &[], move |app| {
+                    let count = Arc::clone(&count);
+                    let count = move |_: &Application| {
+                        count.fetch_add(1, Ordering::SeqCst);
+                    };
+                    let _ = app.create_effect(parent, &[], count);
+                });
+            };
+            let _ = self.app()?.poster().post(fill);
+        }
+        Ok(())
+    }
+
     pub fn posted(&self) -> usize {
         self.posted.load(Ordering::SeqCst)
     }
