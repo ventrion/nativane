@@ -175,7 +175,8 @@ pub(crate) fn windows(ui: Ui) {
 }
 
 /// `quit`, which ends the application although a second window is there that
-/// stays when the user asks to close it.
+/// stays when the user asks to close it. The handler hands over work before that,
+/// as in `post`, which would end the program with a failure and must not run.
 pub(crate) fn quit(ui: Ui) {
     let log = Log::new(ui);
     let open = button(ui, log, "open", move || {
@@ -184,7 +185,12 @@ pub(crate) fn quit(ui: Ui) {
             .title("Second")
             .on_close_requested(move || log.event("second", "close_requested"));
     });
-    let quit = button(ui, log, "quit", move || ui.quit());
+    let late = ui.sender(|()| std::process::exit(3));
+    let quit = button(ui, log, "quit", move || {
+        // Fails only if the application has ended.
+        let _ = late.send(());
+        ui.quit();
+    });
     ui.window()
         .id("main")
         .title("Main")

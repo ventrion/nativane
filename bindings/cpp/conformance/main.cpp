@@ -7,8 +7,12 @@
 #include <nativane/gtk.hpp>
 #endif
 
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -159,7 +163,8 @@ void windows(nativane::ui ui)
                 .child(log.label()));
 }
 
-/// Ends the application from inside, with a window whose handler would keep it.
+/// Ends the application from inside, with a window whose handler would keep it. What
+/// is posted before that must not run.
 void quit(nativane::ui ui)
 {
     event_log log(ui);
@@ -171,7 +176,11 @@ void quit(nativane::ui ui)
                         ui.window().id("second").title("Second").on_close_requested(
                             [=] { log.event("second", "close_requested"); });
                     }),
-                button(ui, log, "quit", [=] { ui.quit(); }),
+                button(ui, log, "quit",
+                    [=] {
+                        ui.post([] { std::_Exit(3); });
+                        ui.quit();
+                    }),
             })
             .child(log.label()));
 }
@@ -325,6 +334,44 @@ void post(nativane::ui ui)
             .child(log.label()));
 }
 
+/// `start` has four threads post functions without a pause, each of which keeps the
+/// application busy for 100 microseconds.
+void flood(nativane::ui ui)
+{
+    using clock = std::chrono::steady_clock;
+    event_log log(ui);
+    auto waiting = std::make_shared<std::atomic<int>>(0);
+    auto piece = [=] {
+        const auto end = clock::now() + std::chrono::microseconds(100);
+        while (clock::now() < end)
+            ;
+        --*waiting;
+    };
+    auto work = [=] {
+        for (;;) {
+            if (*waiting >= 20'000) {
+                std::this_thread::yield();
+                continue;
+            }
+            ++*waiting;
+            if (!ui.post(piece))
+                return;
+        }
+    };
+    ui.window().id("main").child(
+        ui.column()
+            .children({
+                button(ui, log, "start",
+                    [=] {
+                        for (int i = 0; i < 4; ++i)
+                            std::thread(work).detach();
+                    }),
+                button(ui, log, "more", [] {}),
+                button(ui, log, "quit", [=] { ui.quit(); }),
+            })
+            .child(log.label()));
+}
+
 } // namespace
 
 int main(int count, char** arguments)
@@ -353,6 +400,8 @@ int main(int count, char** arguments)
         return app.run(content);
     if (scenario == "post")
         return app.run(post);
+    if (scenario == "flood")
+        return app.run(flood);
     std::fprintf(stderr, "there is no scenario \"%s\"\n", scenario.c_str());
     return 1;
 }

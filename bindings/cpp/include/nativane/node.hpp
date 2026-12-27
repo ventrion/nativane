@@ -172,6 +172,11 @@ public:
     /// application ends first, the function is destroyed without having run.
     /// Returns whether it is on the way; false once the application has ended, so
     /// that a thread can stop.
+    ///
+    /// The window goes on to react, however much is posted: a turn has 8 ms for it
+    /// and leaves the rest to the next. Nothing tells a thread that it posts faster
+    /// than the application gets the functions done, so one that reports its progress
+    /// should do so no more often than the screen changes.
     template <class F>
         requires handler_of<F>
     bool post(F&& function, std::source_location where = std::source_location::current()) const
@@ -185,8 +190,10 @@ public:
     /// asking their `on_close_requested`, and runs their `on_closed`. A window
     /// that one of these handlers opens is not shown. `app::run` then returns.
     ///
-    /// It takes effect in the next turn, so the handler that calls it runs to its
-    /// end. It may be called on any thread, and does nothing after the end.
+    /// It takes effect after the handler that is running, before everything that
+    /// waits: functions that were posted and have not run do not run any more. To
+    /// end after them, post a function that calls it. It may be called on any
+    /// thread, and does nothing after the end.
     void quit() const { nva_app_quit(handle_); }
 
     /// The application in the library, for tools and tests that work below this

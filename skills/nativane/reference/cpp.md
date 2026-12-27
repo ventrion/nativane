@@ -229,7 +229,7 @@ list.clear();
 
 ## Other threads
 
-Only `ui.post` and `ui.quit` may be called on another thread; `set` changes nothing there and `get` throws. `post` runs a function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread.
+Only `ui.post` and `ui.quit` may be called on another thread; `set` changes nothing there and `get` throws. `post` runs a function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```cpp
 auto status = ui.state(std::string{"Loading ..."});
@@ -266,7 +266,7 @@ for (const nativane::error& error : result.errors())
 
 ## Quitting
 
-The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`. It does not wait for posted functions, which then do not run; to end after them, post a function that quits:
 
 ```cpp
 auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });

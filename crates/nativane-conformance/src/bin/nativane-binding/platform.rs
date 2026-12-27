@@ -1,8 +1,14 @@
 //! What comes from outside the binding: widgets of the platform, and work from
 //! another thread.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
 use nativane::Ui;
 use nativane_conformance::Log;
+
+use crate::scenarios::button;
 
 /// A GTK widget in a NativeHost, replaced, given the focus and taken out. Only
 /// on a platform with the capability `native_host`.
@@ -10,8 +16,6 @@ use nativane_conformance::Log;
 pub(crate) fn content(ui: Ui) {
     use nativane::gtk::HostContent;
     use nativane::gtk::gtk4::{DrawingArea, Entry};
-
-    use crate::scenarios::button;
 
     let log = Log::new(ui);
     let host = ui.native_host().id("host").content(&DrawingArea::new());
@@ -58,4 +62,49 @@ pub(crate) fn post(ui: Ui) {
             .child(ui.label().id("done").text(done))
             .child(log.label()),
     );
+}
+
+/// `start` has four threads hand over work without a pause until the application
+/// ends, as in `post`. Each piece keeps the application busy for 100 microseconds,
+/// so there is always more than it gets done. A thread only waits while 20,000
+/// pieces are waiting, which is work for two seconds, because of the memory. The
+/// end of the program ends the threads. `more` only writes its click to the log, and
+/// `quit` ends the application.
+pub(crate) fn flood(ui: Ui) {
+    const PIECE: Duration = Duration::from_micros(100);
+    const MOST: usize = 20_000;
+    let log = Log::new(ui);
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let done = Arc::clone(&waiting);
+    let sender = ui.sender(move |()| {
+        let start = Instant::now();
+        while start.elapsed() < PIECE {
+            std::hint::spin_loop();
+        }
+        done.fetch_sub(1, Ordering::Relaxed);
+    });
+    let buttons = [
+        button(ui, log, "start", move || {
+            for _ in 0..4 {
+                let (sender, waiting) = (sender.clone(), Arc::clone(&waiting));
+                std::thread::spawn(move || {
+                    loop {
+                        if waiting.load(Ordering::Relaxed) >= MOST {
+                            std::thread::yield_now();
+                            continue;
+                        }
+                        waiting.fetch_add(1, Ordering::Relaxed);
+                        if sender.send(()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        }),
+        button(ui, log, "more", || {}),
+        button(ui, log, "quit", move || ui.quit()),
+    ];
+    ui.window()
+        .id("main")
+        .child(ui.column().children(buttons).child(log.label()));
 }

@@ -5,6 +5,8 @@ another thread. What each has to do says `platform.rs` of the program in Rust.""
 # There are no types for GTK.
 
 import threading
+import time
+from collections import deque
 
 from log import Log
 from scenarios import button
@@ -46,3 +48,34 @@ def post(ui: Ui) -> None:
         .child(ui.label().id("done").text(done))
         .child(log.label())
     )
+
+
+def flood(ui: Ui) -> None:
+    log = Log(ui)
+    waiting: deque[None] = deque()
+
+    def piece() -> None:
+        end = time.perf_counter() + 0.0001
+        while time.perf_counter() < end:
+            pass
+        waiting.pop()
+
+    def work() -> None:
+        while True:
+            if len(waiting) >= 20_000:
+                time.sleep(0)
+                continue
+            waiting.append(None)
+            if not ui.post(piece):
+                return
+
+    def start() -> None:
+        for _ in range(4):
+            threading.Thread(target=work, daemon=True).start()
+
+    buttons = [
+        button(ui, log, "start", start),
+        button(ui, log, "more", lambda: None),
+        button(ui, log, "quit", ui.quit),
+    ]
+    ui.window().id("main").child(ui.column().children(buttons).child(log.label()))

@@ -265,17 +265,22 @@ nva_status nva_app_destroy(nva_app app);
 
 /* Runs a task in the next turn, on the thread of the application. It may be
    called on any thread, but not in a signal handler. Tasks run in the order in
-   which they were posted. If the application ends before that, the task is only
-   released. */
+   which they were posted. A turn has 8 ms for them, and what is left has the
+   next one, so that the window goes on to react. Nothing tells a thread that it
+   posts faster than that: report no more often than the screen changes. If the
+   application ends before that, the task is only released. */
 nva_status nva_app_post(nva_app app, nva_task_fn task, void *user_data,
         nva_release_fn release);
 
-/* Ends an application from inside, for a Quit in a menu or Ctrl-C: in the next
-   turn all its windows close and nva_app_run returns. The handlers for `closed`
-   run, those for `close_requested` do not. A window that is opened then is not
-   shown and changes nothing. It may be called in callbacks and on any thread,
-   but not in a signal handler: a program receives the signal of Ctrl-C on a
-   thread, for example with sigwait, and calls this there. */
+/* Ends an application from inside, for a Quit in a menu or Ctrl-C: when the
+   callback that is running has returned, or else in the next turn, all its
+   windows close and nva_app_run returns. It overtakes the tasks that wait: they
+   are released without having run. To end after them, post a task that calls
+   this. The handlers for `closed` run, those for `close_requested` do not. A
+   window that is opened then is not shown and changes nothing. It may be called
+   in callbacks and on any thread, but not in a signal handler: a program
+   receives the signal of Ctrl-C on a thread, for example with sigwait, and
+   calls this there. */
 nva_status nva_app_quit(nva_app app);
 
 /* Sets the function that is told of every failed call with a handle of this

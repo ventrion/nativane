@@ -245,7 +245,7 @@ list.clear();
 
 ## Other threads
 
-Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread.
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```rust
 let status = ui.state(String::from("Loading ..."));
@@ -284,7 +284,7 @@ if let Err(RunError::Interface { errors, .. }) = &result {
 
 ## Quitting
 
-The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`. It does not wait for values that were sent, which then do not arrive; to end after them, or from another thread, send a value whose handler quits:
 
 ```rust
 let quit = ui.button().text("Quit").on_click(move || ui.quit());

@@ -117,10 +117,10 @@ pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
     poster.post(task).map_err(|_| application::ended())
 }
 
-/// Always as a task, so that it is the same on every thread.
+/// The same on every thread.
 pub(crate) fn app_quit(app: u64) -> Outcome<()> {
-    let posted = application::poster(app)?.post(Application::quit);
-    posted.map_err(|_| application::ended())
+    let asked = application::poster(app)?.quit();
+    asked.map_err(|_| application::ended())
 }
 
 pub(crate) fn app_on_error(app: u64, handler: Callback<ErrorFn>) -> Outcome<()> {

@@ -5,6 +5,7 @@
 pub(crate) mod every;
 
 use std::process::ExitStatus;
+use std::time::{Duration, Instant};
 
 use nativane::Length;
 use nativane::untyped::{Align, Capability, Insets, PropertyId, WidgetKind};
@@ -75,6 +76,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
         ..scenario("content", content)
     },
     scenario("post", post),
+    scenario("flood", flood),
 ];
 
 fn text(ui: &mut Driver, target: &str, text: &str) {
@@ -157,7 +159,9 @@ fn quit(ui: &mut Driver) {
     ui.expect_shown("main", true);
     ui.expect("second", PropertyId::Title, "Second");
     ui.expect_shown("second", true);
-    // Nobody asks the second window, which would stay if the user asked.
+    // Nobody asks the second window, which would stay if the user asked. What the
+    // handler has posted before does not run, as it would end the program with a
+    // failure.
     ui.click_to_end("quit");
 }
 
@@ -230,6 +234,22 @@ fn content(ui: &mut Driver) {
 fn post(ui: &mut Driver) {
     ui.click("start", &["start.click"]);
     ui.wait_for_text("done", "one two");
+}
+
+/// The posted functions that wait take seconds, and there are always more. Clicks
+/// go before them, their effects are shown in between, and so does `quit`. If one
+/// of these had to wait, the application would not answer in time.
+fn flood(ui: &mut Driver) {
+    ui.click_in_flood("start", &["start.click"]);
+    // The threads take a moment to start.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut answers_in_flood = 0;
+    while answers_in_flood < 3 {
+        assert!(Instant::now() < deadline, "the application is not flooded");
+        let is_flooded = ui.click_in_flood("more", &["more.click"]);
+        answers_in_flood += usize::from(is_flooded);
+    }
+    ui.click_to_end("quit");
 }
 
 /// The mistakes of the scenario `errors`, in their order.

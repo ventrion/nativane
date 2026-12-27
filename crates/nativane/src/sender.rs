@@ -126,6 +126,11 @@ impl<T: Send + 'static> Sender<T> {
     /// Each value runs the handler once, in the order in which the values were
     /// sent, through this sender or any other of the application.
     ///
+    /// The window goes on to react, however much is sent: a turn has 8 ms for it
+    /// and leaves the rest to the next. Nothing tells a thread that it sends faster
+    /// than the application gets the values handled, so one that reports its
+    /// progress should do so no more often than the screen changes.
+    ///
     /// # Errors
     ///
     /// The application has ended, and the value is dropped. A thread that works

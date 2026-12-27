@@ -213,7 +213,7 @@ list_.clear()
 
 ## Other threads
 
-Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. There is no support for `asyncio`: run its loop in a thread and post the results.
+Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
 
 ```python
 status = ui.state("Loading ...")
@@ -252,7 +252,7 @@ except InterfaceError as wrong:
 
 ## Quitting
 
-The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`. It does not wait for posted functions, which then do not run; `ui.post(ui.quit)` ends after them:
 
 ```python
 quit_ = ui.button().text("Quit").on_click(ui.quit)

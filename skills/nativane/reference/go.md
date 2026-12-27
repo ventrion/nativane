@@ -212,7 +212,7 @@ list.Clear()
 
 ## Other goroutines
 
-Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface.
+Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```go
 status := nativane.NewState(ui, "Loading ...")
@@ -252,7 +252,7 @@ if errors.As(err, &wrong) {
 
 ## Quitting
 
-The application ends when its last window closes. `ui.Quit` closes all windows without asking `OnCloseRequested`:
+The application ends when its last window closes. `ui.Quit` closes all windows without asking `OnCloseRequested`. It does not wait for posted functions, which then do not run; `ui.Post(ui.Quit)` ends after them:
 
 ```go
 quit := ui.Button().Text("Quit").OnClick(ui.Quit)

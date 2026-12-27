@@ -28,7 +28,9 @@ If it held that signal, the library would hold the callback, the callback the si
 
 A finalizer of Go, C# or Java runs on a thread of its own, and Python may drop the last reference on any thread. `nva_signal_release` is refused there like every other call, so the binding posts a task that calls it. A function for all threads would hide the only error that tells of a signal used on the wrong one.
 
-**`nva_app_quit` works on every thread.** Ctrl-C arrives on a thread of its own, and with `nva_app_post` every binding would need a callback only for this. It takes no argument besides the application and returns nothing that depends on it. It is a task in every case, so that there is one behaviour to describe.
+**`nva_app_quit` works on every thread.** Ctrl-C arrives on a thread of its own, and with `nva_app_post` every binding would need a callback only for this. It takes no argument besides the application and returns nothing that depends on it.
+
+**It does not wait for the tasks that were posted before.** At first it was a task like them. But threads can post faster than an application works that off: after a second of four threads posting functions that take 20 µs, `quit` took 56 s in C++ and 32 s in Go, for the user a program that hangs. Now it takes effect when the callback that is running has returned, on every thread alike, and the tasks that wait are released. Who needs them done posts a task that quits, and so has both behaviours.
 
 **`quit` is final.** The handlers of `closed` run, because applications save there. But a window that one of them opens does not keep the application, unlike after closing each window: it is common that the last document that closes opens the start page, and Ctrl-C must end the program then too. To refuse the window would tell of an error where there is none, and to close it like the others might go on for ever, as its handler may open the next one. All windows close in one piece of work, since a turn has only a hundred rounds.
 

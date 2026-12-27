@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 )
@@ -45,6 +48,8 @@ func run(scenario string) error {
 		return app.Run(content)
 	case "post":
 		return app.Run(post)
+	case "flood":
+		return app.Run(flood)
 	}
 	return fmt.Errorf("there is no scenario %q", scenario)
 }
@@ -178,6 +183,7 @@ func windows(ui nativane.UI) error {
 }
 
 // quit ends the application from inside, with a window whose handler would keep it.
+// What is posted before that must not run.
 func quit(ui nativane.UI) error {
 	log := newEventLog(ui)
 	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(
@@ -185,7 +191,10 @@ func quit(ui nativane.UI) error {
 			ui.Window().ID("second").Title("Second").
 				OnCloseRequested(func() { log.event("second", "close_requested") })
 		}),
-		button(ui, log, "quit", ui.Quit),
+		button(ui, log, "quit", func() {
+			ui.Post(func() { os.Exit(3) })
+			ui.Quit()
+		}),
 		log.label(),
 	))
 	return nil
@@ -307,6 +316,41 @@ func post(ui nativane.UI) error {
 			}()
 		}),
 		ui.Label().ID("done").BindText(done),
+		log.label(),
+	))
+	return nil
+}
+
+// flood has four goroutines post functions without a pause, each of which keeps
+// the application busy for 100 microseconds.
+func flood(ui nativane.UI) error {
+	log := newEventLog(ui)
+	var waiting atomic.Int32
+	piece := func() {
+		for start := time.Now(); time.Since(start) < 100*time.Microsecond; {
+		}
+		waiting.Add(-1)
+	}
+	work := func() {
+		for {
+			if waiting.Load() >= 20_000 {
+				runtime.Gosched()
+				continue
+			}
+			waiting.Add(1)
+			if !ui.Post(piece) {
+				return
+			}
+		}
+	}
+	ui.Window().ID("main").Child(ui.Column().Children(
+		button(ui, log, "start", func() {
+			for range 4 {
+				go work()
+			}
+		}),
+		button(ui, log, "more", func() {}),
+		button(ui, log, "quit", ui.Quit),
 		log.label(),
 	))
 	return nil

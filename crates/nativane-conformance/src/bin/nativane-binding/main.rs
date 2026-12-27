@@ -18,7 +18,7 @@
 //! | `every` | generated from the spec by the generator of the binding, `every.rs` |
 //! | `signals`, `children`, `windows`, `quit` | in `scenarios.rs` |
 //! | `errors`, `no_window`, `later_errors`, `failing_handler` | in `errors.rs` |
-//! | `content`, `post` | in `platform.rs` |
+//! | `content`, `post`, `flood` | in `platform.rs` |
 //!
 //! Each comment there says what the interface has to do. A program written in
 //! another language uses the same ids and texts, as the driver goes by them.
@@ -79,6 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // ends it. So there is no `failing_handler`.
         "content" => app.run(platform::content)?,
         "post" => app.run(platform::post)?,
+        "flood" => app.run(platform::flood)?,
         _ => return Err(format!("there is no scenario {scenario:?}").into()),
     }
     Ok(())
