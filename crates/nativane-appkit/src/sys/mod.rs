@@ -5,6 +5,7 @@
 mod classes;
 mod host;
 mod run_loop;
+mod screen;
 mod text;
 
 use std::ptr::NonNull;
@@ -27,6 +28,7 @@ use classes::TabWindow;
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, take_panic};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
+pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 
 /// A window with a title bar and a border to resize it with. Nobody sees it yet.

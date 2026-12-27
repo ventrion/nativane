@@ -9,7 +9,9 @@ use nativane_appkit::objc2_app_kit::{
 };
 use nativane_appkit::{attach, detach};
 use nativane_core::{Action, ActionError, Application, NodeId, PropertyId, UsageError, WidgetKind};
-use objc2::rc::{Retained, Weak};
+use objc2::encode::{Encode, Encoding};
+use objc2::rc::{Allocated, Retained, Weak};
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_foundation::{NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
@@ -33,6 +35,8 @@ crate::tests![
     code_that_runs_as_a_view_moves_may_use_the_application,
     a_control_in_a_host_may_destroy_it,
     what_a_view_draws_beyond_its_frame_is_seen,
+    a_picture_shows_what_the_graphics_card_draws,
+    a_picture_shows_a_page,
     a_host_with_a_name_is_a_group,
 ];
 
@@ -764,6 +768,123 @@ fn what_a_view_draws_beyond_its_frame_is_seen() {
     assert!(is_red(10) && is_red(22) && !is_red(40));
     own.setClipsToBounds(true);
     assert!(is_red(10) && !is_red(22));
+}
+
+#[link(name = "QuartzCore", kind = "framework")]
+unsafe extern "C" {}
+
+#[link(name = "Metal", kind = "framework")]
+unsafe extern "C" {
+    fn MTLCreateSystemDefaultDevice() -> *mut AnyObject;
+}
+
+#[link(name = "WebKit", kind = "framework")]
+unsafe extern "C" {}
+
+/// `MTLClearColor`.
+#[repr(C)]
+struct Color([f64; 4]);
+
+// SAFETY: that is how Metal declares it.
+unsafe impl Encode for Color {
+    const ENCODING: Encoding = Encoding::Struct("?", &[f64::ENCODING; 4]);
+}
+
+/// Fills a layer of Metal with green.
+fn draw_green(device: &AnyObject, layer: &AnyObject) {
+    type Object = Option<Retained<AnyObject>>;
+    // SAFETY: the methods of Metal, with what they expect.
+    unsafe {
+        let queue: Object = msg_send![device, newCommandQueue];
+        let buffer: Object = msg_send![&*queue.unwrap(), commandBuffer];
+        let buffer = buffer.unwrap();
+        let drawable: Object = msg_send![layer, nextDrawable];
+        let drawable = drawable.unwrap();
+        let texture: Object = msg_send![&*drawable, texture];
+        let class = AnyClass::get(c"MTLRenderPassDescriptor").unwrap();
+        let pass: Object = msg_send![class, renderPassDescriptor];
+        let pass = pass.unwrap();
+        let colors: Object = msg_send![&*pass, colorAttachments];
+        let color: Object = msg_send![&*colors.unwrap(), objectAtIndexedSubscript: 0_usize];
+        let color = color.unwrap();
+        let () = msg_send![&*color, setTexture: &*texture.unwrap()];
+        // Clear it first, and keep the result.
+        let () = msg_send![&*color, setLoadAction: 2_usize];
+        let () = msg_send![&*color, setStoreAction: 1_usize];
+        let () = msg_send![&*color, setClearColor: Color([0.0, 1.0, 0.0, 1.0])];
+        let encoder: Object = msg_send![&*buffer, renderCommandEncoderWithDescriptor: &*pass];
+        let () = msg_send![&*encoder.unwrap(), endEncoding];
+        let () = msg_send![&*buffer, presentDrawable: &*drawable];
+        let () = msg_send![&*buffer, commit];
+    }
+}
+
+/// Waits until the middle of a node is green, in the pictures of it and of its window,
+/// and what is around it is not.
+#[track_caller]
+fn wait_for_green(ui: &Ui, window: NodeId, host: NodeId) {
+    let is_green = |[red, green, blue]: [u8; 3]| green > 150 && red < 120 && blue < 120;
+    ui.wait_for("the green", || is_green(ui.picture(host)[20][20]));
+    let all = ui.picture(window);
+    let place = ui.observe(host).window_frame;
+    let (x, y) = (place.x as usize, place.y as usize);
+    assert!(is_green(all[y + 5][x + 5]) && !is_green(all[y - 5][x + 5]));
+    let last = (x + place.width as usize, y + place.height as usize);
+    assert!(is_green(all[last.1 - 3][last.0 - 3]) && !is_green(all[last.1 - 3][last.0 + 5]));
+}
+
+/// Without the permission to record the screen, for which macOS would ask.
+fn a_picture_shows_what_the_graphics_card_draws() {
+    // SAFETY: gives a new object, or none.
+    let device = unsafe { Retained::from_raw(MTLCreateSystemDefaultDevice()) };
+    let device = device.expect("Metal");
+    let ui = Ui::new();
+    let host = host(&ui);
+    let own = plain(80.0, 60.0);
+    // SAFETY: the methods of Metal and of `NSView`, with what they expect.
+    let layer: Retained<AnyObject> = unsafe {
+        let layer: Retained<AnyObject> = msg_send![AnyClass::get(c"CAMetalLayer").unwrap(), layer];
+        let () = msg_send![&*layer, setDevice: &*device];
+        let () = msg_send![&*layer, setDrawableSize: NSSize::new(80.0, 60.0)];
+        let () = msg_send![&*own, setLayer: &*layer];
+        layer
+    };
+    own.setWantsLayer(true);
+    attach(&ui.app, host, &own).unwrap();
+    let (window, column) = ui.window(&[host]);
+    let space = nativane_core::Insets::new(20.0, 20.0, 20.0, 20.0).unwrap();
+    ui.set(column, PropertyId::Padding, space);
+    ui.settle();
+    draw_green(&device, &layer);
+    wait_for_green(&ui, window, host);
+}
+
+/// WebKit draws in a process of its own.
+fn a_picture_shows_a_page() {
+    let ui = Ui::new();
+    let host = host(&ui);
+    ui.length(host, PropertyId::Width, 100.0);
+    ui.length(host, PropertyId::Height, 80.0);
+    let class = AnyClass::get(c"WKWebView").unwrap();
+    // SAFETY: the methods of WebKit, with what they expect.
+    let page: Retained<NSView> = unsafe {
+        let page: Allocated<NSView> = msg_send![class, alloc];
+        let page: Retained<NSView> = msg_send![page, initWithFrame: rect(100.0, 80.0)];
+        let text = NSString::from_str("<body style='background: rgb(0, 200, 0)'>");
+        let nowhere: Option<&AnyObject> = None;
+        let _: Option<Retained<AnyObject>> =
+            msg_send![&*page, loadHTMLString: &*text, baseURL: nowhere];
+        page
+    };
+    attach(&ui.app, host, &page).unwrap();
+    let (window, column) = ui.window(&[host]);
+    let space = nativane_core::Insets::new(20.0, 20.0, 20.0, 20.0).unwrap();
+    ui.set(column, PropertyId::Padding, space);
+    ui.settle();
+    assert_eq!(ui.app.content_type(host), Ok(Some("WKWebView".into())));
+    wait_for_green(&ui, window, host);
+    ui.app.perform(host, &Action::Focus).unwrap();
+    assert!(ui.is_focused(host));
 }
 
 fn a_host_with_a_name_is_a_group() {

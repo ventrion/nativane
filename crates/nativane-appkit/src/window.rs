@@ -383,15 +383,40 @@ impl Shared {
         if place.size.width <= 0.0 || place.size.height <= 0.0 {
             return Err(failed("the node has no size, or is outside its window"));
         }
-        let png = draw(&native, &content, place);
+        let elsewhere = self.drawn_elsewhere(window, place);
+        let png = draw(&native, &content, place, &elsewhere);
         let png = png.ok_or_else(|| failed("AppKit gives no picture of the window"))?;
         Ok(Image { png })
+    }
+
+    /// The parts of an area of a window with views of the application that do not draw
+    /// themselves into a picture.
+    fn drawn_elsewhere(&self, window: NodeId, area: NSRect) -> Vec<NSRect> {
+        let views = self
+            .controls_of(window)
+            .map_or_else(Vec::new, |found| found.1);
+        let views = views.into_iter().filter(|(node, view)| {
+            let content = self.content(*node);
+            content.is_some_and(|content| sys::is_drawn_elsewhere(&content))
+                && !view.isHiddenOrHasHiddenAncestor()
+        });
+        let areas = views.filter_map(|(node, _)| self.place(node));
+        areas
+            .map(|place| NSIntersectionRect(place, area))
+            .filter(|place| place.size.width > 0.0 && place.size.height > 0.0)
+            .collect()
     }
 }
 
 /// A part of the content of a window, as a PNG file. Its views draw themselves into
-/// the picture, so it does not matter whether the user sees the window.
-fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
+/// the picture, so it does not matter whether the user sees the window. What is drawn
+/// `elsewhere` comes from the screen, if the window is there.
+fn draw(
+    window: &NSWindow,
+    content: &NSView,
+    area: NSRect,
+    elsewhere: &[NSRect],
+) -> Option<Vec<u8>> {
     // The background belongs to the view around it.
     let around = sys::around(content)?;
     let area = content.convertRect_toView(area, Some(&around));
@@ -408,5 +433,17 @@ fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
     look.performAsCurrentDrawingAppearance(&fill);
     NSGraphicsContext::restoreGraphicsState_class();
     around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
+    let composed = (!elsewhere.is_empty()).then(|| sys::composed(window));
+    if let Some(composed) = composed.flatten() {
+        NSGraphicsContext::saveGraphicsState_class();
+        NSGraphicsContext::setCurrentContext(Some(&context));
+        for place in elsewhere {
+            let to = content.convertRect_toView(*place, Some(&around));
+            let corner = NSPoint::new(to.origin.x - area.origin.x, to.origin.y - area.origin.y);
+            let from = content.convertRect_toView(*place, None);
+            sys::draw_part(&composed, from, NSRect::new(corner, from.size));
+        }
+        NSGraphicsContext::restoreGraphicsState_class();
+    }
     sys::png(&picture)
 }
