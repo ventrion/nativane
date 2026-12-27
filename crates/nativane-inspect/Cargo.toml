@@ -27,6 +27,20 @@ nativane-core = { workspace = true, optional = true }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.7", features = ["event", "fs", "net", "process"] }
 
+[target.'cfg(windows)'.dependencies]
+# Waits for several sockets at once.
+rustix = { version = "1.1.7", features = ["event"] }
+# Unix sockets, which the standard library does not have on Windows.
+socket2 = "0.6.7"
+# Access lists and the rights of processes: `src/socket/windows/calls.rs`.
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 insta = { version = "1.49.0", default-features = false }
 proptest.workspace = true

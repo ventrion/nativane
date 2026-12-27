@@ -1,3 +1,5 @@
+# The same everywhere, so that the generated files and the snapshots compare.
+*                            text=auto eol=lf
 .rohrpost/log.jsonl          merge=union text eol=lf
 .rohrpost/archive/*.jsonl    merge=union text eol=lf
 crates/nativane-core/src/generated.rs  text eol=lf linguist-generated

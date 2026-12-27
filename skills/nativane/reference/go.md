@@ -1,20 +1,38 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Go
 
-The API of Nativane for applications in Go, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
-No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). On Windows cgo needs a GCC such as MinGW-w64, and Rust the build tools of Visual Studio. On macOS both use the command line tools of Xcode (`xcode-select --install`). With the checkout in `../nativane`:
 
 ```sh
 (cd ../nativane && cargo build -p nativane-ffi)
 go mod init example.com/notes
 go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
     -replace github.com/ventrion/nativane/bindings/go=../nativane/bindings/go
-export CGO_LDFLAGS="-L$PWD/../nativane/target/debug -Wl,-rpath,$PWD/../nativane/target/debug"
+# Go splits it at spaces, but not what is in quotes of its own.
+export CGO_LDFLAGS="'-L$PWD/../nativane/target/debug' '-Wl,-rpath,$PWD/../nativane/target/debug'"
+```
+
+This is the same on macOS, where the linker warns of duplicates that it ignores. On Windows, in PowerShell:
+
+```powershell
+cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
+# In a directory of its own: next to it, cargo leaves a static library that the
+# linker would take instead.
+mkdir lib
+copy ..\nativane\target\debug\nativane_ffi.dll lib
+go mod init example.com/notes
+go mod edit -require "github.com/ventrion/nativane/bindings/go@v0.0.0" `
+    -replace "github.com/ventrion/nativane/bindings/go=../nativane/bindings/go"
+# Go splits it at spaces, but not what is in quotes of its own.
+$env:CGO_LDFLAGS = "`"-L$PWD\lib`""
+# Windows looks for the library here, or next to the program.
+$env:PATH = "$PWD\lib;$env:PATH"
 ```
 
 The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the application, here with the inspection switched on, which the library has by default:
@@ -23,7 +41,14 @@ The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the a
 NATIVANE_INSPECT=1 go run .
 ```
 
-For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`.
+```powershell
+$env:NATIVANE_INSPECT = 1
+go run .
+```
+
+For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, on macOS with `-Wl,-rpath,@executable_path`; Windows needs neither. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
+
+On macOS, call `Run` from `main`: only the first thread of the process may have windows, which importing the package keeps for the goroutine of `main`. On another goroutine `Run` returns an error, also in a test, which hands the call to `TestMain`. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
 
 ## A whole application
 
@@ -212,7 +237,7 @@ list.Clear()
 
 ## Other goroutines
 
-Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface.
+Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```go
 status := nativane.NewState(ui, "Loading ...")
@@ -252,7 +277,7 @@ if errors.As(err, &wrong) {
 
 ## Quitting
 
-The application ends when its last window closes. `ui.Quit` closes all windows without asking `OnCloseRequested`:
+The application ends when its last window closes. `ui.Quit` closes all windows without asking `OnCloseRequested`. It does not wait for posted functions, which then do not run; `ui.Post(ui.Quit)` ends after them:
 
 ```go
 quit := ui.Button().Text("Quit").OnClick(ui.Quit)
@@ -260,9 +285,61 @@ quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 
 `window.Close()` closes one window. To ask before a window closes, give it `OnCloseRequested`, as in the example of [Window](#window). Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
 
-## Widgets of GTK
+## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
+What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+
+On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
+
+On Windows it is a window, given by its `HWND`, with the package `github.com/ventrion/nativane/bindings/go/win32`. Its `Control` makes one of the controls that Windows has:
+
+```go
+// The class of the control, its text, its styles, and its natural size.
+const tabStop = 0x00010000 // WS_TABSTOP
+calendar := win32.Control(ui, "SysMonthCal32", "", tabStop, 230, 165)
+host := win32.Content(ui.NativeHost().AccessibleLabel("Calendar"), calendar)
+```
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit, with the package `github.com/ventrion/nativane/bindings/go/appkit`. `appkit.Content(host, view)` takes the address of an `NSView`, so it works with any binding of Objective-C for Go, and with cgo, which compiles Objective-C itself. In a file of the application:
+
+```go
+/*
+#cgo CFLAGS: -x objective-c
+#cgo LDFLAGS: -framework AppKit
+#import <AppKit/AppKit.h>
+
+static void *new_calendar(void)
+{
+    NSDatePicker *calendar = [[NSDatePicker alloc] init];
+    calendar.datePickerStyle = NSDatePickerStyleClockAndCalendar;
+    calendar.datePickerElements = NSDatePickerElementFlagYearMonthDay;
+    return calendar;
+}
+
+static void release_view(void *view)
+{
+    [(NSView *)view release];
+}
+*/
+import "C"
+
+import (
+	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/appkit"
+)
+
+// Calendar shows a view that Objective-C has made.
+func Calendar(ui nativane.UI) nativane.NativeHost {
+	calendar := C.new_calendar()
+	// Once the host has it, that is the only owner.
+	defer C.release_view(calendar)
+	return appkit.Content(ui.NativeHost().AccessibleLabel("Calendar"), calendar)
+}
+```
+
+Any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
 
 ## Node kinds
 

@@ -1,35 +1,37 @@
 //! The transport with real sockets and directories. The clients run in
 //! threads, the application on the thread of the test.
 
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::{ErrorKind, Read, Write};
+use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Barrier, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rustix::fs::FlockOperation;
-use rustix::process::geteuid;
-
-use nativane_core::{Application, EventKind, MAX_DEPTH, NodeId, PropertyId, WidgetKind};
+use nativane_core::{
+    Application, EventKind, MAX_DEPTH, NodeId, POST_BUDGET, PropertyId, WidgetKind,
+};
 use nativane_headless::Headless;
 use serde_json::Value as Json;
 use tempfile::TempDir;
 
-use super::{Connection, Reply, Sending, Server, Shared, StartError};
+use super::{
+    Connection, Reply, Sending, Server, Shared, StartError, Work, carry_out, has_left, lock,
+};
+use crate::limits::{DRAWING_TIMEOUT, MAX_CONNECTIONS, MAX_REQUEST_BYTES, SETTLING_TIMEOUT};
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
 use crate::protocol::{Outcome, Request, Response};
 use crate::socket::client::{self, Client, ClientError};
-use crate::socket::directory::{Directory, DirectoryError, Socket, is_trusted};
-use crate::socket::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
-use crate::socket::{Line, Lines, is_same_user};
-use crate::{Handled, handle};
+use crate::socket::directory::{Directory, DirectoryError, Socket};
+use crate::socket::system::{UnixListener, UnixStream, rights};
+use crate::socket::{Line, Lines};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -87,10 +89,10 @@ impl Ui {
     /// A client asks to click the button.
     fn click(&self, patience: Duration) -> JoinHandle<Response> {
         let shared = self.shared();
-        let work = carry_out(act("button", ActionKind::Click));
+        let work = requested(act("button", ActionKind::Click));
         std::thread::spawn(move || {
             shared
-                .ask(Id::String("a".into()), work, patience, PATIENCE)
+                .ask(Id::String("a".into()), None, work, patience, PATIENCE)
                 .0
         })
     }
@@ -112,13 +114,27 @@ impl Ui {
 }
 
 /// What a connection has the UI thread do for a request with the id "a".
-fn carry_out(call: Call) -> impl FnOnce(&Application, Reply) -> Handled + Send + 'static {
+fn requested(call: Call) -> impl FnOnce(Reply) -> Work + Send {
+    requested_with(call, PATIENCE)
+}
+
+/// The same with another limit for the application to settle.
+fn requested_with(call: Call, settling_patience: Duration) -> impl FnOnce(Reply) -> Work + Send {
     let request = Request {
         jsonrpc: Version::V2,
         id: Id::String("a".into()),
         call,
     };
-    move |app, reply| handle(app, request, move |response| reply.send(response))
+    move |reply| Box::new(carry_out(request, settling_patience, reply))
+}
+
+fn panics(message: impl std::fmt::Debug + Send + 'static) -> impl FnOnce(Reply) -> Work + Send {
+    move |reply| {
+        Box::new(move |_, _| {
+            let _held = &reply;
+            panic!("{message:?}")
+        })
+    }
 }
 
 struct CloseLater(nativane_core::Poster, NodeId);
@@ -146,7 +162,7 @@ fn connect(directory: &Path) -> Client {
 
 /// The stream of a client that does not keep to the protocol.
 fn raw(directory: &Path) -> Lines {
-    let path = directory.join(format!("{}.sock", std::process::id()));
+    let path = own(directory).join(format!("{}.sock", std::process::id()));
     Lines::new(UnixStream::connect(path).unwrap())
 }
 
@@ -165,6 +181,25 @@ fn code(response: &Response) -> Option<i32> {
     }
 }
 
+/// The directory for applications with the rights of the tests, which is another
+/// one on Windows if an administrator runs them. Creates it if needed.
+fn own(directory: &Path) -> PathBuf {
+    let directory = Directory::own(directory).unwrap();
+    directory.place.path().into()
+}
+
+/// Creates a directory that is closed to others, as an application does.
+fn create_private(path: &Path) {
+    fs::create_dir(path).unwrap();
+    #[cfg(unix)]
+    set_mode(path, 0o700);
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
 fn wait_until(mut is_met: impl FnMut() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !is_met() {
@@ -180,9 +215,12 @@ fn a_client_gets_the_answer_to_the_action_that_ends_the_application() {
     let mut ui = Ui::new();
     let directory = ui.directory();
     let socket = ui.server.as_ref().unwrap().path();
-    let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
-    assert_eq!(mode(&directory), 0o700);
-    assert_eq!(mode(&socket), 0o600);
+    #[cfg(unix)]
+    {
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        assert_eq!(mode(&directory), 0o700);
+        assert_eq!(mode(&socket), 0o600);
+    }
     // The same process cannot take its own place.
     let again = Server::open(&ui.app, &directory);
     let in_use = |error| matches!(error, StartError::Socket(DirectoryError::InUse(_)));
@@ -328,12 +366,16 @@ fn what_the_other_side_has_sent_before_it_went_can_be_read() {
     drop(theirs);
     let mut lines = Lines::new(ours);
     let deadline = Instant::now() + PATIENCE;
-    // On macOS a process that another test starts may have a copy of `theirs`
-    // for a moment.
-    let mut write = || lines.write("to nobody", deadline).err();
-    let error = std::iter::repeat_with(&mut write).find_map(|error| error);
-    let kind = error.map(|error| error.kind());
-    assert_eq!(kind, Some(std::io::ErrorKind::BrokenPipe));
+    // Windows throws away what was not read when this side sends more.
+    #[cfg(unix)]
+    {
+        // On macOS a process that another test starts may have a copy of
+        // `theirs` for a moment.
+        let mut write = || lines.write("to nobody", deadline).err();
+        let error = std::iter::repeat_with(&mut write).find_map(|error| error);
+        let kind = error.map(|error| error.kind());
+        assert_eq!(kind, Some(std::io::ErrorKind::BrokenPipe));
+    }
     for expected in ["one", "two"] {
         let line = lines.read(100, deadline);
         assert!(matches!(line, Ok(Line::Message(line)) if line == expected.as_bytes()));
@@ -389,11 +431,11 @@ fn a_request_that_timed_out_is_freed_at_once() {
     let ui = Ui::new();
     let content = Arc::new(());
     let held = Arc::clone(&content);
-    let work = move |_: &Application, _: Reply| panic!("carried out {held:?}");
+    let work = panics(held);
     let patience = Duration::from_millis(1);
     let (response, _) = ui
         .shared()
-        .ask(Id::Number(1.into()), work, patience, PATIENCE);
+        .ask(Id::Number(1.into()), None, work, patience, PATIENCE);
     assert_eq!(code(&response), Some(codes::TIMED_OUT));
     assert_eq!(Arc::strong_count(&content), 1);
     ui.headless.run().unwrap();
@@ -433,9 +475,10 @@ fn a_request_that_waits_is_answered_when_the_application_is_dropped() {
     // So that the next turn that is requested is that of the client.
     ui.headless.run().unwrap();
     let shared = ui.shared();
-    let work = |_: &Application, _: Reply| panic!("carried out");
-    let asked =
-        std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE));
+    let work = panics("carried out");
+    let asked = std::thread::spawn(move || {
+        shared.ask(Id::Number(1.into()), None, work, PATIENCE, PATIENCE)
+    });
     wait_until(|| ui.app.is_turn_requested());
     let Ui {
         app,
@@ -469,8 +512,8 @@ fn a_request_does_not_wait_for_ever_for_a_window_to_be_drawn() {
     ui.run(move |_| {
         let limit = Duration::from_millis(50);
         let asked = Instant::now();
-        let work = carry_out(Call::Tree);
-        let (response, _sending) = shared.ask(Id::Number(1.into()), work, PATIENCE, limit);
+        let work = requested(Call::Tree);
+        let (response, _sending) = shared.ask(Id::Number(1.into()), None, work, PATIENCE, limit);
         assert!(asked.elapsed() >= limit);
         let answer = serde_json::from_str::<Json>(&response.to_json()).unwrap();
         assert_eq!(answer["result"]["roots"][0]["outdated"], true);
@@ -485,8 +528,12 @@ fn a_request_that_waits_for_a_window_is_answered_at_the_end() {
         let ui = Ui::new();
         ui.headless.draw_later();
         let shared = ui.shared();
-        let work = carry_out(Call::Tree);
-        let ask = move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0;
+        let work = requested(Call::Tree);
+        let ask = move || {
+            shared
+                .ask(Id::Number(1.into()), None, work, PATIENCE, PATIENCE)
+                .0
+        };
         let asked = std::thread::spawn(ask);
         let window = ui.app.roots()[0];
         wait_until(|| {
@@ -518,15 +565,293 @@ fn a_request_that_waits_for_a_window_is_answered_at_the_end() {
 fn a_request_whose_handling_panics_is_answered() {
     let ui = Ui::new();
     let shared = ui.shared();
-    let work = |_: &Application, _: Reply| panic!("a handler panics");
-    let asked =
-        std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0);
+    let work = panics("a handler panics");
+    let asked = std::thread::spawn(move || {
+        shared
+            .ask(Id::Number(1.into()), None, work, PATIENCE, PATIENCE)
+            .0
+    });
     wait_until(|| {
         let run = std::panic::AssertUnwindSafe(|| ui.headless.run());
         std::panic::catch_unwind(run).is_err()
     });
     let response = asked.join().unwrap();
     assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+}
+
+/// Keeps the application busy for the time of a turn.
+fn piece(_: &Application) {
+    let start = Instant::now();
+    while start.elapsed() < POST_BUDGET {
+        std::hint::spin_loop();
+    }
+}
+
+/// Always leaves more to do.
+fn flood(app: &Application) {
+    for _ in 0..2 {
+        app.poster().post(flood).unwrap();
+    }
+    piece(app);
+}
+
+impl Ui {
+    /// Asks from a thread, and returns when the request is in line.
+    fn ask(
+        &self,
+        work: impl FnOnce(Reply) -> Work + Send + 'static,
+        patience: Duration,
+        drawing_patience: Duration,
+    ) -> JoinHandle<Response> {
+        let shared = self.shared();
+        let id = Id::String("a".into());
+        let ask = move || shared.ask(id, None, work, patience, drawing_patience).0;
+        let in_line = self.in_line();
+        let asked = std::thread::spawn(ask);
+        wait_until(|| self.in_line() > in_line);
+        asked
+    }
+
+    fn in_line(&self) -> usize {
+        let shared = self.shared();
+        let in_line = lock(&shared.in_line);
+        in_line.iter().filter(|s| s.strong_count() > 0).count()
+    }
+}
+
+/// Also if what the first causes takes the application a while.
+#[test]
+fn requests_that_wait_take_effect_in_their_order() {
+    let ui = Ui::new();
+    let (sender, said) = channel();
+    for id in ["first", "second"] {
+        let button = ui.app.create(WidgetKind::Button).unwrap();
+        ui.app.set(button, PropertyId::Id, id).unwrap();
+        ui.app.append(ui.column, button).unwrap();
+        let (poster, sender) = (ui.app.poster(), sender.clone());
+        let handler = move |_: &_| {
+            sender.send(id).unwrap();
+            for _ in 0..3 {
+                let sender = sender.clone();
+                let after = move |app: &Application| {
+                    piece(app);
+                    sender.send("effect").unwrap();
+                };
+                poster.post(after).unwrap();
+            }
+        };
+        ui.app
+            .set_handler(button, EventKind::Click, handler)
+            .unwrap();
+    }
+    ui.headless.run().unwrap();
+    for _ in 0..3 {
+        ui.app.poster().post(piece).unwrap();
+    }
+    let clicks = ["first", "second"].map(|id| {
+        let work = requested(act(id, ActionKind::Click));
+        ui.ask(work, PATIENCE, PATIENCE)
+    });
+    while !clicks.iter().all(JoinHandle::is_finished) {
+        ui.headless.run().unwrap();
+        std::thread::yield_now();
+    }
+    for click in clicks {
+        let answer = serde_json::from_str::<Json>(&click.join().unwrap().to_json()).unwrap();
+        assert_eq!(answer["result"]["turn_error"], Json::Null);
+    }
+    let said: Vec<_> = said.try_iter().collect();
+    let effects = ["effect"; 3];
+    let expected = [&["first"][..], &effects, &["second"], &effects].concat();
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn a_request_does_not_wait_for_ever_for_the_application_to_settle() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    ui.app.poster().post(flood).unwrap();
+    let limit = Duration::from_millis(100);
+    let start = Instant::now();
+    let work = requested_with(act("button", ActionKind::Click), limit);
+    let answer = ui.ask(work, PATIENCE, PATIENCE);
+    while !answer.is_finished() {
+        ui.app.run_turn().unwrap();
+    }
+    assert!(start.elapsed() >= limit);
+    assert_eq!(clicked.get(), 1);
+    let answer = serde_json::from_str::<Json>(&answer.join().unwrap().to_json()).unwrap();
+    let message = answer["result"]["turn_error"].as_str().unwrap();
+    assert!(message.contains("has not settled"), "{message}");
+}
+
+/// The time for the picture is over although another request waits, and so does
+/// what is posted.
+#[test]
+fn a_request_that_waits_for_a_window_does_not_wait_for_the_next_request() {
+    let ui = Ui::new();
+    ui.headless.draw_later();
+    ui.app.poster().post(flood).unwrap();
+    let tree = requested_with(Call::Tree, Duration::ZERO);
+    let first = ui.ask(tree, PATIENCE, Duration::from_millis(50));
+    let second = ui.ask(requested(Call::Tree), PATIENCE, PATIENCE);
+    while !first.is_finished() {
+        ui.app.run_turn().unwrap();
+    }
+    assert!(!second.is_finished());
+    let answer = serde_json::from_str::<Json>(&first.join().unwrap().to_json()).unwrap();
+    assert_eq!(answer["result"]["roots"][0]["outdated"], true);
+    drop(ui);
+    assert_eq!(
+        code(&second.join().unwrap()),
+        Some(codes::APPLICATION_ENDED)
+    );
+}
+
+#[test]
+fn a_request_that_waits_for_the_application_to_settle_is_always_answered() {
+    let begun = || {
+        let ui = Ui::new();
+        ui.button();
+        ui.app.poster().post(flood).unwrap();
+        ui
+    };
+    let click = || requested(act("button", ActionKind::Click));
+    // The server ends first, or the application.
+    for is_server_first in [true, false] {
+        let mut ui = begun();
+        let answer = ui.ask(click(), PATIENCE, PATIENCE);
+        for _ in 0..3 {
+            ui.app.run_turn().unwrap();
+        }
+        assert!(!answer.is_finished());
+        let kept = if is_server_first {
+            ui.server = None;
+            (Some(ui.app), None)
+        } else {
+            drop(ui.app);
+            (None, ui.server)
+        };
+        let response = answer.join().unwrap();
+        assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+        drop(kept);
+    }
+    // The client gives up, and the request goes on.
+    let ui = begun();
+    let answer = ui.ask(click(), Duration::from_millis(50), PATIENCE);
+    while !answer.is_finished() {
+        ui.app.run_turn().unwrap();
+    }
+    let response = answer.join().unwrap();
+    assert_eq!(code(&response), Some(codes::TIMED_OUT));
+    assert!(response.to_json().contains("may take effect later"));
+    assert_eq!(ui.in_line(), 1);
+}
+
+/// Posts itself again in every turn until it is told to stop.
+fn restless(app: &Application, stop: Arc<AtomicBool>) {
+    if !stop.load(Ordering::SeqCst) {
+        let next = move |app: &Application| restless(app, stop);
+        app.poster().post(next).unwrap();
+    }
+}
+
+fn keep_busy(app: &Application) -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    restless(app, Arc::clone(&stop));
+    stop
+}
+
+const CLICK: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"action\",\
+    \"params\":{\"target\":\"button\",\"action\":\"click\"}}\n";
+
+impl Ui {
+    /// A client that sends a click, and returns when it is in line.
+    fn send_click(&self) -> Lines {
+        let in_line = self.in_line();
+        let mut client = raw(&self.directory());
+        client.stream.write_all(CLICK).unwrap();
+        wait_until(|| self.in_line() > in_line);
+        client
+    }
+
+    /// Whether the system tells that the client of a request in line has left.
+    fn has_somebody_left(&self) -> bool {
+        let shared = self.shared();
+        let in_line = lock(&shared.in_line);
+        in_line.iter().filter_map(Weak::upgrade).any(|slot| {
+            let request = lock(&slot);
+            let client = request.as_ref().and_then(|r| r.client.as_ref());
+            client.is_some_and(has_left)
+        })
+    }
+
+    /// Far fewer turns than the application may take to settle for a request.
+    fn run_some_turns(&self) {
+        for _ in 0..20 {
+            self.app.run_turn().unwrap();
+        }
+    }
+}
+
+/// And so holds up none of those that came later.
+#[test]
+#[cfg_attr(windows, ignore = "Windows does not tell that a client has left")]
+fn a_request_whose_client_has_left_is_dropped_without_its_action() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    keep_busy(&ui.app);
+    let clients: Vec<_> = (0..7).map(|_| ui.send_click()).collect();
+    ui.run_some_turns();
+    assert_eq!(ui.in_line(), 7);
+    drop(clients);
+    // On macOS a few milliseconds may pass before the system tells.
+    wait_until(|| {
+        ui.app.run_turn().unwrap();
+        ui.in_line() == 0
+    });
+    assert_eq!(clicked.get(), 0);
+}
+
+/// It has waited for the application as much as the one before it.
+#[test]
+#[cfg_attr(windows, ignore = "Windows does not tell that a client has left")]
+fn a_request_that_waited_behind_another_is_dropped_if_its_client_has_left() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    let stop = keep_busy(&ui.app);
+    let mut staying = ui.send_click();
+    ui.run_some_turns();
+    let leaving = ui.send_click();
+    ui.run_some_turns();
+    drop(leaving);
+    wait_until(|| ui.has_somebody_left());
+    stop.store(true, Ordering::SeqCst);
+    wait_until(|| {
+        ui.app.run_turn().unwrap();
+        ui.in_line() == 0
+    });
+    assert!(response(&mut staying)["result"].is_object());
+    assert_eq!(clicked.get(), 1);
+}
+
+/// As `nc` does at the end of its input.
+#[test]
+fn a_client_that_only_stops_sending_is_still_answered() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    let stop = keep_busy(&ui.app);
+    let mut client = ui.send_click();
+    client.stream.shutdown(Shutdown::Write).unwrap();
+    ui.run_some_turns();
+    assert_eq!(ui.in_line(), 1);
+    stop.store(true, Ordering::SeqCst);
+    wait_until(|| {
+        ui.app.run_turn().unwrap();
+        ui.in_line() == 0
+    });
+    assert!(response(&mut client)["result"].is_object());
+    assert_eq!(clicked.get(), 1);
 }
 
 #[test]
@@ -595,7 +920,10 @@ fn a_client_that_takes_too_long_to_send_is_disconnected() {
     let serve = move || connection.serve(ours, Duration::from_millis(1));
     let server = std::thread::spawn(serve);
     let end = Lines::new(theirs).read(100, Instant::now() + PATIENCE);
-    assert!(matches!(end, Ok(Line::End)));
+    // The time may be over before the other side has read anything. Then the system
+    // resets the connection, as it does with whatever is closed unread.
+    let is_reset = |error: &std::io::Error| error.kind() == ErrorKind::ConnectionReset;
+    assert!(matches!(end, Ok(Line::End)) || end.is_err_and(|error| is_reset(&error)));
     server.join().unwrap();
 }
 
@@ -603,6 +931,10 @@ fn a_client_that_takes_too_long_to_send_is_disconnected() {
 fn the_end_does_not_need_the_socket_file() {
     let mut ui = Ui::new();
     let shared: Weak<Shared> = Arc::downgrade(&ui.shared());
+    let path = ui.server.as_ref().unwrap().path();
+    fs::remove_file(path).unwrap();
+    // Windows keeps the directory for as long as somebody has opened it.
+    #[cfg(unix)]
     fs::remove_dir_all(ui.directory()).unwrap();
     ui.server = None;
     // The thread that accepts connections has it, and the listener.
@@ -611,7 +943,9 @@ fn the_end_does_not_need_the_socket_file() {
 
 /// A fork has a copy of the server, but another process number. Here the
 /// server gets another number instead, because a fork needs unsafe code.
+/// Windows has no forks.
 #[test]
+#[cfg(unix)]
 fn the_end_of_a_fork_leaves_the_application_alone() {
     let mut ui = Ui::new();
     let mut server = ui.server.take().unwrap();
@@ -630,8 +964,11 @@ fn the_end_of_a_fork_leaves_the_application_alone() {
 
 /// Only another user could show that these are asked.
 #[test]
+#[cfg(unix)]
 fn only_the_own_user_and_root_are_trusted() {
-    let own = geteuid().as_raw();
+    use crate::socket::system::{is_same_user, is_trusted};
+
+    let own = rustix::process::geteuid().as_raw();
     assert!(is_same_user(own) && is_trusted(own) && is_trusted(0));
     for other in [own + 1, own + 1000, u32::MAX] {
         assert!(!is_same_user(other) && !is_trusted(other));
@@ -639,17 +976,29 @@ fn only_the_own_user_and_root_are_trusted() {
 }
 
 #[test]
+fn a_directory_that_is_not_there_or_none_is_told() {
+    let parent = tempfile::tempdir().unwrap();
+    let at = |name: &str| parent.path().join(name);
+    for name in ["", "nativane", "./nativane"] {
+        let relative = Directory::open(Path::new(name));
+        assert!(matches!(relative, Err(DirectoryError::Relative(_))));
+    }
+    assert!(Directory::open(&at("missing")).unwrap().is_none());
+    assert!(Directory::open(&at("missing/nativane")).unwrap().is_none());
+    fs::write(at("file"), "").unwrap();
+    let opened = Directory::open(&at("file"));
+    assert!(matches!(opened, Err(DirectoryError::NoDirectory(_))));
+    let ui = Ui::new();
+    fs::write(rights().unwrap().directory(&at("file")), "").unwrap();
+    assert!(Server::open(&ui.app, &at("file")).is_err());
+}
+
+/// How it is on Windows is in `windows/tests.rs`.
+#[test]
+#[cfg(unix)]
 fn a_directory_that_others_could_use_is_refused() {
     let parent = tempfile::tempdir().unwrap();
     let at = |name: &str| parent.path().join(name);
-    let set_mode = |path: &Path, mode| {
-        fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
-    };
-    let relative = Directory::open(Path::new("nativane"));
-    assert!(matches!(relative, Err(DirectoryError::Relative(_))));
-    assert!(Directory::open(&at("missing")).unwrap().is_none());
-    assert!(Directory::open(&at("missing/nativane")).unwrap().is_none());
-
     for (mode, is_safe) in [
         (0o700, true),
         (0o710, false),
@@ -664,9 +1013,9 @@ fn a_directory_that_others_could_use_is_refused() {
         set_mode(&path, mode);
         match Directory::open(&path) {
             Ok(directory) => assert!(is_safe && directory.is_some()),
-            Err(DirectoryError::Accessible { mode: found, .. }) => {
+            Err(DirectoryError::Accessible { access, .. }) => {
                 assert!(!is_safe);
-                assert_eq!(found, mode);
+                assert_eq!(access, format!("mode {mode:o}"));
             }
             Err(error) => panic!("{error}"),
         }
@@ -676,9 +1025,8 @@ fn a_directory_that_others_could_use_is_refused() {
     set_mode(&at("real"), 0o700);
     symlink(at("real"), at("link")).unwrap();
     symlink(at("nowhere"), at("dangling")).unwrap();
-    fs::write(at("file"), "").unwrap();
     let ui = Ui::new();
-    for name in ["link", "dangling", "file"] {
+    for name in ["link", "dangling"] {
         let opened = Directory::open(&at(name));
         assert!(matches!(opened, Err(DirectoryError::NoDirectory(_))));
         // An application refuses it as well, and repairs nothing.
@@ -692,7 +1040,7 @@ fn a_directory_that_others_could_use_is_refused() {
         let opened = Directory::open(Path::new("/usr"));
         assert!(matches!(
             opened,
-            Err(DirectoryError::ForeignOwner { owner: 0, .. })
+            Err(DirectoryError::ForeignOwner { owner, .. }) if owner == "0"
         ));
     }
 
@@ -723,9 +1071,27 @@ fn a_directory_that_others_could_use_is_refused() {
 
 /// The number of a process that has ended.
 fn dead_process() -> u32 {
-    let mut child = Command::new("true").spawn().unwrap();
+    let mut command = Command::new(if cfg!(windows) { "cmd" } else { "true" });
+    if cfg!(windows) {
+        command.args(["/C", "exit"]);
+    }
+    let mut child = command.spawn().unwrap();
     child.wait().unwrap();
-    child.id()
+    let pid = child.id();
+    // Windows gives the number to the next process as soon as nobody has a
+    // handle to this one.
+    #[cfg(windows)]
+    std::mem::forget(child);
+    pid
+}
+
+/// The number of a process that runs and is no application.
+fn other_process() -> u32 {
+    #[cfg(unix)]
+    return std::os::unix::process::parent_id();
+    // The system itself.
+    #[cfg(windows)]
+    return 4;
 }
 
 /// Leaves a socket at which nobody listens.
@@ -739,20 +1105,25 @@ fn leave(path: &Path) {
 fn only_sockets_of_dead_processes_are_removed() {
     let parent = tempfile::tempdir().unwrap();
     let directory = parent.path().join("nativane");
-    fs::create_dir(&directory).unwrap();
-    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
-    let path = |pid: u32| directory.join(format!("{pid}.sock"));
+    let place = own(&directory);
+    let path = |pid: u32| place.join(format!("{pid}.sock"));
     let [dead, answering] = [dead_process(), dead_process()];
     // Such as a process in another container, whose number means nothing here.
     let listener = UnixListener::bind(path(answering)).unwrap();
     // The number is in use again, by a process that is no application, and by
     // the one that starts.
-    leave(&path(std::os::unix::process::parent_id()));
+    leave(&path(other_process()));
     leave(&path(std::process::id()));
-    let own = fs::metadata(path(std::process::id())).unwrap().ino();
+    let own_name = format!("{}.sock", std::process::id());
+    let identity = || {
+        let directory = Directory::own(&directory).unwrap();
+        directory.place.socket(&own_name).unwrap()
+    };
+    let own = identity();
     // Keeps the inode in use, which some file systems give to the next file.
+    #[cfg(unix)]
     fs::hard_link(path(std::process::id()), parent.path().join("own")).unwrap();
-    let others = [directory.join("007.sock"), directory.join("notes.sock")];
+    let others = [place.join("007.sock"), place.join("notes.sock")];
     others.iter().for_each(|path| leave(path));
     fs::write(path(dead_process()), "no socket").unwrap();
 
@@ -766,8 +1137,9 @@ fn only_sockets_of_dead_processes_are_removed() {
     let server = Server::open(&app, &directory).unwrap();
     assert!(!path(dead).exists());
     assert!(path(answering).exists());
+    assert!(path(other_process()).exists());
     assert!(others.iter().all(|path| path.exists()));
-    assert_ne!(fs::metadata(server.path()).unwrap().ino(), own);
+    assert_ne!(identity(), own);
     drop(listener);
 
     // The end removes only the own socket, not one in its place.
@@ -782,17 +1154,15 @@ fn only_sockets_of_dead_processes_are_removed() {
 fn nobody_changes_the_directory_while_another_has_the_lock() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("nativane");
-    fs::create_dir(&path).unwrap();
-    fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
-    let dead = path.join(format!("{}.sock", dead_process()));
+    let dead = own(&path).join(format!("{}.sock", dead_process()));
     leave(&dead);
     let listen = |patience| {
-        let directory = Directory::open(&path).unwrap().unwrap();
+        let directory = Directory::own(&path).unwrap();
         Socket::listen_in(directory, patience)
     };
 
-    let other = fs::File::open(&path).unwrap();
-    rustix::fs::flock(&other, FlockOperation::LockExclusive).unwrap();
+    let other = Directory::own(&path).unwrap();
+    let lock = other.lock(Duration::ZERO).unwrap().unwrap();
     let client = client::connect(&path, None);
     assert!(matches!(client, Err(ClientError::NoApplication { .. })));
     let is_locked = |error| {
@@ -801,9 +1171,9 @@ fn nobody_changes_the_directory_while_another_has_the_lock() {
     };
     assert!(listen(Duration::ZERO).is_err_and(is_locked));
     assert!(dead.exists());
-    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+    assert_eq!(other.processes().unwrap().len(), 1);
 
-    rustix::fs::flock(&other, FlockOperation::Unlock).unwrap();
+    drop(lock);
     let socket = listen(Duration::ZERO).unwrap();
     assert!(!dead.exists());
     // Nor does the application keep it.
@@ -811,14 +1181,13 @@ fn nobody_changes_the_directory_while_another_has_the_lock() {
     drop(socket);
 }
 
+/// On Windows it cannot be: `windows/tests.rs`.
 #[test]
+#[cfg(unix)]
 fn a_directory_that_was_exchanged_after_the_check_is_not_used() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("nativane");
-    let create = || {
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
-    };
+    let create = || create_private(&path);
     create();
     let directory = Directory::open(&path).unwrap().unwrap();
     fs::rename(&path, parent.path().join("moved")).unwrap();
@@ -837,7 +1206,7 @@ fn a_directory_that_was_exchanged_after_the_check_is_not_used() {
 #[test]
 fn with_several_applications_the_client_has_to_choose() {
     let mut ui = Ui::new();
-    let path = ui.directory().join(format!("{}.sock", dead_process()));
+    let path = own(&ui.directory()).join(format!("{}.sock", dead_process()));
     let other = UnixListener::bind(&path).unwrap();
     // Answers nobody, but does not let them wait either.
     std::thread::spawn(move || while other.accept().is_ok() {});
@@ -849,7 +1218,9 @@ fn with_several_applications_the_client_has_to_choose() {
         let own = apps.iter().find(|app| app.answers).unwrap();
         assert_eq!(own.pid, std::process::id());
         assert_eq!(own.titles, ["Main"]);
-        assert!(own.name.as_ref().unwrap().starts_with("nativane_inspect"));
+        let program = std::env::current_exe().unwrap();
+        let program = program.file_stem().unwrap().to_str();
+        assert_eq!(own.name.as_deref(), program);
         assert!(client::connect(&directory, Some(own.pid)).is_ok());
         let missing = client::connect(&directory, Some(1));
         assert!(matches!(
@@ -859,12 +1230,48 @@ fn with_several_applications_the_client_has_to_choose() {
     });
 }
 
+/// A settled application answers at once, and one that is not may take this long.
+#[test]
+fn an_application_has_as_long_to_introduce_itself_as_an_answer_may_take() {
+    assert!(client::INTRODUCTION_TIMEOUT > SETTLING_TIMEOUT + DRAWING_TIMEOUT);
+}
+
+/// So several slow ones take one limit together, and not one after the other.
+#[test]
+fn applications_are_asked_at_the_same_time() {
+    let parent = tempfile::tempdir().unwrap();
+    let directory = parent.path().join("nativane");
+    create_private(&directory);
+    // Each answers only when both have been asked.
+    let both = Arc::new(Barrier::new(2));
+    for _ in 0..2 {
+        let path = directory.join(format!("{}.sock", dead_process()));
+        let listener = UnixListener::bind(&path).unwrap();
+        let both = Arc::clone(&both);
+        std::thread::spawn(move || {
+            // A client first looks whether anyone listens.
+            let mut lines = loop {
+                let mut lines = Lines::new(listener.accept().unwrap().0);
+                let request = lines.read(1000, Instant::now() + PATIENCE);
+                if matches!(request, Ok(Line::Message(_))) {
+                    break lines;
+                }
+            };
+            both.wait();
+            let tree = r#"{"id":1,"result":{"backend":"none","capabilities":[],"roots":[]}}"#;
+            let _ = lines.write(tree, Instant::now() + PATIENCE);
+        });
+    }
+    let apps = client::applications(&directory).unwrap();
+    assert_eq!(apps.len(), 2);
+    assert!(apps.iter().all(|app| app.answers), "{apps:?}");
+}
+
 #[test]
 fn a_broken_application_cannot_break_the_client() {
     let parent = tempfile::tempdir().unwrap();
     let directory = parent.path().join("nativane");
-    fs::create_dir(&directory).unwrap();
-    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+    create_private(&directory);
     let path = directory.join(format!("{}.sock", dead_process()));
     let listener = UnixListener::bind(&path).unwrap();
     let deep = format!(

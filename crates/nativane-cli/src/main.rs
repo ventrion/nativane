@@ -4,14 +4,13 @@
 //! Results go to stdout, everything else to stderr. The command never prompts,
 //! because agents run it without a terminal.
 
-// Without a transport much of what is shared is not used.
-#![cfg_attr(not(all(unix, feature = "mcp")), allow(dead_code))]
+// Without the tools some of what is shared is not used.
+#![cfg_attr(not(feature = "mcp"), allow(dead_code))]
 
 #[cfg(feature = "mcp")]
 mod mcp;
 #[cfg(feature = "mcp")]
 mod order;
-#[cfg(unix)]
 mod run;
 mod text;
 
@@ -196,25 +195,6 @@ impl Failure {
             code: FAILED,
             message: message.into(),
         }
-    }
-}
-
-#[cfg(not(unix))]
-mod run {
-    use super::{Cli, Done, Failure, Front};
-
-    pub(super) fn run(_: &Cli) -> Result<Done, Failure> {
-        Err(no_transport())
-    }
-
-    pub(super) fn applications(_: Front) -> Result<Done, Failure> {
-        Err(no_transport())
-    }
-
-    fn no_transport() -> Failure {
-        Failure::failed(
-            "applications cannot be inspected from this system yet: there is no transport for it",
-        )
     }
 }
 

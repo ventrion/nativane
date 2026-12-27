@@ -2,13 +2,16 @@
 # Runs everything that a binding has: its own tests, its examples, and the suite
 # for bindings of nativane-conformance with its program.
 #
-#   scripts/binding-tests.sh cpp headless|gtk [address]
-#   scripts/binding-tests.sh python headless|gtk
-#   scripts/binding-tests.sh go headless|gtk [race]
+#   scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]
+#   scripts/binding-tests.sh python headless|gtk|win32|appkit
+#   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
 #
-# With `address` everything runs with AddressSanitizer, which also finds what is
-# not released, and with `race` with the race detector of Go. `gtk` needs GTK4 and
-# a display, so it runs in the container of scripts/check.sh.
+# With `address` everything runs with AddressSanitizer, which on Linux also finds
+# what is not released, and with `race` with the race detector of Go.
+# `gtk` needs GTK4 and a display, so it runs in the container of scripts/check.sh.
+# On Windows this runs in Git Bash: C++ with the compiler of Visual Studio, and Go
+# with a GCC for Windows, such as MinGW-w64. On macOS all are built with the command
+# line tools of Xcode.
 #
 # Every language has its files in bindings/<language>, and here a function
 # test_<language>. That builds what there is to build, runs the tests that only
@@ -17,14 +20,24 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+is_windows='' is_macos=''
+if [[ $(uname) == Darwin ]]; then
+    is_macos=yes
+    # shellcheck source=scripts/macos/commands.sh
+    source "$root/scripts/macos/commands.sh"
+elif [[ ${OS:-} == Windows_NT ]]; then
+    is_windows=yes
+    # As all programs understand it, such as D:/nativane.
+    root=$(cygpath -m "$root")
+fi
 cd "$root"
 language=${1:-} backend=${2:-} sanitizer=${3:-}
 target=${CARGO_TARGET_DIR:-$root/target}
 
 usage() {
-    echo "usage: scripts/binding-tests.sh cpp headless|gtk [address]" >&2
-    echo "       scripts/binding-tests.sh python headless|gtk" >&2
-    echo "       scripts/binding-tests.sh go headless|gtk [race]" >&2
+    echo "usage: scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]" >&2
+    echo "       scripts/binding-tests.sh python headless|gtk|win32|appkit" >&2
+    echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
     exit 2
 }
 case $language-$sanitizer in
@@ -34,7 +47,7 @@ esac
 
 case $backend in
     headless) features=(--no-default-features --features headless) ;;
-    gtk) features=() ;;
+    gtk | win32 | appkit) features=() ;;
     *) usage ;;
 esac
 
@@ -42,26 +55,46 @@ esac
 out=$target/bindings/$language/$backend${sanitizer:+-$sanitizer}
 # The library, with the functions by which a test acts as the user.
 library=$out/libnativane_ffi.so
+[[ ! $is_windows ]] || library=$out/nativane_ffi.dll
+[[ ! $is_macos ]] || library=$out/libnativane_ffi.dylib
 
 build_library() {
+    [[ ! $is_macos ]] || lock_builds "$target"
     cargo build --locked -p nativane-ffi --no-default-features \
         --features "$backend inspect test-support"
     mkdir -p "$out"
-    # Away from where the next build puts one without these functions. Only if it
-    # is another one, so that nothing is linked again for it.
-    cmp -s "$target/debug/libnativane_ffi.so" "$library" ||
-        cp "$target/debug/libnativane_ffi.so" "$library"
+    local file files=("${library##*/}")
+    # The import library, which the linker of MSVC takes.
+    [[ ! $is_windows ]] || files+=("${library##*/}.lib")
+    for file in "${files[@]}"; do
+        # Away from where the next build puts one without these functions. Only if it
+        # is another one, so that nothing is linked again for it.
+        cmp -s "$target/debug/$file" "$out/$file" && continue
+        # macOS ends a program whose library was written over.
+        rm -f "$out/$file"
+        cp "$target/debug/$file" "$out/$file"
+    done
+    [[ ! $is_macos ]] || unlock_builds
 }
 
-# Runs a test program. A window that never closes ends here.
+# Windows has nothing like -rpath: it looks next to the program, and then in PATH.
+find_library_in_path() {
+    [[ ! $is_windows ]] || PATH=$(cygpath "$out"):$PATH
+}
+
+# run <seconds> <command...>: a test program. A window that never closes ends here.
 run() {
+    local limit=$1 status=0
+    shift
     echo "running $*"
-    timeout --kill-after=5 60 "$@"
+    timeout --kill-after=5 "$limit" "$@" || status=$?
+    ((status != 124)) || echo "ended after $limit s, the limit" >&2
+    return "$status"
 }
 
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
 # directory as their user would. The test is that of the examples in Rust, which
-# have the same ids and texts.
+# have the same ids and texts. With NATIVANE_PYTHON it runs `counter.py` and so on.
 examples() {
     local directory=$1
     shift
@@ -69,7 +102,7 @@ examples() {
     ((${#names[@]})) || names=(the_counter_counts the_form_greets_whoever_accepts_the_terms
         the_tasks_are_added_ticked_off_and_removed)
     NATIVANE_EXAMPLES=$directory timeout --kill-after=10 120 \
-        cargo test --locked -p nativane "${features[@]}" --features inspect \
+        cargo test --locked -p nativane ${features[@]+"${features[@]}"} --features inspect \
         --test examples -- --exact "${names[@]}" | tee "$out/examples.log"
     grep -q "^test result: ok. ${#names[@]} passed" "$out/examples.log"
 }
@@ -77,30 +110,47 @@ examples() {
 # suite <command line of the program>
 suite() {
     NATIVANE_BINDING=$* timeout --kill-after=10 120 \
-        cargo test --locked -p nativane-conformance "${features[@]}" --test bindings
+        cargo test --locked -p nativane-conformance ${features[@]+"${features[@]}"} --test bindings
 }
 
 test_cpp() {
     # With a space, as a home directory may have one.
-    local build=$out/build prefix="$out/a prefix" gtk=OFF components="" program
-    if [[ $backend == gtk ]]; then
-        gtk=ON components=gtk
+    local build=$out/build prefix="$out/a prefix" gtk=OFF win32=OFF appkit=OFF components="" program
+    case $backend in
+        gtk) gtk=ON components=gtk ;;
+        win32) win32=ON components=win32 ;;
+        appkit) appkit=ON components=appkit ;;
+    esac
+    if [[ $is_windows ]]; then
+        # shellcheck source=scripts/windows/msvc.sh
+        source scripts/windows/msvc.sh
+        use_msvc
+        export CMAKE_GENERATOR=Ninja CXX=cl
     fi
     # The text that everyone reads first is the example that is tested.
     diff <(sed -n '/^```cpp$/,/^```$/p' bindings/cpp/README.md | sed '1d;$d') \
         <(sed 1,2d bindings/cpp/examples/counter.cpp)
     local flags=(-DCMAKE_BUILD_TYPE=Debug)
-    [[ -z $sanitizer ]] ||
-        flags+=("-DCMAKE_CXX_FLAGS=-fsanitize=$sanitizer -fno-omit-frame-pointer")
+    if [[ $sanitizer && $is_windows ]]; then
+        # Without the checks at run time that are on by default, which it excludes.
+        flags+=("-DCMAKE_CXX_FLAGS=-DWIN32 -EHsc -fsanitize=$sanitizer"
+            "-DCMAKE_CXX_FLAGS_DEBUG=-MDd -Zi -Od" -DCMAKE_EXE_LINKER_FLAGS=-INCREMENTAL:NO)
+    elif [[ $sanitizer ]]; then
+        flags+=("-DCMAKE_CXX_FLAGS=-fsanitize=$sanitizer -fno-omit-frame-pointer"
+            "-DCMAKE_OBJCXX_FLAGS=-fsanitize=$sanitizer -fno-omit-frame-pointer")
+    fi
     cmake -S bindings/cpp -B "$build" "${flags[@]}" "-DNATIVANE_LIBRARY=$library" \
-        "-DNATIVANE_GTK=$gtk" -DNATIVANE_TESTS=ON
+        "-DNATIVANE_GTK=$gtk" "-DNATIVANE_WIN32=$win32" "-DNATIVANE_APPKIT=$appkit" \
+        -DNATIVANE_TESTS=ON
     cmake --build "$build" --parallel "${CARGO_BUILD_JOBS:-$(nproc)}"
-    for program in "$build"/tests/*; do
-        run "$program"
-    done
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
     fi
+    find_library_in_path
+    for program in "$build"/tests/*; do
+        # The compiler of Visual Studio leaves more there than the programs.
+        [[ $is_windows && $program != *.exe ]] || run 60 "$program"
+    done
     examples "$build/examples"
     suite "$build/conformance/conformance"
 }
@@ -115,6 +165,8 @@ cpp_package() {
         "-DCOMPONENTS=$components"
     cmake --build "$out/package" --parallel
     examples "$out/package" the_counter_counts
+    # The file for pkg-config is for Linux.
+    [[ ! $is_windows && ! $is_macos ]] || return 0
     cpp_pkg_config "$prefix" "$components"
     # Without a space in the prefix, the installed files can also be moved.
     cmake --install "$build" --prefix "$out/plain"
@@ -143,34 +195,64 @@ cpp_pkg_config() {
 # On the host with versions of Python that uv installs, and in the container with
 # the one that is there, which has PyGObject.
 test_python() {
-    local files=bindings/python python version example programs=$out/examples
+    local files=bindings/python python version versions=(3.14+gil)
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \
             $files/examples/counter.py
-        python_checks "$files"
-        # The oldest, the newest, and that without the global interpreter lock.
-        for version in 3.11 3.14t 3.14; do
-            python=$(uv python find --offline --no-project "$version" 2> /dev/null) || {
-                uv python install "$version"
-                python=$(uv python find --offline --no-project "$version")
-            }
-            run "$python" -W error -m unittest discover -s $files/tests
+        # The files are the same everywhere.
+        [[ $is_windows || $is_macos ]] || python_checks "$files"
+        # The oldest, the newest, and that without the global interpreter lock. On macOS
+        # the newest alone, as the others do nothing else there.
+        [[ $is_macos ]] || versions=(3.11 3.14t "${versions[@]}")
+        for version in "${versions[@]}"; do
+            find_python "$version"
+            python_tests
         done
         python_wheel "$files" "$python"
+    elif [[ $is_macos ]]; then
+        # That of Homebrew or python.org runs in a bundle, for which AppKit does some
+        # things in another way, and that of uv in none.
+        if is_new_enough python3; then
+            python=$(command -v python3)
+            python_tests
+            NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts
+        fi
+        find_python 3.14+gil
+        python_tests
+    elif [[ $is_windows ]]; then
+        find_python 3.14+gil
+        python_tests
     else
         python=$(command -v python3)
-        run "$python" -W error -m unittest discover -s $files/tests
+        python_tests
     fi
-    mkdir -p "$programs"
-    for example in counter form tasks; do
-        printf '#!/bin/sh\nexec "%s" "%s"\n' "$python" "$root/$files/examples/$example.py" \
-            > "$programs/$example"
-        chmod +x "$programs/$example"
-    done
-    examples "$programs"
+    NATIVANE_PYTHON=$python examples "$root/$files/examples"
+    # Without a console, so with neither stdout nor stderr.
+    [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
+        "$root/$files/examples" the_counter_counts
     suite "$python" "$root/$files/conformance"
+}
+
+# The tests of the binding with the caller's $python.
+python_tests() {
+    # All tests are one program, which takes a minute on a slow machine.
+    run 240 "$python" -W error -m unittest discover -s "$files/tests"
+}
+
+is_new_enough() {
+    "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null
+}
+
+# Sets the caller's $python to one of this version, which uv installs if it is not
+# there.
+find_python() {
+    python=$(uv python find --offline --no-project "$1" 2> /dev/null) || {
+        # "+gil" is only for finding: what is downloaded has that lock by itself.
+        uv python install "${1%+gil}"
+        python=$(uv python find --offline --no-project "$1")
+    }
 }
 
 # Runs a tool of Python in a version that never changes by itself. It needs the
@@ -189,6 +271,8 @@ python_checks() (
     python_tool ruff@0.17.8 format --check .
     python_tool ruff@0.17.8 check .
     python_tool mypy@2.5.0
+    python_tool mypy@2.5.0 --platform win32
+    python_tool mypy@2.5.0 --platform darwin
     python_tool pyright@1.1.414
 )
 
@@ -196,23 +280,35 @@ python_checks() (
 python_wheel() {
     local files=$1 python=$2 build=(uv build --wheel --python "$2" --out-dir "$out/wheel")
     rm -rf "$out/wheel" "$out/installed"
+    # On macOS as a Python for two processors builds it, which the library is not.
+    if [[ $is_macos ]]; then
+        build=(env _PYTHON_HOST_PLATFORM=macosx-10.13-universal2 "${build[@]}")
+    fi
     "${build[@]}" --offline "$files" || "${build[@]}" "$files"
+    local wheel=("$out"/wheel/*.whl)
+    if [[ $is_macos && ${wheel[0]} != *_"$(uname -m)".whl ]]; then
+        echo "the wheel is not for the processor of its library: ${wheel[0]##*/}" >&2
+        return 1
+    fi
     uv pip install --offline --no-deps --python "$python" --target "$out/installed" "$out"/wheel/*.whl
     env -u NATIVANE_LIBRARY PYTHONPATH="$out/installed" "$python" -c '
-import nativane, sys
-assert nativane.__file__.startswith(sys.argv[1]), nativane.__file__
-nativane.App("dev.nativane.Wheel").run(lambda ui: (ui.window(), ui.quit()))' "$out/installed"
+import nativane, os, sys
+assert os.path.samefile(os.path.dirname(nativane.__file__), sys.argv[1]), nativane.__file__
+nativane.App("dev.nativane.Wheel").run(lambda ui: (ui.window(), ui.quit()))' "$out/installed/nativane"
 }
 
 test_go() {
     local programs=$out/programs packages=(.) flags=() flags_of_tests=()
     [[ $sanitizer == race ]] && flags+=(-race)
-    if [[ $backend == gtk ]]; then
-        flags+=(-tags gtk)
-        packages+=(./gtk)
+    if [[ $backend != headless ]]; then
+        flags+=(-tags "$backend")
+        packages+=("./$backend")
     fi
     export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off
-    export CGO_LDFLAGS="-L$out -Wl,-rpath,$out"
+    # Go splits it at spaces, but not what is in quotes of its own.
+    export CGO_LDFLAGS="'-L$out'"
+    [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
+    find_library_in_path
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
     # The text that everyone reads first is the example that is tested.
@@ -222,15 +318,16 @@ test_go() {
     unformatted=$(gofmt -l bindings/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
-        go -C bindings/go vet "${flags[@]}" ./...
+        go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
     else
         # What must not compile is the same here, and takes a build of its own.
         flags_of_tests=(-skip TestTypesAreCheckedByTheCompiler)
     fi
     # -count=1, because Go does not see that the library has changed. The limit is
     # for the tests alone, as the first build takes a while.
-    go -C bindings/go test -timeout 60s -count=1 "${flags[@]}" "${flags_of_tests[@]}" "${packages[@]}"
-    go -C bindings/go build "${flags[@]}" -o "$programs/" ./examples/... ./conformance
+    go -C bindings/go test -timeout 60s -count=1 ${flags[@]+"${flags[@]}"} \
+        ${flags_of_tests[@]+"${flags_of_tests[@]}"} "${packages[@]}"
+    go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/" ./examples/... ./conformance
     examples "$programs"
     suite "$programs/conformance"
 }

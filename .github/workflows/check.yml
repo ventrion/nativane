@@ -1,10 +1,17 @@
-# The three parts of scripts/check.sh as parallel jobs.
+# The parts of scripts/check.sh as parallel jobs, and Windows, which only this can
+# run.
 name: check
 
 # Runs only on request, to save CI minutes: start it by hand, or put the label
 # "run-ci" on a pull request (remove and add it again for another run).
 on:
   workflow_dispatch:
+    inputs:
+      part:
+        description: The job to run; windows is both of its jobs
+        type: choice
+        options: [all, core, gtk, web, windows, windows-backend, windows-bindings, macos]
+        default: all
   pull_request:
     types: [labeled]
 
@@ -20,7 +27,7 @@ env:
 
 jobs:
   core:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "core"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -46,7 +53,7 @@ jobs:
       - run: scripts/check.sh core
 
   gtk:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "gtk"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -64,7 +71,7 @@ jobs:
           NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
 
   web:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -92,3 +99,195 @@ jobs:
           key: web-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'scripts/web/package-lock.json') }}
           restore-keys: web-${{ runner.os }}-
       - run: scripts/check.sh web
+
+  # What `core` does with the crates that need no other backend, with the real
+  # sockets, directories and processes of Windows, and what `gtk` does, with the
+  # controls of Windows.
+  windows:
+    if: contains(fromJSON('["all", "windows", "windows-backend"]'), inputs.part) || github.event.label.name == 'run-ci'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      OTHERS: >-
+        --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
+        --exclude nativane-conformance --exclude nativane-ffi
+      BINDING: -p nativane --no-default-features --features headless,inspect
+      CONFORMANCE: -p nativane-conformance --no-default-features --features headless
+      FFI: -p nativane-ffi --no-default-features --features headless,inspect,test-support
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: windows-${{ runner.os }}-
+      # Each runs also if one before it has failed, as a run is expensive.
+      - name: Clippy
+        if: "!cancelled()"
+        run: |
+          cargo clippy --locked $OTHERS --all-targets -- -D warnings
+          # The command alone has only the client's side of the inspection.
+          cargo clippy --locked -p nativane-cli -- -D warnings
+          cargo clippy --locked $BINDING --all-targets -- -D warnings
+          cargo clippy --locked $CONFORMANCE --all-targets -- -D warnings
+          cargo clippy --locked $FFI --all-targets -- -D warnings
+          # With the backend of the target.
+          cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
+          cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
+      # A window that never closes ends here, long before the limit of the job.
+      - name: Test nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-win32
+      - name: Test the conformance of nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-conformance --test conformance
+      - name: Test the examples with nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane --features inspect
+      - name: Test the portable crates
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-win32
+      - name: Test with another user
+        if: "!cancelled()"
+        shell: pwsh
+        run: scripts/windows/other-user.ps1
+      - name: Test nativane
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $BINDING
+      - name: Test the conformance
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $CONFORMANCE
+      - name: Test nativane-ffi
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $FFI
+
+  # The C ABI and the bindings on Windows: what `core` does with them without a
+  # screen, and `gtk` with one. Next to the other job, as each builds its own.
+  windows-bindings:
+    if: contains(fromJSON('["all", "windows", "windows-bindings"]'), inputs.part) || github.event.label.name == 'run-ci'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
+          rustup default 1.98
+      # It installs the versions of Python. Visual Studio, CMake, Go and MinGW are there.
+      - run: pipx install uv==0.12.9
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-bindings-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: windows-bindings-${{ runner.os }}-
+      - name: Clippy
+        if: "!cancelled()"
+        run: cargo clippy --locked -p nativane-ffi --features test-support --all-targets -- -D warnings
+      - name: Test the C ABI
+        if: "!cancelled()"
+        run: |
+          scripts/c-tests.sh headless
+          scripts/c-tests.sh win32
+      - name: Test the C ABI with AddressSanitizer
+        if: "!cancelled()"
+        run: scripts/c-tests.sh win32 address
+      # The program in Rust, the reference for those of the bindings.
+      - name: Test the suite for bindings
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked -p nativane-conformance --test bindings
+      - name: Test the binding for C++
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh cpp headless
+          scripts/binding-tests.sh cpp win32
+      - name: Test the binding for C++ with AddressSanitizer
+        if: "!cancelled()"
+        run: scripts/binding-tests.sh cpp win32 address
+      - name: Test the binding for Python
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh python headless
+          scripts/binding-tests.sh python win32
+      - name: Test the binding for Go
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh go headless
+          scripts/binding-tests.sh go win32
+      # As scripts/reference-setup.sh does it on Linux.
+      - name: Follow the steps of the skill
+        if: "!cancelled()"
+        run: |
+          cargo build --locked -p nativane-cli
+          for language in cpp python go; do
+            pwsh scripts/windows/reference-setup.ps1 "$language"
+          done
+
+  # The same with the controls of macOS. The two versions draw and measure them
+  # differently.
+  macos:
+    if: contains(fromJSON('["all", "macos"]'), inputs.part) || github.event.label.name == 'run-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      # The runner of macOS 15 can be given a screen with two pixels for a point.
+      # On that of macOS 26 the screen does not come.
+      NATIVANE_TEST_VIRTUAL_SCREEN: ${{ matrix.os == 'macos-15' && '1' || '' }}
+      # Without a cache the script has to build everything first.
+      NATIVANE_CHECK_TIMEOUT: "1500"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
+          rustup default 1.98
+      # The image has several versions of Go, and none on the PATH.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache: false
+      # It installs a Python. CMake is there.
+      - run: pipx install uv==0.12.9
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: macos-${{ matrix.os }}-
+      # It goes on after a failure, as a run is expensive.
+      - run: scripts/check.sh macos

@@ -89,31 +89,36 @@ impl App {
     ///
     /// # Backends
     ///
-    /// The target decides on the backend: GTK4 on Linux and the web on
-    /// `wasm32`, each with the cargo feature of its name (`gtk`, `web`), which
-    /// are on by default. With `default-features = false` and the feature
-    /// `headless` there is no screen, so that nobody closes the window but the
-    /// inspection, or the application with [`close`](crate::Window::close).
-    /// Other targets have only `headless` so far.
+    /// The target decides on the backend: GTK4 on Linux, Win32 on Windows, AppKit on
+    /// macOS and the web on `wasm32`, each with the cargo feature of its name (`gtk`,
+    /// `win32`, `appkit`, `web`), which are on by default. With `default-features = false` and the
+    /// feature `headless` there is no screen, so that nobody closes the window
+    /// but the inspection, or the application with
+    /// [`close`](crate::Window::close). Other targets have only `headless` so far.
+    ///
+    /// AppKit has no TextInput, Checkbox and NativeHost yet: an application with
+    /// one of them ends with an error.
+    ///
+    /// On macOS, logging out and shutting down stop at a running application: the
+    /// user has to ask for it again once the application has ended.
     ///
     /// With the feature `inspect`, an application that is started with
     /// `NATIVANE_INSPECT=1` can be inspected and operated by another program. In
     /// a browser the page sets `window.NATIVANE_INSPECT = "1"` before it loads
-    /// the application, which then answers at `window.__nativane__`. The
-    /// feature has no effect on Windows yet.
+    /// the application, which then answers at `window.__nativane__`.
     pub fn run<R: BuildResult>(
         self,
         build: impl FnOnce(Ui) -> R + 'static,
     ) -> Result<(), RunError> {
         check_id(&self.id)?;
-        #[cfg(all(feature = "inspect", unix))]
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
         let (server, slot) = {
             let server = std::rc::Rc::new(std::cell::RefCell::new(None));
             (std::rc::Rc::clone(&server), server)
         };
         let result = platform::run(&self.id, move |app| {
             start(app, self.on_error, build)?;
-            #[cfg(all(feature = "inspect", unix))]
+            #[cfg(all(feature = "inspect", any(unix, windows)))]
             {
                 let started = nativane_inspect::start(app);
                 *slot.borrow_mut() = started.map_err(|error| RunError::Start(error.into()))?;
@@ -121,7 +126,7 @@ impl App {
             Ok(())
         });
         // Only now, as it waits for the last answers to be sent.
-        #[cfg(all(feature = "inspect", unix))]
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
         drop(server.take());
         result
     }

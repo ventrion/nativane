@@ -11,14 +11,19 @@ publish.workspace = true
 workspace = true
 
 [lib]
-# For C programs and bindings only: `libnativane_ffi.so` and `.a`. Rust
-# applications use the crate `nativane`.
+# For C programs and bindings only: `libnativane_ffi.so` and `.a`, on macOS
+# `libnativane_ffi.dylib` and `.a`, on Windows `nativane_ffi.dll` with
+# `nativane_ffi.dll.lib`, and `nativane_ffi.lib`. Rust applications use the crate
+# `nativane`.
 crate-type = ["cdylib", "staticlib"]
 
 [features]
-# The backend, as in the crate `nativane`.
-default = ["gtk", "inspect"]
+# The backend, as in the crate `nativane`: each has an effect on its own target
+# only.
+default = ["gtk", "win32", "appkit", "inspect"]
 gtk = ["dep:nativane-gtk"]
+win32 = ["dep:nativane-win32"]
+appkit = ["dep:nativane-appkit"]
 headless = ["dep:nativane-headless"]
 # Lets another program inspect an application that is started with
 # NATIVANE_INSPECT=1. ADR 0012 has the reason why it is on by default, and what
@@ -35,3 +40,9 @@ nativane-inspect = { path = "../nativane-inspect", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nativane-gtk = { path = "../nativane-gtk", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+nativane-win32 = { path = "../nativane-win32", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nativane-appkit = { path = "../nativane-appkit", optional = true }

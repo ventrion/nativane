@@ -1,36 +1,64 @@
 //! The directory with the sockets, and who may use it.
 //!
 //! Whoever can connect controls the application, so the directory must belong
-//! to the user and be closed to everyone else. It is opened once, without
-//! following a symbolic link, and checked through the open handle. Its parent
-//! is checked too, so that nobody else can put another directory in its place
-//! between the check and the use.
+//! to the user and be closed to everyone else. How that is checked depends on
+//! the system; what is done in the directory does not.
 
 use std::io::{Error as IoError, ErrorKind};
-use std::os::fd::OwnedFd;
-#[cfg(feature = "application")]
-use std::os::unix::net::UnixListener;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, Stat};
-use rustix::io::Errno;
-use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
-use rustix::process::{Pid, geteuid};
-
-use super::is_same_user;
+use super::system::{self, Lock, Place, UnixStream};
+#[cfg(feature = "application")]
+use super::system::{FileId, UnixListener};
 
 /// How long an application waits for another process that tidies up. It takes
 /// a moment, unless that process was stopped in the middle of it.
 #[cfg(feature = "application")]
 const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The directory with the sockets of the user's applications: one that has
-/// passed all checks.
+/// What an application may do in the name of the user. Those that may do more have
+/// a directory of their own, which the others cannot change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Rights {
+    /// What the user can do.
+    Normal,
+    /// What an administrator can do. Only Windows has processes with different
+    /// rights for the same user.
+    #[cfg(windows)]
+    Elevated,
+}
+
+impl Rights {
+    /// Beginning with the most.
+    const ALL: &[Rights] = &[
+        #[cfg(windows)]
+        Rights::Elevated,
+        Rights::Normal,
+    ];
+
+    /// The directory for applications with these rights, if `path` is that of the
+    /// normal ones.
+    pub(super) fn directory(self, path: &Path) -> PathBuf {
+        match self {
+            Rights::Normal => path.into(),
+            #[cfg(windows)]
+            Rights::Elevated => {
+                let mut name = path.file_name().unwrap_or_default().to_owned();
+                name.push("-elevated");
+                path.with_file_name(name)
+            }
+        }
+    }
+}
+
+/// A directory with the sockets of the user's applications: one that has passed
+/// all checks.
 pub struct Directory {
-    path: PathBuf,
-    handle: OwnedFd,
+    pub(super) place: Place,
+    /// Whether it is for applications with more rights than this process has. It
+    /// can then only see which are there.
+    is_above: bool,
 }
 
 /// Why the directory cannot be used.
@@ -38,11 +66,12 @@ pub struct Directory {
 pub enum DirectoryError {
     /// Its path depends on the working directory.
     #[error(
-        "{} is no absolute path; set XDG_RUNTIME_DIR or TMPDIR to one",
-        .0.display()
+        "{} is no absolute path; set {} to one",
+        .0.display(),
+        system::VARIABLES
     )]
     Relative(PathBuf),
-    /// It is a symbolic link or a file.
+    /// It is a link or a file.
     #[error("{} is a symbolic link or no directory; remove it", .0.display())]
     NoDirectory(PathBuf),
     /// It belongs to another user.
@@ -50,20 +79,41 @@ pub enum DirectoryError {
     ForeignOwner {
         /// The directory.
         path: PathBuf,
-        /// Its owner.
-        owner: u32,
+        /// Its owner: the number of the user, or on Windows the identifier,
+        /// such as `S-1-5-18`.
+        owner: String,
     },
     /// Others can get into it.
     #[error(
-        "other users have access to {} (mode {mode:o}); it must have mode 700",
-        path.display()
+        "other users have access to {} ({access}); {}",
+        path.display(),
+        system::CLOSED
     )]
     Accessible {
         /// The directory.
         path: PathBuf,
-        /// Its permissions.
-        mode: u32,
+        /// What shows it: the permissions, or on Windows somebody who is
+        /// allowed something.
+        access: String,
     },
+    /// The user's processes with fewer rights, on Windows, can get into it. If one
+    /// of them has made it, a new label does not help: it may still have it open.
+    #[error(
+        "processes with fewer rights can write to {}; remove it, and the next application \
+         makes one that is closed to them",
+        .0.display()
+    )]
+    Unprotected(PathBuf),
+    /// This process cannot be protected from others, or others from it: on
+    /// Windows, one with this integrity level.
+    #[error(
+        "a process with the integrity level {0:#x} can neither inspect applications nor be \
+         inspected: that takes medium (0x2000), or high (0x3000) for an administrator"
+    )]
+    IntegrityLevel(u32),
+    /// The operating system does not say which rights this process has.
+    #[error("cannot tell the rights of this process")]
+    UnknownRights(#[source] IoError),
     /// Others could replace it.
     #[error("other users can replace directories in {}", .0.display())]
     UnsafeParent(PathBuf),
@@ -81,7 +131,7 @@ pub enum DirectoryError {
 }
 
 impl DirectoryError {
-    fn io(path: &Path, error: impl Into<IoError>) -> DirectoryError {
+    pub(super) fn io(path: &Path, error: impl Into<IoError>) -> DirectoryError {
         DirectoryError::Io {
             path: path.into(),
             source: error.into(),
@@ -94,84 +144,90 @@ impl Directory {
     /// in the system's temporary directory if that variable is not set to an
     /// absolute path. If `TMPDIR` is not absolute either, the result is not,
     /// and [`open`](Self::open) refuses it.
+    ///
+    /// On Windows it is `%LOCALAPPDATA%\nativane`, or the same place in the
+    /// user's profile if that variable is not set to an absolute path.
+    /// Applications that run as administrator use `nativane-elevated` next to it;
+    /// clients find them from this path too.
     pub fn default_path() -> PathBuf {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-        match runtime.filter(|path| path.is_absolute()) {
-            Some(path) => path.join("nativane"),
-            None => std::env::temp_dir().join(format!("nativane-{}", geteuid().as_raw())),
-        }
+        system::default_path()
     }
 
     /// Opens and checks the directory. `None` if it does not exist.
     pub fn open(path: &Path) -> Result<Option<Directory>, DirectoryError> {
+        Directory::open_for(path, Rights::Normal, system::rights()?)
+    }
+
+    /// Opens the directory for the applications with these rights, for a process
+    /// that has `own` ones.
+    fn open_for(
+        path: &Path,
+        rights: Rights,
+        own: Rights,
+    ) -> Result<Option<Directory>, DirectoryError> {
         if !path.is_absolute() {
             return Err(DirectoryError::Relative(path.into()));
         }
-        let error = |error: Errno| DirectoryError::io(path, error);
-        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-            return Err(DirectoryError::NoDirectory(path.into()));
-        };
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-        let above = match rustix::fs::openat(CWD, parent, flags, Mode::empty()) {
-            Err(Errno::NOENT) => return Ok(None),
-            above => above.map_err(|error| DirectoryError::io(parent, error))?,
-        };
-        let stat = rustix::fs::fstat(&above).map_err(error)?;
-        // Where others can write, only the sticky bit keeps them from
-        // replacing what is not theirs.
-        let mode = Mode::from_raw_mode(stat.st_mode);
-        let is_closed = !mode.intersects(Mode::WGRP | Mode::WOTH) || mode.contains(Mode::SVTX);
-        if !is_closed || !is_trusted(stat.st_uid) {
-            return Err(DirectoryError::UnsafeParent(parent.into()));
-        }
-
-        let handle = match rustix::fs::openat(&above, name, flags | OFlags::NOFOLLOW, Mode::empty())
-        {
-            Err(Errno::NOENT) => return Ok(None),
-            Err(Errno::LOOP | Errno::NOTDIR) => {
-                return Err(DirectoryError::NoDirectory(path.into()));
-            }
-            handle => handle.map_err(error)?,
-        };
-        let stat = rustix::fs::fstat(&handle).map_err(error)?;
-        if !is_same_user(stat.st_uid) {
-            return Err(DirectoryError::ForeignOwner {
-                path: path.into(),
-                owner: stat.st_uid,
-            });
-        }
-        let mode = Mode::from_raw_mode(stat.st_mode);
-        if mode.intersects(Mode::RWXG | Mode::RWXO) {
-            let mode = mode & (Mode::RWXU | Mode::RWXG | Mode::RWXO);
-            #[allow(clippy::useless_conversion, reason = "16 bits on some systems")]
-            return Err(DirectoryError::Accessible {
-                path: path.into(),
-                mode: mode.as_raw_mode().into(),
-            });
-        }
-        Ok(Some(Directory {
-            path: path.into(),
-            handle,
+        let place = Place::open(&rights.directory(path), rights)?;
+        Ok(place.map(|place| Directory {
+            place,
+            is_above: rights > own,
         }))
     }
 
+    /// Opens all directories in which a client looks, beginning with that of the
+    /// applications with the most rights. `path` is that of the normal ones.
+    pub(super) fn open_all(path: &Path) -> Result<Vec<Directory>, DirectoryError> {
+        let own = system::rights()?;
+        let mut directories = Vec::new();
+        for &rights in Rights::ALL {
+            match Directory::open_for(path, rights, own) {
+                Ok(directory) => directories.extend(directory),
+                // No application is in there either, as it would refuse it too.
+                // This process does not need it, so its own may still be used.
+                Err(_) if rights > own => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(directories)
+    }
+
+    /// Creates the directory for the applications with the rights of this process
+    /// if needed, and opens it.
+    #[cfg(feature = "application")]
+    pub(super) fn own(path: &Path) -> Result<Directory, DirectoryError> {
+        let own = system::rights()?;
+        if let Some(directory) = Directory::open_for(path, own, own)? {
+            return Ok(directory);
+        }
+        let place = own.directory(path);
+        match Place::create(&place, own) {
+            // Whoever has created it, it is checked now.
+            Err(error) if error.kind() != ErrorKind::AlreadyExists => {
+                return Err(DirectoryError::io(&place, error));
+            }
+            _ => {}
+        }
+        let missing = || DirectoryError::io(&place, ErrorKind::NotFound);
+        Directory::open_for(path, own, own)?.ok_or_else(missing)
+    }
+
     /// The path of the socket for a process.
+    #[cfg(feature = "application")]
     pub(crate) fn socket(&self, pid: u32) -> PathBuf {
-        self.path.join(format!("{pid}.sock"))
+        self.place.path().join(Name(pid).to_string())
     }
 
     /// The processes that have a socket.
     pub(crate) fn processes(&self) -> Result<Vec<u32>, DirectoryError> {
-        let error = |error: Errno| DirectoryError::io(&self.path, error);
+        let names = self.place.names();
+        let names = names.map_err(|error| DirectoryError::io(self.place.path(), error))?;
         let mut processes = Vec::new();
-        for entry in Dir::read_from(&self.handle).map_err(error)? {
-            let name = entry.map_err(error)?.file_name().to_owned();
-            let name = name.to_string_lossy();
+        for name in names {
             let pid = name.strip_suffix(".sock").and_then(|pid| pid.parse().ok());
             // Nothing that is named differently, such as 007, is ours.
-            let pid = pid.filter(|pid| self.socket(*pid) == self.path.join(&*name));
-            if let Some(pid) = pid
-                && self.stat(pid).is_ok()
+            if let Some(pid) = pid.filter(|pid| Name(*pid).to_string() == name)
+                && self.place.socket(Name(pid)).is_ok()
             {
                 processes.push(pid);
             }
@@ -180,29 +236,9 @@ impl Directory {
         Ok(processes)
     }
 
-    /// What identifies the socket file of a process.
-    fn stat(&self, pid: u32) -> Result<Stat, Errno> {
-        let name = format!("{pid}.sock");
-        let stat = rustix::fs::statat(&self.handle, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        if FileType::from_raw_mode(stat.st_mode) == FileType::Socket {
-            Ok(stat)
-        } else {
-            Err(Errno::NOTSOCK)
-        }
-    }
-
-    fn unlink(&self, pid: u32) -> Result<(), Errno> {
-        rustix::fs::unlinkat(&self.handle, format!("{pid}.sock"), AtFlags::empty())
-    }
-
-    /// Connects to the socket of a process, without waiting: an application
-    /// that does not even accept connections gives `WouldBlock`.
+    /// Connects to the socket of a process, without waiting for it.
     pub(crate) fn connect(&self, pid: u32) -> Result<UnixStream, IoError> {
-        let stream = UnixStream::from(new_socket()?);
-        stream.set_nonblocking(true)?;
-        rustix::net::connect(&stream, &SocketAddrUnix::new(self.socket(pid))?)?;
-        stream.set_nonblocking(false)?;
-        Ok(stream)
+        self.place.connect(Name(pid))
     }
 
     /// Whether nobody listens at a socket any more. While this process has the
@@ -215,6 +251,12 @@ impl Directory {
     /// Removes the sockets that dead processes have left, unless another
     /// process is about to change the directory. Returns the others.
     pub(crate) fn tidy(&self) -> Result<Vec<u32>, DirectoryError> {
+        if self.is_above {
+            // This process may neither remove a socket nor ask who listens.
+            let mut processes = self.processes()?;
+            processes.retain(|&pid| !self.place.is_left(Name(pid), pid));
+            return Ok(processes);
+        }
         let lock = self.lock(Duration::ZERO)?;
         self.tidy_locked(lock.is_some())
     }
@@ -223,9 +265,9 @@ impl Directory {
         let mut processes = self.processes()?;
         // Some systems also refuse a connection when many are waiting.
         processes.retain(|&pid| {
-            process_exists(pid) || !self.is_dead(pid) || {
+            !self.place.is_left(Name(pid), pid) || !self.is_dead(pid) || {
                 if is_locked {
-                    let _ = self.unlink(pid);
+                    let _ = self.place.remove(Name(pid));
                 }
                 false
             }
@@ -235,53 +277,26 @@ impl Directory {
 
     /// Keeps other applications and clients from changing the directory.
     /// `None` if one of them holds the lock for longer than `patience`.
-    fn lock(&self, patience: Duration) -> Result<Option<Lock<'_>>, DirectoryError> {
+    pub(super) fn lock(&self, patience: Duration) -> Result<Option<Lock<'_>>, DirectoryError> {
         let deadline = Instant::now() + patience;
         loop {
-            match rustix::fs::flock(&self.handle, FlockOperation::NonBlockingLockExclusive) {
-                Ok(()) => return Ok(Some(Lock(self))),
-                Err(Errno::WOULDBLOCK) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(Errno::WOULDBLOCK) => return Ok(None),
-                Err(Errno::INTR) => {}
-                Err(error) => return Err(DirectoryError::io(&self.path, error)),
+            let lock = self.place.try_lock();
+            let lock = lock.map_err(|error| DirectoryError::io(self.place.path(), error))?;
+            if lock.is_some() || Instant::now() >= deadline {
+                return Ok(lock);
             }
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
 
-struct Lock<'a>(&'a Directory);
+/// The name of the socket of a process.
+#[derive(Clone, Copy)]
+struct Name(u32);
 
-impl Drop for Lock<'_> {
-    fn drop(&mut self) {
-        let _ = rustix::fs::flock(&self.0.handle, FlockOperation::Unlock);
-    }
-}
-
-/// Whether the owner of the parent directory, who can replace what is in it,
-/// may be this user.
-pub(super) fn is_trusted(owner: u32) -> bool {
-    owner == 0 || is_same_user(owner)
-}
-
-fn process_exists(pid: u32) -> bool {
-    let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
-    pid.is_some_and(|pid| rustix::process::test_kill_process(pid) != Err(Errno::SRCH))
-}
-
-/// A socket that programs started by this one do not inherit.
-fn new_socket() -> Result<OwnedFd, Errno> {
-    #[cfg(not(target_vendor = "apple"))]
-    {
-        let flags = rustix::net::SocketFlags::CLOEXEC;
-        rustix::net::socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)
-    }
-    #[cfg(target_vendor = "apple")]
-    {
-        let socket = rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
-        rustix::io::fcntl_setfd(&socket, rustix::io::FdFlags::CLOEXEC)?;
-        Ok(socket)
+impl std::fmt::Display for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.sock", self.0)
     }
 }
 
@@ -291,27 +306,16 @@ pub(crate) struct Socket {
     directory: Directory,
     /// The process that listens.
     pub(super) pid: u32,
-    /// Device and inode, to tell it from one that has taken its place.
-    file: (u64, u64),
+    /// To tell it from one that has taken its place.
+    file: FileId,
 }
 
 #[cfg(feature = "application")]
 impl Socket {
-    /// Creates the directory if needed, and listens in it.
+    /// Creates the directory if needed, and listens in it: the one for the rights
+    /// of this process, if `path` is that of the normal ones.
     pub fn listen(path: &Path) -> Result<(Socket, UnixListener), DirectoryError> {
-        let directory = match Directory::open(path)? {
-            Some(directory) => directory,
-            None => {
-                // Whoever creates it, it is checked afterwards.
-                match rustix::fs::mkdir(path, Mode::RWXU) {
-                    Ok(()) | Err(Errno::EXIST) => {}
-                    Err(error) => return Err(DirectoryError::io(path, error)),
-                }
-                let missing = || DirectoryError::io(path, ErrorKind::NotFound);
-                Directory::open(path)?.ok_or_else(missing)?
-            }
-        };
-        Socket::listen_in(directory, LOCK_TIMEOUT)
+        Socket::listen_in(Directory::own(path)?, LOCK_TIMEOUT)
     }
 
     /// Removes the sockets of dead processes, and listens. Waits for the lock
@@ -322,37 +326,32 @@ impl Socket {
     ) -> Result<(Socket, UnixListener), DirectoryError> {
         let pid = std::process::id();
         let path = directory.socket(pid);
-        let error = |error: Errno| DirectoryError::io(&path, error);
+        let error = |error: IoError| DirectoryError::io(&path, error);
         let Some(lock) = directory.lock(patience)? else {
-            return Err(error(Errno::WOULDBLOCK));
+            return Err(error(ErrorKind::WouldBlock.into()));
         };
         directory.tidy_locked(true)?;
         // Left by an earlier process with the same number.
-        if directory.stat(pid).is_ok() {
+        if directory.place.socket(Name(pid)).is_ok() {
             if !directory.is_dead(pid) {
                 return Err(DirectoryError::InUse(path));
             }
-            directory.unlink(pid).map_err(error)?;
+            directory.place.remove(Name(pid)).map_err(error)?;
         }
 
-        let socket = new_socket().map_err(error)?;
-        let address = SocketAddrUnix::new(&path).map_err(error)?;
-        rustix::net::bind(&socket, &address).map_err(error)?;
-        // Both fail if the path does not lead to the directory that was checked.
-        let name = format!("{pid}.sock");
-        let mode = Mode::RUSR | Mode::WUSR;
-        rustix::fs::chmodat(&directory.handle, name, mode, AtFlags::empty()).map_err(error)?;
-        let stat = directory.stat(pid).map_err(error)?;
-        // Nobody can connect before this.
-        rustix::net::listen(&socket, 16).map_err(error)?;
+        let (listener, file) = directory.place.listen(Name(pid)).map_err(error)?;
         drop(lock);
-        let file = identity(&stat);
-        let socket_file = Socket {
+        let socket = Socket {
             directory,
             pid,
             file,
         };
-        Ok((socket_file, socket.into()))
+        Ok((socket, listener))
+    }
+
+    /// Two connected sockets, for this process.
+    pub fn pair(&self) -> Result<(UnixStream, UnixStream), IoError> {
+        self.directory.place.pair()
     }
 
     pub fn path(&self) -> PathBuf {
@@ -369,15 +368,10 @@ impl Socket {
 #[cfg(feature = "application")]
 impl Drop for Socket {
     fn drop(&mut self) {
-        let stat = self.directory.stat(self.pid);
-        if self.is_own() && stat.is_ok_and(|stat| identity(&stat) == self.file) {
-            let _ = self.directory.unlink(self.pid);
+        let place = &self.directory.place;
+        let found = place.socket(Name(self.pid));
+        if self.is_own() && found.is_ok_and(|file| file == self.file) {
+            let _ = place.remove(Name(self.pid));
         }
     }
-}
-
-#[cfg(feature = "application")]
-#[allow(clippy::unnecessary_cast, reason = "the types differ between systems")]
-fn identity(stat: &Stat) -> (u64, u64) {
-    (stat.st_dev as u64, stat.st_ino as u64)
 }

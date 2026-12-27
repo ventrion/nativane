@@ -1,0 +1,1323 @@
+//! The state of the backend and its implementation of [`Backend`].
+//!
+//! No borrow of the state is held while Windows or the core is called, because
+//! both call back: Windows tells a window at once what a call does to it, and the
+//! core comes out of `resize`.
+//!
+//! An op changes the state alone. What the controls have to follow of it is done
+//! once, at the end of the batch: so a node that moves within its window keeps its
+//! control where it is, with the focus.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::io::Write as _;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use nativane_core::{
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
+    Rect, Size, TurnError, Value, WidgetKind,
+};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{
+    BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, EN_CHANGE, EN_SETFOCUS,
+};
+
+use crate::controls::{self, Control, FontSet, Look};
+use crate::event_loop::{FLUSH, Requests};
+use crate::host::Content;
+use crate::scale::{MAX_SIZE, Scale};
+use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
+use crate::window::Window;
+
+/// By which other backends are told apart.
+pub(crate) const NAME: &str = "win32";
+
+thread_local! {
+    /// The backends of this thread, for the loop to find.
+    static BACKENDS: RefCell<HashMap<u64, Weak<Shared>>> = RefCell::default();
+}
+
+/// What the user does with a control or a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Signal {
+    Click,
+    /// The control has another text or mark.
+    Change,
+    Submit,
+    Close,
+}
+
+pub(crate) struct Node {
+    pub kind: WidgetKind,
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    /// As the core has sent it, but for a Window the size that it has.
+    pub frame: Rect,
+    pub has_frame: bool,
+    pub visible: bool,
+    enabled: bool,
+    text: String,
+    placeholder: String,
+    wraps: bool,
+    label: String,
+    description: String,
+    padding: [f64; 4],
+    /// What the user can edit, as the core knows it.
+    value: Option<Value>,
+    /// Of a TextInput: whether its text was written since it had the focus last, so
+    /// that the caret is nowhere in particular.
+    is_caret_loose: bool,
+    composition: Composition,
+    /// Of a kind that has one, if the node is or was in a window.
+    control: Option<Control>,
+    /// Of a Window.
+    pub window: Option<Window>,
+}
+
+pub(crate) struct Shared {
+    id: u64,
+    pub sink: InputSink,
+    pub requests: Arc<Requests>,
+    /// A window that is never shown. It has the controls that are in no window, as
+    /// Windows has none without one, is told of the settings of the user, and
+    /// wakes the loop.
+    pub hub: HWND,
+    pub nodes: RefCell<HashMap<NodeId, Node>>,
+    /// The nodes of the controls and windows, by the number of the handle.
+    handles: RefCell<HashMap<isize, NodeId>>,
+    /// By the scale.
+    fonts: RefCell<HashMap<u32, Rc<FontSet>>>,
+    theme: RefCell<Rc<Theme>>,
+    /// How many methods of [`Backend`] are running, `perform` not counted.
+    pub busy: Cell<u32>,
+    /// Whether `perform` is running.
+    pub is_acting: Cell<bool>,
+    /// How many times the core is being told a size.
+    pub resizing: Cell<u32>,
+    /// Real input that arrived during one of the methods.
+    held: RefCell<Vec<(NodeId, Signal)>>,
+    /// The node whose control gets a value of the core: what it tells of that is
+    /// no input.
+    writing: Cell<Option<NodeId>>,
+    /// The windows of the application in the NativeHosts, also before the turn that
+    /// creates the control of the host.
+    pub contents: RefCell<HashMap<NodeId, Content>>,
+    /// Whether the backend itself moves one of these.
+    pub is_placing: Cell<bool>,
+    /// NativeHosts to be measured again once no method is running.
+    pub resized: RefCell<HashSet<NodeId>>,
+    errors: RefCell<Vec<TurnError>>,
+    on_error: RefCell<Option<ErrorHandler>>,
+    has_failed: Cell<bool>,
+    styles: Styles,
+    names: Names,
+}
+
+type ErrorHandler = Rc<dyn Fn(&TurnError)>;
+
+/// The backend to give to [`Application::new`]. Its windows belong to the calling
+/// thread.
+pub struct Win32Backend(Rc<Shared>);
+
+/// The handle to the side of Windows of a backend: the windows and the errors of
+/// the turns. It does not keep the backend alive.
+#[derive(Clone)]
+pub struct Win32(Weak<Shared>);
+
+impl Win32 {
+    /// The window of a Window, or the control of any other kind; that of a
+    /// NativeHost is the window around its content. `None` for a Column or Row,
+    /// which has none, and for a control that was in no window yet.
+    pub fn handle(&self, node: NodeId) -> Option<HWND> {
+        self.0.upgrade()?.handle(node)
+    }
+
+    /// The errors that turns and layout have returned since the last call.
+    pub fn take_errors(&self) -> Vec<TurnError> {
+        let shared = self.0.upgrade();
+        shared.map_or_else(Vec::new, |shared| shared.errors.take())
+    }
+
+    /// Calls `handler` for each of these errors when it happens. Without one it is
+    /// printed to stderr.
+    pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
+        if let Some(shared) = self.0.upgrade() {
+            *shared.on_error.borrow_mut() = Some(Rc::new(handler));
+        }
+    }
+
+    /// Whether the loop for this application has to end.
+    pub(crate) fn is_over(&self, app: &Application) -> bool {
+        let has_failed = self
+            .0
+            .upgrade()
+            .is_none_or(|shared| shared.has_failed.get());
+        has_failed || app.is_finished()
+    }
+}
+
+/// The backends of this thread.
+pub(crate) fn all_backends() -> Vec<Rc<Shared>> {
+    let all = BACKENDS.try_with(|all| {
+        let all = all.borrow();
+        let mut all: Vec<_> = all.values().filter_map(Weak::upgrade).collect();
+        all.sort_by_key(|shared| shared.id);
+        all
+    });
+    all.unwrap_or_default()
+}
+
+impl Win32Backend {
+    /// A backend for the sink that the core made for it.
+    pub fn new(sink: InputSink) -> Result<Win32Backend, BackendError> {
+        let failed =
+            |what: &str, error: windows::core::Error| BackendError::new(format!("{what}: {error}"));
+        sys::be_aware_of_the_scale().map_err(|error| {
+            failed(
+                "this Windows has no scale for each monitor (it needs version 1703)",
+                error,
+            )
+        })?;
+        let styles = Styles::new()
+            .map_err(|error| failed("Windows has no Common Controls of version 6", error))?;
+        let hub = sys::create_window(Class::Hub)
+            .map_err(|error| failed("Windows cannot make a window", error))?;
+        // Only version 6 answers.
+        let has_current =
+            sys::create_control(&styles, hub, Sort::Button, true).is_ok_and(|button| {
+                let size = sys::ideal_size(button);
+                sys::destroy(button);
+                size.is_some()
+            });
+        if !has_current {
+            sys::destroy(hub);
+            let message = "Windows does not give the Common Controls of version 6";
+            return Err(BackendError::new(message));
+        }
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let shared = Rc::new(Shared {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            sink,
+            requests: Arc::new(Requests::new(hub)),
+            hub,
+            nodes: RefCell::default(),
+            handles: RefCell::default(),
+            fonts: RefCell::default(),
+            theme: RefCell::new(Rc::new(Theme::new(is_dark()))),
+            busy: Cell::new(0),
+            is_acting: Cell::new(false),
+            resizing: Cell::new(0),
+            held: RefCell::default(),
+            writing: Cell::new(None),
+            contents: RefCell::default(),
+            is_placing: Cell::new(false),
+            resized: RefCell::default(),
+            errors: RefCell::default(),
+            on_error: RefCell::default(),
+            has_failed: Cell::new(false),
+            styles,
+            names: Names::new(),
+        });
+        BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
+        Ok(Win32Backend(shared))
+    }
+
+    /// The handle to this backend's windows.
+    pub fn handle(&self) -> Win32 {
+        Win32(Rc::downgrade(&self.0))
+    }
+}
+
+impl Drop for Win32Backend {
+    fn drop(&mut self) {
+        let shared = &self.0;
+        shared.requests.end();
+        // First, so that nobody finds what is taken apart. Without the variable,
+        // the thread is ending.
+        let _ = BACKENDS.try_with(|all| all.borrow_mut().remove(&shared.id));
+        shared.release_all();
+        // The controls go with the window that they are in.
+        for node in shared.nodes.take().into_values() {
+            shared.forget_names(&node);
+            if let Some(window) = node.window {
+                sys::destroy(window.handle);
+            }
+        }
+        sys::destroy(shared.hub);
+    }
+}
+
+fn is_dark() -> bool {
+    sys::wants_dark() && !sys::high_contrast()
+}
+
+/// A text as Windows can hold it: without U+0000.
+fn text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.replace('\0', "\u{fffd}"),
+        _ => String::new(),
+    }
+}
+
+/// A value of the user as Windows can hold it.
+fn clean(value: &Value) -> Value {
+    match value {
+        Value::String(_) => Value::String(text(value)),
+        _ => value.clone(),
+    }
+}
+
+/// Where a node is: in which window, and what is around it says of it.
+struct Surroundings {
+    inside: HWND,
+    dpi: u32,
+    /// The corner of the parent in the content area of the window.
+    corner: (f64, f64),
+    is_visible: bool,
+    is_enabled: bool,
+}
+
+/// What a control has to follow.
+struct Wanted {
+    node: NodeId,
+    kind: WidgetKind,
+    sort: Sort,
+    look: Look,
+    /// For a control that is still to be made.
+    value: Option<Value>,
+    place: Area,
+    is_visible: bool,
+    had: Option<Control>,
+}
+
+/// What a batch leaves to do once the state is that after it.
+#[derive(Default)]
+struct Batch {
+    /// Nodes whose controls, or those in them, have to follow.
+    changed: HashSet<NodeId>,
+    /// Nodes that were put somewhere, which changes the order of Tab.
+    inserted: Vec<NodeId>,
+    /// Nodes with another text or mark than the user has left.
+    valued: Vec<NodeId>,
+    /// Windows that get the size of their frame.
+    sized: Vec<(NodeId, bool)>,
+    /// Windows that are shown or hidden.
+    toggled: Vec<NodeId>,
+    destroyed: Vec<HWND>,
+}
+
+impl Shared {
+    // ----------------------------------------------------- the tree -----
+
+    /// The root that a node is in.
+    pub fn top(nodes: &HashMap<NodeId, Node>, node: NodeId) -> Option<NodeId> {
+        nodes.get(&node)?;
+        let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        std::iter::successors(Some(node), parent).last()
+    }
+
+    fn handle(&self, node: NodeId) -> Option<HWND> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node)?;
+        let window = entry.window.as_ref().map(|window| window.handle);
+        window.or_else(|| entry.control.as_ref().map(|control| control.handle))
+    }
+
+    pub fn control(&self, node: NodeId) -> Option<Control> {
+        self.nodes.borrow().get(&node)?.control.clone()
+    }
+
+    /// The node of a window or a control.
+    pub fn node_of(&self, handle: HWND) -> Option<NodeId> {
+        self.handles.borrow().get(&(handle.0 as isize)).copied()
+    }
+
+    pub fn has_window(&self, handle: HWND) -> bool {
+        self.kind_of(handle) == Some(WidgetKind::Window)
+    }
+
+    pub fn is_button(&self, handle: HWND) -> bool {
+        self.kind_of(handle) == Some(WidgetKind::Button)
+    }
+
+    pub fn kind_of(&self, handle: HWND) -> Option<WidgetKind> {
+        let node = self.node_of(handle)?;
+        self.nodes.borrow().get(&node).map(|entry| entry.kind)
+    }
+
+    /// The handles of all Windows.
+    pub fn windows(&self) -> Vec<(NodeId, HWND)> {
+        let nodes = self.nodes.borrow();
+        let windows = nodes.iter();
+        windows
+            .filter_map(|(node, entry)| Some((*node, entry.window.as_ref()?.handle)))
+            .collect()
+    }
+
+    fn surroundings(&self, nodes: &HashMap<NodeId, Node>, node: NodeId) -> Surroundings {
+        let mut around = Surroundings {
+            inside: self.hub,
+            dpi: 96,
+            corner: (0.0, 0.0),
+            is_visible: true,
+            is_enabled: true,
+        };
+        // A Window is around itself.
+        let is_window = nodes.get(&node).is_some_and(|entry| entry.window.is_some());
+        let mut above = if is_window {
+            Some(node)
+        } else {
+            nodes.get(&node).and_then(|entry| entry.parent)
+        };
+        while let Some(entry) = above.and_then(|above| nodes.get(&above)) {
+            if let Some(window) = &entry.window {
+                around.inside = window.handle;
+                around.dpi = window.dpi;
+                return around;
+            }
+            around.corner.0 += entry.frame.x;
+            around.corner.1 += entry.frame.y;
+            around.is_visible &= entry.visible;
+            around.is_enabled &= entry.enabled;
+            above = entry.parent;
+        }
+        // It is in no window.
+        around.is_visible = false;
+        around
+    }
+
+    /// Whether the user can reach a node: it is in a Window, and neither it nor
+    /// what it is in is invisible or disabled. The Window itself may be hidden.
+    fn is_reachable(&self, node: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        let around = self.surroundings(&nodes, node);
+        let own = nodes.get(&node).map(|e| e.visible && e.enabled);
+        around.is_visible && around.is_enabled && own == Some(true)
+    }
+
+    // -------------------------------------------------- the controls -----
+
+    pub fn fonts(&self, dpi: u32) -> Rc<FontSet> {
+        let known = self.fonts.borrow().get(&dpi).cloned();
+        known.unwrap_or_else(|| {
+            let fonts = Rc::new(FontSet::new(sys::font_key(dpi)));
+            self.fonts.borrow_mut().insert(dpi, Rc::clone(&fonts));
+            fonts
+        })
+    }
+
+    pub fn theme(&self) -> Rc<Theme> {
+        Rc::clone(&self.theme.borrow())
+    }
+
+    /// What the controls of a node and all in it have to follow, and the window
+    /// that they belong in.
+    fn wanted(&self, node: NodeId) -> (Vec<Wanted>, HWND, u32) {
+        let nodes = self.nodes.borrow();
+        let around = self.surroundings(&nodes, node);
+        let (inside, dpi) = (around.inside, around.dpi);
+        let scale = Scale::of(dpi);
+        let mut all = Vec::new();
+        let mut waiting = vec![(node, around.corner, around.is_visible, around.is_enabled)];
+        while let Some((node, (x, y), is_visible, is_enabled)) = waiting.pop() {
+            let Some(entry) = nodes.get(&node) else {
+                continue;
+            };
+            // Windows itself hides what is in a window that is hidden.
+            let is_visible = is_visible && (entry.visible || entry.window.is_some());
+            let is_enabled = is_enabled && entry.enabled;
+            let (left, top) = match entry.window {
+                Some(_) => (0.0, 0.0),
+                None => (x + entry.frame.x, y + entry.frame.y),
+            };
+            let children = entry.children.iter();
+            waiting.extend(children.map(|child| (*child, (left, top), is_visible, is_enabled)));
+            let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
+                continue;
+            };
+            let area = area(scale, (left, top), entry.frame);
+            all.push(Wanted {
+                node,
+                kind: entry.kind,
+                sort,
+                value: entry.value.clone(),
+                look: Look {
+                    text: entry.text.clone(),
+                    placeholder: entry.placeholder.clone(),
+                    wraps: entry.wraps,
+                    is_enabled,
+                    label: entry.label.clone(),
+                    description: entry.description.clone(),
+                },
+                place: Area {
+                    width: area.width.min(MAX_SIZE),
+                    height: area.height.min(MAX_SIZE),
+                    ..area
+                },
+                is_visible,
+                had: entry.control.clone(),
+            });
+        }
+        (all, inside, dpi)
+    }
+
+    /// Has the controls of a node and all in it follow the state. A control is
+    /// made when it is needed first.
+    pub fn sync(&self, node: NodeId) -> Result<(), BackendError> {
+        let (all, inside, dpi) = self.wanted(node);
+        let (theme, fonts) = (self.theme(), self.fonts(dpi));
+        let mut moves = Vec::new();
+        let mut hosts = Vec::new();
+        for wanted in all {
+            let Wanted {
+                node,
+                kind,
+                sort,
+                look,
+                value,
+                place,
+                is_visible,
+                had,
+            } = wanted;
+            let handle = match &had {
+                None if inside == self.hub => continue,
+                None => {
+                    let common = controls::Common {
+                        styles: &self.styles,
+                        theme: &theme,
+                        names: &self.names,
+                        font: &fonts.font,
+                        dpi,
+                    };
+                    // A text control tells the window that it was made in, also
+                    // when it is in another since. So all are made in the hub,
+                    // which lasts.
+                    let hub = self.hub;
+                    let made = controls::create(kind, sort, &look, value.as_ref(), hub, &common);
+                    let handle = made?;
+                    sys::move_into(handle, inside);
+                    self.handles.borrow_mut().insert(handle.0 as isize, node);
+                    handle
+                }
+                Some(had) => {
+                    if had.inside != inside {
+                        sys::move_into(had.handle, inside);
+                    }
+                    if had.dpi != dpi {
+                        controls::rescale(kind, had.handle, &fonts.font, dpi);
+                    }
+                    controls::update(kind, had.handle, &had.look, &look, &self.names);
+                    had.handle
+                }
+            };
+            let is_resized = had.as_ref().is_none_or(|had| {
+                (had.place.width, had.place.height) != (place.width, place.height)
+            });
+            let is_moved = had.as_ref().is_none_or(|had| {
+                had.place != place || had.is_visible != is_visible || had.inside != inside
+            });
+            if is_moved {
+                moves.push(Move {
+                    control: handle,
+                    place,
+                    is_resized,
+                    is_visible,
+                });
+            }
+            if kind == WidgetKind::NativeHost {
+                hosts.push(node);
+            }
+            if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                entry.control = Some(Control {
+                    handle,
+                    inside,
+                    dpi,
+                    place,
+                    is_visible,
+                    look,
+                });
+            }
+        }
+        sys::place(&moves);
+        hosts.into_iter().for_each(|host| self.settle(host));
+        Ok(())
+    }
+
+    /// Puts the controls of a window into the order of the tree, which is that of
+    /// Tab.
+    fn order(&self, window: NodeId) {
+        let (handle, controls) = {
+            let nodes = self.nodes.borrow();
+            let Some(handle) = nodes
+                .get(&window)
+                .and_then(|e| Some(e.window.as_ref()?.handle))
+            else {
+                return;
+            };
+            let mut controls = Vec::new();
+            let mut waiting = vec![window];
+            while let Some(entry) = waiting.pop().and_then(|node| nodes.get(&node)) {
+                controls.extend(entry.control.as_ref().map(|control| control.handle));
+                waiting.extend(entry.children.iter().rev());
+            }
+            (handle, controls)
+        };
+        sys::order(handle, &controls);
+    }
+
+    /// The user has changed the font, the colours or something else.
+    pub fn settings_changed(&self, is_remeasured: bool) {
+        let theme = self.theme();
+        let is_dark = is_dark();
+        if is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors {
+            self.theme.replace(Rc::new(Theme::new(is_dark)));
+            for (kind, control) in self.controls() {
+                sys::add_styles(control.handle, kind == WidgetKind::TextInput, is_dark);
+            }
+            for (_, window) in self.windows() {
+                sys::darken(window, is_dark);
+                sys::repaint_all(window);
+            }
+        }
+        let is_old = |(dpi, fonts): (&u32, &Rc<FontSet>)| sys::font_key(*dpi) != fonts.key;
+        let has_other_font = self.fonts.borrow().iter().any(is_old);
+        if has_other_font {
+            // They live until all controls have the new ones.
+            let _old = self.fonts.take();
+            for (_, control) in self.controls() {
+                self.fonts(control.dpi).font.give_to(control.handle);
+            }
+            self.settle_all();
+        }
+        if has_other_font || is_remeasured {
+            self.sink.invalidate_measurements();
+        }
+    }
+
+    /// Windows wants the names back before a control goes.
+    fn forget_names(&self, node: &Node) {
+        let window = node.window.as_ref().map(|window| window.handle);
+        let handle = window.or_else(|| Some(node.control.as_ref()?.handle));
+        // A control with an `&` in its text has a name too.
+        let is_named = !node.label.is_empty() || !node.description.is_empty();
+        if let Some(handle) = handle.filter(|_| is_named || node.text.contains('&')) {
+            self.names.set(handle, "", "");
+        }
+    }
+
+    fn controls(&self) -> Vec<(WidgetKind, Control)> {
+        let nodes = self.nodes.borrow();
+        let controls = nodes.values();
+        controls
+            .filter_map(|entry| Some((entry.kind, entry.control.clone()?)))
+            .collect()
+    }
+
+    // ------------------------------------------------------- the ops -----
+
+    /// Changes the state, and notes what is to be done for it.
+    fn change(&self, op: &Op, batch: &mut Batch) -> Result<(), BackendError> {
+        match *op {
+            Op::Create { node, kind } => self.create(node, kind)?,
+            Op::Set {
+                node,
+                property,
+                ref value,
+            } => self.set(node, property, value, batch),
+            Op::Insert {
+                parent,
+                child,
+                index,
+            } => {
+                let mut nodes = self.nodes.borrow_mut();
+                if let Some(entry) = nodes.get_mut(&parent) {
+                    let index = index.min(entry.children.len());
+                    entry.children.insert(index, child);
+                }
+                if let Some(entry) = nodes.get_mut(&child) {
+                    entry.parent = Some(parent);
+                }
+                batch.inserted.push(child);
+                batch.changed.insert(child);
+            }
+            Op::Remove { child, .. } => {
+                self.unlink(child);
+                batch.changed.insert(child);
+            }
+            Op::Destroy { node } => {
+                self.unlink(node);
+                // Else it would go with the control of the host.
+                self.release(node);
+                let entry = self.nodes.borrow_mut().remove(&node);
+                if let Some(entry) = entry {
+                    self.forget_names(&entry);
+                    let window = entry.window.map(|window| window.handle);
+                    let control = entry.control.map(|control| control.handle);
+                    batch.destroyed.extend(window.or(control));
+                }
+            }
+            Op::SetFrame { node, frame } => {
+                let mut nodes = self.nodes.borrow_mut();
+                let Some(entry) = nodes.get_mut(&node) else {
+                    return Ok(());
+                };
+                entry.frame = frame;
+                let is_first = !std::mem::replace(&mut entry.has_frame, true);
+                if entry.window.is_some() {
+                    batch.sized.push((node, is_first));
+                } else {
+                    batch.changed.insert(node);
+                }
+            }
+            Op::SetMinSize { node, size } => {
+                let mut nodes = self.nodes.borrow_mut();
+                let window = nodes.get_mut(&node).and_then(|entry| entry.window.as_mut());
+                if let Some(window) = window {
+                    window.min_size = size;
+                    window.may_be_small = true;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
+        let window = (kind == WidgetKind::Window)
+            .then(|| {
+                let made = sys::create_window(Class::Window);
+                let handle = made.map_err(|error| {
+                    BackendError::new(format!("Windows cannot make a window: {error}"))
+                })?;
+                sys::darken(handle, self.theme().is_dark);
+                self.handles.borrow_mut().insert(handle.0 as isize, node);
+                Ok(Window::new(handle))
+            })
+            .transpose()?;
+        let entry = Node {
+            kind,
+            parent: None,
+            children: Vec::new(),
+            frame: Rect::default(),
+            has_frame: false,
+            visible: true,
+            enabled: true,
+            text: String::new(),
+            placeholder: String::new(),
+            wraps: true,
+            label: String::new(),
+            description: String::new(),
+            padding: [0.0; 4],
+            value: controls::first_content(kind),
+            is_caret_loose: true,
+            composition: Composition::None,
+            control: None,
+            window,
+        };
+        self.nodes.borrow_mut().insert(node, entry);
+        Ok(())
+    }
+
+    fn set(&self, node: NodeId, property: PropertyId, value: &Value, batch: &mut Batch) {
+        let is_on = *value == Value::Bool(true);
+        let (window, label, description) = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            match (property, value) {
+                (PropertyId::Visible, _) => entry.visible = is_on,
+                (PropertyId::Enabled, _) => entry.enabled = is_on,
+                (PropertyId::Text, _) => entry.text = text(value),
+                (PropertyId::Placeholder, _) => entry.placeholder = text(value),
+                (PropertyId::Value | PropertyId::Checked, _) => {
+                    entry.value = Some(clean(value));
+                    batch.valued.push(node);
+                    return;
+                }
+                (PropertyId::Wrap, _) => entry.wraps = is_on,
+                (PropertyId::AccessibleLabel, _) => entry.label = text(value),
+                (PropertyId::AccessibleDescription, _) => entry.description = text(value),
+                (PropertyId::Padding, Value::Insets(p)) => {
+                    // Only the inspection asks for it.
+                    entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
+                    return;
+                }
+                (PropertyId::Title, _) => {}
+                // The others are the business of the core.
+                _ => return,
+            }
+            let Some(window) = &entry.window else {
+                batch.changed.insert(node);
+                return;
+            };
+            (
+                window.handle,
+                entry.label.clone(),
+                entry.description.clone(),
+            )
+        };
+        match property {
+            PropertyId::Title => sys::set_text(window, &text(value)),
+            PropertyId::Visible => batch.toggled.push(node),
+            _ => self.names.set(window, &label, &description),
+        }
+    }
+
+    /// Takes a node away from its parent.
+    fn unlink(&self, child: NodeId) {
+        let mut nodes = self.nodes.borrow_mut();
+        let parent = nodes.get_mut(&child).and_then(|entry| entry.parent.take());
+        if let Some(entry) = parent.and_then(|parent| nodes.get_mut(&parent)) {
+            entry.children.retain(|sibling| *sibling != child);
+        }
+    }
+
+    fn apply(&self, ops: &[Op]) -> Result<(), BackendError> {
+        let mut batch = Batch::default();
+        for op in ops {
+            self.change(op, &mut batch)?;
+        }
+        self.drop_lost_focus();
+        let topmost: Vec<NodeId> = {
+            let nodes = self.nodes.borrow();
+            let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+            let is_covered = |node: &NodeId| {
+                let mut above = std::iter::successors(parent(node), parent);
+                above.any(|above| batch.changed.contains(&above))
+            };
+            let changed = batch.changed.iter();
+            let changed = changed.filter(|node| nodes.contains_key(node) && !is_covered(node));
+            changed.copied().collect()
+        };
+        for node in topmost {
+            self.sync(node)?;
+        }
+        for node in batch.valued {
+            self.write_value(node);
+        }
+        for handle in batch.destroyed {
+            sys::destroy(handle);
+            self.handles.borrow_mut().remove(&(handle.0 as isize));
+        }
+        let windows: HashSet<NodeId> = {
+            let nodes = self.nodes.borrow();
+            let inserted = batch.inserted.iter();
+            inserted
+                .filter_map(|node| Self::top(&nodes, *node))
+                .collect()
+        };
+        windows.into_iter().for_each(|window| self.order(window));
+        // At last, so that nobody sees a window that is not complete.
+        for node in batch.toggled {
+            self.toggle(node);
+        }
+        for (node, is_first) in batch.sized {
+            self.size_window(node, is_first);
+        }
+        // Not while the core is being told a size: whoever does that sees to it.
+        if self.resizing.get() == 0 {
+            self.keep_minimum_sizes();
+        }
+        Ok(())
+    }
+
+    // ----------------------------------------------------- the focus -----
+
+    /// The control that has the focus in a window, or gets it once the window has
+    /// the keyboard again.
+    pub fn focus_in(&self, window: NodeId) -> Option<HWND> {
+        let (handle, saved) = {
+            let nodes = self.nodes.borrow();
+            let window = nodes.get(&window)?.window.as_ref()?;
+            (window.handle, window.focus)
+        };
+        if sys::active_window() != handle {
+            return saved;
+        }
+        let focus = sys::focus();
+        (focus != handle && sys::contains(handle, focus)).then_some(focus)
+    }
+
+    /// Takes the focus from a control that the user cannot reach any more. Windows
+    /// would give it to nobody, and then no key would arrive in the window, or
+    /// leave it where it is.
+    fn drop_lost_focus(&self) {
+        for (window, handle) in self.windows() {
+            let Some(focus) = self.focus_in(window) else {
+                continue;
+            };
+            let owner = sys::find_above(focus, |handle| self.node_of(handle));
+            let is_kept = owner.is_some_and(|owner| {
+                self.is_reachable(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window)
+            });
+            if !is_kept {
+                self.save_focus(window, None);
+                if sys::active_window() == handle {
+                    sys::set_focus(handle);
+                }
+            }
+        }
+    }
+
+    pub fn save_focus(&self, window: NodeId, focus: Option<HWND>) {
+        if let Some(entry) = self.nodes.borrow_mut().get_mut(&window)
+            && let Some(window) = &mut entry.window
+        {
+            window.focus = focus;
+        }
+    }
+
+    /// Puts the caret of a TextInput that gets the focus behind the text, unless the
+    /// user has put it somewhere.
+    fn settle_caret(&self, node: NodeId, control: HWND) {
+        let is_loose = {
+            let mut nodes = self.nodes.borrow_mut();
+            let entry = nodes.get_mut(&node);
+            entry.is_some_and(|entry| {
+                let is_loose = std::mem::take(&mut entry.is_caret_loose);
+                is_loose && entry.kind == WidgetKind::TextInput
+            })
+        };
+        if is_loose {
+            sys::move_caret(control, sys::content(control).len());
+        }
+    }
+
+    pub fn give_focus(&self, node: NodeId, control: HWND) -> Result<(), ActionError> {
+        let window = Self::top(&self.nodes.borrow(), node);
+        let window = window.and_then(|window| Some((window, self.handle(window)?)));
+        let (window, handle) = window.ok_or(ActionError::Hidden)?;
+        self.settle_caret(node, control);
+        if sys::active_window() != handle {
+            // It has it as soon as the user turns to the window.
+            self.save_focus(window, Some(control));
+            return Ok(());
+        }
+        sys::set_focus(control);
+        // A window of the application may hand it on to one in it.
+        if sys::contains(control, sys::focus()) {
+            Ok(())
+        } else {
+            let reason = "Windows did not give it the focus";
+            Err(ActionError::Failed(reason.into()))
+        }
+    }
+
+    // --------------------------------------------------- the values -----
+
+    /// Has the control of a node show the value that the core knows.
+    fn write_value(&self, node: NodeId) {
+        let found = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node);
+            entry.and_then(|entry| Some((entry.control.as_ref()?.handle, entry.value.clone()?)))
+        };
+        if let Some((control, value)) = found {
+            let before = self.writing.replace(Some(node));
+            let caret = self.write(node, control, &value);
+            self.writing.set(before);
+            // What an input method does because of this is input.
+            if let Some(caret) = caret {
+                sys::move_caret(control, caret);
+            }
+        }
+    }
+
+    /// Writes a text or a mark into a control, if it has another one: rule 5 of the
+    /// architecture document. Returns where the caret of the text belongs, if it is
+    /// to be seen.
+    fn write(&self, node: NodeId, control: HWND, value: &Value) -> Option<usize> {
+        match value {
+            Value::String(new) => {
+                let old = sys::content(control);
+                if old.iter().copied().eq(new.encode_utf16()) {
+                    return None;
+                }
+                let caret = controls::caret_after(&old, sys::caret(control), new);
+                // The new text has the letter or not, as the application wants, and
+                // the control would add it once more. What is beside the text goes
+                // on, and comes in behind the caret.
+                if self.composition(node) == Composition::Within {
+                    sys::drop_composition(control);
+                }
+                sys::set_text(control, new);
+                let window = Self::top(&self.nodes.borrow(), node);
+                let is_focused = window.and_then(|window| self.focus_in(window)) == Some(control);
+                if !is_focused && let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.is_caret_loose = true;
+                }
+                is_focused.then_some(caret)
+            }
+            Value::Bool(is_on) => {
+                if sys::is_checked(control) != *is_on {
+                    sys::set_checked(control, *is_on);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub fn set_composition(&self, node: NodeId, composition: Composition) {
+        if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+            entry.composition = composition;
+        }
+    }
+
+    fn composition(&self, node: NodeId) -> Composition {
+        let nodes = self.nodes.borrow();
+        nodes
+            .get(&node)
+            .map_or(Composition::None, |entry| entry.composition)
+    }
+
+    // ----------------------------------------------------- the input -----
+
+    /// A control has told its window something. Returns whether that means
+    /// anything here.
+    pub fn notified(&self, control: HWND, what: u32) -> bool {
+        let (Some(node), Some(kind)) = (self.node_of(control), self.kind_of(control)) else {
+            return false;
+        };
+        match (kind, what) {
+            (WidgetKind::Button, BN_CLICKED) => self.signal(node, Signal::Click),
+            (WidgetKind::Checkbox, BN_CLICKED) | (WidgetKind::TextInput, EN_CHANGE) => {
+                self.signal(node, Signal::Change);
+            }
+            // As in a dialog: Enter presses the button with the focus, and the mark
+            // of the default button says so.
+            (WidgetKind::Button, BN_SETFOCUS) => sys::mark_as_default(control, true),
+            (WidgetKind::Button, BN_KILLFOCUS) => sys::mark_as_default(control, false),
+            (WidgetKind::TextInput, EN_SETFOCUS) => {
+                if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.is_caret_loose = false;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The user has done something.
+    pub fn signal(&self, node: NodeId, signal: Signal) {
+        if signal == Signal::Change && self.writing.get() == Some(node) {
+            return;
+        }
+        if self.busy.get() > 0 {
+            self.held.borrow_mut().push((node, signal));
+        } else if signal == Signal::Change && self.composition(node) == Composition::Within {
+            // Windows takes the letter out of the text once it is finished, and then
+            // types it. By the turn, which comes after all that waits, it is there.
+            self.held.borrow_mut().push((node, signal));
+            self.requests.ask();
+        } else {
+            self.flush();
+            self.push(node, signal);
+        }
+    }
+
+    /// Pushes the input that was held, in its order.
+    pub fn flush(&self) {
+        if self.busy.get() == 0 {
+            for (node, signal) in self.held.take() {
+                self.push(node, signal);
+            }
+            for host in self.resized.take() {
+                self.sink.invalidate_measurement(host);
+            }
+        }
+    }
+
+    fn push(&self, node: NodeId, signal: Signal) {
+        let (kind, control) = {
+            let nodes = self.nodes.borrow();
+            let Some(entry) = nodes.get(&node) else {
+                return;
+            };
+            let control = entry.control.as_ref().map(|control| control.handle);
+            (entry.kind, control)
+        };
+        let event = match signal {
+            Signal::Click => InputEvent::Click { node },
+            Signal::Submit => InputEvent::Submit { node },
+            Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Change => {
+                // What the control has by now.
+                let value = control.and_then(|control| controls::content(kind, control));
+                let mut nodes = self.nodes.borrow_mut();
+                let entry = nodes.get_mut(&node).filter(|entry| entry.value != value);
+                let (Some(entry), Some(value)) = (entry, value) else {
+                    return;
+                };
+                entry.value = Some(value.clone());
+                InputEvent::Edit { node, value }
+            }
+        };
+        self.sink.push(event);
+    }
+
+    /// Runs a method of [`Backend`]. What the user does during it is pushed once
+    /// it has returned.
+    pub fn busy<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.busy.set(self.busy.get() + 1);
+        let result = work();
+        self.busy.set(self.busy.get() - 1);
+        if self.busy.get() == 0 && !self.held.borrow().is_empty() {
+            sys::post(self.hub, FLUSH);
+        }
+        result
+    }
+
+    pub fn report(&self, error: TurnError) {
+        let handler = self.on_error.borrow().clone();
+        match handler {
+            Some(handler) => handler(&error),
+            // Not `eprintln!`, which panics if stderr is broken.
+            None => {
+                // With what the backend has said, which ends the application.
+                let cause = match &error {
+                    TurnError::Apply(cause) => format!(": {cause}"),
+                    _ => String::new(),
+                };
+                let _ = writeln!(std::io::stderr(), "nativane-win32: {error}{cause}");
+            }
+        }
+        if matches!(error, TurnError::Apply(_)) {
+            self.has_failed.set(true);
+        }
+        self.errors.borrow_mut().push(error);
+    }
+
+    // ------------------------------------------------ the inspection -----
+
+    /// Where a node is in the content area of its window, and where its parent is,
+    /// both in physical pixels.
+    pub fn places(&self, node: NodeId) -> Option<(Area, Area)> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node)?;
+        if let Some(window) = &entry.window {
+            let (width, height) = window.size();
+            let area = Area {
+                width,
+                height,
+                ..Area::default()
+            };
+            return Some((area, Area::default()));
+        }
+        let around = self.surroundings(&nodes, node);
+        let scale = Scale::of(around.dpi);
+        let (x, y) = around.corner;
+        let parent = Area {
+            x: scale.edge(x),
+            y: scale.edge(y),
+            ..Area::default()
+        };
+        // A control is where Windows has it.
+        let area = match &entry.control {
+            Some(control) => {
+                let (inside, handle) = (control.inside, control.handle);
+                drop(nodes);
+                sys::place_in(inside, handle)
+            }
+            None => area(scale, (x + entry.frame.x, y + entry.frame.y), entry.frame),
+        };
+        Some((area, parent))
+    }
+
+    fn observed(&self, node: NodeId) -> Option<Observed> {
+        let (window, handle, dpi, kind, padding, children, control) = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node)?;
+            let window = Self::top(&nodes, node)?;
+            let top = nodes.get(&window)?;
+            let handle = top.window.as_ref()?;
+            let is_shown = top.visible
+                && (node == window || self.surroundings(&nodes, node).is_visible && entry.visible);
+            if !is_shown {
+                return None;
+            }
+            let shown = entry.children.iter();
+            let shown = shown.filter(|child| nodes.get(child).is_some_and(|child| child.visible));
+            (
+                window,
+                handle.handle,
+                handle.dpi,
+                entry.kind,
+                entry.padding,
+                shown.copied().collect::<Vec<_>>(),
+                entry.control.clone(),
+            )
+        };
+        if !sys::is_visible(handle) {
+            return None;
+        }
+        let scale = Scale::of(dpi);
+        let (area, parent) = self.places(node)?;
+        let frame = |x: i32, y: i32| Rect {
+            x: scale.logical(x),
+            y: scale.logical(y),
+            width: scale.logical(area.width),
+            height: scale.logical(area.height),
+        };
+        let content_size = match &control {
+            Some(_) if kind == WidgetKind::NativeHost => self.natural_size(node),
+            Some(control) => controls::content_size(kind, control, &self.fonts(control.dpi)),
+            None => {
+                let [top, right, bottom, left] = padding;
+                let mut size = Size {
+                    width: left + right,
+                    height: top + bottom,
+                };
+                for child in children {
+                    let Some((child, _)) = self.places(child) else {
+                        continue;
+                    };
+                    let far = scale.logical(child.x - area.x + child.width) + right;
+                    let low = scale.logical(child.y - area.y + child.height) + bottom;
+                    size.width = size.width.max(far);
+                    size.height = size.height.max(low);
+                }
+                size
+            }
+        };
+        let focus = control.as_ref().and_then(|_| self.focus_in(window));
+        let is_in = |focus| control.is_some_and(|c| sys::contains(c.handle, focus));
+        Some(Observed {
+            frame: frame(area.x - parent.x, area.y - parent.y),
+            window_frame: frame(area.x, area.y),
+            content_size,
+            focused: focus.is_some_and(is_in),
+        })
+    }
+
+    fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        let kind = self.nodes.borrow().get(&node).map(|entry| entry.kind);
+        let kind = kind.ok_or(ActionError::StaleNode(node))?;
+        let disabled = || ActionError::Failed("Windows has it disabled".into());
+        let handle = self.handle(node);
+        match (action, kind, handle) {
+            // Not `BM_CLICK`, which would take the focus from where it is.
+            (Action::Click, WidgetKind::Button, Some(button)) => {
+                if !sys::notify_click(button) {
+                    return Err(disabled());
+                }
+            }
+            (Action::Click | Action::Toggle, WidgetKind::Checkbox, Some(checkbox)) => {
+                if !sys::toggle(checkbox) {
+                    return Err(disabled());
+                }
+            }
+            (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
+                let allowed = PropertyId::Value.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let Some(caret) = self.write(node, input, &clean(value)) {
+                    sys::move_caret(input, caret);
+                }
+            }
+            (Action::Submit, WidgetKind::TextInput, Some(input)) => {
+                // Enter would end the composition, and do no more.
+                if self.composition(node) != Composition::None {
+                    let reason = "an input method is composing in it";
+                    return Err(ActionError::Failed(reason.into()));
+                }
+                sys::press_enter(input);
+            }
+            (
+                Action::Focus,
+                WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::TextInput,
+                Some(control),
+            ) => self.give_focus(node, control)?,
+            (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
+            (Action::Close, WidgetKind::Window, Some(window)) => sys::ask_to_close(window),
+            (&Action::Resize { width, height }, WidgetKind::Window, _) => {
+                self.drag_border(node, width, height);
+            }
+            _ => return Err(ActionError::Unsupported),
+        }
+        Ok(())
+    }
+}
+
+/// The physical pixels of a frame whose corner is here in the content area.
+fn area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> Area {
+    let (x, y) = (scale.edge(left), scale.edge(top));
+    Area {
+        x,
+        y,
+        width: scale.edge(left + frame.width) - x,
+        height: scale.edge(top + frame.height) - y,
+    }
+}
+
+impl Backend for Win32Backend {
+    fn info(&self) -> BackendInfo {
+        BackendInfo {
+            name: NAME,
+            capabilities: &[
+                Capability::MultipleWindows,
+                Capability::Screenshot,
+                Capability::NativeHost,
+            ],
+            layout: LayoutMode::Core,
+        }
+    }
+
+    fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
+        let requests = Arc::clone(&self.0.requests);
+        Box::new(move || requests.ask())
+    }
+
+    fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
+        self.0.busy(|| self.0.apply(ops))
+    }
+
+    fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
+        let shared = &self.0;
+        let found = {
+            let nodes = shared.nodes.borrow();
+            let entry = nodes.get(&node);
+            entry.and_then(|entry| Some((entry.kind, entry.control.clone()?)))
+        };
+        shared.busy(|| {
+            found.map_or_else(Size::default, |(kind, control)| {
+                if kind == WidgetKind::NativeHost {
+                    return shared.natural_size(node);
+                }
+                controls::measure(kind, &control, &shared.fonts(control.dpi), request)
+            })
+        })
+    }
+
+    fn observe(&self, node: NodeId) -> Option<Observed> {
+        self.0.busy(|| self.0.observed(node))
+    }
+
+    fn is_current(&self, root: NodeId) -> bool {
+        self.0.is_drawn(root)
+    }
+
+    fn request_drawing(&mut self, root: NodeId) {
+        self.0.busy(|| self.0.draw(root));
+    }
+
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        self.0.content(node).map(sys::class_name)
+    }
+
+    fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        // Not busy: what the control says now is what the user would say.
+        self.0.flush();
+        self.0.is_acting.set(true);
+        let result = self.0.act(node, action);
+        self.0.is_acting.set(false);
+        result
+    }
+
+    fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {
+        self.0.busy(|| self.0.picture(node))
+    }
+}

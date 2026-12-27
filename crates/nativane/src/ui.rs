@@ -110,9 +110,11 @@ impl Ui {
     /// of these handlers opens is not shown. [`App::run`](crate::App::run) then
     /// returns.
     ///
-    /// Like every change it takes effect in the current turn or the next one, so
-    /// the handler that calls it runs to its end. Once the application has ended
-    /// it does nothing.
+    /// It takes effect after the handler that is running, and after the handlers for
+    /// what the user has done before. It does not wait for values that were
+    /// [sent](Sender::send): those that have not arrived do not arrive any more. To end after them, send a value whose handler calls this,
+    /// which is also the way for another thread. Once the application has ended it
+    /// does nothing.
     ///
     /// ```
     /// # fn build(ui: nativane::Ui) {

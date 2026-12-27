@@ -1,0 +1,335 @@
+//! The control of each kind: how it is made, how its properties are written, what
+//! the user has changed in it and what it measures.
+
+use nativane_core::{BackendError, MeasureRequest, Size, Value, WidgetKind};
+use windows::Win32::Foundation::HWND;
+
+use crate::scale::Scale;
+use crate::sys::{self, Area, Font, FontKey, Names, Sort, Styles, Theme};
+
+/// What a control is to show, apart from its place and what the user can edit.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Look {
+    pub text: String,
+    pub placeholder: String,
+    pub wraps: bool,
+    pub is_enabled: bool,
+    pub label: String,
+    pub description: String,
+}
+
+/// A control as it is.
+#[derive(Clone, Debug)]
+pub(crate) struct Control {
+    pub handle: HWND,
+    /// The window it is in.
+    pub inside: HWND,
+    /// The scale of its font.
+    pub dpi: u32,
+    pub place: Area,
+    pub is_visible: bool,
+    pub look: Look,
+}
+
+/// The space beside the text of a Button, in logical pixels. The control itself
+/// leaves next to none.
+const BUTTON_MARGIN: f64 = 8.0;
+
+/// The least natural size of a Button, in logical pixels, from the guidelines for
+/// the layout of dialogs.
+const BUTTON_SIZE: (f64, f64) = (75.0, 23.0);
+
+/// The box of a Checkbox in a contrast theme, in logical pixels.
+const BOX_SIZE: f64 = 13.0;
+
+/// The natural width of a TextInput, in logical pixels, whatever is in it.
+const INPUT_WIDTH: f64 = 160.0;
+
+/// What a TextInput has above and below its line in all, in logical pixels, so
+/// that it is as high as a Button.
+const INPUT_SPACE: f64 = 4.0;
+
+/// The font of a scale.
+pub(crate) struct FontSet {
+    pub key: FontKey,
+    pub font: Font,
+    pub line_height: i32,
+}
+
+impl FontSet {
+    pub fn new(key: FontKey) -> FontSet {
+        let font = Font::new(&key);
+        FontSet {
+            key,
+            line_height: sys::line_height(&font),
+            font,
+        }
+    }
+}
+
+/// What the control of a kind is, if it has one.
+pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
+    match kind {
+        WidgetKind::Label => Some(Sort::Label { wraps }),
+        WidgetKind::Button => Some(Sort::Button),
+        WidgetKind::Checkbox => Some(Sort::Checkbox),
+        WidgetKind::TextInput => Some(Sort::TextInput),
+        WidgetKind::NativeHost => Some(Sort::Host),
+        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
+    }
+}
+
+/// What the user can edit in a new control.
+pub(crate) fn first_content(kind: WidgetKind) -> Option<Value> {
+    match kind {
+        WidgetKind::TextInput => Some(Value::String(String::new())),
+        WidgetKind::Checkbox => Some(Value::Bool(false)),
+        _ => None,
+    }
+}
+
+/// What the user can edit, as the control has it. `None` too for a text that ends
+/// at the caret with the first half of a character: Windows gives a text control
+/// each half as a letter of its own, and the other follows.
+pub(crate) fn content(kind: WidgetKind, handle: HWND) -> Option<Value> {
+    match kind {
+        WidgetKind::TextInput => {
+            let text = sys::content(handle);
+            let typed = sys::caret(handle).checked_sub(1);
+            let is_half = typed
+                .and_then(|typed| text.get(typed..))
+                .and_then(|rest| char::decode_utf16(rest.iter().copied()).next())
+                .is_some_and(|c| c.is_err_and(|half| half.unpaired_surrogate() < 0xdc00));
+            (!is_half).then(|| Value::String(String::from_utf16_lossy(&text)))
+        }
+        WidgetKind::Checkbox => Some(Value::Bool(sys::is_checked(handle))),
+        _ => None,
+    }
+}
+
+/// Where the caret goes when a new text replaces the old one, both counted in
+/// UTF-16 units: rule 5 of the architecture document, which counts in characters.
+pub(crate) fn caret_after(old: &[u16], caret: usize, new: &str) -> usize {
+    let before = match old.get(..caret) {
+        Some(before) if caret < old.len() => before,
+        _ => return new.encode_utf16().count(),
+    };
+    // The core has removed the line breaks that the user has put in.
+    let characters = char::decode_utf16(before.iter().copied())
+        .filter(|character| !matches!(character, Ok('\r' | '\n')))
+        .count();
+    new.chars().take(characters).map(char::len_utf16).sum()
+}
+
+/// The text of a control as Windows takes it.
+fn window_text(kind: WidgetKind, text: &str) -> String {
+    match kind {
+        // An `&` marks the letter after it as a shortcut.
+        WidgetKind::Button | WidgetKind::Checkbox => text.replace('&', "&&"),
+        _ => text.to_owned(),
+    }
+}
+
+/// The name for a screen reader if it is not the text of the control. UI Automation
+/// leaves out an `&`, also that of a `STATIC` that shows it.
+fn name(look: &Look) -> &str {
+    if look.label.is_empty() && look.text.contains('&') {
+        &look.text
+    } else {
+        &look.label
+    }
+}
+
+/// Whether the control has to be told of the line breaks in its text.
+fn has_lines(kind: WidgetKind, look: &Look) -> bool {
+    matches!(kind, WidgetKind::Button | WidgetKind::Checkbox) && look.text.contains(['\n', '\r'])
+}
+
+/// What controls have in common.
+pub(crate) struct Common<'a> {
+    pub styles: &'a Styles,
+    pub theme: &'a Theme,
+    pub names: &'a Names,
+    pub font: &'a Font,
+    pub dpi: u32,
+}
+
+/// Makes a control. It is not shown yet, and has no size.
+pub(crate) fn create(
+    kind: WidgetKind,
+    sort: Sort,
+    look: &Look,
+    value: Option<&Value>,
+    inside: HWND,
+    common: &Common,
+) -> Result<HWND, BackendError> {
+    let handle = sys::create_control(common.styles, inside, sort, look.is_enabled);
+    let handle = handle.map_err(|error| {
+        let name = kind.name();
+        BackendError::new(format!(
+            "Windows cannot make the control of a {name}: {error}"
+        ))
+    })?;
+    if common.theme.is_dark {
+        sys::add_styles(handle, kind == WidgetKind::TextInput, true);
+    }
+    rescale(kind, handle, common.font, common.dpi);
+    if kind == WidgetKind::Label && !look.is_enabled {
+        sys::draw_when_disabled(handle);
+    }
+    if has_lines(kind, look) {
+        sys::show_lines(handle, true);
+    }
+    if kind == WidgetKind::TextInput {
+        sys::allow_long_texts(handle);
+        sys::set_placeholder(handle, &look.placeholder);
+    }
+    if !look.text.is_empty() {
+        sys::set_text(handle, &window_text(kind, &look.text));
+    }
+    match value {
+        Some(Value::String(text)) if !text.is_empty() => sys::set_text(handle, text),
+        Some(Value::Bool(true)) => sys::set_checked(handle, true),
+        _ => {}
+    }
+    if !name(look).is_empty() || !look.description.is_empty() {
+        common.names.set(handle, name(look), &look.description);
+    }
+    Ok(handle)
+}
+
+/// Gives a control the font of a scale, and what else depends on it.
+pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
+    font.give_to(handle);
+    if kind == WidgetKind::Button {
+        sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN));
+    }
+}
+
+/// Writes what has changed into a control.
+pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, names: &Names) {
+    if old == new {
+        return;
+    }
+    if old.text != new.text {
+        if has_lines(kind, old) != has_lines(kind, new) {
+            sys::show_lines(handle, has_lines(kind, new));
+        }
+        sys::set_text(handle, &window_text(kind, &new.text));
+    }
+    if old.placeholder != new.placeholder {
+        sys::set_placeholder(handle, &new.placeholder);
+    }
+    if old.is_enabled != new.is_enabled {
+        if kind == WidgetKind::Label && !new.is_enabled {
+            sys::draw_when_disabled(handle);
+        }
+        sys::enable(handle, new.is_enabled);
+    }
+    if kind == WidgetKind::Label && old.wraps != new.wraps {
+        sys::style_label(handle, new.wraps);
+    }
+    if name(old) != name(new) || old.description != new.description {
+        names.set(handle, name(new), &new.description);
+    }
+}
+
+/// The size of the text of a Label in physical pixels, broken at a width or not
+/// at all.
+fn label_size(look: &Look, fonts: &FontSet, width: Option<i32>) -> (i32, i32) {
+    let (width, height) = sys::text_size(&fonts.font, &look.text, width);
+    // Windows does not count the line after a last line break, nor the one of an
+    // empty text.
+    let is_open = look.text.is_empty() || look.text.ends_with(['\n', '\r']);
+    let more = if is_open { fonts.line_height } else { 0 };
+    (width, height + more)
+}
+
+/// The width of the longest word, and that of the longest line.
+fn label_widths(look: &Look, fonts: &FontSet) -> (i32, i32) {
+    let natural = label_size(look, fonts, None).0;
+    if look.wraps {
+        // No word fits, so each is on a line of its own.
+        (label_size(look, fonts, Some(1)).0.min(natural), natural)
+    } else {
+        (natural, natural)
+    }
+}
+
+/// The answer to the core's question about a leaf.
+pub(crate) fn measure(
+    kind: WidgetKind,
+    control: &Control,
+    fonts: &FontSet,
+    request: MeasureRequest,
+) -> Size {
+    let scale = Scale::of(control.dpi);
+    let look = &control.look;
+    let (width, height) = match (kind, request) {
+        (WidgetKind::Label, MeasureRequest::MinContent) => (label_widths(look, fonts).0, 0),
+        (WidgetKind::Label, MeasureRequest::MaxContent) => (label_widths(look, fonts).1, 0),
+        (WidgetKind::Label, MeasureRequest::Width(width)) => {
+            let width = look.wraps.then(|| scale.down(width).max(1));
+            (0, label_size(look, fonts, width).1)
+        }
+        (WidgetKind::Checkbox, _) => checkbox_size(control, fonts),
+        (WidgetKind::TextInput, _) => {
+            let space = scale.up(INPUT_SPACE);
+            let height = input_height(control, fonts) + space;
+            (scale.up(INPUT_WIDTH), height.max(scale.up(BUTTON_SIZE.1)))
+        }
+        _ => {
+            let (width, height) = ideal_size(control, fonts);
+            let least = (scale.up(BUTTON_SIZE.0), scale.up(BUTTON_SIZE.1));
+            (width.max(least.0), height.max(least.1))
+        }
+    };
+    Size {
+        width: scale.logical(width),
+        height: scale.logical(height),
+    }
+}
+
+/// What the line of a TextInput needs, with the border.
+fn input_height(control: &Control, fonts: &FontSet) -> i32 {
+    fonts.line_height + sys::input_border(control.dpi).1
+}
+
+/// What a Checkbox needs. Windows says that one without a text needs nothing.
+fn checkbox_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
+    if control.look.text.is_empty() {
+        let side = Scale::of(control.dpi).up(BOX_SIZE);
+        return sys::box_size(control.handle).unwrap_or((side, side));
+    }
+    ideal_size(control, fonts)
+}
+
+/// What the text of a Button or a Checkbox needs, with its box.
+fn ideal_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
+    // Version 6 of the Common Controls always knows it.
+    sys::ideal_size(control.handle)
+        .unwrap_or_else(|| sys::text_size(&fonts.font, &control.look.text, None))
+}
+
+/// The size a leaf needs to be shown completely at its current width.
+pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet) -> Size {
+    let (width, height) = match kind {
+        WidgetKind::Label => {
+            let look = &control.look;
+            let width = look.wraps.then_some(control.place.width.max(1));
+            (
+                label_widths(look, fonts).0,
+                label_size(look, fonts, width).1,
+            )
+        }
+        // It scrolls a text that is longer.
+        WidgetKind::TextInput => (control.place.width, input_height(control, fonts)),
+        WidgetKind::Checkbox => checkbox_size(control, fonts),
+        _ => ideal_size(control, fonts),
+    };
+    let scale = Scale::of(control.dpi);
+    Size {
+        width: scale.logical(width),
+        height: scale.logical(height),
+    }
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import os
 import subprocess
+import sys
 import unittest
 import weakref
 from collections.abc import Iterator
@@ -18,7 +19,7 @@ from nativane._library import library
 HAS_GTK = hasattr(library, "nva_gtk_native_host_set_content")
 
 
-@unittest.skipIf(HAS_GTK, "the library has GTK")
+@unittest.skipIf(HAS_GTK or sys.platform != "linux", "has other widgets")
 class WithoutGtk(unittest.TestCase):
     def test_there_is_no_place_for_a_widget(self) -> None:
         def build(ui: Ui) -> None:

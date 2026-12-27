@@ -1,13 +1,51 @@
 //! The part of an application that other threads may touch.
 
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use crate::{Application, ApplicationGone, TurnError};
 
 pub(crate) type Callback = Box<dyn FnOnce(&Application) + Send>;
-pub(crate) type AfterTurn = Box<dyn FnOnce(&Application) -> Result<(), TurnError> + Send>;
+type TurnResult = Result<(), TurnError>;
+/// A callback of [`Poster::follow_turns`].
+pub(crate) type Follower =
+    Box<dyn FnMut(&Application, &TurnResult) -> ControlFlow<TurnResult, TurnResult> + Send>;
+
+/// How long the callbacks of [`Poster::post`] may keep one turn going, about half
+/// the time of a picture. What is left then has the next turn, after the platform
+/// has handled its events and drawn. The core looks at the clock between two
+/// callbacks and does not interrupt one, and at least one runs in every turn.
+///
+/// On the web there is no such limit: a page has no other threads that post, and
+/// what a callback posts has the next turn anyway.
+pub const POST_BUDGET: Duration = Duration::from_millis(8);
+
+/// Whether there is a clock: in a page, the one of the standard library panics.
+const HAS_CLOCK: bool = !cfg!(all(target_family = "wasm", target_os = "unknown"));
+
+/// The time that the posted callbacks of one turn have used.
+#[derive(Default)]
+pub(crate) struct Budget {
+    /// When the first of them began. Always `None` without a clock.
+    start: Option<Instant>,
+}
+
+impl Budget {
+    /// A callback is about to run.
+    pub fn begin(&mut self) {
+        if HAS_CLOCK {
+            self.start.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Whether there is time for another one.
+    pub fn is_left(&self) -> bool {
+        self.start.is_none_or(|start| start.elapsed() < POST_BUDGET)
+    }
+}
 
 /// Hands work to the UI thread from any thread. The only part of the core
 /// that is `Send`.
@@ -18,7 +56,15 @@ impl Poster {
     /// Has the UI thread run `callback` in its next turn. Callbacks run in the
     /// order in which they were posted. One that is posted during a turn waits
     /// for the turn after it, so that a callback may post itself again without
-    /// blocking the platform's loop.
+    /// blocking the platform's loop. A turn that has no time for all of them, see
+    /// [`POST_BUDGET`], leaves the rest to the next one.
+    ///
+    /// There may be any number of them, and nothing tells that the UI thread is
+    /// behind. Who has much to report should do so no more often than the screen
+    /// changes.
+    ///
+    /// If the application ends first, the callback is dropped on the UI thread
+    /// without having run.
     ///
     /// Fails, and drops the callback, if the application no longer exists.
     pub fn post(
@@ -27,9 +73,25 @@ impl Poster {
     ) -> Result<(), ApplicationGone> {
         let callback: Callback = Box::new(callback);
         self.add(callback, |waiting, callback| {
-            waiting.callbacks.push(callback);
+            waiting.callbacks.push_back(callback);
             true
         })
+    }
+
+    /// Ends the application, see [`Application::quit`], from any thread. The input
+    /// that waits is handled before that. The callbacks that were
+    /// [posted](Self::post) before are not waited for: they do not run any more.
+    /// Who wants them to run posts a callback that quits.
+    ///
+    /// Fails if the application no longer exists.
+    pub fn quit(&self) -> Result<(), ApplicationGone> {
+        if self.0.lock().is_none() {
+            return Err(ApplicationGone);
+        }
+        if self.0.start_quitting() {
+            self.0.request_turn();
+        }
+        Ok(())
     }
 
     /// Has the UI thread run `callback` right after a turn, when none is under
@@ -51,11 +113,41 @@ impl Poster {
         &self,
         callback: impl FnOnce(&Application) -> Result<(), TurnError> + Send + 'static,
     ) -> Result<(), ApplicationGone> {
-        let callback: AfterTurn = Box::new(callback);
+        let mut callback = Some(callback);
+        self.follow_turns(move |app, _| {
+            // It is called only once, as it breaks.
+            let callback = callback.take();
+            ControlFlow::Break(callback.map_or(Ok(()), |callback| callback(app)))
+        })
+    }
+
+    /// The same for a tool that has to wait for later turns without holding up the
+    /// platform's loop. As long as `callback` returns `Continue`, it runs again
+    /// after the next turn, which is requested. The callbacks of this and of
+    /// [`post_after_turn`](Self::post_after_turn) that were posted after it wait for
+    /// it to return `Break`, and do not request a turn meanwhile. So their order
+    /// stays, and [`Application::is_turn_requested`] tells it whether the
+    /// application itself has asked for another turn.
+    ///
+    /// It is given what came of the turn it follows, whose error the platform's loop
+    /// gets already. Both kinds of return carry the result of the turns that it has
+    /// run itself.
+    pub fn follow_turns(
+        &self,
+        callback: impl FnMut(
+            &Application,
+            &Result<(), TurnError>,
+        ) -> ControlFlow<Result<(), TurnError>, Result<(), TurnError>>
+        + Send
+        + 'static,
+    ) -> Result<(), ApplicationGone> {
+        let callback: Follower = Box::new(callback);
         self.add(callback, |waiting, callback| {
+            // With others before it, the turn is requested, or will be when the
+            // first of them has returned.
+            let is_first = waiting.after_turn.is_empty() && !waiting.is_after_turn;
             waiting.after_turn.push_back(callback);
-            // Otherwise `end_after_turn` requests the turn.
-            !waiting.is_after_turn
+            is_first
         })
     }
 
@@ -86,8 +178,8 @@ impl Poster {
 /// Posted and not yet run.
 #[derive(Default)]
 pub(crate) struct Waiting {
-    callbacks: Vec<Callback>,
-    after_turn: VecDeque<AfterTurn>,
+    callbacks: VecDeque<Callback>,
+    after_turn: VecDeque<Follower>,
     /// Whether one of `after_turn` is running, which may run turns.
     is_after_turn: bool,
 }
@@ -100,6 +192,8 @@ pub(crate) struct Shared {
     /// stored before the flag is set, and a turn clears the flag before it
     /// looks for changes, so none is missed.
     requested: AtomicBool,
+    /// Whether `quit` was called.
+    is_quitting: AtomicBool,
     /// From [`Backend::turn_requester`](crate::Backend::turn_requester).
     requester: Box<dyn Fn() + Send + Sync>,
 }
@@ -109,6 +203,7 @@ impl Shared {
         Shared {
             waiting: Mutex::new(Some(Waiting::default())),
             requested: AtomicBool::new(false),
+            is_quitting: AtomicBool::new(false),
             requester,
         }
     }
@@ -130,8 +225,17 @@ impl Shared {
         self.requested.load(Ordering::SeqCst)
     }
 
-    /// Starts a turn: returns the callbacks it has to run.
-    pub fn take(&self) -> Vec<Callback> {
+    /// `quit` was called. Returns whether that is new. A turn has to follow.
+    pub fn start_quitting(&self) -> bool {
+        !self.is_quitting.swap(true, Ordering::SeqCst)
+    }
+
+    pub fn is_quitting(&self) -> bool {
+        self.is_quitting.load(Ordering::SeqCst)
+    }
+
+    /// Starts a turn: returns the callbacks that were posted since the last one.
+    pub fn take(&self) -> VecDeque<Callback> {
         self.requested.store(false, Ordering::SeqCst);
         let mut waiting = self.lock();
         waiting
@@ -142,7 +246,7 @@ impl Shared {
 
     /// The next callback to run after a turn. `None` after a turn that such a
     /// callback runs, which leaves the others to the outer turn.
-    pub fn start_after_turn(&self) -> Option<AfterTurn> {
+    pub fn start_after_turn(&self) -> Option<Follower> {
         let mut waiting = self.lock();
         let waiting = waiting.as_mut().filter(|w| !w.is_after_turn)?;
         let callback = waiting.after_turn.pop_front()?;
@@ -153,20 +257,42 @@ impl Shared {
     /// The callback from [`start_after_turn`](Self::start_after_turn) has
     /// ended. Requests a turn for the next one.
     pub fn end_after_turn(&self) {
-        let is_waiting = self.lock().as_mut().is_some_and(|waiting| {
+        if let Some(waiting) = self.lock().as_mut() {
             waiting.is_after_turn = false;
-            !waiting.after_turn.is_empty()
-        });
-        if is_waiting {
+        }
+        if self.has_after_turn() {
             self.request_turn();
         }
     }
 
-    /// The application no longer exists.
-    pub fn close(&self) {
-        // Dropped after the lock is released: a callback's `Drop` may post.
-        let waiting = self.lock().take();
+    /// Whether callbacks wait to run after a turn.
+    pub fn has_after_turn(&self) -> bool {
+        let waiting = self.lock();
+        waiting.as_ref().is_some_and(|w| !w.after_turn.is_empty())
+    }
+
+    /// Has the callback from [`start_after_turn`](Self::start_after_turn) run again
+    /// after the next turn, before all others.
+    pub fn repeat_after_turn(&self, callback: Follower) {
+        let mut waiting = self.lock();
+        if let Some(waiting) = waiting.as_mut() {
+            waiting.after_turn.push_front(callback);
+            return;
+        }
+        // Its own `Drop` may post again.
         drop(waiting);
+        drop(callback);
+    }
+
+    /// How many callbacks of [`Poster::post`] no turn has taken yet.
+    pub fn posted(&self) -> usize {
+        self.lock().as_ref().map_or(0, |w| w.callbacks.len())
+    }
+
+    /// The application no longer exists. Returns what waits, to be dropped: that
+    /// happens outside the lock, as a callback's `Drop` may post.
+    pub fn close(&self) -> Option<Waiting> {
+        self.lock().take()
     }
 
     /// No application code runs under the lock, and the list is valid at any

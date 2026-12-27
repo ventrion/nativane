@@ -1,0 +1,113 @@
+# Win32: the controls lie side by side in their window, and turns come last in its loop
+
+The contract is in sections 3, 5 and 7 of the architecture document. What is said here of Windows was tried on Windows Server 2025, except where it says otherwise.
+
+## The controls of a window
+
+**All controls are children of the window itself. A Column or Row has no window of its own.** The core computes every frame anyway, so a container has nothing to do but to add its place, and to pass on whether it is visible and enabled.
+
+- **Clipping:** Windows cuts a child window off at its parent, always. With a window for each container, `overflow: visible` of section 5 would not hold.
+- **Where they are made:** in the window that is never shown, from where they move into theirs. An `EDIT` tells the window that it was made in what the user does, not the one that it is in, so one that was made in a Window would be silent once it had left it and that Window was closed.
+- **The order of Tab** is that of siblings in Windows, so with one level it is the order of the tree. The backend puts a new control after the one before it, and leaves alone those that are in their place already.
+- **Invisible and disabled containers:** the backend computes both for each control and gives them to it alone. With nested windows, a control in a disabled container would look enabled, as Windows only keeps the input from it.
+- **Moving a node** within its window does nothing to its control but place it, so it keeps the focus. Between windows, and out of all, the control goes with `SetParent`. Windows has no control without a window, so those of detached nodes wait in one that is never shown.
+- **Resizing** places all controls in one step (`DeferWindowPos`), which Windows can do for siblings only.
+- **A NativeHost** is a window of its own among these siblings, with the style `WS_EX_CONTROLPARENT`, and holds the `HWND` of the application. So there is one place that cuts the widget off at the frame of the node, that Tab goes into and out of, and that is moved, hidden and disabled like any control, whatever class of window the application gives.
+- **What is lost:** an `accessible_label` on a Column or Row has no window that could carry it, and reaches no screen reader. That would need a provider of UI Automation for the window that names its groups and says which control is in which, without taking away what Windows tells of the controls itself. This can be added without a change of the rest, and is left for when somebody works with a screen reader on it.
+
+**Changes are applied at the end of a batch.** An op changes the backend's own state, and the controls follow it once. A node that is taken out and put in again in the same batch has not moved for Windows.
+
+## The controls
+
+**Version 6 of the Common Controls, without a manifest of the application.** Windows gives a program the look of Windows 2000 unless its manifest asks for this version. A library cannot add a manifest to the program that uses it: Cargo passes no linker arguments on to dependents, and a resource needs a build script of the application. So the backend makes an activation context at run time and has it active while it makes a control, as Windows Forms does. Its source is manifest 124 in `shell32.dll`, which asks for just this.
+
+- **What it costs:** the number is not documented. The backend makes a button when it starts and asks for its ideal size, which only version 6 knows. If that fails, the application does not start, and the error says why. A file of our own, such as the crate `native-windows-gui` writes, would need no number. But it has to lie on disk while Windows reads it, and in the temporary directory a normal process could replace it before an application that runs as administrator loads what it names.
+- Windows that the application makes itself do not get the look from this. It has to ask for it like any program.
+
+**Texts are measured in the way in which they are drawn:** a Button with `BCM_GETIDEALSIZE`, a Label with `DrawText` and the flags of a `STATIC`. A test compares the pixels of Labels with more room and without. With a word that is wider than the Label, `DT_CALCRECT` breaks the rest at the width of that word, unlike the control, so only then the text is drawn for its height, into a picture of one pixel.
+
+**The natural size of a Button** has 8 logical pixels beside the text, with `BCM_SETTEXTMARGIN`, and is at least 75 by 23, as the guidelines for dialogs say. The ideal size of Windows alone leaves 4 pixels, and a button with a short text looks like a label with a border.
+
+**Enter and the focus:** the Button with the focus is the default button, as in a dialog, so its border shows the focus also while Windows hides the dotted line, before the first key. Tab and the arrow keys are left to `IsDialogMessage`.
+
+**Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
+
+**A click by the inspection** has the Button send its window `BN_CLICKED`, as it does after a click. `BM_CLICK`, and the space bar as well, first take the focus and bring the window to the front, so an agent could not operate an application without disturbing what the user does. Real clicks and keys are in the tests of the crate.
+
+**A disabled Label is drawn by the backend.** Windows gives the text a white edge, which cannot be read on a dark background. `SS_OWNERDRAW` would be the way for that, but UI Automation takes such a control for an image, so the backend draws in place of the control (`SetWindowSubclass`).
+
+**Names for screen readers** go through Dynamic Annotation (`IAccPropServices`), which UI Automation reads. It is a COM interface, for which the crate is `windows` and not `windows-sys`.
+
+**Dark mode** as far as Windows has it for such programs: `DWMWA_USE_IMMERSIVE_DARK_MODE` for the title bar, the theme `DarkMode_Explorer` for a Button, and the colours of the window and of a Label from the backend. The name of the theme is not documented; Explorer and many programs use it, and Windows ignores a name that it does not know. The functions of `uxtheme.dll` that have only a number are not needed. With a contrast theme, all colours are those of Windows.
+
+## Text fields
+
+**A TextInput is an `EDIT` with one line.** It has the look, the menu, the keys and the undo of every text field of Windows, UI Automation knows it, and input methods work with it.
+
+- **What is written, and when:** the backend compares with what the control holds, and touches it only if that differs. Then `SetWindowText` writes the text and `EM_SETSEL` puts the caret back by rule 5. The control counts in UTF-16 units, the rule in characters. For a selection, `EM_GETCARETINDEX` tells at which end the caret is; Windows has it from version 1809 on.
+- **Undo:** `SetWindowText` empties the memory of the control for it, so Ctrl+Z does nothing after the application has written a text. The other way, `EM_REPLACESEL`, would let the user take back what the application did, up to a text that it does not allow. The control remembers one step only in any case.
+- **The echo:** `EN_CHANGE` comes while `SetWindowText` runs, so the backend knows which one is its own. It also compares each text with the last that the core knows.
+- **Halves of characters:** a character beyond U+FFFF arrives as two letters, each with an `EN_CHANGE`. The first is not reported.
+- **What an input method composes:** most, such as those for Chinese and Japanese, show it beside the text, and the control gets it at the end. It goes on when the application writes another text, and comes in behind the caret. The one for Korean has the control put each letter into the text and replace it with the next. The control forgets which one that was when it gets another text, and would add the letter once more, so the backend ends the composition first and drops what comes of it (`WM_IME_CHAR`). The text that is written has the letter already, if the application wants it. To cancel the composition (`CPS_CANCEL`) is not enough, as this input method goes on with the same letter.
+- **A finished syllable of Korean** is taken out of the text and then typed again. In between nobody is told: a change in the text of such a composition is reported with the next turn, which comes after everything that waits.
+- **A paste with line breaks** is done by the backend, as the control would take only the first line.
+- **Ctrl+Backspace** puts the character U+007F into an `EDIT`. The backend has it delete the word before the caret, back to where Ctrl and the left arrow key go.
+- **Enter** arrives in the control (`WM_GETDLGCODE` asks for it) and is taken there, before it makes the control beep. While an input method composes, Windows gives it the key and the control sees none. The action `submit` sends the same key, and is refused during a composition, as on the web.
+- **Without the focus** the control shows the beginning of a text that the application writes. When the application then gives it the focus, the caret goes behind the text, unless the user has been there since.
+- **The placeholder** is the cue text of the control. It also shows while the control has the focus, as with GTK and in a browser, but not while it is disabled.
+- **Dark mode:** `DarkMode_CFD` is the theme of the text fields in file dialogs; with `DarkMode_Explorer` the border is white. Its placeholder has the colour #575757 on #383838, and a disabled text is hardly better. The control asks nobody for these colours, so the backend writes both again over what the control has drawn.
+- **Height:** as high as a Button, so that both fit in a Row. In a higher frame the text stays at the top, as everywhere in Windows.
+
+## Check boxes
+
+**A Checkbox is a `BUTTON` with `BS_AUTOCHECKBOX`:** it changes its mark itself, and the core undoes that if the application does not take it over. The box and the text are measured with `BCM_GETIDEALSIZE`, except for one without a text, for which Windows says 0 by 0. The text breaks only at a line break, like that of a Button.
+
+**In dark mode the backend draws it.** The theme has a dark box, but the text would stay black, whatever the window answers to `WM_CTLCOLORSTATIC`. The control asks before it draws (`NM_CUSTOMDRAW`), so no other procedure is needed for that. The box is drawn with the theme, so it is the same.
+
+**The action `toggle`** sets the mark and has the control send `BN_CLICKED`, for the same reason as with a Button.
+
+## Windows of the application
+
+**The application gives an `HWND`,** as this is what every library for Windows has to offer, from a control of Windows to a browser view. The contract is in section 6 of the architecture document.
+
+- **It is a child of `HWND_MESSAGE` before and after.** A child window needs a parent when it is made, and this is the one that Windows has for windows that are nowhere. If any other were allowed, the backend could not tell a free window from one that is in use, nor give it back as it came. A window with a frame or a popup is refused rather than changed, as its styles are the application's.
+- **Whose it is:** Windows destroys a window with its parent. So the backend takes the content out before it destroys a host, and the application ends with its windows still there.
+- **Its size:** `WM_GETMINMAXINFO`, `BCM_GETIDEALSIZE` and the like know the size of a few classes or the limits of a user, and nothing holds for all. The size with which the application has made the window is something it had to say anyway. A later `SetWindowPos` is caught before it happens (`WM_WINDOWPOSCHANGING`, `SetWindowSubclass`), and the size is taken for the wish of the application.
+- **What it tells its parent** would be lost in the host. A function to register for it would be one more thing with a lifetime. Sent back as `OCM_` messages, it reaches the procedure that the application has put on its control for other reasons already.
+- **Controls that remember their first window:** an `EDIT` and most of the common controls send what they have to tell to the window that they were made in. `HWND_MESSAGE` as that window would lose it all, so `control` makes them in a window of its own that is never seen, takes them out, and passes on what it gets to the window that they are in. A combo box or a toolbar passes on what it gets from inside to that window too, so what comes back goes to the next window around. `CCM_SETNOTIFYWINDOW` would not do: only some of the common controls know it, and an `EDIT` is none of them. A control that the application makes itself tells the window that it has chosen.
+- **`WM_CLOSE`:** a text field with more lines posts it to such a window on Escape, and Windows destroys what does not answer. A NativeHost and that window answer it.
+- **The function `control`** makes a control of Windows with the parent that is needed, as that is five lines of `unsafe` code, with version 6 of the Common Controls, which an application without a manifest would not get, and with a size in logical pixels.
+- **A `WebView2`** is not a window, but wants one as its parent. The application gives the NativeHost a window of its own and that window to WebView2. This was not tried.
+
+## The loop
+
+**A turn runs when nothing else waits.** Windows gives a thread its messages in an order: those that were posted, then input, then drawing, then timers. A turn as a posted message would go before the user, and one that always asks for the next would let nothing else happen. So the message only wakes the loop. It handles what waits, for 16 ms at most, and then runs the turn.
+
+**In a loop of Windows itself** (a border is dragged, a menu or a message box is open) the message arrives in a window that is never shown. This starts a timer, and the turn comes with that, after everything else. Our loop takes the message before it runs the turn, and such a loop can begin in between, as with a click on the title bar while turns follow each other. So the timer is started when the message is taken, too, and stopped by the turn. That covers every loop, also one of which Windows tells nobody. The shortest is about 10 to 16 ms, so turns are slower there. The layout does not wait for them: Windows tells the size of the window in this loop, and the core computes the frames at once.
+
+**A panic does not cross Windows.** It is caught in the window procedure, ends the loop of Windows if there is one, and goes on in our loop.
+
+## The scale
+
+**Only for the thread:** `SetThreadDpiAwarenessContext` with "per monitor", version 2, as the process may have windows of others. Edges are rounded in physical pixels, as positions in the window. A size from the core that lies on a half may be a little off, as it computes in `f32`; rounding takes one that is up to 0.01 below as the half, so that no text loses a pixel of the width it was measured with.
+
+**The minimum size** cannot be left to `WM_GETMINMAXINFO`, which knows one height for all widths. The backend limits each size that anybody asks for in `WM_WINDOWPOSCHANGING`, and in `WM_SIZING` while a border is dragged.
+
+## Pictures
+
+What is in a NativeHost is not asked whether it is drawn. The backend has it draw when somebody asks for a picture, and a widget that asks for the next drawing in each one would never be current.
+
+`PrintWindow` has the window and its controls draw themselves into the picture, also when others cover it. A minimized one has no content area to ask it for, and gets the message `WM_PRINT` instead. So Windows never has an outdated window: a control is where it was put when the call returns, and what is still to be drawn is drawn when the inspection asks.
+
+With `PW_RENDERFULLCONTENT`, `PrintWindow` copies what Windows has composed for the screen. Of 60 windows that were looked at right after they had opened, one was black. A widget that draws with the graphics card, such as a browser view, is only in this picture, and nothing tells whether a widget is one. So a Window with something in a NativeHost is copied like that, once Windows has composed it (`DwmFlush`). If all of it is black, the backend tries once more, and then has the window draw itself. A test looks at a swap chain in a host.
+
+## What was tried with input methods
+
+The runner of GitHub has those of Windows, although none is switched on. The tests in `tests/composition` switch on Pinyin and Korean (`ITfInputProcessorProfileMgr`), type, and look at what is composed, at the text and at the events. Windows takes a moment for this, and an input method that says that it is there may still let the first key pass, so the tests type until it composes. They are a program of their own, as an input method is there for whatever has the focus.
+
+## What was not tried
+
+- The input method for Japanese and others than these two, and the window with the words to choose from: where it opens was not looked at.
+- A screen reader (only what UI Automation tells of the controls), touch, and several monitors with different scales. The scale of a monitor was changed while an application was running.
+- The setting "Text size" of the accessibility settings. The value in the registry alone does not change the font that Windows gives for messages, and what else its settings do was not seen.
+- Windows 10. The backend needs version 1703, the inspection 1803.

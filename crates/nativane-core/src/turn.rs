@@ -1,10 +1,12 @@
 //! The turn loop: section 3 of the architecture document.
 
+use std::ops::ControlFlow;
 use std::rc::Rc;
+use std::thread;
 
-use crate::application::{Inner, OnDrop, Quit};
+use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
-use crate::post::Callback;
+use crate::post::Budget;
 use crate::{
     Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment, NodeId,
     PropertyId, TurnError, Value,
@@ -14,27 +16,39 @@ use crate::{
 /// handles one piece of work and settles the signals once.
 pub(crate) const MAX_ROUNDS: usize = 100;
 
-/// Something a turn has to handle.
+/// Something a turn has to handle, besides posted callbacks and `quit`.
 pub(crate) enum Work {
     /// Input from the backend. `echo` marks what the user did not cause.
     Input { event: InputEvent, echo: bool },
     /// `close` was called for the window.
     Closed(NodeId),
-    /// `quit` was called.
-    Quit,
-    /// A callback from [`Poster::post`](crate::Poster::post).
-    Posted(Callback),
 }
 
 impl Inner {
-    /// Whether a turn has something left to do.
+    /// Whether a turn has something left to do, apart from posted callbacks.
     fn has_work(&self) -> bool {
-        !self.queue.borrow().is_empty()
+        self.has_to_quit()
+            || !self.queue.borrow().is_empty()
             || self.signals.borrow().is_pending()
             || self.tree.borrow().has_unsent()
             || self.has_stale_layout()
             // A release function has opened a window while `quit` took one.
-            || (self.quit.get() == Quit::Done && !self.tree.borrow().roots().is_empty())
+            || (self.has_quit.get() && !self.tree.borrow().roots().is_empty())
+    }
+
+    /// Whether `quit` was called and the windows have not been closed for it.
+    fn has_to_quit(&self) -> bool {
+        self.shared.is_quitting() && !self.has_quit.get()
+    }
+
+    /// Whether something waits that nobody would request a turn for again.
+    fn has_waiting(&self) -> bool {
+        !self.queue.borrow().is_empty() || self.shared.has_after_turn()
+    }
+
+    /// Whether posted callbacks wait that still are to run.
+    fn has_posted(&self) -> bool {
+        !self.shared.is_quitting() && !self.posted.borrow().is_empty()
     }
 
     /// The last step of a turn that has settled: `focus` was called.
@@ -50,7 +64,9 @@ impl Inner {
 impl Application {
     /// Runs one turn: handles the waiting input and callbacks, and brings the
     /// backend up to date, until nothing is pending. Costs next to nothing if
-    /// nothing is.
+    /// nothing is. Posted callbacks for which there is no time, see
+    /// [`POST_BUDGET`](crate::POST_BUDGET), have the next turn, which this one
+    /// requests.
     ///
     /// The platform's loop calls this whenever the core has requested a turn.
     /// It is an error inside a handler, a callback, a recomputation or a
@@ -72,18 +88,24 @@ impl Application {
             return result;
         }
         self.notify(Moment::Turn);
-        let after = self.run_after_turn();
+        let after = self.run_after_turn(&result);
         result.and(after)
     }
 
-    fn run_after_turn(&self) -> Result<(), TurnError> {
+    fn run_after_turn(&self, turn: &Result<(), TurnError>) -> Result<(), TurnError> {
         let shared = &self.inner.shared;
-        let Some(callback) = shared.start_after_turn() else {
+        let Some(mut callback) = shared.start_after_turn() else {
             return Ok(());
         };
         // Also when a panic unwinds that a binding catches.
         let _reset = OnDrop(|| shared.end_after_turn());
-        callback(self)
+        match callback(self, turn) {
+            ControlFlow::Break(result) => result,
+            ControlFlow::Continue(result) => {
+                shared.repeat_after_turn(callback);
+                result
+            }
+        }
     }
 
     fn run_one_turn(&self) -> Result<(), TurnError> {
@@ -96,7 +118,13 @@ impl Application {
         let result = {
             inner.in_turn.set(true);
             // Also when a panic unwinds that a binding catches.
-            let _reset = OnDrop(|| inner.in_turn.set(false));
+            let _end = OnDrop(|| {
+                inner.in_turn.set(false);
+                let is_cut_short = thread::panicking() && inner.has_waiting();
+                if is_cut_short || inner.has_posted() || inner.has_to_quit() {
+                    inner.shared.request_turn();
+                }
+            });
             self.run_rounds()
         };
         inner.repeat_refused_turn();
@@ -112,19 +140,53 @@ impl Application {
 
     fn run_rounds(&self) -> Result<(), TurnError> {
         let inner = &self.inner;
-        let mut rounds_left = {
-            let posted = inner.shared.take();
-            let mut queue = inner.queue.borrow_mut();
-            queue.extend(posted.into_iter().map(Work::Posted));
-            queue.len() + MAX_ROUNDS
-        };
+        {
+            let mut taken = inner.shared.take();
+            let mut posted = inner.posted.borrow_mut();
+            if posted.is_empty() {
+                // Frees the memory of a list that was long once.
+                *posted = taken;
+            } else {
+                posted.append(&mut taken);
+            }
+        }
+        // What waited before the turn goes before the posted callbacks, and what
+        // arises in it after those that it has time for.
+        let mut first = inner.queue.borrow().len();
+        let mut rounds_left = first + MAX_ROUNDS;
+        let mut budget = Budget::default();
+        // How much of the queue goes before `quit`, once that was called: what
+        // waited then. An application may save in its handlers for `closed`, so
+        // these find what the user has typed.
+        let mut before_quit = None;
         loop {
-            let work = inner.queue.borrow_mut().pop_front();
-            if let Some(work) = work {
-                self.handle(work)?;
+            if inner.has_to_quit() && before_quit.is_none() {
+                let waiting = inner.queue.borrow().len();
+                before_quit = Some(waiting);
+                // What has arisen in this turn has waited by now as well.
+                rounds_left += waiting.saturating_sub(first);
+            }
+            if before_quit == Some(0) && inner.has_to_quit() {
+                self.close_windows();
+            } else if first == 0 && inner.has_posted() && budget.is_left() {
+                budget.begin();
+                // It has waited before the turn, so its round does not count.
+                rounds_left += 1;
+                let callback = inner.posted.borrow_mut().pop_front();
+                if let Some(callback) = callback {
+                    inner.posted_run.set(inner.posted_run.get() + 1);
+                    callback(self);
+                }
+            } else {
+                first = first.saturating_sub(1);
+                before_quit = before_quit.map(|left: usize| left.saturating_sub(1));
+                let work = inner.queue.borrow_mut().pop_front();
+                if let Some(work) = work {
+                    self.handle(work)?;
+                }
             }
             self.settle_signals();
-            if inner.quit.get() == Quit::Done {
+            if inner.has_quit.get() {
                 // Opened by the handlers, or by an effect just now.
                 self.destroy_roots();
             }
@@ -136,7 +198,7 @@ impl Application {
             }
 
             rounds_left -= 1;
-            if !inner.has_work() {
+            if !inner.has_work() && !(inner.has_posted() && budget.is_left()) {
                 inner.give_focus(self);
                 // The control that lost the focus may have reported an edit.
                 if !inner.has_work() {
@@ -149,7 +211,7 @@ impl Application {
         }
     }
 
-    /// Step 1 of a round.
+    /// Step 1 of a round, unless that is a posted callback or `quit`.
     fn handle(&self, work: Work) -> Result<(), TurnError> {
         match work {
             Work::Input { event, echo } => self.handle_input(event, echo)?,
@@ -158,8 +220,6 @@ impl Application {
                 // Fails if the handler has destroyed the window itself.
                 let _ = self.destroy(window);
             }
-            Work::Quit => self.close_windows(),
-            Work::Posted(callback) => callback(self),
         }
         Ok(())
     }
@@ -168,7 +228,7 @@ impl Application {
     /// not limited by that of the rounds, and what a handler opens is not sent.
     fn close_windows(&self) {
         // Also when a panic of a handler unwinds that a binding catches.
-        let _done = OnDrop(|| self.inner.quit.set(Quit::Done));
+        let _done = OnDrop(|| self.inner.has_quit.set(true));
         let roots = self.roots();
         for &root in &roots {
             // So that `close` does nothing in the handlers. Fails for a root that
@@ -194,7 +254,7 @@ impl Application {
             return Ok(());
         }
         let edited = self.waiting_edits();
-        let finished = self.inner.quit.get() == Quit::Done;
+        let finished = self.inner.has_quit.get();
         let ops = self.inner.tree.borrow_mut().take_ops(&edited, finished);
         if ops.is_empty() {
             return Ok(());

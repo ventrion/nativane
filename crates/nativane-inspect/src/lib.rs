@@ -3,7 +3,7 @@
 //!
 //! - [`protocol`] has the messages. Their JSON Schema is
 //!   `docs/inspection.schema.json`.
-//! - [`handle`] carries out a request in the application. It needs no
+//! - [`Handling`] carries out a request in the application. It needs no
 //!   transport and works in a browser too.
 //! - [`start`] serves the application on a Unix socket, if the environment
 //!   variable `NATIVANE_INSPECT` is `1`.
@@ -19,21 +19,20 @@
 mod handle;
 #[cfg(feature = "application")]
 mod issues;
+pub mod limits;
 pub mod protocol;
 #[cfg(feature = "application")]
 mod snapshot;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod socket;
 
 #[cfg(feature = "application")]
-pub use handle::{Handled, Waiting, handle};
-#[cfg(unix)]
+pub use handle::{Handled, Handling, Progress, Waiting};
+#[cfg(any(unix, windows))]
 pub use socket::client;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use socket::directory::{Directory, DirectoryError};
-#[cfg(unix)]
-pub use socket::limits;
-#[cfg(all(unix, feature = "application"))]
+#[cfg(all(any(unix, windows), feature = "application"))]
 pub use socket::server::{Server, StartError, start};
 
 /// The environment variable that turns inspection on. Its value must be `1`.

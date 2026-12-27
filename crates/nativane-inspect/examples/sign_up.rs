@@ -43,14 +43,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         report(name.and_then(|name| ui.set(status, PropertyId::Text, name)));
     })?;
 
-    // There is no transport for other systems yet.
-    #[cfg(unix)]
     let server = nativane_inspect::start(&app)?;
-    #[cfg(unix)]
-    let path = server.as_ref().map(|server| server.path());
-    #[cfg(not(unix))]
-    let path: Option<std::path::PathBuf> = None;
-    match path {
+    match server.as_ref().map(|server| server.path()) {
         Some(path) => println!("{}", path.display()),
         None => println!("off"),
     }

@@ -1386,7 +1386,10 @@ impl Backend for GtkBackend {
 
     fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
         let id = self.0.id;
-        // A source of the default main context, which the UI thread runs.
+        // A source of the default main context, which the UI thread runs. An idle
+        // source comes after GDK's for input and for drawing (`GDK_PRIORITY_EVENTS`
+        // and `GDK_PRIORITY_REDRAW`), so these get theirs between two turns, also
+        // if there is always another turn to run.
         Box::new(move || {
             glib::idle_add_once(move || run_turn(id));
         })

@@ -13,7 +13,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 3);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 5);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
@@ -5451,5 +5451,60 @@ unsafe extern "C" fn nva_gtk_native_host_set_content(
 extern "C" fn nva_gtk_native_host_remove_content(node: u64) -> i32 {
     export(c"nva_gtk_native_host_remove_content", node, move || {
         crate::gtk::native_host_remove_content(node)
+    })
+}
+
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_win32_control(
+    app: u64,
+    class_name: *const c_char,
+    class_name_len: usize,
+    text: *const c_char,
+    text_len: usize,
+    style: u32,
+    width: f64,
+    height: f64,
+) -> crate::win32::Window {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let class_name = unsafe { crate::text::Text::new(class_name, class_name_len) };
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let text = unsafe { crate::text::Text::new(text, text_len) };
+    export(c"nva_win32_control", app, move || {
+        crate::win32::control(app, class_name, text, style, width, height)
+    })
+}
+
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_win32_native_host_set_content(node: u64, window: crate::win32::Window) -> i32 {
+    export(c"nva_win32_native_host_set_content", node, move || {
+        crate::win32::native_host_set_content(node, window)
+    })
+}
+
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_win32_native_host_remove_content(node: u64) -> i32 {
+    export(c"nva_win32_native_host_remove_content", node, move || {
+        crate::win32::native_host_remove_content(node)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_appkit_native_host_set_content(node: u64, view: *mut c_void) -> i32 {
+    // SAFETY: the caller passes a view as section 8 defines it.
+    let view = unsafe { crate::appkit::View::new(view) };
+    export(c"nva_appkit_native_host_set_content", node, move || {
+        crate::appkit::native_host_set_content(node, view)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_appkit_native_host_remove_content(node: u64) -> i32 {
+    export(c"nva_appkit_native_host_remove_content", node, move || {
+        crate::appkit::native_host_remove_content(node)
     })
 }

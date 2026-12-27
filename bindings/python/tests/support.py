@@ -17,6 +17,9 @@ from nativane._library import library
 
 ID = "dev.nativane.Test"
 
+# Works with the first thread of the process only.
+HAS_APPKIT = hasattr(library, "nva_appkit_native_host_set_content")
+
 PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src")
 
 
@@ -82,9 +85,22 @@ class _Steps:
             ui.post(self._step, ui, steps)
 
 
+def _begin() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if sys.platform != "win32":
+        # Ends the program if the tests were ended before they could do it.
+        signal.alarm(120)
+
+
 def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
     """Starts a program in Python in a process of its own, to be ended by `kill`."""
     environment = {**os.environ, "PYTHONPATH": PACKAGE, **more.pop("env", {})}
+    if sys.platform == "win32":
+        # A console of its own, which is not shown, so that Ctrl-C reaches it alone.
+        more["creationflags"] = subprocess.CREATE_NO_WINDOW
+    else:
+        # A script that runs in the background is started without Ctrl-C.
+        more["preexec_fn"] = _begin
     return subprocess.Popen(
         [sys.executable, *options, "-c", program],
         env=environment,
@@ -99,8 +115,9 @@ def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
 def kill(process: subprocess.Popen[str]) -> None:
     """Ends a program and the processes that it has forked, which would keep its
     output open."""
-    if hasattr(os, "killpg"):
-        with contextlib.suppress(ProcessLookupError):
+    if sys.platform != "win32":
+        # macOS says the second of one that has ended and nobody has waited for.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
     else:
         process.kill()

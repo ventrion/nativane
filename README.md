@@ -32,11 +32,11 @@ What takes time, a download for example, runs in a thread of its own and sends i
 
 This is an early version: the API still changes, and nothing is published on crates.io.
 
-- **Works:** applications in Rust, on Linux with GTK4 and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
-- **Works:** the same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
-- **Planned:** AppKit on macOS and Win32 on Windows, and more widgets.
+- **Works:** applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, on macOS with those of AppKit, and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
+- **Works:** the same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
+- **Planned:** more widgets.
 
-It is tested with GTK 4.18 on a virtual display and with Chromium. Real window managers, Wayland, input methods and screen readers have not been tried.
+It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. Real window managers, Wayland and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 
 ## Try it
 
@@ -45,6 +45,8 @@ With Rust 1.92 or later and the development files of GTK 4.14 or later (`libgtk-
 ```sh
 NATIVANE_INSPECT=1 cargo run -p nativane --features inspect --example form
 ```
+
+On Windows and macOS nothing has to be installed besides Rust.
 
 While it runs, look at it and operate it from another terminal:
 
@@ -68,7 +70,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this
-- [docs/acceptance-m1.md](docs/acceptance-m1.md) and [docs/acceptance-m2.md](docs/acceptance-m2.md): what the first two milestones were measured by
+- [docs/acceptance-m1.md](docs/acceptance-m1.md), [docs/acceptance-m2.md](docs/acceptance-m2.md) and [docs/acceptance-m3.md](docs/acceptance-m3.md): what the first three milestones were measured by
 - [AGENTS.md](AGENTS.md): how to work on it, and the checks
 
 ## Licence

@@ -209,6 +209,11 @@ func (ui UI) make(function C.nativane_go_make_fn, method string) node {
 // Post returns whether the function is on the way. It returns false once the
 // application is ending, so that a goroutine can stop. [App.Run] may not have
 // returned by then: wait until it has before reading states or signals.
+//
+// The window goes on to react, however much is posted: a turn has 8 ms for it and
+// leaves the rest to the next. Nothing tells a goroutine that it posts faster than
+// the application gets the functions done, so one that reports its progress should
+// do so no more often than the screen changes.
 func (ui UI) Post(function func()) bool {
 	if !ui.isUsable("UI", "Post") {
 		return false
@@ -231,9 +236,11 @@ func (ui UI) Post(function func()) bool {
 // without asking their OnCloseRequested, and runs their OnClosed. A window that
 // one of these handlers opens is not shown. [App.Run] then returns.
 //
-// It takes effect in the next turn, so the handler that calls it runs to its end.
-// It may be called on any goroutine, for example when a signal of the system
-// arrives, and does nothing after the end.
+// It takes effect after the handler that is running, and after the handlers for what
+// the user has done before. It does not wait for posted functions: those that have
+// not run do not run any more. To end after them, post it: ui.Post(ui.Quit). It may
+// be called on any goroutine, for example when a signal of the system arrives, and
+// does nothing after the end.
 func (ui UI) Quit() {
 	if ui.isUsable("UI", "Quit") {
 		C.nva_app_quit(ui.app.id)
@@ -250,17 +257,29 @@ func (ui UI) Handle() uint64 {
 }
 
 func init() {
-	platform.Call = func(host any, method string, function unsafe.Pointer) {
+	platform.Call = func(host any, of, method string, function unsafe.Pointer) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {
-			n.app.check(C.nativane_go_node(C.nativane_go_node_fn(function), n.id), "gtk", method)
+			n.app.check(C.nativane_go_node(C.nativane_go_node_fn(function), n.id), of, method)
 		}
 	}
-	platform.CallWith = func(host any, method string, function unsafe.Pointer, argument uintptr) {
+	platform.CallWith = func(host any, of, method string, function unsafe.Pointer, argument uintptr) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {
 			n.app.check(C.nativane_go_pointer(C.nativane_go_pointer_fn(function), n.id,
-				C.uintptr_t(argument)), "gtk", method)
+				C.uintptr_t(argument)), of, method)
 		}
+	}
+	platform.Control = func(ui any, of, method string, function unsafe.Pointer, class, text string,
+		style uint32, width, height float64) uintptr {
+		app := ui.(UI).app
+		if !ui.(UI).isUsable(of, method) {
+			return 0
+		}
+		result := C.nativane_go_control(C.nativane_go_control_fn(function), app.id,
+			stringData(class), C.size_t(len(class)), stringData(text), C.size_t(len(text)),
+			C.uint32_t(style), C.double(width), C.double(height))
+		app.check(result, of, method)
+		return uintptr(result.handle)
 	}
 }

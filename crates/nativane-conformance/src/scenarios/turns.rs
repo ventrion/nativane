@@ -1,11 +1,17 @@
 //! The rules of a turn that show from outside, from section 3 of the
 //! architecture document. Each is named above the lines that check it.
 
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use nativane::untyped::PropertyId;
-use nativane::{State, Ui};
+use nativane::{Sender, State, Ui};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
 use crate::{Driver, Log, Scenario};
+
+/// How many turns the work of the scenario `posted` takes.
+const STEPS: u32 = 100;
 
 pub const ECHO: Scenario = Scenario {
     name: "echo",
@@ -26,6 +32,13 @@ pub const DESTRUCTION: Scenario = Scenario {
     needs: &[],
     build: build_destruction,
     check: check_destruction,
+};
+
+pub const POSTED: Scenario = Scenario {
+    name: "posted",
+    needs: &[],
+    build: build_posted,
+    check: check_posted,
 };
 
 /// A button that runs `action` and tells of it.
@@ -213,4 +226,46 @@ fn check_destruction(ui: &mut Driver) {
     ui.focus("stays", &[]);
     ui.click("off", &["off.click"]);
     ui.expect_nobody_focused();
+}
+
+fn build_posted(ui: Ui) {
+    let log = Log::new(ui);
+    let steps = ui.state(0_u32);
+    let made = ui.column().id("made");
+    // Each step asks for the next, which so has a turn of its own.
+    let next: Rc<OnceCell<Sender<u32>>> = Rc::default();
+    let own = Rc::clone(&next);
+    let sender = ui.sender(move |step: u32| {
+        steps.set(step);
+        if step < STEPS {
+            // Fails only if the application has ended.
+            let _ = own.get().map(|next| next.send(step + 1));
+        } else {
+            made.child(button(ui, log, "late", || {}));
+        }
+    });
+    let sender = next.get_or_init(|| sender).clone();
+    let start = button(ui, log, "start", move || {
+        steps.set(0);
+        made.clear();
+        let _ = sender.send(1);
+    });
+    let shown = ui.label().id("steps").text(steps.map(u32::to_string));
+    ui.window().id("main").child(
+        ui.column()
+            .child(start)
+            .child(shown)
+            .child(made)
+            .child(log.label()),
+    );
+}
+
+fn check_posted(ui: &mut Driver) {
+    // An action waits for everything that it causes, however many turns that takes,
+    // and what is there afterwards can be operated.
+    for _ in 0..2 {
+        ui.click("start", &["start.click"]);
+        ui.expect("steps", PropertyId::Text, STEPS.to_string().as_str());
+        ui.click("late", &["late.click"]);
+    }
 }

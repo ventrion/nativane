@@ -49,6 +49,26 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **CMake and pkg-config.** CMake is what most projects in C++ use, and pkg-config is how GTK is found, also by Meson. Both are written by hand and have a target of its own for GTK, so that `nativane.hpp` needs none. The file for pkg-config is written during the installation and finds its prefix from the directory that it is in. A prefix with a space is written out in full, as pkgconf 1.7 and 1.8 escape that directory differently.
 
+## On Windows
+
+**MSVC, with the same CMake package.** It is what programs for Windows are built with, and the file for pkg-config would help nobody there. The package names the import library too, and installs the DLL into `bin`. `<nativane/win32.hpp>` needs no component of its own, as it needs nothing but `nativane::nativane`.
+
+**The target compiles with `/utf-8`.** MSVC otherwise takes the text between quotes in the code page of the computer that compiles, and the library then refuses it, or shows other letters. [fmt](https://github.com/fmtlib/fmt/blob/master/CMakeLists.txt) does the same.
+
+**`windows.h` is not included,** not even by the header for an `HWND`. It defines `min`, `max`, `small`, `near` and hundreds more, and a program decides with macros of its own what it wants of it. The type `HWND` is declared as `windows.h` has it. No name of the binding is one of its macros; the test `win32.cpp` includes all of it first.
+
+**The DLL is copied next to the program,** which the documentation shows with two lines of CMake. Windows has nothing like `-rpath`, and a directory in `PATH` is one more thing that can be missing.
+
+**What is printed** is UTF-8, which a console shows as such only after `SetConsoleOutputCP`. The binding does not call that, as it would change the console of the user for good.
+
+## On macOS
+
+**The same CMake package,** which gives the target the name that the library has for itself, `@rpath/libnativane_ffi.dylib`. With that CMake adds the directory of the library to the rpath of a program that it builds, as it does on Linux, so the program runs from its build directory. `cmake --install` takes the rpath out again, and the program that is given to others needs an `INSTALL_RPATH` of its own, such as `@executable_path`. There is no file for pkg-config, which macOS does not have.
+
+**`<nativane/appkit.hpp>` needs no Objective-C,** but fits it: `NSView` is the class there and an unknown type in C++, and both have the same name for the linker, so files of both kinds can be in one program. With `void *` a handler or a window would compile as content.
+
+**AddressSanitizer** finds no leaks there, as the compiler of Apple lacks that part. So `tests/appkit.mm` looks with `__weak` whether a view is gone.
+
 ## Consequences
 
 - `[&]` in a handler compiles, and refers to variables that are gone. No library of C++ can notice it, so it is the first rule in the documentation.

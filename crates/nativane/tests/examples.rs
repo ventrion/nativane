@@ -2,8 +2,9 @@
 //! through the inspection. With the backend that `App::run` chooses, so the
 //! same test runs with and without a screen. With the variable
 //! `NATIVANE_EXAMPLES` they are the programs in that directory, which were
-//! written with another binding.
-#![cfg(unix)]
+//! written with another binding, and with `NATIVANE_PYTHON` as well the scripts
+//! there, which that interpreter runs.
+#![cfg(any(unix, windows))]
 #![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
@@ -14,6 +15,13 @@ use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Defect, FoundIssue, Issues, Node, NodeParams,
     PropertyValue, Scalar,
+};
+
+/// The variable that says where the directory of the sockets is.
+const PLACE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_RUNTIME_DIR"
 };
 
 struct Example {
@@ -36,9 +44,19 @@ impl Example {
             let tests = std::env::current_exe().unwrap();
             tests.ancestors().nth(2).unwrap().join("examples")
         });
-        let mut process = Command::new(examples.join(name))
+        let mut command = match std::env::var_os("NATIVANE_PYTHON") {
+            Some(python) => {
+                let mut command = Command::new(python);
+                command.arg(examples.join(name).with_extension("py"));
+                command
+            }
+            None => Command::new(examples.join(name)),
+        };
+        let mut process = command
             .env("NATIVANE_INSPECT", "1")
-            .env("XDG_RUNTIME_DIR", directory)
+            .env(PLACE, directory)
+            // Whoever runs the tests goes on with their work meanwhile.
+            .env("NATIVANE_BACKGROUND", "1")
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -245,14 +263,22 @@ fn the_progress_of_work_in_a_thread_shows_and_can_be_cancelled() {
     progress.close();
 }
 
-/// With GTK there is a drawing area in the host; without a screen, nothing.
+/// With a platform there is a widget in the host that draws; without a screen,
+/// nothing.
 #[test]
 fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
     let place = tempfile::tempdir().unwrap();
     let mut dots = Example::start("dots", place.path());
-    let is_gtk = cfg!(all(target_os = "linux", feature = "gtk"));
-    let content = dots.node("field").content;
-    assert_eq!(content.as_deref(), is_gtk.then_some("GtkDrawingArea"));
+    let expected = if cfg!(all(target_os = "linux", feature = "gtk")) {
+        Some("GtkDrawingArea")
+    } else if cfg!(all(windows, feature = "win32")) {
+        Some("Static")
+    } else if cfg!(all(target_os = "macos", feature = "appkit")) {
+        Some("NativaneDots")
+    } else {
+        None
+    };
+    assert_eq!(dots.node("field").content.as_deref(), expected);
     let [wide, high] = dots.size("field");
     assert!(wide >= 200.0 && high >= 120.0, "{wide} x {high}");
 
@@ -287,7 +313,7 @@ mod session {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use super::Example;
+    use super::{Example, PLACE};
 
     /// A file of lines `$ nativane ...`, each followed by what the command
     /// prints, to stdout or, if that is nothing, to stderr.
@@ -310,7 +336,7 @@ mod session {
             let run = || {
                 let output = Command::new(&nativane)
                     .args(&words)
-                    .env("XDG_RUNTIME_DIR", place.path())
+                    .env(PLACE, place.path())
                     .current_dir(place.path())
                     .output()
                     .unwrap();
@@ -365,10 +391,11 @@ fn the_first_answer_of_an_application_is_right() {
         let place = tempfile::tempdir().unwrap();
         (Example::start(name, place.path()), place)
     };
+    let names = ["form", "counter"];
     for round in 0..tries {
-        let (mut example, _place) = start(["form", "counter"][round % 2]);
+        let (mut example, _place) = start(names[round % 2]);
         assert_eq!(example.issues(), vec![], "{round}");
-        let (mut example, _place) = start(["form", "counter"][round % 2]);
+        let (mut example, _place) = start(names[round % 2]);
         let [wide, high] = example.size("main");
         assert!(wide > 100.0 && high > 50.0, "{round}: {wide} x {high}");
     }

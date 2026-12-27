@@ -1,10 +1,17 @@
 # find_package(nativane) gives nativane::nativane, and with COMPONENTS gtk also
-# nativane::gtk, for the header <nativane/gtk.hpp>.
+# nativane::gtk, for the header <nativane/gtk.hpp>. COMPONENTS win32 says that the
+# program needs <nativane/win32.hpp>, and COMPONENTS appkit <nativane/appkit.hpp>.
+# For both nativane::nativane is enough.
 @PACKAGE_INIT@
 
 set(nativane_library "@PACKAGE_library_dir@/@library_name@")
+if(WIN32)
+    set(nativane_import_library "@PACKAGE_import_library_dir@/@library_name@.lib")
+endif()
 set(nativane_include_dirs "@PACKAGE_include_dir@")
 set(nativane_gtk_FOUND @NATIVANE_GTK@)
+set(nativane_win32_FOUND @NATIVANE_WIN32@)
+set(nativane_appkit_FOUND @NATIVANE_APPKIT@)
 set(nativane_with_gtk FALSE)
 if("gtk" IN_LIST nativane_FIND_COMPONENTS)
     set(nativane_with_gtk ${nativane_gtk_FOUND})

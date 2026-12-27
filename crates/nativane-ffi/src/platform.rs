@@ -1,19 +1,36 @@
 //! The backend for the target: the only place that names one. As in the crate
-//! `nativane`, GTK comes before `headless`.
+//! `nativane`, GTK, Win32 and AppKit come before `headless`.
 
 use nativane_core::{Application, TurnError};
 
 use crate::error::{Failure, Outcome};
 
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+pub(crate) use appkit::Platform;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 pub(crate) use gtk::Platform;
-#[cfg(all(feature = "headless", not(all(target_os = "linux", feature = "gtk"))))]
+#[cfg(all(
+    feature = "headless",
+    not(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    ))
+))]
 pub(crate) use headless::Platform;
+#[cfg(all(windows, feature = "win32"))]
+pub(crate) use win32::Platform;
 
-#[cfg(not(any(all(target_os = "linux", feature = "gtk"), feature = "headless")))]
+#[cfg(not(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit"),
+    feature = "headless"
+)))]
 compile_error!(
-    "nativane-ffi has no backend: build it for Linux with the feature `gtk`, which is on by \
-     default, or with the feature `headless` for applications without a screen"
+    "nativane-ffi has no backend: build it for Linux with the feature `gtk`, for Windows \
+     with `win32` or for macOS with `appkit`, which are on by default, or with the feature \
+     `headless` for applications without a screen"
 );
 
 #[cfg(all(target_os = "linux", feature = "gtk"))]
@@ -53,7 +70,101 @@ mod gtk {
     }
 }
 
-#[cfg(all(feature = "headless", not(all(target_os = "linux", feature = "gtk"))))]
+#[cfg(all(windows, feature = "win32"))]
+mod win32 {
+    use nativane_win32::windows::Win32::Foundation::HMODULE;
+    use nativane_win32::windows::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
+    };
+    use nativane_win32::windows::core::PCWSTR;
+    use nativane_win32::{RunError, Win32};
+
+    use super::*;
+    use crate::generated::status;
+
+    pub(crate) struct Platform {
+        win32: Win32,
+    }
+
+    impl Platform {
+        // Windows knows a program by its file.
+        pub fn start(_: &str) -> Outcome<(Application, Platform)> {
+            stay_loaded();
+            let (app, win32) = nativane_win32::application()?;
+            Ok((app, Platform { win32 }))
+        }
+
+        /// Calls `handler` for every turn that fails.
+        pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
+            self.win32.on_error(handler);
+        }
+
+        pub fn run(&self, app: &Application) -> Outcome<()> {
+            nativane_win32::run_application(app, &self.win32).map_err(|error| match error {
+                RunError::Turn(error) => Failure::from(&error),
+                error => Failure::new(status::PLATFORM, error.to_string()),
+            })
+        }
+    }
+
+    /// Windows keeps the classes of windows that a library has registered, so its
+    /// code must stay when the program closes it.
+    fn stay_loaded() {
+        static IN_THIS_LIBRARY: u8 = 0;
+        let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
+        let mut library = HMODULE::default();
+        // SAFETY: with this flag the name is any address in the library, and
+        // `library` outlives the call. It cannot fail for such an address.
+        let _ = unsafe {
+            GetModuleHandleExW(
+                flags,
+                PCWSTR((&raw const IN_THIS_LIBRARY).cast()),
+                &mut library,
+            )
+        };
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+mod appkit {
+    use nativane_appkit::{AppKit, RunError};
+
+    use super::*;
+    use crate::generated::status;
+
+    pub(crate) struct Platform {
+        appkit: AppKit,
+    }
+
+    impl Platform {
+        // macOS knows a program by its bundle.
+        pub fn start(_: &str) -> Outcome<(Application, Platform)> {
+            let (app, appkit) = nativane_appkit::application()?;
+            Ok((app, Platform { appkit }))
+        }
+
+        /// Calls `handler` for every turn that fails.
+        pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
+            self.appkit.on_error(handler);
+        }
+
+        pub fn run(&self, app: &Application) -> Outcome<()> {
+            nativane_appkit::run_application(app, &self.appkit).map_err(|error| match error {
+                RunError::Turn(error) => Failure::from(&error),
+                error => Failure::new(status::PLATFORM, error.to_string()),
+            })
+        }
+    }
+}
+
+#[cfg(all(
+    feature = "headless",
+    not(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    ))
+))]
 mod headless {
     use std::cell::RefCell;
 

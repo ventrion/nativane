@@ -4,11 +4,12 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 use js_sys::{Function, JsString, Promise, Reflect};
 use nativane_core::{Application, Poster};
 use nativane_inspect::protocol::{Error, Id, Request, Response, codes};
-use nativane_inspect::{VARIABLE, handle};
+use nativane_inspect::{Handling, Progress, VARIABLE, limits};
 use wasm_bindgen::JsValue;
 use wasm_bindgen::closure::Closure;
 
@@ -70,20 +71,38 @@ fn answer(poster: &Poster, message: &JsValue, resolve: Function) {
     let reply = Reply::new(request.id.clone(), resolve);
     let again = poster.clone();
     // Without an application the callback is dropped, which answers.
-    let _ = poster.post_after_turn(move |app| {
-        let handled = handle(app, request, move |response| reply.send(&response));
+    let mut handling = Handling::new(request, late(), move |response| reply.send(&response));
+    let _ = poster.follow_turns(move |app, turn| {
+        let handled = handling.go_on(app, turn);
         if let Some(error) = handled.turn_after_action {
             // A turn has one error, so this one comes with a turn of its own.
             // Fails only without an application, which has no loop.
             let _ = again.post_after_turn(move |_| Err(error));
         }
-        // The browser lays out when it is asked for a frame, so there is nothing
-        // to wait for.
-        if let Some(waiting) = handled.waiting {
-            waiting.give_up(app);
+        match handled.progress {
+            Progress::Settling => return ControlFlow::Continue(handled.turn),
+            // The browser lays out when it is asked for a frame, so there is nothing
+            // to wait for.
+            Progress::Drawing(waiting) => waiting.give_up(app),
+            Progress::Answered => {}
         }
-        handled.turn
+        ControlFlow::Break(handled.turn)
     });
+}
+
+/// Tells whether a request has waited long enough for the application to settle,
+/// from when it is asked for the first time.
+fn late() -> impl FnMut() -> bool + Send {
+    let limit = limits::SETTLING_TIMEOUT.as_secs_f64() * 1000.0;
+    let mut start = None;
+    move || {
+        let clock = web_sys::window().and_then(|window| window.performance());
+        // A page without a clock is not waited for.
+        clock.is_none_or(|clock| {
+            let now = clock.now();
+            now - *start.get_or_insert(now) >= limit
+        })
+    }
 }
 
 fn send(resolve: &Function, response: &Response) {

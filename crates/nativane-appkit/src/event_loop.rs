@@ -1,0 +1,185 @@
+//! How a turn finds its place in the loop of AppKit.
+//!
+//! The run loop of the main thread tells its observers before it falls asleep, when
+//! it has handled the timers and the events that have come, and Core Animation has
+//! brought to the screen what was drawn. That is where a turn runs, so it never goes
+//! before the user or before a picture, however fast turns follow each other. The
+//! observer belongs to the common modes, so turns also run in the loops in which
+//! AppKit follows the mouse, as while the user resizes a window or has a menu open,
+//! and in that of a modal window.
+//!
+//! A loop that polls never falls asleep, so in one that is not that of [`run`] a turn
+//! also runs when a run of the loop ends.
+//!
+//! A request only wakes the loop. It cannot get lost: the loop does not fall asleep
+//! without asking the observer, which looks at a variable.
+
+use std::cell::{Cell, RefCell};
+use std::panic::resume_unwind;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nativane_core::{Application, TurnError};
+use objc2::MainThreadMarker;
+use objc2::rc::{Retained, autoreleasepool};
+use objc2_app_kit::{NSApplication, NSMenu};
+
+use crate::backend::Shared;
+use crate::sys::{self, LAST, Observer};
+
+/// The requests for turns of one backend, from all threads.
+#[derive(Default)]
+pub(crate) struct Requests(AtomicBool);
+
+impl Requests {
+    pub fn ask(&self) {
+        self.0.store(true, Ordering::SeqCst);
+        sys::wake();
+    }
+
+    fn take(&self) -> bool {
+        self.0.swap(false, Ordering::SeqCst)
+    }
+}
+
+thread_local! {
+    /// How many times [`run`] is under way.
+    static RUNNING: Cell<u32> = const { Cell::new(0) };
+    /// The menu that was open when the innermost [`run`] began, whose loop is below
+    /// that of `run`.
+    static MENU_BELOW: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+    /// Whether "Quit" waits for the application that runs.
+    static IS_QUIT_ASKED: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Shared {
+    /// The loop is about to sleep, or a run of a foreign one ends.
+    pub fn pass(&self) {
+        // Turns may follow each other without an event, after which AppKit empties
+        // its pool. macOS 15 and 26 empty one between two turns already, which is
+        // nowhere promised.
+        autoreleasepool(|_| {
+            self.release_the_dead();
+            self.look_at_contents();
+            self.flush();
+            if self.requests.take() {
+                match self.sink.run_turn() {
+                    // A handler runs a loop of its own. The core asks again
+                    // afterwards.
+                    Ok(()) | Err(TurnError::Reentrant) => {}
+                    Err(error) => self.report(error),
+                }
+                // What was destroyed before its first turn the core has not mentioned.
+                self.release_destroyed();
+                self.keep_minimum_sizes();
+            }
+            self.tell_drawn();
+        });
+    }
+}
+
+/// Runs `NSApplication` until `is_over`.
+pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut() -> bool) {
+    let is_over = RefCell::new(is_over);
+    let is_done = Cell::new(false);
+    let look = || {
+        // Not from within itself, as with a loop in a handler.
+        if let Ok(mut is_over) = is_over.try_borrow_mut() {
+            is_done.set(is_over());
+        }
+        is_done.get()
+    };
+    let platform = NSApplication::sharedApplication(main);
+    let _running = Running::new();
+    let stop = || {
+        if IS_QUIT_ASKED.take() {
+            app.quit();
+        }
+        if look() {
+            end_loop(&platform);
+        }
+    };
+    let panic = autoreleasepool(|_| {
+        let panic = Observer::during(main, LAST, &stop, || {
+            while !look() {
+                platform.run();
+                if let Some(panic) = sys::take_panic() {
+                    return Some(panic);
+                }
+                // Somebody else has stopped it, a library for example.
+                if !look() {
+                    app.quit();
+                }
+            }
+            None
+        });
+        // Nobody may run the loop from now on, and macOS 26 takes the window that
+        // was closed last off the screen only when the loop goes round again.
+        sys::pass_once();
+        panic
+    });
+    if let Some(panic) = panic {
+        resume_unwind(panic);
+    }
+}
+
+/// Ends the loop of the innermost [`run`], unless a menu is open whose loop runs in
+/// it. That one would go on until the user closes the menu, and take the event with
+/// which the outer one stops. So it is closed, and the call has to come again.
+fn end_loop(platform: &NSApplication) {
+    let above = sys::open_menu().filter(|open| {
+        MENU_BELOW.with(|below| {
+            let below = below.borrow();
+            !below
+                .as_deref()
+                .is_some_and(|below| std::ptr::eq(below, &**open))
+        })
+    });
+    match above {
+        Some(menu) => menu.cancelTrackingWithoutAnimation(),
+        None => sys::stop(platform),
+    }
+}
+
+/// Counts for as long as it is there, also if a panic ends it.
+struct Running {
+    /// The [`MENU_BELOW`] of the loop around this one.
+    outer: Option<Retained<NSMenu>>,
+}
+
+impl Running {
+    fn new() -> Running {
+        RUNNING.set(RUNNING.get() + 1);
+        Running {
+            outer: MENU_BELOW.replace(sys::open_menu()),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.set(RUNNING.get() - 1);
+        MENU_BELOW.set(self.outer.take());
+        // A panic may have ended it before it has seen that.
+        IS_QUIT_ASKED.set(false);
+    }
+}
+
+/// Whether the loop is that of [`run`]. It goes on with a panic that has reached
+/// AppKit, which nobody else could, so elsewhere that is only printed.
+pub(crate) fn is_running() -> bool {
+    RUNNING.get() > 0
+}
+
+/// Ends the application whose loop runs, like [`Application::quit`], the next time
+/// that the loop is about to sleep.
+pub(crate) fn ask_to_quit() {
+    IS_QUIT_ASKED.set(true);
+    sys::wake();
+}
+
+/// Ends the loop because of a panic.
+pub(crate) fn stop() {
+    if let Some(main) = MainThreadMarker::new() {
+        end_loop(&NSApplication::sharedApplication(main));
+    }
+}

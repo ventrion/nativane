@@ -186,6 +186,14 @@ nativane_go_result nativane_go_pointer(nativane_go_pointer_fn function, nva_node
     return finish(function(node, (void *)argument));
 }
 
+nativane_go_result nativane_go_control(nativane_go_control_fn function, nva_app app,
+        const char *class_name, size_t class_size, const char *text, size_t text_size,
+        uint32_t style, double width, double height)
+{
+    return made((uintptr_t)function(app, class_name, class_size, text, text_size, style, width,
+            height));
+}
+
 nativane_go_result nativane_go_set_bool(nativane_go_bool_fn function, nva_node node, nva_bool value)
 {
     return finish(function(node, value));

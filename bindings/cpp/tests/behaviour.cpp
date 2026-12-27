@@ -18,8 +18,10 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
 #include <sys/resource.h>
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
 
 extern "C" {
@@ -450,8 +452,9 @@ void other_threads_post()
                     return a;
                 }));
                 CHECK_EQUAL(text_of(label), "kept");
+                // Here, because on the other thread it would overtake what waits.
+                ui.quit();
             });
-            ui.quit();
             while (ui.post([] {}))
                 std::this_thread::yield();
         });
@@ -510,6 +513,20 @@ void signals_of_another_thread_are_not_read()
 
 #ifndef __cpp_exceptions
 
+#ifdef _WIN32
+
+int get_on_another_thread()
+{
+    // Without a dialog that waits for somebody.
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    return nativane::app("org.example.Test").run([](nativane::ui ui) {
+        auto count = ui.state(1);
+        std::thread([=] { (void)count.get(); }).join();
+    });
+}
+
+#endif
+
 /// There is no value that `get` could return, and nothing that it could throw.
 void get_on_another_thread_ends_the_program()
 {
@@ -518,6 +535,10 @@ void get_on_another_thread_ends_the_program()
         auto count = ui.state(1);
         int status = 0;
         const std::string all = printed([&] {
+#ifdef _WIN32
+            // This program again, which ends in `get_on_another_thread`.
+            status = static_cast<int>(_spawnl(_P_WAIT, _pgmptr, "behaviour", "get", nullptr));
+#else
             const pid_t child = fork();
             if (child == 0) {
                 const rlimit none{0, 0};
@@ -527,8 +548,14 @@ void get_on_another_thread_ends_the_program()
             }
             if (waitpid(child, &status, 0) != child)
                 status = 0;
+#endif
         });
+#ifdef _WIN32
+        // That of `abort`.
+        CHECK(status == 3);
+#else
         CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+#endif
         CHECK(all.find("signal.get: the application belongs to another thread")
             != std::string::npos);
         run_steps(ui, {});
@@ -865,8 +892,14 @@ void the_error_handler_may_fail_itself()
         test();                       \
     } while (false)
 
-int main()
+int main(int count, char** arguments)
 {
+#if defined(_WIN32) && !defined(__cpp_exceptions)
+    if (count > 1 && std::string(arguments[1]) == "get")
+        return get_on_another_thread();
+#endif
+    (void)count;
+    (void)arguments;
     RUN(handlers_are_released_once_and_never_while_they_run);
     RUN(what_can_only_be_moved_works);
     RUN(signals_hold_no_cycle);

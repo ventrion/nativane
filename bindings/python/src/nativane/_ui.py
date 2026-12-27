@@ -129,9 +129,11 @@ class UiBase:
         thread can stop, as above. ``True`` means that the function is on its way;
         if the application ends first, it does not run.
 
-        The functions that wait run one after the other, and the window changes
-        after all of them. A thread that posts while much is waiting gives way to
-        the application for a moment.
+        The functions that wait run one after the other for up to 8 ms, and then the
+        window changes. The rest runs after that. Nothing tells a thread that it
+        posts faster than the application gets the functions done, so one that
+        reports its progress should do so no more often than the screen changes. While
+        much is waiting, it gives way to the application for a moment now and then.
         """
         call = Call("Ui", "post")
         if not callable(function):
@@ -143,9 +145,9 @@ class UiBase:
         if status not in (OK, ERROR_ENDED):
             self._refused(call)
         if self._posted.is_behind() and self._is_other_thread:
-            # Gives up the global interpreter lock, which the threads that post
-            # would otherwise have most of the time: the application would fall
-            # further and further behind, with its events and `quit` waiting.
+            # Gives up the global interpreter lock, which the threads that post would
+            # otherwise have most of the time: the application would get to a tenth
+            # of its work, and wait up to 0.1 s for the lock in each turn.
             time.sleep(0)
         return bool(status == OK)
 
@@ -154,12 +156,14 @@ class UiBase:
         asking their ``on_close_requested``, and runs their ``on_closed``. A window
         that one of these handlers opens is not shown. ``App.run`` then returns.
 
-        It takes effect in the current turn or the next one, so the handler that
-        calls it runs to its end. It works on every thread, and does nothing once
-        the application has ended.
+        It takes effect after the handler that is running, and after the handlers for
+        what the user has done before. It does not wait for posted functions: those
+        that have not run do not run any more. Post ``ui.quit`` to end after them. It
+        works on every thread, and does nothing once the application has ended.
         """
         if self._ended is None:
             library.nva_app_quit(self._app)
+            self._posted.quit()
 
     # For the other modules of the package.
 

@@ -2,6 +2,7 @@
 
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -9,13 +10,15 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
 use super::directory::{Directory, DirectoryError};
-use super::limits::{MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT};
 use super::{Line, Lines, is_own_user};
+use crate::limits::{DRAWING_TIMEOUT, MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT, SETTLING_TIMEOUT};
 use crate::protocol::{self, Call, Id, PropertyValue, Request, Tree, Version};
 
-/// How long an application may take to introduce itself. More than the
-/// `DRAWING_TIMEOUT` that it may wait for its windows.
-const INTRODUCTION_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long an application may take to introduce itself: as long as it may wait
+/// to have settled and then for its windows, and a little for the rest.
+pub(super) const INTRODUCTION_TIMEOUT: Duration = SETTLING_TIMEOUT
+    .saturating_add(DRAWING_TIMEOUT)
+    .saturating_add(Duration::from_secs(2));
 
 /// The nesting of the deepest result: an object and a list for each level of a
 /// tree with [`MAX_DEPTH`](https://docs.rs/nativane-core) 128, and what is in the
@@ -81,8 +84,7 @@ pub struct Reply(Box<RawValue>);
 
 /// The running applications, and also removes the sockets of dead ones.
 pub fn applications(directory: &Path) -> Result<Vec<App>, ClientError> {
-    let clients = connect_all(directory, None)?;
-    Ok(clients.into_iter().map(introduce).collect())
+    Ok(introduce_all(connect_all(directory, None)?))
 }
 
 /// Connects to the application with this process number, or else to the only
@@ -90,8 +92,7 @@ pub fn applications(directory: &Path) -> Result<Vec<App>, ClientError> {
 pub fn connect(directory: &Path, pid: Option<u32>) -> Result<Client, ClientError> {
     let mut clients = connect_all(directory, pid)?;
     if clients.len() > 1 {
-        let apps = clients.into_iter().map(introduce).collect();
-        return Err(ClientError::Several(apps));
+        return Err(ClientError::Several(introduce_all(clients)));
     }
     match clients.pop() {
         Some((_, client)) => client.map_err(ClientError::Connection),
@@ -105,28 +106,64 @@ pub fn connect(directory: &Path, pid: Option<u32>) -> Result<Client, ClientError
 type Connected = (u32, Result<Client, IoError>);
 
 fn connect_all(path: &Path, only: Option<u32>) -> Result<Vec<Connected>, ClientError> {
-    let Some(directory) = Directory::open(path)? else {
-        return Ok(Vec::new());
+    // A process has one socket. What another directory has under the number of one
+    // with more rights was put there by somebody else.
+    let mut seen = Vec::new();
+    let mut clients = Vec::new();
+    for directory in Directory::open_all(path)? {
+        for pid in directory.tidy()? {
+            if !seen.contains(&pid) {
+                seen.push(pid);
+                if only.is_none_or(|only| only == pid) {
+                    clients.extend(reach(&directory, pid).map(|client| (pid, client)));
+                }
+            }
+        }
+    }
+    clients.sort_unstable_by_key(|(pid, _)| *pid);
+    Ok(clients)
+}
+
+/// Connects to a process. `None` if it is no application.
+fn reach(directory: &Directory, pid: u32) -> Option<Result<Client, IoError>> {
+    let stream = match directory.connect(pid) {
+        Ok(stream) if is_own_user(&stream) => Ok(stream),
+        Ok(_) => return None,
+        // The number belongs to a new process that is no application.
+        Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => return None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => Err(error),
     };
-    let mut processes = directory.tidy()?;
-    processes.retain(|pid| only.is_none_or(|only| only == *pid));
-    let clients = processes.into_iter().filter_map(|pid| {
-        let stream = match directory.connect(pid) {
-            Ok(stream) if is_own_user(&stream) => Ok(stream),
-            Ok(_) => return None,
-            // The number belongs to a new process that is no application.
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => return None,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(error) => Err(error),
-        };
-        let client = stream.map(|stream| Client {
-            pid,
-            lines: Lines::new(stream),
-            last_id: 0,
+    Some(stream.map(|stream| Client {
+        pid,
+        lines: Lines::new(stream),
+        last_id: 0,
+    }))
+}
+
+/// Asks all at the same time, so that several that are slow to answer take one
+/// limit together.
+fn introduce_all(clients: Vec<Connected>) -> Vec<App> {
+    thread::scope(|scope| {
+        let asked: Vec<_> = clients
+            .into_iter()
+            .map(|(pid, client)| {
+                let ask = move || introduce((pid, client));
+                (pid, thread::Builder::new().spawn_scoped(scope, ask))
+            })
+            .collect();
+        let apps = asked.into_iter().map(|(pid, asked)| {
+            // Without a thread, it is as if the application did not answer.
+            let app = asked.ok().and_then(|thread| thread.join().ok());
+            app.unwrap_or(App {
+                pid,
+                name: None,
+                titles: Vec::new(),
+                answers: false,
+            })
         });
-        Some((pid, client))
-    });
-    Ok(clients.collect())
+        apps.collect()
+    })
 }
 
 fn introduce((pid, client): Connected) -> App {

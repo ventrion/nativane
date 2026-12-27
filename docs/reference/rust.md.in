@@ -1,6 +1,6 @@
 # Nativane in Rust
 
-The API of Nativane for applications in Rust, on Linux with GTK4 and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -12,7 +12,7 @@ Nothing is published on crates.io. Take the crate `nativane` from a checkout of 
 
 Or name the repository, without a checkout: `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`.
 
-It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Put the code into `src/main.rs` and start it, here with the inspection switched on:
+It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Windows and macOS need nothing else. Put the code into `src/main.rs` and start it, here with the inspection switched on:
 
 {{snippet scripts/reference-setup.sh rust-run}}
 
@@ -57,7 +57,7 @@ A list is a column that gets a row for each entry, made in a handler and removed
 
 ## Other threads
 
-Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread.
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 {{snippet crates/nativane/tests/reference.rs threads}}
 
@@ -69,7 +69,7 @@ The methods of nodes and states return nothing to check. A wrong value or the us
 
 ## Quitting
 
-The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`. It does not wait for values that were sent, which then do not arrive; to end after them, or from another thread, send a value whose handler quits:
 
 {{snippet crates/nativane/tests/reference.rs quit}}
 
@@ -77,9 +77,19 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget or a `web_sys::Element`. Use the `gtk4` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
 
 {{snippet crates/nativane/tests/widget.rs web}}
+
+On Windows, `control` makes one of the controls that Windows has. An `HWND` of any other origin is a child window of the UI thread whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+{{snippet crates/nativane/tests/widget.rs win32}}
+
+On macOS, any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+{{snippet crates/nativane/tests/widget.rs appkit}}
+
+A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. For it, add `objc2-app-kit` in the same version to the dependencies of the application, with that feature.
 
 ## Node kinds
 

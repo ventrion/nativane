@@ -3,6 +3,9 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -10,6 +13,7 @@ use nativane_core::{Action, Capability, EventKind, PropertyId, WidgetKind};
 use nativane_gtk::RunError;
 
 use crate::support::{Ui, gtk_test, take_warnings, text, wait_until};
+use crate::x11::User;
 
 #[test]
 fn a_warning_of_gtk_is_noticed() {
@@ -138,6 +142,83 @@ fn another_thread_can_post() {
             .unwrap();
         }
         wait_until("the windows", || ui.app.roots().len() == 3);
+    });
+}
+
+/// The platform has its events and its drawing between two turns, and a turn does
+/// not go on for as long as there is work.
+#[test]
+fn a_window_reacts_and_is_drawn_while_threads_flood_it() {
+    /// Work for five seconds, of which the threads make more all the time.
+    const WAITING: usize = 100_000;
+    const EACH: Duration = Duration::from_micros(50);
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(400.0, 300.0);
+        ui.set(window, PropertyId::Title, "Flood");
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let label = ui.add(column, WidgetKind::Label, &[]);
+        let button = ui.add(column, WidgetKind::Button, &[]);
+        let (app, clicks) = (ui.app.downgrade(), Rc::new(Cell::new(0)));
+        let count = Rc::clone(&clicks);
+        ui.app
+            .set_handler(button, EventKind::Click, move |_| {
+                count.set(count.get() + 1);
+                let app = app.upgrade().unwrap();
+                app.set(label, PropertyId::Text, format!("{} clicks", count.get()))
+                    .unwrap();
+            })
+            .unwrap();
+        ui.settle();
+
+        let is_over = Arc::new(AtomicBool::new(false));
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let threads = [(); 4].map(|()| {
+            let (is_over, waiting) = (Arc::clone(&is_over), Arc::clone(&waiting));
+            let poster = ui.app.poster();
+            std::thread::spawn(move || {
+                while !is_over.load(Ordering::Relaxed) {
+                    if waiting.load(Ordering::Relaxed) >= WAITING {
+                        std::thread::yield_now();
+                        continue;
+                    }
+                    waiting.fetch_add(1, Ordering::Relaxed);
+                    let done = Arc::clone(&waiting);
+                    let work = move |_: &_| {
+                        let start = Instant::now();
+                        while start.elapsed() < EACH {
+                            std::hint::spin_loop();
+                        }
+                        done.fetch_sub(1, Ordering::Relaxed);
+                    };
+                    poster.post(work).unwrap();
+                }
+            })
+        });
+        wait_until("the flood", || {
+            waiting.load(Ordering::Relaxed) >= WAITING / 2 && ui.app.is_behind()
+        });
+        let gtk = ui.gtk_window(window);
+        let user = User::at(&gtk);
+        for click in 1..=3 {
+            user.click(&gtk, &ui.widget::<gtk4::Button>(button));
+            wait_until("the click", || clicks.get() == click);
+            assert!(ui.app.is_behind(), "the click has waited for the flood");
+            wait_until("the picture", || ui.app.is_current(window).unwrap());
+            assert!(ui.app.is_behind(), "the picture has waited for the flood");
+            let shown = ui.widget::<gtk4::Label>(label).text();
+            assert_eq!(shown, format!("{click} clicks"));
+        }
+
+        // It ends in the middle of it, and the threads learn of that.
+        ui.app.quit();
+        wait_until("the end", || ui.app.is_finished());
+        assert!(!gtk.is_visible());
+        assert!(waiting.load(Ordering::Relaxed) > 0, "`quit` has waited");
+        is_over.store(true, Ordering::Relaxed);
+        for thread in threads {
+            thread.join().unwrap();
+        }
     });
 }
 

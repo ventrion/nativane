@@ -14,6 +14,10 @@ import (
 // free: the tests run on goroutines of their own.
 var toMain = make(chan func())
 
+// isMainOnly says whether an application runs on the goroutine of main alone, as with
+// AppKit.
+var isMainOnly bool
+
 func TestMain(m *testing.M) {
 	if name := os.Getenv("NATIVANE_TEST_PROGRAM"); name != "" {
 		programs[name]()
@@ -127,6 +131,7 @@ func printed(t *testing.T, work func()) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer file.Close()
 	before := os.Stderr
 	os.Stderr = file
 	defer func() { os.Stderr = before }()

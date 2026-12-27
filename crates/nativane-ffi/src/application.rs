@@ -137,7 +137,7 @@ impl App {
     /// Shows the interface and runs until the last window has closed.
     pub fn run(&self) -> Outcome<()> {
         self.check_interface()?;
-        #[cfg(all(feature = "inspect", unix))]
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
         // Until the loop has ended: it then waits for the last answers to be sent.
         let _server = nativane_inspect::start(&self.core)
             .map_err(|error| Failure::new(status::PLATFORM, error::with_causes(&error)))?;

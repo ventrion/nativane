@@ -18,7 +18,7 @@ fn px(pixels: f64) -> Value {
     Length::px(pixels).unwrap().into()
 }
 
-fn act(ui: &Ui, target: &str, action: &str) -> Result<ActionResult, Error> {
+pub fn act(ui: &Ui, target: &str, action: &str) -> Result<ActionResult, Error> {
     let params = match action.split_once('=') {
         Some((action, value)) => {
             format!(r#"{{"target":"{target}","action":"{action}","value":{value}}}"#)
@@ -32,7 +32,7 @@ fn act(ui: &Ui, target: &str, action: &str) -> Result<ActionResult, Error> {
 }
 
 /// A window with a control of each kind.
-fn controls() -> Ui {
+pub fn controls() -> Ui {
     let ui = Ui::new();
     let (_, column) = ui.window("main");
     ui.add(column, WidgetKind::Button, "button", "Button");
@@ -168,7 +168,7 @@ fn failing_turns(ui: &Ui) {
     ui.set(input, PropertyId::Value, "pending");
 }
 
-fn is_echo(error: &TurnError) -> bool {
+pub fn is_echo(error: &TurnError) -> bool {
     matches!(error, TurnError::Input(InputError::Echo { .. }))
 }
 
@@ -245,17 +245,6 @@ fn a_failing_turn_shows_in_the_answer_and_reaches_the_caller() {
     let message = result.turn_error.unwrap();
     assert!(message.contains("invalid input: "), "{message}");
     assert!(result.node.is_some());
-}
-
-#[test]
-fn an_application_that_never_rests_still_answers() {
-    let ui = controls();
-    fn again(app: &Application) {
-        app.poster().post(again).unwrap();
-    }
-    ui.app.poster().post(again).unwrap();
-    let result = act(&ui, "button", "click").unwrap();
-    assert!(result.turn_error.unwrap().contains("not settled"));
 }
 
 #[test]

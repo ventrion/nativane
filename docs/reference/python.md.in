@@ -1,20 +1,32 @@
 # Nativane in Python
 
-The API of Nativane for applications in Python, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
-Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package, and GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`), both for Rust. With the checkout in `../nativane`:
 
 {{snippet scripts/reference-setup.sh python-build}}
+
+The same on macOS, where the library has another ending:
+
+{{snippet scripts/reference-setup.sh python-build-macos}}
+
+And on Windows, in PowerShell:
+
+{{snippet scripts/windows/reference-setup.ps1 python-build}}
 
 Then start the application, here with the inspection switched on, which the library has by default:
 
 {{snippet scripts/reference-setup.sh python-run}}
 
-A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`.
+{{snippet scripts/windows/reference-setup.ps1 python-run}}
+
+A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On macOS the file is `libnativane_ffi.dylib`, on Windows `nativane_ffi.dll`. There, `pythonw` runs an application without a console, where printed errors are lost.
+
+On macOS any Python 3.11 or later will do, that of Homebrew, python.org or uv, but not the older `/usr/bin/python3`. `App.run` has to be called on the main thread; on another it raises a `RunError`. In the Dock and the menu bar the application has the name of the interpreter. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
 
 ## A whole application
 
@@ -50,7 +62,7 @@ A list is a column that gets a row for each entry, made in a handler and removed
 
 ## Other threads
 
-Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. There is no support for `asyncio`: run its loop in a thread and post the results.
+Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
 
 {{snippet bindings/python/tests/test_reference.py threads}}
 
@@ -62,15 +74,25 @@ A wrong call of a method of nodes and states raises nothing, also if an argument
 
 ## Quitting
 
-The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`. It does not wait for posted functions, which then do not run; `ui.post(ui.quit)` ends after them:
 
 {{snippet bindings/python/tests/test_reference.py quit}}
 
 `window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
 
-## Widgets of GTK
+## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+
+On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+
+On Windows it is a window, given by the number of its `HWND`, as ctypes and pywin32 have it. `nativane.win32.control` makes one of the controls that Windows has:
+
+{{snippet bindings/python/tests/test_win32.py win32}}
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `ui.native_host().content(NSDatePicker.alloc().init())`, after `from AppKit import NSDatePicker`. Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. A view from elsewhere is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
 
 ## Node kinds
 

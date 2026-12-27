@@ -10,22 +10,12 @@
 //! that has read it must fail then.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-#[cfg(unix)]
 mod application;
 
-#[cfg(unix)]
 fn main() -> std::process::ExitCode {
     suite::main()
 }
 
-/// The inspection has no transport there yet.
-#[cfg(not(unix))]
-fn main() -> std::process::ExitCode {
-    eprintln!("the conformance suite cannot reach an application on this platform yet");
-    std::process::ExitCode::FAILURE
-}
-
-#[cfg(unix)]
 mod suite {
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -100,8 +90,8 @@ mod suite {
             let run = move || suite.break_nothing();
             trials.push(Trial::test("with_the_backend_that_can_be_broken", run));
         }
-        let coverage = move || suite.compare_coverage();
-        trials.push(Trial::test("the_scenarios_cover_the_spec", coverage));
+        let name = "the_scenarios_cover_the_spec";
+        trials.push(Trial::test(name, move || suite.compare_coverage()));
         let trials = trials.into_iter().map(|trial| trial.with_kind(backend));
         libtest_mimic::run(&arguments, trials.collect()).exit_code()
     }

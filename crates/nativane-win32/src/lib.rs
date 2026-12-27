@@ -1,0 +1,243 @@
+//! The Win32 backend of Nativane: every control is one of Windows, placed at the
+//! frames that the core computes. On other systems this crate is empty.
+#![cfg_attr(
+    windows,
+    doc = r#"
+An application calls [`run`], which owns the message loop:
+
+```no_run
+use nativane_core::{PropertyId, WidgetKind};
+
+nativane_win32::run(|app| {
+    let window = app.create(WidgetKind::Window)?;
+    let label = app.create(WidgetKind::Label)?;
+    app.set(label, PropertyId::Text, "Hello")?;
+    app.append(window, label)?;
+    Ok(())
+})?;
+# Ok::<(), nativane_win32::RunError>(())
+```
+
+[`application`] is for a program with a message loop of its own.
+
+# Behaviour
+
+| Kind | Control |
+|---|---|
+| Window | a window with a frame and a title bar |
+| Column, Row | none: the controls in it are in the window itself |
+| Label | `STATIC` |
+| Button | `BUTTON` |
+| TextInput | `EDIT` with one line |
+| Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
+| NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
+
+The controls have the current look, version 6 of the Common Controls, without a
+manifest of the application. The user's font, dark mode and contrast themes are
+followed, also while the application runs. ADR 0017 has the reasons.
+
+Each window has the scale of its monitor. The edges of a frame are rounded to
+physical pixels, not its size, so neighbours neither overlap nor drift apart. No
+control is wider or higher than 16,384 physical pixels, and none is further than
+32,768 from the corner of its window. A control is cut off at its frame.
+
+Tab moves the focus in the order of the tree, and Enter presses the focused
+Button, as Space does, or submits the focused TextInput. The arrow keys move the
+focus too, except in a TextInput, as in the dialogs of Windows.
+
+Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
+
+A root that is no Window (`add_root`) is not shown: embedding it in a foreign
+window has no API yet. An `accessible_label` or `accessible_description` of a
+Column or Row reaches nobody, as it has no control.
+"#
+)]
+#![cfg(windows)]
+
+mod backend;
+mod controls;
+mod event_loop;
+mod host;
+mod scale;
+mod sys;
+mod window;
+
+use ::windows::Win32::Foundation::HWND;
+use ::windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE;
+use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
+
+pub use backend::{Win32, Win32Backend};
+/// The crate with the types of Windows, such as that of [`Win32::handle`].
+pub use windows;
+
+/// Why [`run`] ended with an error.
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    /// The backend could not be built, for example on a Windows that is too old.
+    #[error(transparent)]
+    Backend(#[from] BackendError),
+    /// The closure that builds the user interface failed.
+    #[error("cannot build the user interface: {0}")]
+    Build(Box<dyn std::error::Error + Send + Sync>),
+    /// A turn failed. The first such error is returned. All but a failure of
+    /// `apply` leave the application running, and are also printed to stderr
+    /// when they happen.
+    #[error(transparent)]
+    Turn(#[from] TurnError),
+}
+
+/// Makes an application with a Win32 backend. Its windows belong to the calling
+/// thread, which can be any. Turns run while the thread handles its messages:
+/// [`run_application`] does that until the application is finished.
+///
+/// A program with a loop of its own has to get and dispatch the messages of the
+/// thread. Turns then run at a slower pace, after everything else that waits, and
+/// Tab does nothing, nor does Enter on a Button.
+///
+/// From now on the windows of this thread have the scale of their monitor
+/// (awareness "per monitor", version 2), also those of others. It stays so.
+///
+/// The windows of an application go when it is dropped.
+pub fn application() -> Result<(Application, Win32), BackendError> {
+    let mut handle = None;
+    let app = Application::new(|sink| {
+        let backend = Win32Backend::new(sink)?;
+        handle = Some(backend.handle());
+        Ok(backend)
+    })?;
+    // `Application::new` has called the closure if it succeeded.
+    let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
+    Ok((app, handle))
+}
+
+/// Puts a window of the application into a NativeHost, in place of the one it has,
+/// with which [`detach`] is done first. It may be called at any time after the node
+/// was created, also before a turn has shown it, and in a handler. The window is in
+/// the NativeHost at once, or as soon as the node is in a Window.
+///
+/// It has to be a child window of this thread that is in no other: made with the
+/// style `WS_CHILD` and with `HWND_MESSAGE` for its parent, as [`control`] does.
+/// These are its own business too, as in a dialog:
+///
+/// - It is shown if it has the style `WS_VISIBLE`.
+/// - Tab stops at what has the style `WS_TABSTOP`, and goes into a window with
+///   controls in it if that has the extended style `WS_EX_CONTROLPARENT`.
+/// - What a control tells the window that it is in, such as `WM_NOTIFY` and
+///   `WM_COMMAND`, comes back to the control itself, with `OCM__BASE` added to the
+///   number of the message. `SetWindowSubclass` gets hold of it there. Text fields
+///   and most of the common controls tell the window that they were made in,
+///   whichever they are in later. [`control`] makes them in one that passes this
+///   on. What one tells that the application has made with `HWND_MESSAGE` for its
+///   parent reaches nobody, and one made in a window of the application tells that
+///   window.
+/// - A control without a font of its own (`WM_SETFONT`) has that of the other
+///   controls, at the scale of the monitor.
+///
+/// **The size.** The window gets the frame of the node. A window cannot say how
+/// large it wants to be, so its natural size is the one that it has when it is
+/// attached, and whenever somebody but the backend gives it another
+/// (`SetWindowPos`), it is that one, and the layout follows.
+///
+/// **The window belongs to the application.** Once it is detached, or the node is
+/// destroyed, or the application has ended, it is a child of `HWND_MESSAGE` again,
+/// until the application attaches it again or destroys it. A window that the
+/// application destroys or takes away with `SetParent` is detached by that.
+///
+/// ```no_run
+/// # fn build(app: &nativane_core::Application) -> Result<(), Box<dyn std::error::Error>> {
+/// use nativane_win32::windows::Win32::UI::WindowsAndMessaging::WS_TABSTOP;
+///
+/// let host = app.create(nativane_core::WidgetKind::NativeHost)?;
+/// let calendar = nativane_win32::control("SysMonthCal32", "", WS_TABSTOP, 230.0, 165.0)?;
+/// nativane_win32::attach(app, host, calendar)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Nothing changes if the node is no NativeHost of the application, if the
+/// application has another backend, or if the window cannot be hosted: one that is
+/// gone or belongs to another thread, that is no child window, has a parent
+/// already, or is the control of a node.
+///
+/// Windows belong to the UI thread, as the application does:
+///
+/// ```compile_fail,E0277
+/// # use nativane_core::{Application, NodeId};
+/// # use nativane_win32::windows::Win32::Foundation::HWND;
+/// fn attach_elsewhere(app: Application, host: NodeId, window: HWND) {
+///     std::thread::spawn(move || nativane_win32::attach(&app, host, window));
+/// }
+/// ```
+pub fn attach(app: &Application, host: NodeId, window: HWND) -> Result<(), UsageError> {
+    host::attach(app, host, window)
+}
+
+/// Takes the window out of a NativeHost and returns it, if there is one. It is in no
+/// window then, and not seen.
+pub fn detach(app: &Application, host: NodeId) -> Result<Option<HWND>, UsageError> {
+    host::detach(app, host)
+}
+
+/// Makes a control of Windows for [`attach`]: a window of a class that is
+/// registered, such as `SysMonthCal32`, with the styles of the class that are given
+/// here. It has the current look without a manifest of the application, is a
+/// visible child of `HWND_MESSAGE`, and has this size in logical pixels. It belongs
+/// to the application, which destroys it with `DestroyWindow`.
+///
+/// The class is one of Windows or of comctl32, or one that the program has
+/// registered with its own module (`GetModuleHandleW(NULL)`). A class that another
+/// DLL registers has to be `CS_GLOBALCLASS`.
+///
+/// Call it when there is an [`application`], so that Windows does not enlarge the
+/// picture of the control. A class of the application that needs a parameter
+/// (`lpCreateParams`) gets none: call `CreateWindowExW` for such a one.
+pub fn control(
+    class: &str,
+    text: &str,
+    style: WINDOW_STYLE,
+    width: f64,
+    height: f64,
+) -> ::windows::core::Result<HWND> {
+    sys::create_free_control(class, text, style, |dpi| {
+        let scale = scale::Scale::of(dpi);
+        (scale.up(width), scale.up(height))
+    })
+}
+
+/// Runs an application: `build` creates the user interface, and the call returns
+/// when the application is finished, which it is when its last window has closed.
+/// The process goes on.
+pub fn run(
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<(), RunError> {
+    let (app, win32) = application()?;
+    build(&app).map_err(RunError::Build)?;
+    run_application(&app, &win32)
+}
+
+/// The loop of [`run`] for an application that [`application`] has made and that
+/// has its user interface already. Returns when it is finished, and at once if it
+/// is.
+///
+/// Who calls `PostQuitMessage` on this thread ends the application like
+/// [`Application::quit`], and the loops around this one do not see the message.
+///
+/// A panic of a handler leaves this function, also if it has happened while
+/// Windows runs a loop of its own, as when the user resizes a window.
+pub fn run_application(app: &Application, win32: &Win32) -> Result<(), RunError> {
+    run_until(app, win32, || false)
+}
+
+/// The same, but returns as soon as `is_done` returns `true` as well. It is asked
+/// whenever the messages that have waited are handled. For tests.
+pub fn run_until(
+    app: &Application,
+    win32: &Win32,
+    mut is_done: impl FnMut() -> bool,
+) -> Result<(), RunError> {
+    event_loop::run(app, || win32.is_over(app) || is_done());
+    let first = win32.take_errors().into_iter().next();
+    first.map_or(Ok(()), |error| Err(error.into()))
+}

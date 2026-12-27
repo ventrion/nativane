@@ -3,15 +3,16 @@
 
 pub mod client;
 pub mod directory;
-pub mod limits;
 #[cfg(feature = "application")]
 pub mod server;
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows/mod.rs")]
+mod system;
 
 use std::io::{ErrorKind, Read, Result};
-use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
-use rustix::net::SendFlags;
+use system::{UnixStream, is_own_user};
 
 /// How many bytes to read or write at once.
 const CHUNK: usize = 16 * 1024;
@@ -98,14 +99,6 @@ impl Lines {
     }
 
     fn send(&mut self, line: &str, deadline: Instant) -> Result<()> {
-        // A host that is not written in Rust may die of SIGPIPE.
-        #[cfg(target_vendor = "apple")]
-        let flags = {
-            rustix::net::sockopt::set_socket_nosigpipe(&self.stream, true)?;
-            SendFlags::empty()
-        };
-        #[cfg(not(target_vendor = "apple"))]
-        let flags = SendFlags::NOSIGNAL;
         for mut bytes in [line.as_bytes(), b"\n"] {
             while !bytes.is_empty() {
                 let timeout = remaining(deadline)?;
@@ -113,10 +106,10 @@ impl Lines {
                 // Only so much at once, because the system applies the timeout
                 // anew whenever the other side has read a little.
                 let next = &bytes[..bytes.len().min(CHUNK)];
-                match rustix::net::send(&self.stream, next, flags) {
+                match system::send(&self.stream, next) {
                     Ok(length) => bytes = &bytes[length..],
-                    Err(rustix::io::Errno::INTR) => {}
-                    Err(error) => return Err(error.into()),
+                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error),
                 }
             }
         }
@@ -138,25 +131,4 @@ fn remaining(deadline: Instant) -> Result<std::time::Duration> {
     } else {
         Ok(left)
     }
-}
-
-/// Whether the process at the other end belongs to the same user. The
-/// directory keeps everyone else out already; this also covers a directory
-/// that was exchanged. Only Linux tells it through `rustix`.
-pub(crate) fn is_own_user(stream: &UnixStream) -> bool {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let peer = rustix::net::sockopt::socket_peercred(stream);
-        peer.is_ok_and(|peer| is_same_user(peer.uid.as_raw()))
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    {
-        let _ = stream;
-        true
-    }
-}
-
-/// Whether a user id is that of this process.
-fn is_same_user(uid: u32) -> bool {
-    uid == rustix::process::geteuid().as_raw()
 }

@@ -17,6 +17,13 @@ use tempfile::TempDir;
 /// How long an application may take to start or to end.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// The variable that says where the directory of the sockets is.
+const PLACE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_RUNTIME_DIR"
+};
+
 /// Starts applications of one backend.
 pub enum Launcher {
     /// Each is a process of this program: the command line, to which the name
@@ -53,6 +60,8 @@ impl Launcher {
         match self {
             Launcher::Pages(_) => "web",
             Launcher::Programs(_) if cfg!(all(target_os = "linux", feature = "gtk")) => "gtk4",
+            Launcher::Programs(_) if cfg!(all(windows, feature = "win32")) => "win32",
+            Launcher::Programs(_) if cfg!(all(target_os = "macos", feature = "appkit")) => "appkit",
             Launcher::Programs(_) => "headless",
         }
     }
@@ -103,7 +112,9 @@ fn program(command: &[String], scenario: &str, place: &Path) -> Result<Command, 
         .args(arguments)
         .arg(scenario)
         .env("NATIVANE_INSPECT", "1")
-        .env("XDG_RUNTIME_DIR", place)
+        .env(PLACE, place)
+        // Whoever runs the tests goes on with their work meanwhile.
+        .env("NATIVANE_BACKGROUND", "1")
         .stdin(Stdio::null());
     Ok(command)
 }

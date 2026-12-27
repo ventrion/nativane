@@ -3,12 +3,23 @@
 // in Rust, whose interfaces these are.
 
 #include <nativane.hpp>
-#ifdef GTK
+#if defined(GTK)
 #include <nativane/gtk.hpp>
+#elif defined(WIN32_BACKEND)
+#include <nativane/win32.hpp>
+#elif defined(APPKIT)
+#include <objc/message.h>
+#include <objc/runtime.h>
+
+#include <nativane/appkit.hpp>
 #endif
 
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -159,7 +170,8 @@ void windows(nativane::ui ui)
                 .child(log.label()));
 }
 
-/// Ends the application from inside, with a window whose handler would keep it.
+/// Ends the application from inside, with a window whose handler would keep it. What
+/// is posted before that must not run.
 void quit(nativane::ui ui)
 {
     event_log log(ui);
@@ -171,7 +183,11 @@ void quit(nativane::ui ui)
                         ui.window().id("second").title("Second").on_close_requested(
                             [=] { log.event("second", "close_requested"); });
                     }),
-                button(ui, log, "quit", [=] { ui.quit(); }),
+                button(ui, log, "quit",
+                    [=] {
+                        ui.post([] { std::_Exit(3); });
+                        ui.quit();
+                    }),
             })
             .child(log.label()));
 }
@@ -285,17 +301,55 @@ int failing_handler(nativane::app app)
     });
 }
 
-/// A GTK widget in a native host, replaced, given the focus and taken out.
+#if defined(GTK)
+GtkWidget* drawing(nativane::ui)
+{
+    return gtk_drawing_area_new();
+}
+GtkWidget* field(nativane::ui)
+{
+    return gtk_entry_new();
+}
+#elif defined(WIN32_BACKEND)
+HWND drawing(nativane::ui ui)
+{
+    return nativane::win32::control(ui, "Static", "", 0, 100, 20);
+}
+HWND field(nativane::ui ui)
+{
+    constexpr std::uint32_t tab_stop = 0x00010000; // WS_TABSTOP
+    return nativane::win32::control(ui, "Edit", "", tab_stop, 100, 20);
+}
+#elif defined(APPKIT)
+/// `[[[name alloc] init] autorelease]`: the host retains it.
+NSView* view(const char* name)
+{
+    const auto send = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend);
+    const id made = send(reinterpret_cast<id>(objc_getClass(name)), sel_registerName("new"));
+    return reinterpret_cast<NSView*>(send(made, sel_registerName("autorelease")));
+}
+NSView* drawing(nativane::ui)
+{
+    return view("NSView");
+}
+NSView* field(nativane::ui)
+{
+    return view("NSTextField");
+}
+#endif
+
+/// A widget of the platform in a native host, replaced, given the focus and taken
+/// out.
 void content(nativane::ui ui)
 {
-#ifdef GTK
+#if defined(GTK) || defined(WIN32_BACKEND) || defined(APPKIT)
     event_log log(ui);
-    auto host = ui.native_host().id("host").content(gtk_drawing_area_new());
+    auto host = ui.native_host().id("host").content(drawing(ui));
     ui.window().id("main").child(
         ui.column()
             .child(host)
             .children({
-                button(ui, log, "replace", [=] { host.content(gtk_entry_new()); }),
+                button(ui, log, "replace", [=] { host.content(field(ui)); }),
                 button(ui, log, "focus", [=] { host.focus(); }),
                 button(ui, log, "remove", [=] { host.remove_content(); }),
             })
@@ -322,6 +376,64 @@ void post(nativane::ui ui)
                 }).detach();
             }))
             .child(ui.label().id("done").text(done))
+            .child(log.label()));
+}
+
+/// `some` posts 500 functions, each of which keeps the application busy for 100
+/// microseconds and adds one to the number that `done` shows. `start` has four
+/// threads post such functions without a pause, and returns when 1,100 are waiting.
+/// The 1,000th that runs ends the application.
+void flood(nativane::ui ui)
+{
+    using clock = std::chrono::steady_clock;
+    event_log log(ui);
+    auto done = ui.state(0);
+    auto waiting = std::make_shared<std::atomic<int>>(0);
+    // Only the thread of the application uses it.
+    auto ran = std::make_shared<int>(0);
+    auto work = [] {
+        const auto end = clock::now() + std::chrono::microseconds(100);
+        while (clock::now() < end)
+            ;
+    };
+    auto piece = [=] {
+        work();
+        --*waiting;
+        if (++*ran == 1'000)
+            ui.quit();
+    };
+    auto post = [=] {
+        for (;;) {
+            if (*waiting >= 20'000) {
+                std::this_thread::yield();
+                continue;
+            }
+            ++*waiting;
+            if (!ui.post(piece))
+                return;
+        }
+    };
+    ui.window().id("main").child(
+        ui.column()
+            .children({
+                button(ui, log, "some",
+                    [=] {
+                        for (int i = 0; i < 500; ++i)
+                            ui.post([=] {
+                                work();
+                                done.set(done.get() + 1);
+                            });
+                    }),
+                button(ui, log, "start",
+                    [=] {
+                        for (int i = 0; i < 4; ++i)
+                            std::thread(post).detach();
+                        while (*waiting < 1'100)
+                            std::this_thread::yield();
+                    }),
+            })
+            .child(ui.label().id("done").text(
+                done.map([](int number) { return std::to_string(number); })))
             .child(log.label()));
 }
 
@@ -353,6 +465,8 @@ int main(int count, char** arguments)
         return app.run(content);
     if (scenario == "post")
         return app.run(post);
+    if (scenario == "flood")
+        return app.run(flood);
     std::fprintf(stderr, "there is no scenario \"%s\"\n", scenario.c_str());
     return 1;
 }

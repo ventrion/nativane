@@ -68,6 +68,14 @@ fn source(spec: &Spec) -> String {
         out.push_str("#[cfg(all(target_os = \"linux\", feature = \"gtk\"))]\n");
         function(&mut out, &gtk);
     }
+    for win32 in c_abi::win32_section().functions {
+        out.push_str("#[cfg(all(windows, feature = \"win32\"))]\n");
+        function(&mut out, &win32);
+    }
+    for appkit in c_abi::appkit_section().functions {
+        out.push_str("#[cfg(all(target_os = \"macos\", feature = \"appkit\"))]\n");
+        function(&mut out, &appkit);
+    }
     out
 }
 
@@ -102,6 +110,14 @@ fn function(out: &mut String, function: &Function) {
         Body::Gtk => format!(
             "crate::gtk::{}({passed})",
             name.trim_start_matches("nva_gtk_")
+        ),
+        Body::Win32 => format!(
+            "crate::win32::{}({passed})",
+            name.trim_start_matches("nva_win32_")
+        ),
+        Body::AppKit => format!(
+            "crate::appkit::{}({passed})",
+            name.trim_start_matches("nva_appkit_")
         ),
         Body::Handle(kind, event) => format!(
             "node::{}(WidgetKind::{}, EventKind::{}, {passed})",
@@ -162,6 +178,13 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                      let {name} = unsafe {{ crate::gtk::Widget::new({name}) }};"
                 );
             }
+            CType::NsView => {
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes a view as section 8 defines it.\n\
+                     let {name} = unsafe {{ crate::appkit::View::new({name}) }};"
+                );
+            }
             // Together with its user data and release function. Before anything
             // else, so that a call that is refused releases it.
             CType::Function(_) => {
@@ -218,6 +241,8 @@ fn rust_type(ty: &CType) -> String {
         CType::Text => "*const c_char",
         CType::Signals => "*const u64",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
+        CType::Window => "crate::win32::Window",
+        CType::NsView => "*mut c_void",
         CType::UserData => "*mut c_void",
         CType::Function(name) => {
             // `nva_string_event_fn` is `callback::StringEventFn`.

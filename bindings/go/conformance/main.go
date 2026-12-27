@@ -7,7 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 )
@@ -45,6 +49,8 @@ func run(scenario string) error {
 		return app.Run(content)
 	case "post":
 		return app.Run(post)
+	case "flood":
+		return app.Run(flood)
 	}
 	return fmt.Errorf("there is no scenario %q", scenario)
 }
@@ -178,6 +184,7 @@ func windows(ui nativane.UI) error {
 }
 
 // quit ends the application from inside, with a window whose handler would keep it.
+// What is posted before that must not run.
 func quit(ui nativane.UI) error {
 	log := newEventLog(ui)
 	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(
@@ -185,7 +192,10 @@ func quit(ui nativane.UI) error {
 			ui.Window().ID("second").Title("Second").
 				OnCloseRequested(func() { log.event("second", "close_requested") })
 		}),
-		button(ui, log, "quit", ui.Quit),
+		button(ui, log, "quit", func() {
+			ui.Post(func() { os.Exit(3) })
+			ui.Quit()
+		}),
 		log.label(),
 	))
 	return nil
@@ -307,6 +317,63 @@ func post(ui nativane.UI) error {
 			}()
 		}),
 		ui.Label().ID("done").BindText(done),
+		log.label(),
+	))
+	return nil
+}
+
+// flood has two buttons. `some` posts 500 functions, each of which keeps the
+// application busy for 100 microseconds and adds one to the number that `done`
+// shows. `start` has four goroutines post such functions without a pause, and
+// returns when 1,100 are waiting. The 1,000th that runs ends the application.
+func flood(ui nativane.UI) error {
+	log := newEventLog(ui)
+	done := nativane.NewState(ui, 0)
+	var waiting atomic.Int32
+	// Only the goroutine of the application uses it.
+	ran := 0
+	work := func() {
+		for start := time.Now(); time.Since(start) < 100*time.Microsecond; {
+		}
+	}
+	piece := func() {
+		work()
+		waiting.Add(-1)
+		ran++
+		if ran == 1_000 {
+			ui.Quit()
+		}
+	}
+	post := func() {
+		for {
+			if waiting.Load() >= 20_000 {
+				runtime.Gosched()
+				continue
+			}
+			waiting.Add(1)
+			if !ui.Post(piece) {
+				return
+			}
+		}
+	}
+	ui.Window().ID("main").Child(ui.Column().Children(
+		button(ui, log, "some", func() {
+			for range 500 {
+				ui.Post(func() {
+					work()
+					done.Update(func(number int) int { return number + 1 })
+				})
+			}
+		}),
+		button(ui, log, "start", func() {
+			for range 4 {
+				go post()
+			}
+			for waiting.Load() < 1_100 {
+				runtime.Gosched()
+			}
+		}),
+		ui.Label().ID("done").BindText(nativane.Map(done, strconv.Itoa)),
 		log.label(),
 	))
 	return nil

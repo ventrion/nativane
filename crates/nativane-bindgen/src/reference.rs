@@ -406,9 +406,11 @@ fn fence(out: &mut String, path: &str, code: &str) {
     let language = match path.rsplit_once('.').map_or("", |(_, end)| end) {
         "rs" => "rust",
         "cpp" | "hpp" => "cpp",
+        "mm" => "objc++",
         "py" => "python",
         "go" => "go",
         "sh" => "sh",
+        "ps1" => "powershell",
         "toml" => "toml",
         "json" => "json",
         _ if path.ends_with("CMakeLists.txt") => "cmake",
@@ -438,6 +440,8 @@ fn snippet(text: &str, name: Option<&str>) -> Option<String> {
                 is_ended = kind == "end";
             }
             Some(_) => {}
+            // The preamble of cgo cannot begin right after the marker.
+            None if inside && line.is_empty() && lines.is_empty() => {}
             // Without a marker, the blank lines on both its sides would add up.
             None if inside && !(line.is_empty() && lines.ends_with(&["", ""])) => lines.push(line),
             None => {}

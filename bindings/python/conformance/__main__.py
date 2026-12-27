@@ -23,6 +23,7 @@ INTERFACES = {
     "no_window": failures.no_window,
     "content": outside.content,
     "post": outside.post,
+    "flood": outside.flood,
 }
 
 # Those that set the handler for errors, too.

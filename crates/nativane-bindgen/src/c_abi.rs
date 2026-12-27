@@ -1,5 +1,6 @@
-//! The C ABI as data: everything that `nativane.h` and `nativane_gtk.h` declare
-//! and the crate `nativane-ffi` exports, in the order of the headers.
+//! The C ABI as data: everything that `nativane.h` and the headers for one
+//! platform, `nativane_gtk.h`, `nativane_win32.h` and `nativane_appkit.h`, declare and
+//! the crate `nativane-ffi` exports, in the order of the headers.
 //!
 //! [`c_header`](crate::c_header) and [`rust_ffi`](crate::rust_ffi) are rendered
 //! from the same list, so a declaration and its definition cannot differ. The
@@ -40,6 +41,10 @@ pub enum CType {
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
     GtkWidget,
+    /// `HWND`, only in `nativane_win32.h`
+    Window,
+    /// `NSView *`, only in `nativane_appkit.h`
+    NsView,
     /// `void *`
     UserData,
     /// The capability or enum of this name in snake_case, which has a typedef
@@ -73,6 +78,10 @@ pub enum Body<'a> {
     Handle(&'a Kind, &'a KindEvent),
     /// Written by hand for GTK, under the name without the prefix `nva_gtk_`.
     Gtk,
+    /// The same for Win32 and `nva_win32_`.
+    Win32,
+    /// The same for AppKit and `nva_appkit_`.
+    AppKit,
 }
 
 /// An exported function.
@@ -366,6 +375,113 @@ pub fn gtk_section() -> Section<'static> {
     }
 }
 
+/// The functions of `nativane_win32.h`, which only the library with Win32 exports.
+pub fn win32_section() -> Section<'static> {
+    let function = |name: &str, parameters, returns, doc: &str| Function {
+        name: format!("nva_win32_{name}"),
+        doc: doc.to_owned(),
+        parameters,
+        returns,
+        body: Body::Win32,
+    };
+    Section {
+        title: "NativeHost".to_owned(),
+        doc: "A NativeHost shows one window of the program, in the frame of its node. The window \
+              belongs to the program, and so do its messages, its focus and its looks."
+            .to_owned(),
+        functions: vec![
+            function(
+                "control",
+                vec![
+                    parameter("app", CType::App),
+                    parameter("class_name", CType::Text),
+                    parameter("class_name_len", CType::Size),
+                    parameter("text", CType::Text),
+                    parameter("text_len", CType::Size),
+                    parameter("style", CType::U32),
+                    parameter("width", CType::F64),
+                    parameter("height", CType::F64),
+                ],
+                CType::Window,
+                "Makes a control of Windows for a NativeHost: a window of a class that is \
+                 registered, such as \"SysMonthCal32\", with the styles of the class that are \
+                 given here, such as WS_TABSTOP. It has the current look without a manifest of \
+                 the program, and this size in logical pixels, which is its natural size in a \
+                 host. What it tells its parent, such as WM_NOTIFY and WM_COMMAND, comes back to \
+                 it with OCM__BASE added to the number of the message, where a procedure of \
+                 SetWindowSubclass gets it. The class is one of Windows or of comctl32, or one that \
+                 the program has registered with its own module, GetModuleHandle(NULL); one that \
+                 another DLL registers has to be CS_GLOBALCLASS. It is a child of HWND_MESSAGE \
+                 and belongs to the \
+                 program, which destroys it with DestroyWindow. Returns NULL if that fails.",
+            ),
+            function(
+                "native_host_set_content",
+                with_node(vec![parameter("window", CType::Window)]),
+                CType::Status,
+                "Shows a window in a NativeHost, in place of the one it has. It has to be a child \
+                 window (WS_CHILD) of this thread whose parent is HWND_MESSAGE, as \
+                 nva_win32_control makes it. Its natural size is the one that it has now, and \
+                 later each that the program gives it with SetWindowPos. One that has another \
+                 parent, belongs to another thread, is no child window or is the control of a \
+                 node is refused with NVA_ERROR_VALUE, and stays as it is. When the host gets \
+                 another window, when the node is destroyed and when the application ends, the \
+                 window is a child of HWND_MESSAGE again, and the program destroys it or uses it \
+                 elsewhere.",
+            ),
+            function(
+                "native_host_remove_content",
+                with_node(vec![]),
+                CType::Status,
+                "Takes the window out of a NativeHost, if there is one. It is a child of \
+                 HWND_MESSAGE again when the call returns.",
+            ),
+        ],
+    }
+}
+
+/// The functions of `nativane_appkit.h`, which only the library with AppKit exports.
+pub fn appkit_section() -> Section<'static> {
+    let function = |name: &str, others: Vec<Parameter>, doc: &str| Function {
+        name: format!("nva_appkit_{name}"),
+        doc: doc.to_owned(),
+        parameters: with_node(others),
+        returns: CType::Status,
+        body: Body::AppKit,
+    };
+    Section {
+        title: "NativeHost".to_owned(),
+        doc: "A NativeHost shows one view of the program, in the frame of its node. The events \
+              of the view, its focus and its looks are those of the program."
+            .to_owned(),
+        functions: vec![
+            function(
+                "native_host_set_content",
+                vec![parameter("view", CType::NsView)],
+                "Shows a view in a NativeHost, in place of the one it has. The host retains it, \
+                 as addSubview: does, so with ARC there is nothing to do, and without it a caller \
+                 that owns the view keeps its reference and may release it after the call. The \
+                 natural size of the view is that of its constraints or its \
+                 intrinsicContentSize, and in a direction in which it has none the size that it \
+                 has now. A view that is in another one, one that contains the host and the \
+                 control of a node are refused with NVA_ERROR_VALUE, and so is an object that is \
+                 no NSView; a refused object is not retained. The view is in the host when the \
+                 call returns, or as soon as the node is in a Window.",
+            ),
+            function(
+                "native_host_remove_content",
+                vec![],
+                "Takes the view out of a NativeHost, if there is one. It is in no other view \
+                 again when the call returns. The host releases it, as it does when it gets \
+                 another view, when the node is destroyed and when the application ends: a \
+                 caller that wants to keep the view needs a reference of its own. The release \
+                 may come a little later, once AppKit is done with the event in which this was \
+                 called.",
+            ),
+        ],
+    }
+}
+
 fn parameter(name: &'static str, ty: CType) -> Parameter {
     Parameter { name, ty }
 }
@@ -494,15 +610,21 @@ fn by_hand() -> Vec<Section<'static>> {
                     with_callback("task", TASK),
                     "Runs a task in the next turn, on the thread of the application. It may be \
                      called on any thread, but not in a signal handler. Tasks run in the order in \
-                     which they were posted. If the application ends before that, the task is only \
-                     released.",
+                     which they were posted. A turn has 8 ms for them, and what is left has the \
+                     next one, so that the window goes on to react. Nothing tells a thread that it \
+                     posts faster than that: report no more often than the screen changes. If the \
+                     application ends before that, the task is only released.",
                 ),
                 function(
                     "app_quit",
                     Status,
                     vec![app()],
-                    "Ends an application from inside, for a Quit in a menu or Ctrl-C: in the next \
-                     turn all its windows close and nva_app_run returns. The handlers for `closed` \
+                    "Ends an application from inside, for a Quit in a menu or Ctrl-C: when the \
+                     callback that is running has returned, or else in the next turn, all its \
+                     windows close and nva_app_run returns. What the user has done before is \
+                     handled first. It overtakes the tasks that wait: they \
+                     are released without having run. To end after them, post a task that calls \
+                     this. The handlers for `closed` \
                      run, those for `close_requested` do not. A window that is opened then is not \
                      shown and changes nothing. It may be called in callbacks and on any thread, \
                      but not in a signal handler: a program receives the signal of Ctrl-C on a \

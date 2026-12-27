@@ -75,6 +75,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
         ..scenario("content", content)
     },
     scenario("post", post),
+    scenario("flood", flood),
 ];
 
 fn text(ui: &mut Driver, target: &str, text: &str) {
@@ -157,7 +158,9 @@ fn quit(ui: &mut Driver) {
     ui.expect_shown("main", true);
     ui.expect("second", PropertyId::Title, "Second");
     ui.expect_shown("second", true);
-    // Nobody asks the second window, which would stay if the user asked.
+    // Nobody asks the second window, which would stay if the user asked. What the
+    // handler has posted before does not run, as it would end the program with a
+    // failure.
     ui.click_to_end("quit");
 }
 
@@ -218,9 +221,16 @@ fn failing_handler(ui: &mut Driver) {
 }
 
 fn content(ui: &mut Driver) {
-    ui.expect_content_type("host", "GtkDrawingArea");
+    let [drawing, field] = if cfg!(windows) {
+        ["Static", "Edit"]
+    } else if cfg!(target_os = "macos") {
+        ["NSView", "NSTextField"]
+    } else {
+        ["GtkDrawingArea", "GtkEntry"]
+    };
+    ui.expect_content_type("host", drawing);
     ui.click("replace", &["replace.click"]);
-    ui.expect_content_type("host", "GtkEntry");
+    ui.expect_content_type("host", field);
     ui.click("focus", &["focus.click"]);
     ui.expect_focused("host", true);
     ui.click("remove", &["remove.click"]);
@@ -230,6 +240,15 @@ fn content(ui: &mut Driver) {
 fn post(ui: &mut Driver) {
     ui.click("start", &["start.click"]);
     ui.wait_for_text("done", "one two");
+}
+
+/// An action waits for what it causes, also if that takes many turns, and does not
+/// report it as an application that never settles. When threads really post more than
+/// the application gets done, `quit` does not wait for that.
+fn flood(ui: &mut Driver) {
+    ui.click("some", &["some.click"]);
+    text(ui, "done", "500");
+    ui.click_to_end("start");
 }
 
 /// The mistakes of the scenario `errors`, in their order.

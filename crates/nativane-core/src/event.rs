@@ -206,6 +206,23 @@ impl InputSink {
         is_connected && self.application().is_none_or(|app| app.is_finished())
     }
 
+    /// How many posted callbacks have run since the start. Together with
+    /// [`posted`](Self::posted), a loop that is to end by itself can tell whether
+    /// what waited at some moment has been done.
+    pub fn posted_run(&self) -> u64 {
+        self.application()
+            .map_or(0, |app| app.inner.posted_run.get())
+    }
+
+    /// How many callbacks have been posted since the start: those that have run and
+    /// those that wait.
+    pub fn posted(&self) -> u64 {
+        self.application().map_or(0, |app| {
+            let waiting = app.inner.posted.borrow().len() + app.inner.shared.posted();
+            app.inner.posted_run.get() + waiting as u64
+        })
+    }
+
     fn application(&self) -> Option<Application> {
         let inner = self.0.get()?.upgrade()?;
         Some(Application { inner })

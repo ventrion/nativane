@@ -1,6 +1,7 @@
 """Signals, child operations and windows. What each has to do says
 `scenarios.rs` of the program in Rust."""
 
+import os
 from collections.abc import Callable
 
 from log import Log
@@ -137,9 +138,14 @@ def quit(ui: Ui) -> None:
         window = ui.window().id("second").title("Second")
         window.on_close_requested(lambda: log.event("second", "close_requested"))
 
+    def quit_first() -> None:
+        # It must not run any more.
+        ui.post(os._exit, 3)
+        ui.quit()
+
     buttons = [
         button(ui, log, "open", open_second),
-        button(ui, log, "quit", ui.quit),
+        button(ui, log, "quit", quit_first),
     ]
     ui.window().id("main").title("Main").child(
         ui.column().children(buttons).child(log.label())

@@ -54,7 +54,8 @@
 //
 // Threads
 //
-// Everything belongs to the thread that called `app::run`. Only `ui.post` and
+// Everything belongs to the thread that called `app::run`, which on macOS has to be
+// the first one of the program. Only `ui.post` and
 // `ui.quit` work on any thread, and copying and dropping the handles. Everything
 // else is refused there: `set` changes nothing, `get` throws, and `map` and
 // `combine` do not run their function and give a signal without a value. See
@@ -69,7 +70,10 @@
 // that of the application, and if a function given to `map` or `combine` has
 // failed. All files of a program have to agree on whether there are exceptions.
 //
-// Widgets of the platform are in a header of their own, <nativane/gtk.hpp>.
+// With MSVC, compile with /utf-8, as text between quotes has to be UTF-8 too.
+//
+// Widgets of the platform are in headers of their own, <nativane/gtk.hpp>,
+// <nativane/win32.hpp> and <nativane/appkit.hpp>.
 #ifndef NATIVANE_HPP
 #define NATIVANE_HPP
 

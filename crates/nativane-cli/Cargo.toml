@@ -41,6 +41,8 @@ rmcp = { version = "3.17", default-features = false, features = [
 ], optional = true }
 serde.workspace = true
 serde_json = { version = "1.0.157", optional = true }
+# Writes the picture whole or not at all.
+tempfile.workspace = true
 tokio = { version = "1", default-features = false, features = [
     "macros",
     "rt",
@@ -53,10 +55,6 @@ regex-syntax = { version = "0.8", default-features = false, features = [
     "unicode-gencat",
 ] }
 
-[target.'cfg(unix)'.dependencies]
-# Writes the picture whole or not at all.
-tempfile.workspace = true
-
 [dev-dependencies]
 serde_json = "1.0.157"
 # A client of the SDK, to test the server with.
@@ -68,7 +66,10 @@ rmcp = { version = "3.17", default-features = false, features = [
 nativane-core.workspace = true
 nativane-headless = { path = "../nativane-headless" }
 nativane-inspect = { path = "../nativane-inspect" }
+# Listens like an application; the standard library has no Unix sockets on
+# Windows.
+socket2 = "0.6.7"
+tokio = { version = "1", features = ["process", "rt", "time"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 rustix = { version = "1.1.7", features = ["fs", "process", "pty"] }
-tokio = { version = "1", features = ["process", "rt", "time"] }

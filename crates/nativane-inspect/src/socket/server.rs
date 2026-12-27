@@ -2,11 +2,12 @@
 //!
 //! One thread accepts connections, and one for each connection reads
 //! requests, hands them to the UI thread and writes the answers. The UI
-//! thread itself never touches a connection.
+//! thread itself neither reads nor writes: it only looks, without waiting,
+//! whether the client of a request that waits is still there.
 
 use std::io::{ErrorKind, Result as IoResult};
 use std::net::Shutdown;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -14,17 +15,18 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nativane_core::{Application, Poster};
-use rustix::event::{PollFd, PollFlags};
+use nativane_core::{Application, Poster, TurnError};
+use rustix::event::{PollFd, PollFlags, Timespec};
 
 use super::directory::{Directory, DirectoryError, Socket};
-use super::limits::{
-    ANSWER_TIMEOUT, DRAWING_TIMEOUT, ENDING_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS,
-    MAX_REQUEST_BYTES, WRITE_TIMEOUT,
-};
+use super::system::{UnixListener, UnixStream};
 use super::{Line, Lines, is_own_user};
+use crate::limits::{
+    ANSWER_TIMEOUT, DRAWING_TIMEOUT, ENDING_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS,
+    MAX_REQUEST_BYTES, SETTLING_TIMEOUT, WRITE_TIMEOUT,
+};
 use crate::protocol::{Error, Id, Request, Response, codes};
-use crate::{Handled, VARIABLE, Waiting, handle};
+use crate::{Handled, Handling, Progress, VARIABLE, Waiting, handle};
 
 /// Lets clients inspect and operate the application, if the environment
 /// variable `NATIVANE_INSPECT` is `1`. Otherwise it does nothing and returns
@@ -60,17 +62,26 @@ pub struct Server {
     end: UnixStream,
 }
 
-type Work = Box<dyn FnOnce(&Application, Reply) -> Handled + Send>;
+/// Carries on with a request after a turn, of which it is given the result.
+type Work = Box<dyn FnMut(&Application, &Result<(), TurnError>) -> Handled + Send>;
 
-/// A request that the UI thread has not begun with.
-struct Unbegun {
+/// A request that waits for a turn. It has a [`Reply`] in `work`.
+struct InLine {
     work: Work,
-    reply: Reply,
+    /// The connection, to see whether the client is still there; `None` if that
+    /// cannot be told.
+    client: Option<UnixStream>,
+    /// Whether the UI thread has begun with it, and waits for the application to
+    /// settle.
+    is_begun: bool,
+    /// Whether it has waited for the application to settle, itself or behind
+    /// another request.
+    has_waited: bool,
 }
 
-/// Empty once somebody has taken the request. Only the callback that is posted
-/// to the application keeps it alive.
-type Slot = Arc<Mutex<Option<Unbegun>>>;
+/// Empty while the UI thread works on the request, and once somebody has taken it.
+/// Only the callback that is posted to the application keeps it alive.
+type Slot = Mutex<Option<InLine>>;
 
 /// What the thread of a connection hears about its request.
 enum Step {
@@ -111,7 +122,7 @@ impl Drop for Reply {
     }
 }
 
-fn take(slot: &Mutex<Option<Unbegun>>) -> Option<Unbegun> {
+fn take(slot: &Slot) -> Option<InLine> {
     lock(slot).take()
 }
 
@@ -122,18 +133,46 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The answer to a request that the application will not carry out any more.
 fn ending(id: Id) -> Response {
-    let error = Error::new(codes::APPLICATION_ENDED, "the application is ending");
-    Response::new(Some(id), Err(error))
+    Response::new(Some(id), Err(handle::ending()))
+}
+
+/// Whether a client can still read what it was sent when this side has closed
+/// the connection without having read all that the client has sent. Windows
+/// throws it away.
+const KEEPS_WHAT_WAS_SENT: bool = !cfg!(windows);
+
+/// Whether the system tells a client that has left from one that has only
+/// stopped sending.
+const TELLS_WHO_LEFT: bool = cfg!(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple"
+));
+
+/// Whether the other side has closed the connection, and not only stopped
+/// sending, as `nc` does at the end of its input. `false` where the system does
+/// not tell the two apart.
+fn has_left(client: &UnixStream) -> bool {
+    if !TELLS_WHO_LEFT {
+        return false;
+    }
+    // Only for output: asked for input, Apple's systems report a hang-up also
+    // when the other side has only stopped sending.
+    let mut events = [PollFd::new(client, PollFlags::OUT)];
+    let polled = rustix::event::poll(&mut events, Some(&Timespec::default()));
+    polled.is_ok() && events[0].revents().contains(PollFlags::HUP)
 }
 
 struct Shared {
     poster: Poster,
-    /// The requests that may not have been begun.
-    unbegun: Mutex<Vec<Weak<Mutex<Option<Unbegun>>>>>,
+    /// The requests that wait for a turn.
+    in_line: Mutex<Vec<Weak<Slot>>>,
     /// The requests whose answer waits for the platform to draw.
     drawing: Mutex<Vec<Waiting>>,
     ended: AtomicBool,
     connections: AtomicUsize,
+    /// The clients that are told that there are too many.
+    refused: AtomicUsize,
     unsent: Unsent,
 }
 
@@ -150,7 +189,7 @@ impl Server {
         let prepare = || -> IoResult<_> {
             // A client may be gone between being announced and accepted.
             listener.set_nonblocking(true)?;
-            UnixStream::pair()
+            socket.pair()
         };
         let (end, ended) = prepare().map_err(|source| DirectoryError::Io {
             path: socket.path(),
@@ -158,10 +197,11 @@ impl Server {
         })?;
         let shared = Arc::new(Shared {
             poster: app.poster(),
-            unbegun: Mutex::default(),
+            in_line: Mutex::default(),
             drawing: Mutex::default(),
             ended: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
+            refused: AtomicUsize::new(0),
             unsent: Unsent::default(),
         });
         let server = Server {
@@ -186,15 +226,15 @@ impl Drop for Server {
         if !self.socket.is_own() {
             return;
         }
-        let unbegun = {
-            let mut unbegun = lock(&self.shared.unbegun);
+        let in_line = {
+            let mut in_line = lock(&self.shared.in_line);
             self.shared.ended.store(true, Ordering::SeqCst);
-            std::mem::take(&mut *unbegun)
+            std::mem::take(&mut *in_line)
         };
         // Reaches the thread even if a fork still has a copy of this end.
         let _ = self.end.shutdown(Shutdown::Both);
         // No turn may ever come for these, so they are answered here.
-        for slot in unbegun.iter().filter_map(Weak::upgrade) {
+        for slot in in_line.iter().filter_map(Weak::upgrade) {
             drop(take(&slot));
         }
         for waiting in std::mem::take(&mut *lock(&self.shared.drawing)) {
@@ -248,7 +288,8 @@ impl Shared {
             }
             let connection = Connection(Arc::clone(self));
             if self.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                refuse(stream);
+                drop(connection);
+                self.refuse(stream);
                 continue;
             }
             // Without a thread, the connection closes.
@@ -256,16 +297,57 @@ impl Shared {
         }
     }
 
-    /// Has the UI thread carry out the request `id`, which is `work`, and waits
-    /// for the answer for as long as `patience`, and as part of that for the
-    /// platform to draw for as long as `drawing_patience`.
-    fn ask(
+    /// Tells one client too many why it is not served. The message fits into the
+    /// socket's empty buffer, so this does not wait.
+    fn refuse(self: &Arc<Self>, stream: UnixStream) {
+        let message = format!("the application serves only {MAX_CONNECTIONS} clients at a time");
+        let error = Error::new(codes::TOO_MANY_CONNECTIONS, message);
+        let response = Response::new(None, Err(error)).to_json();
+        let deadline = Instant::now() + WRITE_TIMEOUT;
+        let is_nonblocking = stream.set_nonblocking(true).is_ok();
+        let mut lines = Lines::new(stream);
+        if !is_nonblocking || lines.write(&response, deadline).is_err() {
+            return;
+        }
+        if !KEEPS_WHAT_WAS_SENT && lines.stream.set_nonblocking(false).is_ok() {
+            self.see_off(lines, deadline);
+        }
+    }
+
+    /// Closes a connection once the client has done so, which has then read what
+    /// it was sent, but at `deadline` at the latest.
+    fn see_off(self: &Arc<Self>, mut lines: Lines, deadline: Instant) {
+        let shared = Arc::clone(self);
+        let is_full = self.refused.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS;
+        let wait = move || {
+            let _ = lines.stream.shutdown(Shutdown::Write);
+            while matches!(
+                lines.read(0, deadline),
+                Ok(Line::Message(_) | Line::TooLong)
+            ) {}
+            shared.refused.fetch_sub(1, Ordering::SeqCst);
+        };
+        if is_full || spawn(wait).is_err() {
+            self.refused.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Has the UI thread carry out the request `id` with what `work` returns, and
+    /// waits for the answer for as long as `patience`, and as part of that for the
+    /// platform to draw for as long as `drawing_patience`. The request is dropped
+    /// if it waits for the application to settle and `client` has been closed by
+    /// the other side.
+    fn ask<W>(
         self: &Arc<Self>,
         id: Id,
-        work: impl FnOnce(&Application, Reply) -> Handled + Send + 'static,
+        client: Option<UnixStream>,
+        work: impl FnOnce(Reply) -> W,
         patience: Duration,
         drawing_patience: Duration,
-    ) -> (Response, Option<Sending>) {
+    ) -> (Response, Option<Sending>)
+    where
+        W: FnMut(&Application, &Result<(), TurnError>) -> Handled + Send + 'static,
+    {
         let deadline = Instant::now() + patience;
         let (sender, steps) = channel();
         // Whoever takes it first, the UI thread to begin, this one to give up
@@ -277,42 +359,63 @@ impl Shared {
             steps: sender.clone(),
             shared: Arc::clone(self),
         };
-        let slot: Slot = Arc::new(Mutex::new(Some(Unbegun {
-            work: Box::new(work),
-            reply,
+        let slot: Arc<Slot> = Arc::new(Mutex::new(Some(InLine {
+            work: Box::new(work(reply)),
+            client,
+            is_begun: false,
+            has_waited: false,
         })));
         let given_up = Arc::downgrade(&slot);
         {
-            let mut unbegun = lock(&self.unbegun);
+            let mut in_line = lock(&self.in_line);
             if self.ended.load(Ordering::SeqCst) {
                 return (ending(id), None);
             }
-            unbegun.retain(|slot| slot.strong_count() > 0);
-            unbegun.push(Weak::clone(&given_up));
+            in_line.retain(|slot| slot.strong_count() > 0);
+            in_line.push(Weak::clone(&given_up));
         }
         let shared = Arc::clone(self);
         // Without an application the callback is dropped, which answers.
-        let _ = self.poster.post_after_turn(move |app| {
+        let _ = self.poster.follow_turns(move |app, turn| {
             if shared.ended.load(Ordering::SeqCst) {
-                return Ok(());
+                return ControlFlow::Break(Ok(()));
             }
-            let Some(Unbegun { work, reply }) = take(&slot) else {
-                return Ok(());
+            let Some(mut request) = take(&slot) else {
+                return ControlFlow::Break(Ok(()));
             };
-            let handled = work(app, reply);
+            // Nobody would get the answer, and those behind it should not wait.
+            if request.has_waited && request.client.as_ref().is_some_and(has_left) {
+                return ControlFlow::Break(Ok(()));
+            }
+            let handled = (request.work)(app, turn);
             if let Some(error) = handled.turn_after_action {
                 // A turn has one error, so this one comes with a turn of its
                 // own. Fails only without an application, which has no loop.
                 let _ = shared.poster.post_after_turn(move |_| Err(error));
             }
-            if let Some(waiting) = handled.waiting {
-                let mut drawing = lock(&shared.drawing);
-                drawing.retain(|waiting| !waiting.is_over());
-                drawing.push(waiting.clone());
-                // Nobody listens if the client's patience is over.
-                let _ = sender.send(Step::Drawing(waiting));
+            match handled.progress {
+                Progress::Settling => {
+                    request.is_begun = true;
+                    request.has_waited = true;
+                    *lock(&slot) = Some(request);
+                    // Those behind it wait for the same.
+                    for behind in lock(&shared.in_line).iter().filter_map(Weak::upgrade) {
+                        if let Some(behind) = lock(&behind).as_mut() {
+                            behind.has_waited = true;
+                        }
+                    }
+                    return ControlFlow::Continue(handled.turn);
+                }
+                Progress::Drawing(waiting) => {
+                    let mut drawing = lock(&shared.drawing);
+                    drawing.retain(|waiting| !waiting.is_over());
+                    drawing.push(waiting.clone());
+                    // Nobody listens if the client's patience is over.
+                    let _ = sender.send(Step::Drawing(waiting));
+                }
+                Progress::Answered => {}
             }
-            handled.turn
+            ControlFlow::Break(handled.turn)
         });
         let mut drawing: Option<Waiting> = None;
         loop {
@@ -326,18 +429,15 @@ impl Shared {
                 Ok(Step::Drawing(waiting)) => drawing = Some(waiting),
                 Err(RecvTimeoutError::Disconnected) => return (ending(id), None),
                 Err(RecvTimeoutError::Timeout) => match drawing.take() {
-                    Some(waiting) => {
-                        // Without an application the request is over already.
-                        let _ = self.poster.post_after_turn(move |app| {
-                            waiting.give_up(app);
-                            Ok(())
-                        });
-                    }
+                    Some(waiting) => waiting.expire(),
                     None => break,
                 },
             }
         }
-        let state = match given_up.upgrade().and_then(|slot| take(&slot)) {
+        let unbegun = given_up
+            .upgrade()
+            .and_then(|slot| lock(&slot).take_if(|request| !request.is_begun));
+        let state = match unbegun {
             None => "still busy with the request, which may take effect later",
             Some(_) => "busy with something else, and the request was dropped",
         };
@@ -347,16 +447,21 @@ impl Shared {
     }
 }
 
-/// Tells one client too many why it is not served. The message fits into the
-/// socket's empty buffer, so this does not wait.
-fn refuse(stream: UnixStream) {
-    let message = format!("the application serves only {MAX_CONNECTIONS} clients at a time");
-    let error = Error::new(codes::TOO_MANY_CONNECTIONS, message);
-    let response = Response::new(None, Err(error)).to_json();
-    if stream.set_nonblocking(true).is_ok() {
-        let deadline = Instant::now() + WRITE_TIMEOUT;
-        let _ = Lines::new(stream).write(&response, deadline);
-    }
+/// The work for a request, which waits for the application to settle for as long as
+/// `settling_patience` in all.
+fn carry_out(
+    request: Request,
+    settling_patience: Duration,
+    reply: Reply,
+) -> impl FnMut(&Application, &Result<(), TurnError>) -> Handled + Send + 'static {
+    // From when it has to wait for the first time.
+    let mut deadline = None;
+    let is_late = move || {
+        let now = Instant::now();
+        now >= *deadline.get_or_insert_with(|| now + settling_patience)
+    };
+    let mut handling = Handling::new(request, is_late, move |response| reply.send(response));
+    move |app, turn| handling.go_on(app, turn)
 }
 
 /// Counts as a connection until it is dropped.
@@ -380,10 +485,14 @@ impl Connection {
                 Ok(Line::Message(message)) => match Request::parse(&message) {
                     Ok(request) => {
                         let id = request.id.clone();
-                        let work = move |app: &_, reply: Reply| {
-                            handle(app, request, move |response| reply.send(response))
+                        let work = |reply| carry_out(request, SETTLING_TIMEOUT, reply);
+                        // Without a second handle the request simply stays.
+                        let client = match TELLS_WHO_LEFT {
+                            true => lines.stream.try_clone().ok(),
+                            false => None,
                         };
-                        self.0.ask(id, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
+                        self.0
+                            .ask(id, client, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
                     }
                     Err(response) => (*response, None),
                 },

@@ -16,6 +16,10 @@ VARIABLE: Final = "NATIVANE_LIBRARY"
 _NAMES = {"win32": "nativane_ffi.dll", "darwin": "libnativane_ffi.dylib"}
 NAME: Final = _NAMES.get(sys.platform, "libnativane_ffi.so")
 
+# Where macOS looks, in place of its loader: that also looks for a bare name in the
+# present directory, where anybody may put a file.
+_PLACES: Final = ("/usr/local/lib", "/opt/homebrew/lib")
+
 # Handles are numbers in C too. A text that comes as a parameter of a callback is
 # an address, since `c_char_p` would end it at the first NUL.
 _TYPES: Final[dict[str, Any]] = {
@@ -34,6 +38,8 @@ _TYPES: Final[dict[str, Any]] = {
     "Text": ctypes.c_char_p,
     "Signals": ctypes.POINTER(ctypes.c_uint64),
     "GtkWidget": ctypes.c_void_p,
+    "Window": ctypes.c_void_p,
+    "NSView": ctypes.c_void_p,
     "UserData": ctypes.c_void_p,
 }
 
@@ -113,12 +119,26 @@ def _path() -> str:
     if given:
         return given
     beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), NAME)
-    # Otherwise the loader of the system looks for it.
-    return beside if os.path.exists(beside) else NAME
+    if os.path.exists(beside):
+        return beside
+    if sys.platform == "darwin":
+        for place in _PLACES:
+            path = os.path.join(place, NAME)
+            if os.path.exists(path):
+                return path
+        raise RunError(
+            "the library of Nativane cannot be loaded: it is neither in the directory "
+            f"of the package nor in {' or '.join(_PLACES)}. "
+            f"The variable {VARIABLE} can name the file."
+        )
+    # Otherwise the loader of the system looks for it, not in the present directory:
+    # on Windows next to python.exe and in the directories of `os.add_dll_directory`,
+    # but not in PATH.
+    return NAME
 
 
 def _not_loaded(path: str, error: OSError) -> str:
-    message = f"the library of Nativane cannot be loaded: {error}"
+    message = f"the library of Nativane cannot be loaded: {error}".removesuffix(".")
     if path == NAME:
         return (
             f"{message}. It is not in the directory of the package, and the system "

@@ -38,6 +38,9 @@ typedef nva_status (*nativane_go_bool_event_fn)(nva_node, nva_bool_event_fn, voi
 typedef nva_status (*nativane_go_string_event_fn)(nva_node, nva_string_event_fn, void *,
         nva_release_fn);
 typedef nva_status (*nativane_go_pointer_fn)(nva_node, void *);
+/* nva_win32_control, which returns an HWND. */
+typedef void *(*nativane_go_control_fn)(nva_app, const char *, size_t, const char *, size_t,
+        uint32_t, double, double);
 
 /* `callback` is a cgo.Handle. The library releases it exactly once. */
 
@@ -55,6 +58,9 @@ nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t in
 /* `argument` is the address of something that is not of Go. */
 nativane_go_result nativane_go_pointer(nativane_go_pointer_fn function, nva_node node,
         uintptr_t argument);
+nativane_go_result nativane_go_control(nativane_go_control_fn function, nva_app app,
+        const char *class_name, size_t class_size, const char *text, size_t text_size,
+        uint32_t style, double width, double height);
 
 nativane_go_result nativane_go_set_bool(nativane_go_bool_fn function, nva_node node, nva_bool value);
 nativane_go_result nativane_go_set_number(nativane_go_number_fn function, nva_node node,

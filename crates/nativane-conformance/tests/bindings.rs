@@ -6,8 +6,8 @@
 //! The program is that one, or with the variable `NATIVANE_BINDING` any other:
 //! its command line, split at white space. The process that is started has to be
 //! the one that runs the application, so a script ends with `exec`. The backend
-//! has to be that of this test: GTK4 with the default features, and without a
-//! screen with `headless`.
+//! has to be that of this test: GTK4 or Win32 with the default features, and
+//! without a screen with `headless`.
 //!
 //! With `NATIVANE_BINDING_WITHOUT_LINES=1` an error need not tell the line of
 //! its call, for a language that cannot.
@@ -17,25 +17,14 @@
 //! check of it must fail then.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-#[cfg(unix)]
 #[allow(dead_code)] // The pages of a browser are for the other test.
 mod application;
-#[cfg(unix)]
 mod binding_checks;
 
-#[cfg(unix)]
 fn main() -> std::process::ExitCode {
     suite::main()
 }
 
-/// The inspection has no transport there yet.
-#[cfg(not(unix))]
-fn main() -> std::process::ExitCode {
-    eprintln!("the suite for bindings cannot reach an application on this platform yet");
-    std::process::ExitCode::FAILURE
-}
-
-#[cfg(unix)]
 mod suite {
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};

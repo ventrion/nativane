@@ -1,0 +1,231 @@
+//! The calls of AppKit and Core Foundation that Rust cannot check, behind safe
+//! functions that decide nothing. All `unsafe` code of the crate is in this module.
+#![allow(unsafe_code)]
+
+mod classes;
+mod group;
+mod host;
+mod run_loop;
+mod screen;
+mod text;
+
+use std::ptr::NonNull;
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
+use objc2_app_kit::{
+    NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
+    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem, NSTextField,
+    NSView, NSWindow, NSWindowStyleMask,
+};
+use objc2_core_foundation::{
+    CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
+    kCFStringTokenizerUnitLineBreak,
+};
+use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+
+use classes::TabWindow;
+pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
+pub(crate) use group::{Group, put_into_group, told, told_around};
+pub(crate) use host::{HostView, class_name, next_in_chain};
+pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
+pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
+pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
+
+/// A window with a title bar and a border to resize it with. Nobody sees it yet.
+pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retained<NSWindow> {
+    let styles = NSWindowStyleMask::Titled
+        | NSWindowStyleMask::Closable
+        | NSWindowStyleMask::Miniaturizable
+        | NSWindowStyleMask::Resizable;
+    let area = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
+    // SAFETY: it is not released when it closes, which the next call sees to, so
+    // that only the owner of the returned pointer releases it.
+    let window = unsafe {
+        let window: Retained<TabWindow> = msg_send![
+            super(TabWindow::prepare(main, listener)),
+            initWithContentRect: area,
+            styleMask: styles,
+            backing: NSBackingStoreType::Buffered,
+            defer: true,
+        ];
+        window.into_super()
+    };
+    // SAFETY: as above.
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setDelegate(Some(listener.as_window_delegate()));
+    window
+}
+
+/// A button that tells `listener` of each click.
+pub(crate) fn new_button(
+    main: MainThreadMarker,
+    listener: Option<&Listener>,
+) -> Retained<NSButton> {
+    let target = listener.map(|listener| -> &AnyObject { listener });
+    let action = listener.map(|_| sel!(clicked:));
+    // SAFETY: the method takes the sender. The button does not hold its target, and
+    // the backend takes that away from it before it drops the listener.
+    unsafe { NSButton::buttonWithTitle_target_action(&NSString::new(), target, action, main) }
+}
+
+/// A check box that tells `listener` of each change of its mark.
+pub(crate) fn new_checkbox(
+    main: MainThreadMarker,
+    listener: Option<&Listener>,
+) -> Retained<NSButton> {
+    let target = listener.map(|listener| -> &AnyObject { listener });
+    let action = listener.map(|_| sel!(changed:));
+    // SAFETY: as for `new_button`.
+    unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), target, action, main) }
+}
+
+/// Has a control tell nobody any more.
+pub(crate) fn silence(control: &NSControl) {
+    // SAFETY: there is no target that could be gone.
+    unsafe { control.setTarget(None) };
+    if let Some(field) = control.downcast_ref::<NSTextField>() {
+        // SAFETY: as above.
+        unsafe { field.setDelegate(None) };
+    }
+}
+
+/// Whether a view takes the focus when it is offered it.
+pub(crate) fn takes_focus(view: &NSView) -> bool {
+    let is_label = view
+        .downcast_ref::<NSTextField>()
+        .is_some_and(|field| !field.isEditable() && !field.isSelectable());
+    view.acceptsFirstResponder() && !view.isHiddenOrHasHiddenAncestor() && !is_label
+}
+
+/// Makes a view a group for a screen reader, or nothing that it tells of. What is in
+/// the view it tells of in any case.
+pub(crate) fn make_group(view: &NSView, is_group: bool) {
+    view.setAccessibilityElement(is_group);
+    // SAFETY: a constant of the system.
+    let role = unsafe { NSAccessibilityGroupRole };
+    view.setAccessibilityRole(is_group.then_some(role));
+}
+
+/// Has a view that is laid out with constraints fill the one around it. AppKit does
+/// not leave it the frame that it is given.
+pub(crate) fn pin(view: &NSView, around: &NSView) {
+    let sides = [
+        view.leftAnchor()
+            .constraintEqualToAnchor(&around.leftAnchor()),
+        view.topAnchor()
+            .constraintEqualToAnchor(&around.topAnchor()),
+        view.rightAnchor()
+            .constraintEqualToAnchor(&around.rightAnchor()),
+        view.bottomAnchor()
+            .constraintEqualToAnchor(&around.bottomAnchor()),
+    ];
+    for (index, side) in sides.into_iter().enumerate() {
+        // Its own limits go before the last two, so that it sticks out if they need
+        // more, instead of a warning of AppKit.
+        if index > 1 {
+            side.setPriority(NSLayoutPriorityRequired - 1.0);
+        }
+        side.setActive(true);
+    }
+}
+
+/// The height that a view needs at a width, by its constraints.
+pub(crate) fn fitting_height(view: &NSView, width: f64) -> f64 {
+    let limit = view.widthAnchor().constraintEqualToConstant(width);
+    limit.setPriority(NSLayoutPriorityRequired - 1.0);
+    limit.setActive(true);
+    let height = view.fittingSize().height;
+    limit.setActive(false);
+    height
+}
+
+/// Has a control do what it does after a click.
+pub(crate) fn send_action(control: &NSControl) -> bool {
+    // SAFETY: with its own action and target, see `new_button`.
+    unsafe { control.sendAction_to(control.action(), control.target().as_deref()) }
+}
+
+/// Says which view gets the focus after this one with Tab.
+pub(crate) fn chain(view: &NSView, next: Option<&NSView>) {
+    // SAFETY: AppKit does not hold `next`. Both are in the same window, or `next` is
+    // `None`: the backend chains the controls of a window anew when one of them
+    // leaves it, before it is released.
+    unsafe { view.setNextKeyView(next) };
+}
+
+/// The part of the window around its content view, with the background.
+pub(crate) fn around(content: &NSView) -> Option<Retained<NSView>> {
+    // SAFETY: the returned pointer holds the view, and the window lives longer.
+    unsafe { content.superview() }
+}
+
+/// An item of a menu that sends its action to whoever takes it.
+pub(crate) fn new_item(
+    main: MainThreadMarker,
+    title: &str,
+    action: Option<objc2::runtime::Sel>,
+    key: &str,
+) -> Retained<NSMenuItem> {
+    let (title, key) = (NSString::from_str(title), NSString::from_str(key));
+    // SAFETY: the actions given are methods that take the sender.
+    unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(main),
+            &title,
+            action,
+            &key,
+        )
+    }
+}
+
+/// A picture as a PNG file.
+pub(crate) fn png(picture: &NSBitmapImageRep) -> Option<Vec<u8>> {
+    let none = NSDictionary::new();
+    // SAFETY: there are no properties of a wrong type.
+    let data =
+        unsafe { picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &none) };
+    Some(data?.to_vec())
+}
+
+/// The parts of a text between which a line may end by the rules of Unicode, without
+/// the spaces at their ends.
+pub(crate) fn unbreakable(text: &str) -> Vec<String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let string = CFString::from_str(text);
+    let all = CFRange {
+        location: 0,
+        length: string.length(),
+    };
+    // SAFETY: the range is that of the string.
+    let tokens = unsafe {
+        CFStringTokenizer::new(
+            None,
+            Some(&string),
+            all,
+            kCFStringTokenizerUnitLineBreak,
+            None,
+        )
+    };
+    let Some(tokens) = tokens else {
+        return vec![text.to_owned()];
+    };
+    let mut parts = Vec::new();
+    while tokens.advance_to_next_token() != CFStringTokenizerTokenType::None {
+        let range = tokens.current_token_range();
+        let start = usize::try_from(range.location).unwrap_or(0);
+        let length = usize::try_from(range.length).unwrap_or(0);
+        let part = units.get(start..start + length).unwrap_or_default();
+        let part = String::from_utf16_lossy(part);
+        let is_space =
+            |c: char| c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}');
+        parts.push(part.trim_end_matches(is_space).to_owned());
+    }
+    parts
+}
+
+/// The object as a number, to find it again.
+pub(crate) fn number(object: &AnyObject) -> usize {
+    NonNull::from(object).addr().get()
+}

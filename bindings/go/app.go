@@ -60,9 +60,12 @@ func (a *App) OnError(handler func(err *Error)) *App {
 //
 // Call it from the function main, or a function that this calls: it blocks, and
 // macOS shows windows only from the first thread of a process, where main runs
-// in a program that imports this package. Linux takes any goroutine, but with
-// GTK all applications of a process have to run on the same thread. The goroutine
-// stays on its thread until Run returns.
+// in a program that imports this package. On another goroutine it returns an error
+// there. Linux takes any goroutine, but with GTK all applications of a process have to
+// run on the same thread. The goroutine stays on its thread until Run returns.
+//
+// Tests run on goroutines of their own. One that runs an application on macOS has to
+// hand it to that of main, which is free in a function TestMain.
 //
 // Code after Run is not portable: where the platform owns the loop, as a browser
 // does, Run returns at once and the application goes on. What belongs to the end

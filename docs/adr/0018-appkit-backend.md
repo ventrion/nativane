@@ -1,0 +1,119 @@
+# AppKit: the controls lie side by side in the content view, and turns run when the loop is about to sleep
+
+The contract is in sections 3, 5 and 7 of the architecture document. What is said here of macOS was tried on macOS 15 and 26, on a screen with one pixel for each point, and what two pixels change on macOS 15 alone, except where it says otherwise.
+
+## The controls of a window
+
+**All controls are subviews of the content view, as with Win32 ([ADR 0017](0017-win32-backend.md)). A Column or Row has no view.** The backend adds up the places, and gives each control whether it is visible and enabled.
+
+- **Clicks:** AppKit looks for what is under the mouse only within the bounds of a view. With a view for each container, a button that sticks out of its Row would be shown, as `overflow: visible` of section 5 wants it, and could not be clicked.
+- **Moving a node** within its window changes the order of the views in one call (`setSubviews`), which leaves alone what stays, so the control keeps the focus. Taken out of one view and put into another, it would lose it.
+- **Disabling:** AppKit hides a view with the one around it, but knows no disabled views, only disabled controls. So the backend has to compute that in any case.
+- **The order of the tree** is that of the views, in which they are drawn and VoiceOver finds them, and of the key view loop, which the backend links itself. AppKit would compute one from the places on the screen.
+- **A TextInput** is a view like the others. The field editor, which has the focus in its place and is shared by all of a window, is a view inside of it while it is edited, so the backend looks for the focus from the inside out.
+- **A NativeHost** is a view of its own among these, and holds the `NSView` of the application.
+- **A Column or Row with an `accessible_label`** has no view that could carry it. The content view tells VoiceOver of an element without a view (`NSAccessibilityElement`), a group with the frame and the children of the node, and the controls in it say that they are in that. In a window without such a name everything is left to AppKit.
+
+**A control or window that is gone lives a little longer.** Turns run while AppKit follows the mouse on a button, and the turn may destroy that button, in the middle of one of its methods. So the backend takes it off the screen at once and releases it when the loop is back in its usual mode.
+
+## The controls
+
+**The frame of a node is the alignment rectangle of its control:** what one sees of it, without the shadow. Up to macOS 15 the view of a button is 14 points wider and 12 higher than that, in macOS 26 it is the same. So gaps are what the application asked for, neighbours without a gap touch, and `issues` compares with what is seen. A Label has 2 points beside its text, which are not in the frame either, so a text begins exactly where a button above it does.
+
+**A Button** is the usual one of macOS (`NSBezelStylePush`), which has one line and one height. In a higher frame it stays as it is, in the middle, and one would see less than the node has. So a Button that is higher than its natural size, or whose text has line breaks, gets the look for that (`NSBezelStyleFlexiblePush`). The size is measured with a button that nobody sees, because the control answers for the look that it has, and the layout must not depend on what was shown before.
+
+**A Label** is an `NSTextField`, and its cell measures (`cellSizeForBounds`), so a text is measured as it is drawn; a test compares the pixels. Two things differ from section 5 by themselves:
+
+- AppKit breaks a word that is too long for the line anywhere. So the view of a Label is at least as wide as its longest word, and shows that beyond the frame of its node. Where the lines may end, for the longest word, Core Foundation tells by the rules of Unicode (`CFStringTokenizer`).
+- A disabled one looks like any other. The backend gives it the colour for that.
+
+**Names for VoiceOver** go to the cell of a control, as that is what AppKit shows it, and not the control.
+
+**Return** presses no Button: in macOS it belongs to a default button, and Nativane has none.
+
+**A click by the inspection** has the control send its action, as it does after a click. `performClick` draws the button pressed as well, and takes 0.1 s for that in macOS 26. `close` goes through the button of the title bar (`performClose`).
+
+**Dark mode**, the accent colour and more contrast need nothing: the controls and the window follow by themselves, and no size depends on them. Nor does macOS have a setting for the font of controls. The texts are measured anew if the installed fonts change or if a window comes to a screen with another scale.
+
+**The keyboard:** Tab reaches a Button only with the setting "Keyboard navigation" of macOS, which is off by default, and then in the order of the tree. The setting is about Tab alone: a Button takes the focus from `focus` in any case, and then Space presses it. So `focus` works on every Mac, and the conformance suite passes with and without the setting. When a window opens, AppKit gives the focus to the first control that Tab reaches, so with the setting to a Button and without it to none, as in any application of the user. Afterwards nobody inherits it: the backend takes the focus from a control before that goes, as AppKit would give it to the next one.
+
+## Text fields
+
+**A TextInput is an `NSTextField` in one line,** as high as a Button. While it has the focus, its text, caret and selection are those of the field editor (`NSTextView`), so the backend reads and writes there. `setStringValue` would keep the selection as it is, which is not what rule 5 says.
+
+- **What is composed is marked in the text of the editor,** and is no part of the `value` until the input method gives it, as with GTK. The backend takes it out of what it reads. AppKit says nothing when the first key of a composition replaces what was selected, so the backend also looks whenever the selection changes while something is marked.
+- **When the application writes another text meanwhile,** the composition ends, and what was composed is gone. It cannot go on: any change of the text takes the marks away and has the input method begin anew, also a change around the marked part in the storage of the editor, and also if the marks are put back (tried with the one for Chinese). A text that the control has already does not touch it.
+- **The one for Korean marks nothing.** It writes each key into the text and replaces the character before the caret with the next, so each is a `change`. It goes on if the application writes a text with the same character there. With another one, the backend has it begin anew (`discardMarkedText`), as it would replace a character that is not its own.
+- **A click on a control ends the composition:** what was composed is accepted, and its `change` comes before the click. A click takes the focus from a text field on other platforms and not in macOS, so the application would get a text without the word that the user sees in it. The same holds for every other event of the user in the window.
+- **The caret:** AppKit does not say at which end of a selection it is. The backend finds out from how the selection changes.
+- **Undo:** each field has its own `NSUndoManager`, as the one of the window also has what a view of the application can undo. It is emptied when the application writes a text: the user takes back only what they have done. The field does not always tell that something was taken back, so the backend listens to the undo manager as well.
+- **Return** is taken in `control:textView:doCommandBySelector:`. AppKit would end the edit and select the whole text. While something is composed, the input method gets the key. The action `submit` has the field send its action, as it does on Return, and is refused during a composition.
+- **Tab and a click into the field** do what AppKit does, so Tab selects the text, and `focus` too.
+- **What macOS changes in a text** is left as `NSTextField` has it: text replacements, spelling corrections and completions if the user has them switched on in the settings, and neither quotes nor dashes. Pasted line breaks become spaces.
+- **An action without the focus:** the field has no editor then, and does not tell of a text that it is given. The backend writes it and calls `textDidChange:`, which is what the editor calls after a key.
+- **A text from assistive software,** as with dictation, goes the same way. AppKit alone writes it into the control and tells nobody if the field has no focus. The cell of the field is a class of the backend for that.
+
+**A TextInput is the first control that a new window gives the focus to,** by itself, as in every application of macOS.
+
+**The menu "Edit"** has the usual items. Without them, Command with X, C, V, A or Z does nothing, also in a view of the application.
+
+## Check boxes
+
+**A Checkbox is an `NSButton`** (`checkboxWithTitle`). It changes its mark itself, and the core undoes that if the application does not take it over. Its text breaks only at a line break. A narrower one ends with "…" in macOS 26 and is cut off in macOS 15; the inspection says `text_clipped` in both. A third state is switched off.
+
+## Views of the application
+
+**The application gives an `NSView`,** which everything in AppKit is. The contract is in section 6 of the architecture document.
+
+- **The view of the backend around it** is what is moved, hidden and disabled. It stays the same when the node moves, so the content does not leave it.
+- **It cuts nothing off.** macOS draws the ring of the focus and the shadow of a button beyond the frame of a view, and since macOS 14 AppKit does not clip by default for this reason. The view itself gets exactly the frame. One that draws too much has `clipsToBounds` for that.
+- **Disabled:** AppKit knows only disabled controls. The view of the backend lets no click (`hitTest`) and no key with Command (`performKeyEquivalent`) through, and Tab passes it over.
+- **Its size:** `fittingSize`, which counts the constraints and `intrinsicContentSize`, and the size that it came with where neither says anything, as for a view that only draws. A view that asks for another size (`invalidateIntrinsicContentSize`, or a longer text somewhere inside) tells nobody who does not lay out with constraints. So the backend asks each content for its size whenever the loop is about to sleep. That takes about 20 microseconds for each.
+- **A view that is laid out with constraints itself** (`translatesAutoresizingMaskIntoConstraints` is false) gets constraints to the edges of the host, as AppKit would not leave it the frame.
+- **The order of Tab** inside is made when the user presses Tab, because the view may have got others in it meanwhile. An order that the application has made with `nextKeyView` holds, also one that it makes while the view is shown; so do those of AppKit, as of a view that scrolls. What is linked stays together, and the rest comes in the order of the views. The links of an `NSScrollView` into itself stay: given another one, its views make a ring that Shift and Tab do not leave. The backend links to the scroll view and from what is in it, as AppKit does. The backend links the first and the last with the controls around the host, and puts back what was there when the view goes, or before it links anew, where a link is still the one that it has made.
+- **Let go in its own click:** the view leaves the host at once, and the backend drops its reference when the loop is back in its usual mode, like a control's.
+
+## The loop
+
+**`NSApplication` runs it**, so everything works that AppKit does there. A turn is not an event but an observer of the run loop, for the moment before it falls asleep, and the last in the order of those: after the timers, after the events, and after Core Animation has brought to the screen what was drawn. A request sets a variable and wakes the loop, from any thread. It cannot get lost, as the loop never sleeps without having asked.
+
+- **A loop of the program itself** may poll: handle what waits and go on at once, as a game does. Core Foundation does not tell its observers then that it falls asleep, because it does not, and no turn ran (tried with `CFRunLoopRunInMode` and with `nextEventMatchingMask`, both without a time to wait). So outside `run` a turn also runs when a run of the loop ends. There it may come before the event that has ended the run is handled, which is why `run` does not do the same.
+- **Work without an end** therefore holds up neither input nor drawing: there is always one round of the loop between two turns. A block for `dispatch_get_main_queue`, or a source of the run loop, would come before the drawing.
+- **While AppKit follows the mouse**, as when the user resizes a window, holds a button or has a menu open, it runs the same loop in another mode. The observer belongs to all the common modes, so turns run there like anywhere, at full speed.
+- **The end:** `stop` and an event for `NSApplication` to notice it, not `terminate`, which ends the process. `run` can be called again, for the next application of the process. Before it returns, the loop goes round once more without waiting: macOS 26 takes the window that was closed last off the screen only then, and it would stay there while the program goes on without a loop.
+- **A menu that is open at the end** is closed (`cancelTracking`), as its loop goes on until the user closes it, and `run` with it. AppKit tells which menu that is in a notification, also for one of the application. Only then the outer loop is stopped, as the menu would take the event for that. The same at the end after a panic. A menu that was open already when `run` was called, from a timer or a dispatch block, has its loop below that of `run`: it cannot close before `run` returns, so `run` does not wait for it and leaves it open.
+- **A panic** is caught where AppKit calls the backend, stops the loop, and goes on behind `run`. If the user is dragging something, that is when they let go. In the loop of a program that runs `NSApplication` itself there is nobody to hand it to; there it is only printed.
+
+**"Quit"** (Command and Q, the Dock, the end of the session) asks each window to close, as if the user had clicked its button, in the order of their creation. So `close_requested` runs, a window may stay, and the application goes on with it. If all windows close, the application ends by itself a moment later. Without a window there is nobody to ask, so the application that `run` runs ends as by `quit`: it may be one that opens its first window later. The answer to macOS is "not now" in all these cases, because "yes" would end the process, and `run` would never return. Only a process in which there is no window and no `run`, one that runs `NSApplication` itself and has got its delegate from an earlier `run`, is let go. **What it costs:** macOS takes this for a refusal, so logging out or shutting down stops there, and the user has to ask for it again.
+
+## The windows
+
+**The minimum size:** AppKit knows one height for all widths, as Windows does, so it gets the width alone. The backend limits the size that the user asks for (`windowWillResize`), and has a window grow that somebody else has made too small.
+
+**A window that fills the screen** keeps its size like a maximized one elsewhere, and gets the one asked for meanwhile when it leaves that. One that was only zoomed still has borders, so it can be resized.
+
+**In front or behind:** a program without a bundle, started from a terminal, is nothing for the user in macOS, so `run` gives it a place in the Dock and a menu bar, and its first window brings it to the front. For that the backend calls `activateIgnoringOtherApps`, which is deprecated: `activate`, which replaces it, asks the application in front to give way, and a terminal does not. With `NATIVANE_BACKGROUND=1` it is an accessory without a place in the Dock, whose windows open behind all others.
+
+**The menu** has what every application has, for itself and for its windows, in English. Command and W closes a window. A program that has a menu, a delegate or a bundle keeps its own.
+
+## Pictures
+
+The views draw themselves into the picture (`cacheDisplayInRect`), so nobody has to be asked for the permission to record the screen, and it does not matter whether the window is covered, minimized or behind others. The background belongs to the view around the content view, so that one is asked for its part, and the round corners are filled. As with Win32, a window is therefore never outdated: a control is where it was put when the call returns. 
+**What is drawn elsewhere** is not in such a picture: what Metal or OpenGL draws, videos, and in macOS 15 a `WKWebView`. For a NativeHost with such a view, the backend takes that part from what the window server has composed (`CGWindowListCreateImage`). macOS gives a process its own windows without the permission to record the screen; that was tried in an application that did not have it. It works for a window that is covered, but not for one that is minimized or hidden, where this part stays empty. It shows what was on the screen last, so it may be one picture behind. Which views these are, the backend knows by the names of the classes of their layers; one that it does not know stays empty.
+
+The function is deprecated since macOS 14. What replaces it, ScreenCaptureKit, needs the permission also for the windows of the process itself. So the backend looks for the function when it needs it, and does without if a later macOS lacks it.
+
+## macOS 27
+
+The tests of the crate, the conformance suite and the examples were also run on a Mac with macOS 27, whose screen was locked and switched off. What holds for macOS 15 and 26 holds there too, as far as that can tell: a window cannot have the keyboard then, animations stand still, and the window server composes nothing. So the space bar on a control, dragging a border, a closed window that leaves the screen, and pictures of what the graphics card draws were not seen there.
+
+## What was not tried
+
+- VoiceOver itself: only what the controls and groups tell of themselves.
+- Input methods other than Pinyin, the Japanese one with Latin letters and the Korean one with two sets, and where the window with the words to choose from opens. `tests/composition` types with these three on the runner.
+- A view of SwiftUI (`NSHostingView`) in a NativeHost.
+- A real screen with two pixels for each point. A test adds a virtual one on macOS 15, moves a window there and back and looks at frames and pictures, with `CGVirtualDisplay`, which is private. On the runner with macOS 26 that screen gets no modes and does not come, so two pixels were not tried there.
+- A window that fills the screen, and logging out.
+- A program with a bundle, other than the `Python.app` of Homebrew.
+- C++, Python and Go before macOS 27. Their tests have run there, with the screen locked.
+- Intel processors, and macOS before 15. The calls that the backend makes exist since macOS 11.

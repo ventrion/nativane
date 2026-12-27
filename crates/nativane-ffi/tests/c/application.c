@@ -317,6 +317,7 @@ static struct {
     nva_app app;
     nva_node windows[3];
     int asked, closed;
+    struct counts late;
 } three;
 
 static void asked_to_close(void *user_data, nva_node window)
@@ -376,7 +377,7 @@ static void quit_in_a_callback(void *user_data)
 {
     (void)user_data;
     CHECK(nva_app_quit(three.app) == NVA_OK);
-    /* It waits for the next turn. */
+    /* It waits for this callback to return. */
     CHECK(three.closed == 0);
 }
 
@@ -394,14 +395,19 @@ static void an_application_quits(void)
     /* In a callback. */
     three_windows();
     CHECK(nva_app_post(three.app, quit_in_a_callback, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_post(three.app, nothing_posted, data_new(&three.late), data_release) == NVA_OK);
     CHECK(nva_app_run(three.app) == NVA_OK);
     CHECK(three.closed == 3 && three.asked == 0);
+    /* It overtakes what waits, which is released. */
+    CHECK(three.late.calls == 0 && three.late.releases == 1);
 
     /* Before it runs. */
     three_windows();
+    CHECK(nva_app_post(three.app, nothing_posted, data_new(&three.late), data_release) == NVA_OK);
     CHECK(nva_app_quit(three.app) == NVA_OK && three.closed == 0);
     CHECK(nva_app_run(three.app) == NVA_OK);
     CHECK(three.closed == 3 && three.asked == 0);
+    CHECK(three.late.calls == 0 && three.late.releases == 1);
     CHECK_REFUSED(nva_app_quit(three.app), NVA_ERROR_ENDED);
 
     /* That does not make up for a window. */
