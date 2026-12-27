@@ -1,0 +1,380 @@
+//! An application in the test itself, and what a test asks AppKit.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use block2::RcBlock;
+use nativane_appkit::objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow,
+};
+use nativane_appkit::{AppKit, run_until};
+use nativane_core::{
+    Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
+};
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_foundation::{
+    NSPoint, NSProcessInfo, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+};
+
+pub type Test = (&'static str, fn());
+
+/// The tests of a module, by the names of their functions.
+#[macro_export]
+macro_rules! tests {
+    ($($test:ident),* $(,)?) => {
+        pub const TESTS: &[$crate::support::Test] = &[$((stringify!($test), $test)),*];
+    };
+}
+
+/// How long anything may take, on a busy machine.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a test may hold the button of the mouse. AppKit then waits for the end of
+/// that, and a test that has failed would not end.
+const HOLD: Duration = Duration::from_secs(5);
+
+pub struct Ui {
+    pub app: Application,
+    pub appkit: AppKit,
+    /// Wakes the loop for the conditions that a test waits for.
+    timer: Retained<NSTimer>,
+    /// The window in which the button of the mouse is down, and since when.
+    held: Rc<Cell<Option<(isize, Instant)>>>,
+    /// Where the mouse is moved to with it.
+    dragged: Rc<Cell<Option<NSPoint>>>,
+}
+
+pub fn main_thread() -> MainThreadMarker {
+    MainThreadMarker::new().unwrap()
+}
+
+pub fn platform() -> Retained<NSApplication> {
+    NSApplication::sharedApplication(main_thread())
+}
+
+/// Calls a function again and again, whatever loop is under way.
+pub fn repeat(call: impl Fn() + 'static) -> Retained<NSTimer> {
+    let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| call());
+    // SAFETY: the block stays on this thread, whose loop calls it.
+    let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(0.01, true, &block) };
+    // SAFETY: a constant of the system.
+    unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+    timer
+}
+
+/// The mode of the loop, which says whether AppKit follows the mouse.
+pub fn is_tracking() -> bool {
+    let mode = NSRunLoop::mainRunLoop().currentMode();
+    mode.is_some_and(|mode| mode.to_string() == "NSEventTrackingRunLoopMode")
+}
+
+impl Ui {
+    pub fn new() -> Ui {
+        let (app, appkit) = nativane_appkit::application().unwrap();
+        let held: Rc<Cell<Option<(isize, Instant)>>> = Rc::default();
+        let dragged: Rc<Cell<Option<NSPoint>>> = Rc::default();
+        let (own_held, own_dragged) = (Rc::clone(&held), Rc::clone(&dragged));
+        let move_on = move || {
+            let Some((window, since)) = own_held.get() else {
+                return;
+            };
+            if since.elapsed() > HOLD {
+                own_held.set(None);
+                post_mouse(window, NSEventType::LeftMouseUp, NSPoint::ZERO);
+            } else if let Some(place) = own_dragged.get() {
+                post_mouse(window, NSEventType::LeftMouseDragged, place);
+            }
+        };
+        Ui {
+            app,
+            appkit,
+            timer: repeat(move_on),
+            held,
+            dragged,
+        }
+    }
+
+    pub fn node(&self, kind: WidgetKind, properties: &[(PropertyId, Value)]) -> NodeId {
+        let node = self.app.create(kind).unwrap();
+        for (property, value) in properties {
+            self.app.set(node, *property, value.clone()).unwrap();
+        }
+        node
+    }
+
+    pub fn text(&self, kind: WidgetKind, text: &str) -> NodeId {
+        self.node(kind, &[(PropertyId::Text, text.into())])
+    }
+
+    /// A Window around these nodes, one below the other, and the Column with them.
+    pub fn window(&self, children: &[NodeId]) -> (NodeId, NodeId) {
+        let window = self.app.create(WidgetKind::Window).unwrap();
+        let column = self.app.create(WidgetKind::Column).unwrap();
+        for child in children {
+            self.app.append(column, *child).unwrap();
+        }
+        self.app.append(window, column).unwrap();
+        (window, column)
+    }
+
+    pub fn set(&self, node: NodeId, property: PropertyId, value: impl Into<Value>) {
+        self.app.set(node, property, value).unwrap();
+    }
+
+    pub fn length(&self, node: NodeId, property: PropertyId, pixels: f64) {
+        self.set(node, property, nativane_core::Length::px(pixels).unwrap());
+    }
+
+    /// Runs the loop until this is so. It is asked in every loop, so also while AppKit
+    /// follows the mouse, but only the end of that one ends the waiting.
+    #[track_caller]
+    pub fn wait_for(&self, what: &str, mut is_done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        let mut is_late = false;
+        let result = run_until(&self.app, &self.appkit, || {
+            is_late = Instant::now() > deadline;
+            is_late || is_done()
+        });
+        result.unwrap();
+        assert!(!is_late, "never: {what}");
+    }
+
+    /// Runs the loop until nothing is left to do.
+    #[track_caller]
+    pub fn settle(&self) {
+        self.wait_for("it settles", || {
+            !self.app.is_turn_requested()
+                && self
+                    .app
+                    .roots()
+                    .iter()
+                    .all(|root| self.app.is_current(*root) == Ok(true))
+        });
+    }
+
+    #[track_caller]
+    pub fn native(&self, window: NodeId) -> Retained<NSWindow> {
+        self.appkit.window(window).expect("a window")
+    }
+
+    #[track_caller]
+    pub fn view(&self, node: NodeId) -> Retained<NSView> {
+        self.appkit.view(node).expect("a control")
+    }
+
+    /// The width and height of the content area.
+    #[track_caller]
+    pub fn content(&self, window: NodeId) -> (f64, f64) {
+        let content = self.native(window).contentView().unwrap();
+        (content.frame().size.width, content.frame().size.height)
+    }
+
+    #[track_caller]
+    pub fn observe(&self, node: NodeId) -> Observed {
+        self.app.observe(node).unwrap().expect("it is shown")
+    }
+
+    pub fn is_focused(&self, node: NodeId) -> bool {
+        let seen = self.app.observe(node).unwrap();
+        seen.is_some_and(|seen| seen.focused)
+    }
+
+    /// Which of these buttons are clicked, in the order in which that happens.
+    pub fn clicks(&self, buttons: &[NodeId]) -> Rc<Clicks> {
+        let clicks = Rc::new(Clicks::default());
+        for (index, button) in buttons.iter().enumerate() {
+            let own = Rc::clone(&clicks);
+            let handler = move |_: &_| own.0.borrow_mut().push(index);
+            handled(self.app.set_handler(*button, EventKind::Click, handler));
+        }
+        clicks
+    }
+
+    /// The middle of a control, as a place in the window.
+    pub fn middle(&self, node: NodeId) -> NSPoint {
+        let view = self.view(node);
+        let area = view.bounds();
+        let (width, height) = (area.size.width, area.size.height);
+        view.convertPoint_toView(NSPoint::new(width / 2.0, height / 2.0), None)
+    }
+
+    /// Sends an event of the mouse the way in which those of the user come.
+    pub fn mouse(&self, window: NodeId, kind: NSEventType, place: NSPoint) {
+        let number = self.native(window).windowNumber();
+        self.dragged.set(None);
+        if kind == NSEventType::LeftMouseDown {
+            self.held.set(Some((number, Instant::now())));
+        } else if kind == NSEventType::LeftMouseUp {
+            self.held.set(None);
+        }
+        post_mouse(number, kind, place);
+    }
+
+    /// Moves the mouse to a place with its button held, until it is moved elsewhere or
+    /// let go. AppKit follows one move with the next, so there have to be more, as with
+    /// a hand.
+    pub fn drag(&self, window: NodeId, place: NSPoint) {
+        self.mouse(window, NSEventType::LeftMouseDragged, place);
+        self.dragged.set(Some(place));
+    }
+
+    /// Waits until the mouse reaches a window. AppKit drops its events for one that has
+    /// only just opened, before the user could have seen it.
+    #[track_caller]
+    pub fn wait_for_mouse(&self, window: NodeId) {
+        let pad = Pad::alloc(main_thread()).set_ivars(Cell::new(0));
+        // Not at the edge, where the user would drag the border.
+        let area = NSRect::new(NSPoint::new(14.0, 6.0), NSSize::new(4.0, 4.0));
+        // SAFETY: the initializer of `NSView`.
+        let pad: Retained<Pad> = unsafe { msg_send![super(pad), initWithFrame: area] };
+        let content = self.native(window).contentView().unwrap();
+        content.addSubview(&pad);
+        let middle = pad.convertPoint_toView(NSPoint::new(2.0, 2.0), None);
+        // What was sent has arrived or was dropped when the loop is about to sleep.
+        self.wait_for("a click arrives", || {
+            let has_arrived = pad.ivars().get() > 0;
+            if !has_arrived {
+                self.mouse(window, NSEventType::LeftMouseDown, middle);
+                self.mouse(window, NSEventType::LeftMouseUp, middle);
+            }
+            has_arrived
+        });
+        pad.removeFromSuperview();
+    }
+
+    /// Presses and releases a key in a window. AppKit sends the keys of a user only to
+    /// the window in front, so these go to the window directly.
+    pub fn press(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
+        let native = self.native(window);
+        for event in key_events(native.windowNumber(), held, key) {
+            native.sendEvent(&event);
+        }
+    }
+
+    /// The pixels of a node, as rows of red, green and blue.
+    #[track_caller]
+    pub fn picture(&self, node: NodeId) -> Vec<Vec<[u8; 3]>> {
+        let png = self.app.capture(node).unwrap().png;
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+        decoder.set_transformations(png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut bytes).unwrap();
+        let samples = info.color_type.samples();
+        assert!(samples >= 3, "{info:?}");
+        let rows = bytes[..info.buffer_size()].chunks_exact(info.line_size);
+        rows.map(|row| {
+            let pixels = row.chunks_exact(samples);
+            pixels.map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect()
+        })
+        .collect()
+    }
+}
+
+impl Drop for Ui {
+    fn drop(&mut self) {
+        self.timer.invalidate();
+    }
+}
+
+fn post_mouse(window: isize, kind: NSEventType, place: NSPoint) {
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        kind,
+        place,
+        NSEventModifierFlags::empty(),
+        NSProcessInfo::processInfo().systemUptime(),
+        window,
+        None,
+        0,
+        1,
+        1.0,
+    );
+    platform().postEvent_atStart(&event.unwrap(), false);
+}
+
+/// Presses and releases a key, for the menu.
+pub fn press_in_menu(held: NSEventModifierFlags, key: Key) {
+    for event in key_events(0, held, key) {
+        platform().postEvent_atStart(&event, false);
+    }
+}
+
+fn key_events(window: isize, held: NSEventModifierFlags, key: Key) -> [Retained<NSEvent>; 2] {
+    let characters = NSString::from_str(key.0);
+    [NSEventType::KeyDown, NSEventType::KeyUp].map(|kind| {
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            kind,
+            NSPoint::ZERO,
+            held,
+            NSProcessInfo::processInfo().systemUptime(),
+            window,
+            None,
+            &characters,
+            &characters,
+            false,
+            key.1,
+        );
+        event.unwrap()
+    })
+}
+
+define_class!(
+    /// Counts the clicks on it.
+    // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Cell<u32>]
+    struct Pad;
+
+    impl Pad {
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _: &NSEvent) {
+            self.ivars().set(self.ivars().get() + 1);
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _: Option<&NSEvent>) -> bool {
+            true
+        }
+    }
+);
+
+#[derive(Default)]
+pub struct Clicks(std::cell::RefCell<Vec<usize>>);
+
+impl Clicks {
+    pub fn are(&self, expected: &[usize]) -> bool {
+        *self.0.borrow() == expected
+    }
+
+    pub fn count(&self) -> usize {
+        self.0.borrow().len()
+    }
+}
+
+/// The characters and the number of a key.
+#[derive(Clone, Copy)]
+pub struct Key(pub &'static str, pub u16);
+
+pub const TAB: Key = Key("\t", 48);
+pub const BACK_TAB: Key = Key("\u{19}", 48);
+pub const SPACE: Key = Key(" ", 49);
+pub const RETURN: Key = Key("\r", 36);
+
+pub fn handled(result: Result<(), UsageError>) {
+    result.unwrap();
+}
+
+/// A number that a handler counts.
+pub fn counter() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
+    let count = Rc::new(Cell::new(0));
+    let own = Rc::clone(&count);
+    (count, move || own.set(own.get() + 1))
+}
+
+/// Whether a pixel is not the background.
+pub fn is_ink(pixel: [u8; 3], background: [u8; 3]) -> bool {
+    let mut pairs = pixel.into_iter().zip(background);
+    pairs.any(|(a, b)| a.abs_diff(b) > 24)
+}

@@ -91,7 +91,7 @@ conformance_headless=(-p nativane-conformance --no-default-features --features h
 check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
-        -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 \
+        -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
         --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
@@ -142,9 +142,11 @@ steps_core() {
         --target wasm32-unknown-unknown
     step macos-check check_target aarch64-apple-darwin
     step windows-check check_target x86_64-pc-windows-msvc
-    # On this host the crate is empty, so here is where its code is looked at.
+    # On this host these crates are empty, so here is where their code is looked at.
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-conformance \
         --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+    step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-conformance \
+        --all-targets --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     # Alone and without its tests, the command gets no more of that crate than

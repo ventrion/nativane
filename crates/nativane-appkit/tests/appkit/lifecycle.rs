@@ -1,0 +1,349 @@
+//! How applications begin, run and end.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use nativane_appkit::RunError;
+use nativane_appkit::objc2_app_kit::{
+    NSApplicationActivationPolicy, NSEventModifierFlags, NSEventType, NSView,
+    NSWindowOcclusionState,
+};
+use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TurnError, WidgetKind};
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSSize};
+
+use crate::support::{Key, Ui, counter, handled, main_thread, platform, press_in_menu, repeat};
+
+crate::tests![
+    one_application_runs_after_the_other,
+    another_thread_is_refused,
+    the_user_asks_to_close,
+    quit_in_the_menu_asks_every_window,
+    a_window_is_shown_and_hidden,
+    a_dropped_application_leaves_nothing,
+    a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
+    a_request_of_another_thread_wakes_the_loop,
+    who_stops_the_loop_closes_the_windows,
+    a_panic_in_a_handler_leaves_run,
+    a_kind_without_a_control_is_an_error,
+    a_foreign_loop_runs_the_turns,
+];
+
+/// Closing the last window ends `run` and not the process, as often as one likes.
+fn one_application_runs_after_the_other() {
+    for _ in 0..3 {
+        let (closed, count) = counter();
+        nativane_appkit::run(move |app| {
+            let window = app.create(WidgetKind::Window)?;
+            let label = app.create(WidgetKind::Label)?;
+            app.set(label, PropertyId::Text, "Closes at once")?;
+            app.append(window, label)?;
+            app.set_handler(window, EventKind::Closed, move |_| count())?;
+            app.poster().post(move |app| handled(app.close(window)))?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(closed.get(), 1);
+        assert!(!platform().isRunning());
+    }
+    // In the background it has no place in the Dock.
+    let policy = platform().activationPolicy();
+    assert_eq!(policy, NSApplicationActivationPolicy::Accessory);
+}
+
+fn another_thread_is_refused() {
+    let other = std::thread::spawn(|| {
+        let error = nativane_appkit::application().map(drop).unwrap_err();
+        error.to_string()
+    });
+    let message = other.join().unwrap();
+    assert!(message.contains("main thread"), "{message}");
+}
+
+/// The button in the title bar asks; the window stays until the application says.
+fn the_user_asks_to_close() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    let (asked, count) = counter();
+    let handler = move |_: &_| count();
+    handled(
+        ui.app
+            .set_handler(window, EventKind::CloseRequested, handler),
+    );
+    ui.settle();
+    let native = ui.native(window);
+    native.performClose(None);
+    ui.wait_for("the question", || asked.get() == 1);
+    assert!(native.isVisible());
+    handled(ui.app.remove_handler(window, EventKind::CloseRequested));
+    ui.app.perform(window, &Action::Close).unwrap();
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    assert!(ui.app.is_finished() && !native.isVisible());
+}
+
+/// Command and Q, as the Dock and the end of the session do: every window is asked as
+/// if the user had closed it, and one may stay. The process goes on.
+fn quit_in_the_menu_asks_every_window() {
+    let ui = Ui::new();
+    let windows = [100.0, 120.0, 140.0].map(|height| {
+        let (window, _) = ui.window(&[]);
+        ui.length(window, PropertyId::Height, height);
+        window
+    });
+    let (asked, count) = counter();
+    let handler = move |_: &_| count();
+    handled(
+        ui.app
+            .set_handler(windows[1], EventKind::CloseRequested, handler),
+    );
+    ui.settle();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    ui.wait_for("the others close", || ui.app.roots() == [windows[1]]);
+    assert_eq!(asked.get(), 1);
+    handled(ui.app.remove_handler(windows[1], EventKind::CloseRequested));
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    assert!(ui.app.is_finished());
+}
+
+fn a_window_is_shown_and_hidden() {
+    let ui = Ui::new();
+    let [one, two] = ["One", "Two"].map(|text| ui.text(WidgetKind::Button, text));
+    let (window, _) = ui.window(&[one, two]);
+    ui.length(window, PropertyId::Width, 300.0);
+    ui.set(window, PropertyId::Visible, false);
+    ui.settle();
+    let native = ui.native(window);
+    let is_hidden = || {
+        assert!(!native.isVisible());
+        for node in [window, one, two] {
+            assert_eq!(ui.app.observe(node).unwrap(), None);
+        }
+        // Nothing is shown that could be out of date.
+        assert_eq!(ui.app.is_current(window), Ok(true));
+    };
+    is_hidden();
+    // What cannot be seen cannot have the focus, and does not get it later.
+    handled(ui.app.focus(two));
+    ui.settle();
+
+    ui.set(window, PropertyId::Visible, true);
+    ui.settle();
+    assert!(native.isVisible());
+    assert_eq!(ui.app.is_current(window), Ok(true));
+    let [outer, first, second] = [window, one, two].map(|node| ui.observe(node).frame);
+    assert_eq!(outer.width, 300.0);
+    assert_eq!(ui.content(window).0, 300.0);
+    assert!(first.width > 0.0 && first.height > 0.0, "{first:?}");
+    assert_eq!(second.y, first.y + first.height);
+    // With the setting "Keyboard navigation" macOS gives it to the first one.
+    let has_navigation = platform().isFullKeyboardAccessEnabled();
+    assert!(!ui.is_focused(two) && ui.is_focused(one) == has_navigation);
+
+    ui.set(window, PropertyId::Visible, false);
+    ui.settle();
+    is_hidden();
+    // What changes meanwhile is there when the window is back.
+    ui.set(one, PropertyId::Text, "A much longer text than before");
+    ui.settle();
+    is_hidden();
+    let place = native.frame().origin;
+    ui.set(window, PropertyId::Visible, true);
+    ui.settle();
+    assert_eq!(ui.app.is_current(window), Ok(true));
+    assert!(ui.observe(one).frame.width > first.width);
+    assert_eq!(ui.observe(two).frame, second);
+    assert_eq!(native.frame().origin, place);
+}
+
+/// The windows of an application that is dropped are gone, without a loop.
+fn a_dropped_application_leaves_nothing() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Gone soon");
+    let (window, _) = ui.window(&[button]);
+    ui.settle();
+    let (window, button) = (ui.native(window), ui.view(button));
+    assert!(window.isVisible());
+    drop(ui);
+    assert!(!window.isVisible() && window.delegate().is_none());
+    assert!(button.window().is_none());
+}
+
+define_class!(
+    /// Counts how often it is drawn.
+    // SAFETY: `NSView` has no requirements for this method, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Cell<u32>]
+    struct Canvas;
+
+    impl Canvas {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _: NSRect) {
+            self.ivars().set(self.ivars().get() + 1);
+        }
+    }
+);
+
+fn new_canvas() -> Retained<Canvas> {
+    let this = Canvas::alloc(main_thread()).set_ivars(Cell::new(0));
+    let area = NSRect::new(NSPoint::new(150.0, 0.0), NSSize::new(20.0, 20.0));
+    // SAFETY: the initializer of `NSView`.
+    unsafe { msg_send![super(this), initWithFrame: area] }
+}
+
+/// Work without an end keeps waiting neither the keyboard, nor timers, nor the
+/// screen.
+fn a_flood_of_posted_work_holds_up_neither_input_nor_drawing() {
+    static LABEL: Mutex<Option<NodeId>> = Mutex::new(None);
+    static TURNS: AtomicU32 = AtomicU32::new(0);
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
+
+    /// Posts the next, so that there is always a turn to run.
+    fn step(app: &Application) {
+        let turns = TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        let label = LABEL.lock().unwrap().unwrap();
+        handled(app.set(label, PropertyId::Text, turns.to_string()));
+        if !IS_OVER.load(Ordering::SeqCst) {
+            app.poster().post(step).unwrap();
+        }
+    }
+
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "0");
+    ui.length(label, PropertyId::Width, 80.0);
+    let button = ui.text(WidgetKind::Button, "Button");
+    let (window, _) = ui.window(&[label, button]);
+    ui.length(window, PropertyId::Width, 200.0);
+    let clicks = ui.clicks(&[button]);
+    ui.settle();
+    ui.wait_for_mouse(window);
+    *LABEL.lock().unwrap() = Some(label);
+    let shown = ui.picture(label);
+    let canvas = new_canvas();
+    let native = ui.native(window);
+    native.contentView().unwrap().addSubview(&canvas);
+    let (ticks, count) = counter();
+    let drawn = canvas.clone();
+    let timer = repeat(move || {
+        count();
+        drawn.setNeedsDisplay(true);
+    });
+    ui.app.poster().post(step).unwrap();
+    ui.wait_for("timers", || ticks.get() >= 10);
+    ui.mouse(window, NSEventType::LeftMouseDown, ui.middle(button));
+    ui.mouse(window, NSEventType::LeftMouseUp, ui.middle(button));
+    ui.wait_for("the click", || clicks.count() == 1);
+    // A window that others cover is not drawn.
+    if native
+        .occlusionState()
+        .contains(NSWindowOcclusionState::Visible)
+    {
+        let before = canvas.ivars().get();
+        ui.wait_for("drawing", || canvas.ivars().get() >= before + 5);
+    } else {
+        println!("the window is covered");
+    }
+    timer.invalidate();
+    let turns = TURNS.load(Ordering::SeqCst);
+    assert!(turns >= 10, "{turns} turns");
+    IS_OVER.store(true, Ordering::SeqCst);
+    ui.settle();
+    canvas.removeFromSuperview();
+    assert!(ui.picture(label) != shown);
+}
+
+fn a_request_of_another_thread_wakes_the_loop() {
+    // Without the timer of `Ui`, so that nothing else wakes it.
+    let (app, appkit) = nativane_appkit::application().unwrap();
+    let window = app.create(WidgetKind::Window).unwrap();
+    let poster = app.poster();
+    let other = std::thread::spawn(move || {
+        for _ in 0..200 {
+            let (send, receive) = std::sync::mpsc::channel();
+            poster.post(move |_| send.send(()).unwrap()).unwrap();
+            receive.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        poster.post(move |app| handled(app.close(window))).unwrap();
+    });
+    nativane_appkit::run_application(&app, &appkit).unwrap();
+    other.join().unwrap();
+}
+
+/// `stop` by a library ends the application, with its handlers.
+fn who_stops_the_loop_closes_the_windows() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    let (closed, count) = counter();
+    handled(
+        ui.app
+            .set_handler(window, EventKind::Closed, move |_| count()),
+    );
+    ui.settle();
+    let timer = repeat(|| {
+        platform().stop(None);
+        // AppKit looks after the next event.
+        press_in_menu(NSEventModifierFlags::empty(), Key("", 105));
+    });
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    timer.invalidate();
+    assert_eq!(closed.get(), 1);
+}
+
+fn a_panic_in_a_handler_leaves_run() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Panics");
+    ui.window(&[button]);
+    handled(
+        ui.app
+            .set_handler(button, EventKind::Click, |_| panic!("on purpose")),
+    );
+    ui.settle();
+    ui.app.perform(button, &Action::Click).unwrap();
+    let run = || nativane_appkit::run_application(&ui.app, &ui.appkit);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"on purpose"));
+    // The application is as good as before.
+    ui.set(button, PropertyId::Text, "Goes on");
+    ui.settle();
+}
+
+fn a_kind_without_a_control_is_an_error() {
+    let result = nativane_appkit::run(|app| {
+        let window = app.create(WidgetKind::Window)?;
+        let input = app.create(WidgetKind::TextInput)?;
+        app.append(window, input)?;
+        Ok(())
+    });
+    let Err(RunError::Turn(TurnError::Apply(error))) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(error.to_string(), "the AppKit backend has no TextInput yet");
+}
+
+/// A program that runs the loop itself, such as another toolkit.
+fn a_foreign_loop_runs_the_turns() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "");
+    ui.window(&[label]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let runs = Rc::new(Cell::new(0));
+    while runs.get() < 5 {
+        assert!(Instant::now() < deadline, "no turn runs");
+        let soon = NSDate::dateWithTimeIntervalSinceNow(0.05);
+        // SAFETY: a constant of the system.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        NSRunLoop::mainRunLoop().runMode_beforeDate(mode, &soon);
+        if !ui.app.is_turn_requested() {
+            runs.set(runs.get() + 1);
+            ui.set(label, PropertyId::Text, runs.get().to_string());
+        }
+    }
+    assert_eq!(ui.appkit.take_errors(), []);
+}

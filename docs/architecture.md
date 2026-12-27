@@ -23,7 +23,7 @@ The objective is the same behaviour on every platform, not the same pixels.
 | `nativane-bindgen` | API spec model, validation, code generators | nothing of ours |
 | `nativane-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
 | `nativane-headless` | deterministic reference backend | core |
-| `nativane-gtk`, `nativane-web`, `nativane-win32` | one platform each | core, that platform's crates |
+| `nativane-gtk`, `nativane-web`, `nativane-win32`, `nativane-appkit` | one platform each | core, that platform's crates |
 | `nativane-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
 | `nativane` | the Rust binding, picks the backend for the target | core, backends, inspect |
 | `nativane-ffi` | the C ABI for all other languages (section 8), picks the backend for the target | core, backends |
@@ -113,7 +113,7 @@ pub enum InputEvent {
 It must:
 
 - own the platform's loop, or connect to it: run one turn for each request, handle the error the turn returns, and leave the loop when `is_finished()` is true after a turn, even if another one is requested. Requests may follow each other without end, for example while clients of the inspection keep asking or other threads keep posting; that is no error. The core never owns a loop;
-- give the platform a chance between two turns, however fast they follow each other: it handles its events and draws. With GTK, turns therefore come after input and drawing in the order of the loop (as idle sources), and in a browser a turn that a turn has asked for is a task of its own. Windows would hand out a posted message before both, so there the message only wakes the loop, which runs the turn once nothing else waits; while Windows runs a loop of its own, as when the user drags a border, the turn comes with a timer;
+- give the platform a chance between two turns, however fast they follow each other: it handles its events and draws. With GTK, turns therefore come after input and drawing in the order of the loop (as idle sources), and in a browser a turn that a turn has asked for is a task of its own. Windows would hand out a posted message before both, so there the message only wakes the loop, which runs the turn once nothing else waits; while Windows runs a loop of its own, as when the user drags a border, the turn comes with a timer. The loop of macOS tells its observers before it falls asleep, after input and drawing, and that is where a turn runs, also while AppKit follows the mouse;
 - return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
 - write every spec default explicitly at `Create` where the platform's own differs;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
@@ -237,6 +237,8 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 
 **The largest size of Win32.** The Win32 backend gives Windows no width or height above 16,384 physical pixels, the largest picture that most graphics cards take, and Windows places no control further than 32,768 physical pixels from the corner of its window. As with GTK4, the frames of the core stay as they are, and a window reports the size it gets.
 
+**The largest size of AppKit.** The AppKit backend gives AppKit no width or height above 10,000 points, the limit that it has for a window, and leaves the frames of the core as they are, like the others. macOS also lets no window open larger than the screen.
+
 ### As CSS
 
 | Nativane | CSS |
@@ -252,7 +254,7 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | `visible` false | `display: none` |
 | `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
 
-**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
+**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves, and the AppKit backend sets it on each control. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
 
 The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
 
@@ -268,7 +270,7 @@ The minimum size `auto` is that of CSS: in the direction of the main axis a node
 - A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
 - An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
 
-**Clipping.** `overflow: visible` holds for the containers of every backend: what sticks out of a Row or Column is shown. A control of Win32 is cut off at its own frame, also a Label, whose text the other backends show beyond it; the inspection reports `text_clipped` in all of them.
+**Clipping.** `overflow: visible` holds for the containers of every backend: what sticks out of a Row or Column is shown. A control of Win32 is cut off at its own frame, also a Label, whose text the other backends show beyond it; the inspection reports `text_clipped` in all of them. In a Label of AppKit that is narrower than its longest word, the other lines may be as wide as that word, too.
 
 **Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px, so their frames agree to within a tenth of a pixel, not to the bit. Only where a size lies within a few such steps of a threshold may the two come down on different sides of it and differ by more:
 
@@ -593,7 +595,9 @@ A scenario builds a UI with the `nativane` crate, drives it only through inspect
 
 The suite is the crate `nativane-conformance`. A scenario has a name, the capabilities it needs, a function that builds the UI and a check. The UI runs in the application under test, one program that is told which scenario to build: by its argument, or on the web by `?scenario=` in the address. The check runs in the test `conformance`, outside the application, and reaches it only through the socket or `window.__nativane__`. It is the same Rust code for every backend, and neither it nor the UI can tell which one it is.
 
-**A backend that is not finished** has a list of the scenarios for which it lacks a kind of node: `UNFINISHED` in `src/lib.rs`, the only place. The suite starts each of them nevertheless and expects the application to end with the error that names the kind, so an entry cannot stay longer than its reason. The coverage of such a backend is not compared. At present the list is empty: it is there for the next backend.
+**A backend that is not finished** has a list of the scenarios for which it lacks a kind of node: `UNFINISHED` in `src/lib.rs`, the only place. The suite starts each of them nevertheless and expects the application to end with the error that names the kind, so an entry cannot stay longer than its reason. The coverage of such a backend is not compared. At present this is AppKit, without TextInput, Checkbox and NativeHost.
+
+**In the background.** The tests start applications with the variable `NATIVANE_BACKGROUND=1`, so that whoever runs them can go on with their work. Where a platform lets an application choose, its windows then open behind those of others and never take the keyboard from them. At present only AppKit does so: elsewhere the variable has no effect, and the window manager decides.
 
 **Adding a scenario.** Write a file like the others in `src/scenarios/`, or one more scenario in one of them, and add it to `SCENARIOS`. Handlers write to the `Log`, a hidden Label, and every method of the `Driver` that acts names the events it expects there, in order. An event that no check has named, an issue that no check has expected, or a line of output that starts with `nativane` fails the scenario.
 

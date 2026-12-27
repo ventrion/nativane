@@ -1,0 +1,362 @@
+//! Keyboard and mouse, and what a screen reader is told.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use nativane_appkit::objc2_app_kit::{
+    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityStaticTextRole,
+    NSAccessibilityUnignoredDescendant, NSCell, NSEventModifierFlags, NSEventType, NSMenu,
+};
+use nativane_core::{Action, NodeId, PropertyId, WidgetKind};
+use objc2::MainThreadOnly;
+use objc2::rc::Retained;
+use objc2_foundation::{NSPoint, NSString};
+
+use crate::support::{
+    BACK_TAB, Key, RETURN, SPACE, TAB, Ui, handled, is_tracking, main_thread, platform,
+};
+
+crate::tests![
+    keys_do_what_macos_has_them_do,
+    a_control_that_goes_leaves_the_focus_to_nobody,
+    a_node_that_moves_keeps_the_focus,
+    every_window_remembers_its_focus,
+    every_fast_click_counts,
+    what_sticks_out_of_its_container_can_be_clicked,
+    turns_run_while_the_mouse_is_held_on_a_button,
+    a_button_can_go_while_the_mouse_is_held_on_it,
+    turns_run_while_a_menu_is_open,
+    actions_leave_the_focus_where_it_is,
+    voice_over_has_the_names,
+];
+
+const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
+
+/// With the setting "Keyboard navigation" Tab reaches the buttons, and without it
+/// does not. The test looks at the setting, and the CI runs it with both.
+fn keys_do_what_macos_has_them_do() {
+    let ui = Ui::new();
+    let buttons = ["One", "Two", "Three", "Four"].map(|text| ui.text(WidgetKind::Button, text));
+    let [one, two, three, four] = buttons;
+    ui.set(three, PropertyId::Enabled, false);
+    let label = ui.text(WidgetKind::Label, "Not in the way");
+    // The order is that of the tree, not that of creation.
+    let (window, _) = ui.window(&[two, label, three, one, four]);
+    let clicks = ui.clicks(&buttons);
+    ui.settle();
+    let focused = || buttons.map(|button| ui.is_focused(button));
+    let has_navigation = platform().isFullKeyboardAccessEnabled();
+    println!("keyboard navigation: {has_navigation}");
+    // AppKit gives a window its first focus.
+    assert_eq!(focused(), [false, has_navigation, false, false]);
+    let steps: [(NSEventModifierFlags, Key, NodeId); 6] = [
+        (NONE, TAB, one),
+        (NONE, TAB, four),
+        (NONE, TAB, two),
+        (NONE, TAB, one),
+        (NSEventModifierFlags::Shift, BACK_TAB, two),
+        (NSEventModifierFlags::Shift, BACK_TAB, four),
+    ];
+    for (index, (held, key, target)) in steps.into_iter().enumerate() {
+        ui.press(window, held, key);
+        let expected = buttons.map(|button| has_navigation && button == target);
+        assert_eq!(focused(), expected, "step {index}");
+    }
+    // `focus` works in any case, and what the user presses then arrives.
+    handled(ui.app.focus(one));
+    ui.settle();
+    assert_eq!(focused(), [true, false, false, false]);
+    ui.press(window, NONE, SPACE);
+    ui.wait_for("a click with Space", || clicks.count() >= 1);
+    // Only a default button takes Return, and there is none.
+    ui.press(window, NONE, RETURN);
+    ui.press(window, NONE, SPACE);
+    ui.wait_for("one more with Space", || clicks.count() >= 2);
+    ui.settle();
+    assert!(clicks.are(&[0, 0]));
+
+    // Tab passes over one that is gone, and begins anew.
+    handled(ui.app.destroy(one));
+    ui.settle();
+    let rest = || [two, three, four].map(|button| ui.is_focused(button));
+    assert_eq!(rest(), [false; 3]);
+    for target in [two, four, two] {
+        ui.press(window, NONE, TAB);
+        let expected = [two, three, four].map(|button| has_navigation && button == target);
+        assert_eq!(rest(), expected);
+    }
+}
+
+fn a_control_that_goes_leaves_the_focus_to_nobody() {
+    let ui = Ui::new();
+    let row = ui.node(WidgetKind::Row, &[]);
+    let buttons = ["One", "Two", "Three"].map(|text| ui.text(WidgetKind::Button, text));
+    let [one, two, three] = buttons;
+    handled(ui.app.append(row, two));
+    let (_, column) = ui.window(&[one, row, three]);
+    let changes: [(&str, &dyn Fn(bool)); 5] = [
+        ("hidden", &|on| ui.set(two, PropertyId::Visible, !on)),
+        ("disabled", &|on| ui.set(two, PropertyId::Enabled, !on)),
+        ("hidden with its row", &|on| {
+            ui.set(row, PropertyId::Visible, !on)
+        }),
+        ("disabled with its row", &|on| {
+            ui.set(row, PropertyId::Enabled, !on)
+        }),
+        ("detached with its row", &|on| {
+            handled(match on {
+                true => ui.app.detach(row),
+                false => ui.app.insert(column, row, 1),
+            });
+        }),
+    ];
+    for (what, change) in changes {
+        handled(ui.app.focus(two));
+        ui.settle();
+        assert!(ui.is_focused(two), "{what}");
+        for is_away in [true, false] {
+            change(is_away);
+            ui.settle();
+            let focused = buttons.map(|button| ui.is_focused(button));
+            assert_eq!(focused, [false; 3], "{what}: {is_away}");
+        }
+    }
+    handled(ui.app.focus(two));
+    ui.settle();
+    handled(ui.app.destroy(two));
+    ui.settle();
+    assert!(!ui.is_focused(one) && !ui.is_focused(three));
+}
+
+fn a_node_that_moves_keeps_the_focus() {
+    let ui = Ui::new();
+    let [one, two, three] = ["One", "Two", "Three"].map(|text| ui.text(WidgetKind::Button, text));
+    let row = ui.node(WidgetKind::Row, &[]);
+    let (_, column) = ui.window(&[one, two, three, row]);
+    handled(ui.app.focus(two));
+    ui.settle();
+    handled(ui.app.insert(column, two, 0));
+    ui.settle();
+    assert!(ui.is_focused(two), "moved in its container");
+    handled(ui.app.append(row, two));
+    ui.settle();
+    assert!(ui.is_focused(two), "moved into another container");
+}
+
+fn every_window_remembers_its_focus() {
+    let ui = Ui::new();
+    let [one, two, other] = ["One", "Two", "Other"].map(|text| ui.text(WidgetKind::Button, text));
+    let (first, _) = ui.window(&[one, two]);
+    ui.window(&[other]);
+    handled(ui.app.focus(two));
+    ui.settle();
+    handled(ui.app.focus(other));
+    ui.settle();
+    assert!(ui.is_focused(two) && ui.is_focused(other));
+    ui.set(first, PropertyId::Visible, false);
+    ui.settle();
+    ui.set(first, PropertyId::Visible, true);
+    ui.settle();
+    assert!(ui.is_focused(two) && !ui.is_focused(one));
+}
+
+fn every_fast_click_counts() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Increment");
+    let (window, _) = ui.window(&[button]);
+    let clicks = ui.clicks(&[button]);
+    ui.settle();
+    ui.wait_for_mouse(window);
+    for _ in 0..5 {
+        ui.mouse(window, NSEventType::LeftMouseDown, ui.middle(button));
+        ui.mouse(window, NSEventType::LeftMouseUp, ui.middle(button));
+    }
+    ui.wait_for("five clicks", || clicks.count() >= 5);
+    ui.settle();
+    assert_eq!(clicks.count(), 5);
+}
+
+/// AppKit asks a view for what is under the mouse only within its bounds, so views
+/// for the containers would swallow this click.
+fn what_sticks_out_of_its_container_can_be_clicked() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Outside of the row");
+    let spacer = ui.node(WidgetKind::Column, &[]);
+    ui.length(spacer, PropertyId::Width, 60.0);
+    ui.set(spacer, PropertyId::Shrink, 0.0);
+    let row = ui.node(WidgetKind::Row, &[]);
+    ui.length(row, PropertyId::Width, 40.0);
+    ui.length(row, PropertyId::Height, 10.0);
+    handled(ui.app.append(row, spacer));
+    handled(ui.app.append(row, button));
+    let (window, _) = ui.window(&[row]);
+    ui.length(window, PropertyId::Width, 300.0);
+    ui.length(window, PropertyId::Height, 100.0);
+    let clicks = ui.clicks(&[button]);
+    ui.settle();
+    assert!(ui.observe(button).frame.x >= ui.observe(row).frame.width);
+    ui.wait_for_mouse(window);
+    ui.mouse(window, NSEventType::LeftMouseDown, ui.middle(button));
+    ui.mouse(window, NSEventType::LeftMouseUp, ui.middle(button));
+    ui.wait_for("the click", || clicks.count() == 1);
+}
+
+/// Posts work, and returns whether it has run while AppKit followed the mouse.
+fn tracked_work(ui: &Ui, work: impl FnOnce(&nativane_core::Application) + Send + 'static) {
+    let post = move |app: &nativane_core::Application| {
+        assert!(is_tracking(), "the turn has waited for the user");
+        work(app);
+    };
+    ui.app.poster().post(post).unwrap();
+}
+
+fn turns_run_while_the_mouse_is_held_on_a_button() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "0");
+    let button = ui.text(WidgetKind::Button, "Held");
+    let (window, _) = ui.window(&[label, button]);
+    let clicks = ui.clicks(&[button]);
+    ui.settle();
+    ui.wait_for_mouse(window);
+    ui.mouse(window, NSEventType::LeftMouseDown, ui.middle(button));
+    let mut step = 0;
+    let text = |app: &nativane_core::Application| app.property(label, PropertyId::Text).unwrap();
+    ui.wait_for("the click", || {
+        if step == 0 && is_tracking() {
+            step = 1;
+            tracked_work(&ui, move |app| {
+                handled(app.set(label, PropertyId::Text, "A longer text"));
+            });
+        } else if step == 1 && text(&ui.app) == "A longer text".into() {
+            step = 2;
+            assert!(is_tracking() && clicks.count() == 0);
+            ui.mouse(window, NSEventType::LeftMouseUp, ui.middle(button));
+        }
+        clicks.count() == 1
+    });
+    assert_eq!(step, 2);
+}
+
+fn a_button_can_go_while_the_mouse_is_held_on_it() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Gone soon");
+    let label = ui.text(WidgetKind::Label, "Stays");
+    let (window, _) = ui.window(&[button, label]);
+    ui.settle();
+    ui.wait_for_mouse(window);
+    let place = ui.middle(button);
+    ui.mouse(window, NSEventType::LeftMouseDown, place);
+    let mut step = 0;
+    ui.wait_for("the end", || {
+        if step == 0 && is_tracking() {
+            step = 1;
+            tracked_work(&ui, move |app| handled(app.destroy(button)));
+        } else if step == 1 && ui.app.kind(button).is_err() && ui.appkit.view(button).is_none() {
+            step = 2;
+            ui.mouse(window, NSEventType::LeftMouseUp, place);
+        }
+        step == 2 && !is_tracking()
+    });
+    ui.settle();
+    assert_eq!(ui.observe(label).frame.y, 0.0);
+}
+
+fn turns_run_while_a_menu_is_open() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "Below the menu");
+    let (window, _) = ui.window(&[label]);
+    ui.settle();
+    let title = NSString::from_str("Menu");
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(main_thread()), &title);
+    // SAFETY: an item without an action.
+    unsafe { menu.addItemWithTitle_action_keyEquivalent(&title, None, &NSString::new()) };
+    let has_run = Rc::new(Cell::new(false));
+    let (own, open, content) = (
+        Rc::clone(&has_run),
+        menu.clone(),
+        ui.native(window).contentView().unwrap(),
+    );
+    // Opens it out of the loop, as a click would.
+    let opener = Cell::new(Some(move || {
+        open.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::ZERO, Some(&content));
+        own.set(true);
+    }));
+    let timer = crate::support::repeat(move || {
+        if let Some(open) = opener.take() {
+            open();
+        }
+    });
+    let mut is_asked = false;
+    ui.wait_for("the menu closes", || {
+        if !is_asked && is_tracking() {
+            is_asked = true;
+            tracked_work(&ui, move |app| {
+                handled(app.set(label, PropertyId::Text, "Changed"));
+            });
+        } else if ui.app.property(label, PropertyId::Text) == Ok("Changed".into()) {
+            menu.cancelTracking();
+        }
+        has_run.get()
+    });
+    timer.invalidate();
+    assert!(is_asked);
+}
+
+/// The inspection does not need the window to be in front.
+fn actions_leave_the_focus_where_it_is() {
+    let ui = Ui::new();
+    let buttons = ["One", "Two"].map(|text| ui.text(WidgetKind::Button, text));
+    ui.window(&buttons);
+    let clicks = ui.clicks(&buttons);
+    ui.settle();
+    ui.app.perform(buttons[0], &Action::Focus).unwrap();
+    ui.settle();
+    assert!(ui.is_focused(buttons[0]));
+    for _ in 0..3 {
+        ui.app.perform(buttons[1], &Action::Click).unwrap();
+        ui.settle();
+    }
+    assert!(clicks.are(&[1, 1, 1]));
+    assert!(ui.is_focused(buttons[0]) && !ui.is_focused(buttons[1]));
+    assert!(!platform().isActive(), "the test has come to the front");
+}
+
+fn voice_over_has_the_names() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "Plain & simple");
+    let button = ui.text(WidgetKind::Button, "Save & close");
+    let named = ui.text(WidgetKind::Button, "X");
+    ui.set(named, PropertyId::AccessibleLabel, "Remove");
+    ui.set(named, PropertyId::AccessibleDescription, "Cannot be undone");
+    let (window, _) = ui.window(&[label, button, named]);
+    ui.set(window, PropertyId::Title, "The title");
+    ui.settle();
+    let text =
+        |text: Option<Retained<NSString>>| text.map(|text| text.to_string()).unwrap_or_default();
+    // AppKit gives a screen reader the cell of these controls.
+    let seen = |node: NodeId| {
+        let view = ui.view(node);
+        // SAFETY: a view takes part in the accessibility.
+        let element = unsafe { NSAccessibilityUnignoredDescendant(&view) }.unwrap();
+        element.downcast::<NSCell>().unwrap()
+    };
+    let elements = [label, button, named].map(seen);
+    assert_eq!(text(elements[2].accessibilityLabel()), "Remove");
+    assert_eq!(text(elements[2].accessibilityHelp()), "Cannot be undone");
+    ui.set(named, PropertyId::AccessibleLabel, "");
+    ui.set(named, PropertyId::AccessibleDescription, "");
+    ui.settle();
+    let after = seen(named);
+    // SAFETY: constants of the system.
+    let (text_role, button_role) =
+        unsafe { (NSAccessibilityStaticTextRole, NSAccessibilityButtonRole) };
+    let roles = elements
+        .each_ref()
+        .map(|element| element.accessibilityRole());
+    assert_eq!(roles[0].as_deref(), Some(text_role));
+    assert_eq!(roles[1].as_deref(), Some(button_role));
+    assert_eq!(text(elements[1].accessibilityTitle()), "Save & close");
+    assert_eq!(text(after.accessibilityTitle()), "X");
+    assert_ne!(text(after.accessibilityLabel()), "Remove");
+    assert_eq!(text(ui.native(window).accessibilityTitle()), "The title");
+}

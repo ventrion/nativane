@@ -1,0 +1,406 @@
+//! The windows: their sizes, and their pictures.
+
+use block2::RcBlock;
+use nativane_core::{CaptureError, Image, NodeId, Size};
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSAppearanceCustomization, NSBezierPath, NSColor, NSGraphicsContext, NSView, NSWindow,
+    NSWindowStyleMask, NSWindowTabbingMode,
+};
+use objc2_foundation::{NSIntersectionRect, NSPoint, NSRect, NSSize};
+
+use crate::backend::{Shared, logical};
+use crate::presence;
+use crate::scale::{MAX_SIZE, Scale};
+use crate::sys::{self, Listener};
+
+/// What only a Window has. Sizes are of the content area, unless something else is
+/// said.
+pub(crate) struct Window {
+    pub native: Retained<NSWindow>,
+    /// The view with all controls.
+    pub content: Retained<NSView>,
+    /// The windows of an application count from 0.
+    pub number: u64,
+    pub scale: Scale,
+    /// Whether it was on the screen.
+    was_shown: bool,
+    /// What AppKit allows the user, with the frame of the window.
+    least: NSSize,
+    min_size: Size,
+    /// Whether the window may be smaller than that.
+    may_be_small: bool,
+    /// What the core was told last.
+    reported: Option<NSSize>,
+    /// The size asked for last.
+    asked: NSSize,
+    /// Whether that waits until the window does not fill the screen any more.
+    is_delayed: bool,
+    /// Whether somebody waits for the window to be drawn.
+    is_awaited: bool,
+}
+
+impl Window {
+    pub fn new(main: MainThreadMarker, listener: &Listener, number: u64) -> Window {
+        let native = sys::new_window(main, listener);
+        // Else the size of a window could be that of another one.
+        native.setTabbingMode(NSWindowTabbingMode::Disallowed);
+        native.setRestorable(false);
+        let content = sys::new_content_view(main);
+        native.setContentView(Some(&content));
+        // Tab follows the order of the tree, and begins before the first control.
+        native.setAutorecalculatesKeyViewLoop(false);
+        native.setInitialFirstResponder(Some(&content));
+        Window {
+            scale: Scale(native.backingScaleFactor()),
+            least: native.minSize(),
+            native,
+            content,
+            number,
+            was_shown: false,
+            min_size: Size::default(),
+            may_be_small: false,
+            reported: None,
+            asked: NSSize::ZERO,
+            is_delayed: false,
+            is_awaited: false,
+        }
+    }
+
+    pub fn size(&self) -> NSSize {
+        self.reported.unwrap_or(self.asked)
+    }
+
+    pub fn set_min_size(&mut self, size: Size) {
+        self.min_size = size;
+        self.may_be_small = true;
+        // Only the width: the height that is needed depends on it, and AppKit knows
+        // one for all. See `limit`.
+        let width = self.scale.up(size.width);
+        self.native.setContentMinSize(NSSize::new(width, 0.0));
+    }
+
+    /// The size of the window with its frame.
+    fn outer(&self, size: NSSize) -> NSSize {
+        let area = NSRect::new(NSPoint::ZERO, size);
+        self.native.frameRectForContentRect(area).size
+    }
+
+    fn fills_screen(&self) -> bool {
+        let styles = self.native.styleMask();
+        styles.contains(NSWindowStyleMask::FullScreen)
+    }
+
+    /// The least width and the least height that the window may have when it gets
+    /// this width, all with its frame. The core has computed the minimum height
+    /// for a width up to `holds_to`; at a greater one the content may need less,
+    /// and the core tells afterwards.
+    fn least(&self, width: f64, holds_to: f64) -> NSSize {
+        let min = NSSize::new(
+            self.scale.up(self.min_size.width),
+            self.scale.up(self.min_size.height),
+        );
+        let least_width = self.outer(min).width.max(self.least.width);
+        let holds_to = self.outer(NSSize::new(holds_to, 0.0)).width;
+        let is_free = width.max(least_width) > holds_to;
+        let height = if is_free { 0.0 } else { min.height };
+        let least_height = self.outer(NSSize::new(0.0, height)).height;
+        NSSize::new(least_width, least_height.max(self.least.height))
+    }
+}
+
+/// Gives a window a size, with its frame. The title bar stays where it is.
+fn set_size(window: &NSWindow, size: NSSize) {
+    let old = window.frame();
+    let top = old.origin.y + old.size.height;
+    let corner = NSPoint::new(old.origin.x, top - size.height);
+    window.setFrame_display(NSRect::new(corner, size), false);
+}
+
+impl Shared {
+    // ----------------------------------------------------- the sizes -----
+
+    fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
+        let mut nodes = self.nodes.borrow_mut();
+        nodes.get_mut(&node)?.window.as_mut().map(work)
+    }
+
+    /// The width of the content area up to which the minimum height of a window
+    /// holds. `None` before the window has its first frame.
+    fn holds_to(&self, node: NodeId) -> Option<f64> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node).filter(|entry| entry.has_frame)?;
+        let window = entry.window.as_ref()?;
+        let width = entry.frame.width.max(window.min_size.width);
+        Some(window.scale.up(width))
+    }
+
+    /// Shows or hides a window as its property says. It is shown with its first
+    /// frame, not before.
+    pub fn toggle(&self, node: NodeId) {
+        let found = {
+            let mut nodes = self.nodes.borrow_mut();
+            let entry = nodes.get_mut(&node).filter(|entry| entry.has_frame);
+            entry.and_then(|entry| {
+                let window = entry.window.as_mut()?;
+                let is_first = entry.visible && !std::mem::replace(&mut window.was_shown, true);
+                Some((window.native.clone(), entry.visible, is_first))
+            })
+        };
+        let Some((native, is_visible, is_first)) = found else {
+            return;
+        };
+        if !is_visible {
+            native.orderOut(None);
+            return;
+        }
+        // Of the whole application.
+        let is_very_first = self.next_place.get().is_none();
+        if is_first {
+            // In the middle of the screen, and the others each a little below the one
+            // before.
+            let place = self.next_place.get().unwrap_or_else(|| {
+                native.center();
+                NSPoint::ZERO
+            });
+            let next = native.cascadeTopLeftFromPoint(place);
+            self.next_place.set(Some(next));
+        }
+        presence::show(self.main, &native, is_very_first);
+        // AppKit lets no window open larger than the screen.
+        self.sized(node);
+    }
+
+    /// Gives a window the size of its frame.
+    pub fn size_window(&self, node: NodeId, is_first: bool) {
+        let found = {
+            let mut nodes = self.nodes.borrow_mut();
+            nodes.get_mut(&node).and_then(|entry| {
+                let window = entry.window.as_mut()?;
+                let (width, height) = (entry.frame.width, entry.frame.height);
+                window.asked = NSSize::new(window.scale.up(width), window.scale.up(height));
+                window.is_delayed = window.fills_screen();
+                // Whatever AppKit makes of it is reported, even if it is the size
+                // that it had.
+                window.reported = None;
+                let size = window.outer(window.asked);
+                Some((window.native.clone(), size, window.is_delayed))
+            })
+        };
+        let Some((native, size, is_delayed)) = found else {
+            return;
+        };
+        if !is_delayed {
+            set_size(&native, size);
+        }
+        if is_first {
+            self.toggle(node);
+        }
+        self.sized(node);
+    }
+
+    /// The window does not fill the screen any more.
+    pub fn left_full_screen(&self, node: NodeId) {
+        let size = self.with_window(node, |window| {
+            let is_delayed = std::mem::take(&mut window.is_delayed);
+            is_delayed.then(|| (window.native.clone(), window.outer(window.asked)))
+        });
+        if let Some((native, size)) = size.flatten() {
+            set_size(&native, size);
+        }
+    }
+
+    /// Tells the core the size that a window has, if it is another one.
+    pub fn sized(&self, node: NodeId) {
+        let Some(size) = self.with_window(node, |window| window.content.frame().size) else {
+            return;
+        };
+        {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node).filter(|entry| entry.has_frame) else {
+                return;
+            };
+            let Some(window) = &mut entry.window else {
+                return;
+            };
+            if window.reported.replace(size) == Some(size) {
+                return;
+            }
+            window.may_be_small = true;
+            // The core does not send this size back.
+            (entry.frame.width, entry.frame.height) = (size.width, size.height);
+        }
+        // Computes the layout and applies the new frames before it returns, unless
+        // a turn or a method of the backend is under way.
+        self.resizing.set(self.resizing.get() + 1);
+        let result = self.sink.resize(node, logical(size));
+        self.resizing.set(self.resizing.get() - 1);
+        if let Err(error) = result {
+            self.report(error);
+        }
+        if self.busy.get() == 0 && !self.is_acting.get() && self.resizing.get() == 0 {
+            self.keep_minimum_sizes();
+        }
+    }
+
+    /// Has the windows grow that are smaller than their minimum, because what is in
+    /// them needs more than before, or because AppKit was told no minimum height
+    /// for a greater width. It is asked once.
+    pub fn keep_minimum_sizes(&self) {
+        for (node, native) in self.windows() {
+            if self.holds_to(node).is_none() {
+                continue;
+            }
+            let needed = self.with_window(node, |window| {
+                if !std::mem::take(&mut window.may_be_small) || window.fills_screen() {
+                    return None;
+                }
+                let size = window.content.frame().size;
+                let needed = NSSize::new(
+                    size.width.max(window.scale.up(window.min_size.width)),
+                    size.height.max(window.scale.up(window.min_size.height)),
+                );
+                (needed != size).then(|| window.outer(needed))
+            });
+            if let Some(size) = needed.flatten() {
+                set_size(&native, size);
+            }
+        }
+    }
+
+    /// The size that a window gets while the user drags its border, with its frame,
+    /// if they ask for this one.
+    pub fn limit(&self, window: &NSWindow, size: NSSize) -> Option<NSSize> {
+        let node = self.node_of(window)?;
+        let holds_to = self.holds_to(node)?;
+        let least = self.with_window(node, |window| window.least(size.width, holds_to))?;
+        Some(NSSize::new(
+            size.width.max(least.width),
+            size.height.max(least.height),
+        ))
+    }
+
+    /// Does what a user does who drags the border of a window: asks AppKit for
+    /// another size of the content area. What it gives is reported like any size;
+    /// the core is asked for nothing, and the properties stay as they are.
+    pub fn drag_border(&self, node: NodeId, width: Option<f64>, height: Option<f64>) {
+        let found = self.with_window(node, |window| {
+            // Such a window has no border to drag.
+            if window.fills_screen() {
+                return None;
+            }
+            let least = 1.0 / window.scale.0;
+            let wanted = |length: Option<f64>, current| {
+                let length = length.map(|length| window.scale.edge(length));
+                length.map_or(current, |length| length.clamp(least, MAX_SIZE))
+            };
+            let current = window.size();
+            let size = NSSize::new(wanted(width, current.width), wanted(height, current.height));
+            Some((window.native.clone(), window.outer(size)))
+        });
+        if let Some((native, size)) = found.flatten() {
+            set_size(&native, self.limit(&native, size).unwrap_or(size));
+        }
+    }
+
+    /// A window may be on a screen with another scale.
+    pub fn rescale(&self, node: NodeId) {
+        let is_new = self.with_window(node, |window| {
+            let scale = Scale(window.native.backingScaleFactor());
+            std::mem::replace(&mut window.scale, scale) != scale
+        });
+        if is_new == Some(true) {
+            // The frames of the core are the same until the texts are measured again.
+            self.busy(|| self.sync(node));
+            self.sink.invalidate_measurements();
+        }
+    }
+
+    // --------------------------------------------------- the drawing -----
+
+    /// See [`Backend::is_current`](nativane_core::Backend::is_current). AppKit has
+    /// moved every control when a call returns, and a picture is drawn when somebody
+    /// asks for it. Only a window that still has to grow is not as it will be.
+    pub fn is_drawn(&self, root: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        let entry = nodes
+            .get(&root)
+            .filter(|entry| entry.visible && entry.has_frame);
+        let window = entry.and_then(|entry| entry.window.as_ref());
+        window.is_none_or(|window| !window.may_be_small)
+    }
+
+    /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).
+    pub fn draw(&self, root: NodeId) {
+        self.keep_minimum_sizes();
+        if self
+            .with_window(root, |window| window.is_awaited = true)
+            .is_some()
+        {
+            sys::wake();
+        }
+    }
+
+    /// Tells those who wait that a window is drawn, if one is.
+    pub fn tell_drawn(&self) {
+        if self.busy.get() > 0 {
+            return;
+        }
+        let mut is_new = false;
+        for (node, _) in self.windows() {
+            if self.is_drawn(node) {
+                let was_awaited =
+                    self.with_window(node, |window| std::mem::take(&mut window.is_awaited));
+                is_new |= was_awaited == Some(true);
+            }
+        }
+        if is_new {
+            self.sink.drawn();
+        }
+    }
+
+    pub fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
+        let failed = |reason: &str| CaptureError::Failed(reason.into());
+        let window = Self::top(&self.nodes.borrow(), node).ok_or(CaptureError::StaleNode(node))?;
+        let found = self.with_window(window, |window| {
+            let was_shown = window.was_shown;
+            (window.native.clone(), window.content.clone(), was_shown)
+        });
+        let (native, content, was_shown) =
+            found.ok_or_else(|| failed("the node is in no window"))?;
+        if !was_shown {
+            return Err(CaptureError::NotReady);
+        }
+        let place = self.place(node).ok_or(CaptureError::StaleNode(node))?;
+        let place = NSIntersectionRect(place, content.bounds());
+        if place.size.width <= 0.0 || place.size.height <= 0.0 {
+            return Err(failed("the node has no size, or is outside its window"));
+        }
+        let png = draw(&native, &content, place);
+        let png = png.ok_or_else(|| failed("AppKit gives no picture of the window"))?;
+        Ok(Image { png })
+    }
+}
+
+/// A part of the content of a window, as a PNG file. Its views draw themselves into
+/// the picture, so it does not matter whether the user sees the window.
+fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
+    // The background belongs to the view around it.
+    let around = sys::around(content)?;
+    let area = content.convertRect_toView(area, Some(&around));
+    let picture = around.bitmapImageRepForCachingDisplayInRect(area)?;
+    let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&picture)?;
+    // The corners of the window are round, and would be holes.
+    NSGraphicsContext::saveGraphicsState_class();
+    NSGraphicsContext::setCurrentContext(Some(&context));
+    let fill = RcBlock::new(move || {
+        NSColor::windowBackgroundColor().setFill();
+        NSBezierPath::fillRect(NSRect::new(NSPoint::ZERO, area.size));
+    });
+    let look = window.effectiveAppearance();
+    look.performAsCurrentDrawingAppearance(&fill);
+    NSGraphicsContext::restoreGraphicsState_class();
+    around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
+    sys::png(&picture)
+}
