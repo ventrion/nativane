@@ -1,0 +1,146 @@
+"""Signals, child operations and windows. What each has to do says
+`scenarios.rs` of the program in Rust."""
+
+from collections.abc import Callable
+
+from log import Log
+
+from nativane import Align, Button, Label, State, Ui, Window
+
+
+def button(ui: Ui, log: Log, id: str, action: Callable[[], object]) -> Button:
+    """A button with its id as text. It writes its click to the log and then does
+    `action`."""
+
+    def click() -> None:
+        log.event(id, "click")
+        action()
+
+    return ui.button().id(id).text(id).on_click(click)
+
+
+def signals(ui: Ui) -> None:
+    log = Log(ui)
+    count = ui.state(0)
+    name = ui.state("Ada")
+    code = ui.state("AB")
+    is_on = ui.state(False)
+
+    counted = count.map(lambda n: f"{n} clicks")
+    summary = name.combine(count, lambda name, n: f"{name}: {n}")
+    shown = ui.label().id("counted").text(counted)
+    bound = (
+        ui.column()
+        .id("bound")
+        .gap(count.map(float))
+        .padding(count)
+        .width(count.map(lambda n: 200 + n))
+        .align(is_on.map(lambda on: Align.CENTER if on else Align.START))
+    )
+
+    @ui.text_input().id("name").value(name).on_change
+    def by_name(text: str) -> None:
+        log.event_with("name", "change", text)
+        name.set(text)
+
+    @ui.text_input().id("code").value(code).on_change
+    def by_code(text: str) -> None:
+        log.event_with("code", "change", text)
+        code.set(text.upper())
+
+    @ui.checkbox().id("on").text("On").checked(is_on).on_change
+    def on(value: bool) -> None:
+        log.event_with("on", "change", value)
+        is_on.set(value)
+
+    more = button(ui, log, "more", lambda: count.update(lambda n: n + 1))
+    reset = button(ui, log, "reset", lambda: count.set(0))
+    fix = button(ui, log, "fix", lambda: shown.text("fixed"))
+    copy = ui.label().id("copy")
+    take = button(ui, log, "take", lambda: copy.text(name.get()))
+
+    ui.window().id("main").child(
+        ui.column()
+        .child(shown)
+        .child(ui.label().id("summary").text(summary))
+        .child(bound)
+        .children([by_name, by_code, on])
+        .child(ui.label().id("hint").text("On").visible(is_on))
+        .child(ui.button().id("off").text("Off").enabled(is_on.map(lambda on: not on)))
+        .children([more, reset, fix, take])
+        .child(copy)
+        .child(log.label())
+    )
+
+
+def children(ui: Ui) -> None:
+    log = Log(ui)
+
+    def item(id: str) -> Label:
+        return ui.label().id(id).text(id)
+
+    a, b, c, d, e = (item(id) for id in "abcde")
+    list_ = ui.column().id("list").children([a, b]).child(c)
+    other = ui.row().id("other").children([e])
+    buttons = [
+        button(ui, log, "insert", lambda: list_.insert(1, d)),
+        button(ui, log, "move", lambda: other.child(a)),
+        button(ui, log, "last", lambda: list_.child(d)),
+        button(ui, log, "detach", c.detach),
+        button(ui, log, "attach", lambda: other.insert(0, c)),
+        button(ui, log, "destroy", b.destroy),
+        button(ui, log, "clear", list_.clear),
+    ]
+    own = button(ui, log, "own", lambda: own.destroy())
+    ui.window().id("main").child(
+        ui.column()
+        .child(list_)
+        .child(other)
+        .children(buttons)
+        .child(own)
+        .child(log.label())
+    )
+
+
+def windows(ui: Ui) -> None:
+    log = Log(ui)
+    second: State[Window | None] = ui.state(None)
+
+    def open_second() -> None:
+        window = ui.window().id("second").title("Second")
+        window.on_close_requested(lambda: log.event("second", "close_requested"))
+        window.on_closed(lambda: log.event("second", "closed"))
+        window.child(ui.label().id("inside").text("Inside"))
+        second.set(window)
+
+    def close_second() -> None:
+        window = second.get()
+        if window is not None:
+            window.close()
+
+    main = ui.window().id("main").title("Main")
+    input = ui.text_input().id("input").accessible_label("Input")
+    buttons = [
+        button(ui, log, "open", open_second),
+        button(ui, log, "shut", close_second),
+        button(ui, log, "focus", input.focus),
+        button(ui, log, "end", main.close),
+    ]
+    main.on_close_requested(lambda: log.event("main", "close_requested"))
+    main.child(ui.column().children(buttons).child(input).child(log.label()))
+
+
+def quit(ui: Ui) -> None:
+    log = Log(ui)
+
+    def open_second() -> None:
+        window = ui.window().id("second").title("Second")
+        window.on_close_requested(lambda: log.event("second", "close_requested"))
+
+    buttons = [
+        button(ui, log, "open", open_second),
+        button(ui, log, "quit", ui.quit),
+    ]
+    ui.window().id("main").title("Main").child(
+        ui.column().children(buttons).child(log.label())
+    )

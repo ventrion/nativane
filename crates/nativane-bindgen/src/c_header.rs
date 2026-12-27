@@ -85,11 +85,6 @@ typedef int32_t nva_bool;
 /* The length of a string that ends with a NUL. */
 #define NVA_STRLEN SIZE_MAX
 
-/* A width or height that the layout decides. */
-#define NVA_AUTO (-1e300)
-
-/* NVA_OK, or a negative number. Later versions have more of them. */
-typedef int32_t nva_status;
 ";
 
 /// The start of `nativane_gtk.h`.
@@ -140,6 +135,14 @@ pub fn generate(spec: &Spec) -> String {
         u32::from(version.major) << 16 | u32::from(version.minor),
     );
     out.push_str(TYPES);
+    let _ = writeln!(
+        out,
+        "/* A width or height that the layout decides. */\n\
+         #define NVA_AUTO ({:?})\n\n\
+         /* NVA_OK, or a negative number. Later versions have more of them. */\n\
+         typedef int32_t nva_status;",
+        c_abi::AUTO
+    );
     constants(&mut out, &c_abi::statuses());
     for (name, doc, values) in c_abi::codes(spec) {
         comment(&mut out, doc);

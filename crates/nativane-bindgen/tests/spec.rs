@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, go, rust_binding, rust_core};
+use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, go, python, rust_binding, rust_core};
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
 
@@ -636,6 +636,81 @@ fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
     // A class of C++ cannot have a member of its own name.
     let same = error("name = \"Button\"", "name = \"Gap\"");
     assert!(same.starts_with("kind \"Gap\": "), "{same}");
+}
+
+/// As in C++: a name that is no keyword in other languages does not depend on it.
+#[test]
+fn a_keyword_of_python_is_marked() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"with\"")
+        .replace("\"gap\"", "\"with\"")
+        .replace("name = \"Button\"", "name = \"Lambda\"");
+    let source = python::generate_widgets(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "def with_(self, with_: float | Signal[float]) -> Lambda:",
+        "\"with_\"",
+        "library.nva_lambda_set_with,",
+        "def lambda_(self) -> Lambda:",
+        "create(self, \"lambda_\", library.nva_lambda_new)",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
+#[test]
+fn a_name_that_the_binding_for_python_has_itself_is_refused() {
+    let files = [
+        include_str!("../../../bindings/python/src/nativane/_app.py"),
+        include_str!("../../../bindings/python/src/nativane/_errors.py"),
+        include_str!("../../../bindings/python/src/nativane/_host.py"),
+        include_str!("../../../bindings/python/src/nativane/_node.py"),
+        include_str!("../../../bindings/python/src/nativane/_signal.py"),
+        include_str!("../../../bindings/python/src/nativane/_ui.py"),
+        include_str!("../../../bindings/python/src/nativane/_values.py"),
+    ];
+    // A class that is only in its file is not in the way of a generated one.
+    let of_the_file = ["Call", "Cell", "Given", "PropertyType", "Refused", "Task"];
+    let mut classes = Vec::new();
+    let mut methods = Vec::new();
+    let mut class = "";
+    let is_public = |name: &&str| !name.starts_with('_');
+    let name_in = |rest: &'static str| rest.split(['(', ':', '[']).next().unwrap();
+    for line in files.iter().flat_map(|file| file.lines()) {
+        if let Some(rest) = line.strip_prefix("class ") {
+            class = name_in(rest);
+            classes.push(class);
+        } else if let Some(rest) = line.strip_prefix("    def ") {
+            methods.push((class, name_in(rest)));
+        }
+    }
+    classes.retain(|name| is_public(name) && !of_the_file.contains(name));
+    assert!(classes.contains(&"Signal") && classes.contains(&"TakesChildren"));
+    for name in classes {
+        let error = error("name = \"Button\"", &format!("name = \"{name}\""));
+        let start = format!("kind \"{name}\": the name must be one");
+        assert!(error.starts_with(&start), "{error}");
+    }
+    let of_nodes = [
+        "Child",
+        "Closable",
+        "Focusable",
+        "HostContent",
+        "Node",
+        "TakesChild",
+        "TakesChildren",
+    ];
+    methods.retain(|(_, name)| is_public(name));
+    assert!(methods.contains(&("UiBase", "post")) && methods.contains(&("Node", "node_id")));
+    for (class, name) in methods {
+        if class == "UiBase" {
+            let kind = name[..1].to_uppercase() + &name[1..];
+            let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+            assert!(error.contains("the name must be one"), "{error}");
+        } else if of_nodes.contains(&class) {
+            let error = error("name = \"gap\"", &format!("name = \"{name}\""));
+            assert!(error.contains("the name must be one"), "{error}");
+        }
+    }
 }
 
 #[test]

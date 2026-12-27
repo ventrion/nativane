@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, rust_binding, rust_core, rust_every,
-    rust_ffi,
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, python, python_every, rust_binding,
+    rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -20,6 +20,9 @@ const C_TESTS: &str = "crates/nativane-ffi/tests/c/every.h";
 const EVERY: &str = "crates/nativane-conformance/src/bin/nativane-binding/every.rs";
 const CPP: &str = "bindings/cpp/include/nativane/generated.hpp";
 const CPP_EVERY: &str = "bindings/cpp/conformance/every.hpp";
+const PYTHON_ABI: &str = "bindings/python/src/nativane/_abi.py";
+const PYTHON: &str = "bindings/python/src/nativane/_widgets.py";
+const PYTHON_EVERY: &str = "bindings/python/conformance/every.py";
 const GO: &str = "bindings/go/generated.go";
 /// A module of Go has only what is in its own directory, so it has a copy.
 const GO_HEADER: &str = "bindings/go/nativane.h";
@@ -40,6 +43,9 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (EVERY, rust_every::generate(&spec)?),
         (CPP, cpp::generate(&spec)),
         (CPP_EVERY, cpp_every::generate(&spec)),
+        (PYTHON_ABI, python::generate_abi(&spec)),
+        (PYTHON, python::generate_widgets(&spec)),
+        (PYTHON_EVERY, python_every::generate(&spec)),
         (GO, go::generate(&spec)),
         (GO_HEADER, c_header::generate(&spec)),
         (GO_EVERY, go_every::generate(&spec)),
@@ -66,8 +72,21 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 12] = [
-        CORE, RUST, FFI, HEADER, GTK_HEADER, C_TESTS, EVERY, CPP, CPP_EVERY, GO, GO_HEADER,
+    const ALL: [&str; 15] = [
+        CORE,
+        RUST,
+        FFI,
+        HEADER,
+        GTK_HEADER,
+        C_TESTS,
+        EVERY,
+        CPP,
+        CPP_EVERY,
+        PYTHON_ABI,
+        PYTHON,
+        PYTHON_EVERY,
+        GO,
+        GO_HEADER,
         GO_EVERY,
     ];
 

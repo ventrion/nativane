@@ -1,0 +1,75 @@
+# The Python binding is pure Python on ctypes
+
+The contract is section 10 of the architecture document; the documentation for an application is that of the package, `help(nativane)`. ADR 0011 and 0012 say what the C ABI does.
+
+## Decisions
+
+**ctypes**, not cffi or an extension module. The package then needs nothing at run time but the library, and one wheel serves every version of Python, with and without the global interpreter lock (GIL). [cffi](https://cffi.readthedocs.io/en/stable/overview.html) is a dependency, and without a compiler (its ABI mode) not much more than ctypes. An extension module has to be compiled for each version of Python, or for the [stable ABI](https://docs.python.org/3/c-api/stable.html) and once more without the GIL. What ctypes costs, with a release build on ARM and Python 3.14:
+
+| | Rust | Python |
+|---|---|---|
+| to set a number | 0.09 µs | 1.3 µs, of which 0.7 are the call with ctypes |
+| to set a text of 18 bytes | 0.14 µs | 1.5 µs |
+| 1000 rows of a Label and a Button with a handler | 2 ms | 17 ms |
+| a click whose handler changes a state that a text follows, with its turn | 12 µs | 19 µs |
+| `import nativane` | | 25 ms |
+| the counter with GTK, to its first picture, fastest of 10 | 113 ms | 123 ms |
+
+An interface is built once and then changes a little, so this is enough. An extension module could save at most the first two lines, and can still replace `_library.py` later without a change for applications.
+
+**Calls keep the GIL, except for the three that take time** (`nva_app_new`, `nva_app_run`, `nva_app_destroy`). ctypes normally gives it up for each call. A thread that computes takes it then, and gives it back after the [switch interval](https://docs.python.org/3/library/sys.html#sys.setswitchinterval) of 5 ms: 300 properties next to such a thread took 668 ms, and 0.2 ms with the GIL kept (`PyDLL`). The library holds no lock while it calls the program, so this cannot block for ever.
+
+**Python 3.11 is the oldest.** 3.10 gets no more security fixes since October 2026. 3.11 also brought `ExceptionGroup`, `typing.Self` and typed variable arguments, all of which are used. The tests run with 3.11, 3.14 and 3.14 without the GIL, and in the container with 3.13. Another interpreter than the main one is refused: callbacks of ctypes run in the main one, and GTK belongs to one thread of the process.
+
+**The wheel has the library next to the package**, built by hatchling with a hook of twenty lines. The variable `NATIVANE_LIBRARY` comes first, for development, and the loader of the system last. The library is loaded by the first call and not by the import, so that code which only mentions an interface can be tested without GTK. GTK itself is not in the wheel: a second copy in a process that uses PyGObject would not work. So its tag is `linux_<machine>`, which PyPI does not take, since [manylinux](https://peps.python.org/pep-0600/) allows only a few libraries of the system. Whoever publishes it has to decide about that.
+
+**One C function for each type of callback**, and the user data is the number of an entry in a dictionary, which the release function removes. A callback of ctypes for each handler would be code made at run time, which could be freed while it runs, by a handler that replaces itself.
+
+**Finalizers post.** `Signal.__del__` releases the signal, or posts a task that does it on another thread, where the garbage collector or the last user may be. PySide calls [`deleteLater`](https://github.com/pyside/pyside-setup/blob/dev/sources/pyside6/libpyside/pyside.cpp) for the same reason. The `__del__` of a variable of [tkinter](https://github.com/python/cpython/blob/3.14/Lib/tkinter/__init__.py) calls Tcl from any thread. At the end of the interpreter it does nothing, as in [wgpu-py](https://github.com/pygfx/wgpu-py/blob/main/wgpu/backends/wgpu_native/_api.py), whose finalizers look whether their module is still there. `weakref.finalize` would run at the exit, which nobody needs, and costs more.
+
+**The library releases no task.** For every other callback it calls a release function, and those run on the thread of the application. That of a task that is refused runs on the thread that has posted it. If this is a daemon thread and the program is ending, Python 3.11 and 3.12 end the thread as soon as it runs code of Python, and inside the library that aborts the process. So a task has no release function: `post` lets go of one that was refused, `run_task` of one that has run, and `run` of the rest at its end. For the same reason every method looks at the thread itself, before a callback gets to the library. So a daemon thread may post at any time, also without looking at the result.
+
+**`run` raises.** An exception that nobody catches is what Python prints anyway, with the status 1, unlike in C++ (ADR 0013). Wrong calls are one `ExceptionGroup`, `InterfaceError`, which prints each with its place. An exception of the function that builds the interface comes out as it is, so that `except FileNotFoundError` works, and is in the group only next to wrong calls, which are bugs of the program. `except*` works in both cases. `SystemExit` cannot be in an `ExceptionGroup`, and must not be replaced by one, so wrong calls before a `sys.exit()` are printed.
+
+**A wrong type is an error like any other**, collected with its place, though Python has `TypeError`: who does not use a type checker sees all of them at once. That includes a function with the wrong number of parameters, where it is called at once, by `map`, `combine` and `update`. A test finds all methods by itself and calls each with wrong arguments. `map(5)` has no value to compute, so it gives a signal without one, like `map` on another thread; `get` then raises, as in C++ (ADR 0013), because `None` would only fail later.
+
+**The place of a call** is that of the innermost frame of the application. The search ends where the library or the binding calls something, so `ui.post(label.text, 5)` names this line, whose place the binding has kept, and not that of `App.run` further up. Frames of the standard library are passed over, except those of threads and of asyncio, which run what they were given before: for these there is no place, as every line would be a wrong one.
+
+**An exception in a handler** is the `__cause__` of an `Error` with the place where the handler was given to the binding, and its traceback begins in the application. The binding tells the error handler itself and does not use `nva_callback_fail`, which only knows text; what a callback returns without a value means the same. If a signal is being computed, the error handler runs in the next turn, since it could not set a state before. The first exception of a function given to `map` leaves `map`: there is no value yet, and the caller is waiting.
+
+**`SystemExit` and `KeyboardInterrupt`** in a handler end the application, with the handlers of `closed`, and `run` raises them. Tkinter lets `SystemExit` through as well.
+
+**Ctrl-C raises `KeyboardInterrupt` from `run`**, as `asyncio.run` and [PyGObject](https://github.com/GNOME/pygobject/blob/main/gi/_ossighelper.py) do, after an orderly end. A normal return would let the program go on as if the user had closed the window. Python runs handlers of signals only in its own code, and the loop waits in C:
+
+- Tkinter wakes up [every 20 ms](https://github.com/python/cpython/blob/3.14/Modules/_tkinter.c) to look. [QtAsyncio](https://github.com/pyside/pyside-setup/blob/dev/sources/pyside6/PySide6/QtAsyncio/events.py) sets `SIG_DFL`, so the program ends at once and without its own handlers.
+- PyGObject has Python write the signal to a socket (`signal.set_wakeup_fd`) that the loop watches. Here a thread reads it and posts a task that does nothing, because the loop is none of the binding's business. So all handlers of the application work, not only that for Ctrl-C.
+- Only the default handler for Ctrl-C is replaced, by one that calls `quit` as well. A `KeyboardInterrupt` can get lost, for example in a handler of GTK, where PyGObject prints it.
+- All this covers `run` from its start to its end, as the library calls functions of Python also while the interface is built and when it is released. While it is built, the exception is raised where the application can catch it, or else at the next call that comes back from the library.
+- The thread ends when it reads a byte that is no signal. The end of the pipe would not do, because a process that a handler has forked has a copy of it.
+- An exception of a handler of a signal is mostly raised before the first statement of the function that the library calls. No `try` can catch it there, so `sys.exit()` for SIGTERM often did nothing while the application was busy. It arrives at `sys.unraisablehook`, which is why that is replaced too during `run`.
+
+**A forked process has no application.** `multiprocessing` forks on Linux up to Python 3.13, often in a handler. The process gets copies of the application, the pipe and the handlers. A function for `os.register_at_fork` takes the handlers and the pipe away, and marks the application as ended, so nothing calls the library any more, whose locks another thread may have held. An exception that leaves the handler, such as `sys.exit()`, would have to go through the loop of the parent, with its windows and its connection to the display, so it ends the process there with `os._exit`, as `multiprocessing` does. A handler that simply returns in the new process is a mistake that cannot be noticed.
+
+**`post` takes arguments for its function**, like `call_soon_threadsafe` of asyncio. A `lambda` in a loop would see the last value of the loop's variable, as it runs later. It returns whether the function is on its way, like `send` in Rust, because an exception would print a traceback for each thread that is still working when the user closes the window.
+
+**What counts as a change.** Values are equal if they also have the same type, as `1 == True == 1.0` and each is shown differently. The same list or object, set again, counts as changed, because `notes.get().append(note)` has changed it in place and nobody can tell. So does what cannot be compared, such as an array.
+
+**`bool(signal)` raises.** `if accepted:` would always be true. pyright finds it too.
+
+**Types are in the code, not in stubs**, generated with the methods. DearPyGui generates [stubs](https://github.com/hoffstadt/DearPyGui/blob/master/dearpygui/_dearpygui.pyi) from its C++, in which every number has the default `''`. mypy and pyright check the package and the examples, and `tests/types_rejected.py` says what both have to refuse. `Signal` is covariant, so a property for `float` takes a `Signal[int]`. Only `gap(True)` passes, because `bool` is an `int` for a type checker; it is an error at run time.
+
+**A decorator needs nothing**, since `on_click` returns the node: `@ui.button().text("Save").on_click` before a function names the button after it.
+
+## Rejected
+
+- **Keyword arguments**, `ui.button(text="Save")`. A second way for every property, that cannot be used to change it later (ADR 0009).
+- **`with ui.column():`**, as in DearPyGui. The parent would be a hidden state, and a function that makes a part of an interface could not return it.
+- **Handlers that get as many arguments as they have parameters**, as in DearPyGui. A type checker cannot follow that.
+- **`async def` as a handler.** asyncio needs a loop of its own; its thread can use `post`.
+
+## Consequences
+
+- A thread that posts without a pause while the application runs makes that slow, up to the 5 ms of the switch interval for each function, as the library has to get the GIL back for it.
+- An application cannot run on a daemon thread. When the program ends, Python 3.11 and 3.12 end such a thread inside the library, which aborts the process.
+- What the program itself makes a cycle of through the library, such as a function given to `map` that later holds the result, lives until the application ends. The garbage collector cannot see it.
+- PyGObject has no types of its own, so `content` takes anything for a checker without `pygobject-stubs`. At run time the class is checked.

@@ -135,6 +135,7 @@ steps_core() {
     step conformance-ran some_tests_ran "$logs/core/conformance.log"
     # Each binding: its tests, its examples and the suite for bindings.
     step cpp-binding scripts/binding-tests.sh cpp headless
+    step python-binding scripts/binding-tests.sh python headless
     step go-binding scripts/binding-tests.sh go headless
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
@@ -243,6 +244,7 @@ steps_gtk_inside() {
     # Each binding: its tests, its examples and the suite for bindings.
     step cpp-binding scripts/binding-tests.sh cpp gtk
     step cpp-binding-address scripts/binding-tests.sh cpp gtk address
+    step python-binding scripts/binding-tests.sh python gtk
     # With the race detector, which also checks the use of pointers.
     step go-binding-race scripts/binding-tests.sh go gtk race
 }

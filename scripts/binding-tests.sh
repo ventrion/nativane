@@ -3,6 +3,7 @@
 # for bindings of nativane-conformance with its program.
 #
 #   scripts/binding-tests.sh cpp headless|gtk [address]
+#   scripts/binding-tests.sh python headless|gtk
 #   scripts/binding-tests.sh go headless|gtk [race]
 #
 # With `address` everything runs with AddressSanitizer, which also finds what is
@@ -22,6 +23,7 @@ target=${CARGO_TARGET_DIR:-$root/target}
 
 usage() {
     echo "usage: scripts/binding-tests.sh cpp headless|gtk [address]" >&2
+    echo "       scripts/binding-tests.sh python headless|gtk" >&2
     echo "       scripts/binding-tests.sh go headless|gtk [race]" >&2
     exit 2
 }
@@ -135,6 +137,70 @@ cpp_pkg_config() {
             "${flags[@]}"
     fi
     LD_LIBRARY_PATH=$libdir examples "$with" the_counter_counts
+}
+
+# On the host with versions of Python that uv installs, and in the container with
+# the one that is there, which has PyGObject.
+test_python() {
+    local files=bindings/python python version example programs=$out/examples
+    export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
+    if [[ $backend == headless ]]; then
+        # The text that everyone reads first is the example that is tested.
+        diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \
+            $files/examples/counter.py
+        python_checks "$files"
+        # The oldest, the newest, and that without the global interpreter lock.
+        for version in 3.11 3.14t 3.14; do
+            python=$(uv python find --offline --no-project "$version" 2> /dev/null) || {
+                uv python install "$version"
+                python=$(uv python find --offline --no-project "$version")
+            }
+            run "$python" -W error -m unittest discover -s $files/tests
+        done
+        python_wheel "$files" "$python"
+    else
+        python=$(command -v python3)
+        run "$python" -W error -m unittest discover -s $files/tests
+    fi
+    mkdir -p "$programs"
+    for example in counter form; do
+        printf '#!/bin/sh\nexec "%s" "%s"\n' "$python" "$root/$files/examples/$example.py" \
+            > "$programs/$example"
+        chmod +x "$programs/$example"
+    done
+    examples "$programs"
+    suite "$python" "$root/$files/conformance"
+}
+
+# Runs a tool of Python in a version that never changes by itself. It needs the
+# network only the first time.
+python_tool() {
+    uv tool run --offline "$1" --version > /dev/null 2>&1 || uv tool run "$1" --version
+    echo "running $*"
+    uv tool run --offline "$@"
+}
+
+# The look of the files, and their types: tests/types_rejected.py says what the
+# two checkers of types have to refuse.
+python_checks() (
+    cd "$1"
+    export RUFF_CACHE_DIR=$out/ruff MYPY_CACHE_DIR=$out/mypy
+    python_tool ruff@0.17.8 format --check .
+    python_tool ruff@0.17.8 check .
+    python_tool mypy@2.5.0
+    python_tool pyright@1.1.414
+)
+
+# The wheel brings the library along, so it needs neither of the variables.
+python_wheel() {
+    local files=$1 python=$2 build=(uv build --wheel --python "$2" --out-dir "$out/wheel")
+    rm -rf "$out/wheel" "$out/installed"
+    "${build[@]}" --offline "$files" || "${build[@]}" "$files"
+    uv pip install --offline --no-deps --python "$python" --target "$out/installed" "$out"/wheel/*.whl
+    env -u NATIVANE_LIBRARY PYTHONPATH="$out/installed" "$python" -c '
+import nativane, sys
+assert nativane.__file__.startswith(sys.argv[1]), nativane.__file__
+nativane.App("dev.nativane.Wheel").run(lambda ui: (ui.window(), ui.quit()))' "$out/installed"
 }
 
 test_go() {
