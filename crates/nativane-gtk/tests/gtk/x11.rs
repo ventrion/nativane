@@ -1,13 +1,20 @@
 //! A user at the keyboard and the pointer: real X events through XTEST.
 
-use gtk4::gdk;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gtk4::prelude::*;
+use gtk4::{gdk, glib};
 use x11rb::connection::Connection;
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState, Window,
+    AtomEnum, CONFIGURE_NOTIFY_EVENT, ChangeWindowAttributesAux, ClientMessageEvent,
+    ConfigureNotifyEvent, ConnectionExt as _, EventMask, InputFocus, MapState, PropMode, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
 use crate::support::wait_until;
 
@@ -23,6 +30,28 @@ const KEY_RELEASE: u8 = 3;
 const BUTTON_PRESS: u8 = 4;
 const BUTTON_RELEASE: u8 = 5;
 const MOTION: u8 = 6;
+
+/// A window manager that refuses every new size, see [`User::refuse_sizes`].
+pub struct Refusing {
+    manager: Option<glib::SourceId>,
+    refused: Rc<Cell<bool>>,
+}
+
+impl Refusing {
+    /// Whether a window has asked for a size.
+    pub fn has_refused(&self) -> bool {
+        self.refused.get()
+    }
+}
+
+impl Drop for Refusing {
+    /// Its connection goes with the source, and the redirection with it.
+    fn drop(&mut self) {
+        if let Some(manager) = self.manager.take() {
+            manager.remove();
+        }
+    }
+}
 
 pub struct User {
     x: RustConnection,
@@ -61,6 +90,84 @@ impl User {
         move || {
             user.x.map_window(target).unwrap().check().unwrap();
             wait_until("the window to be back", || !is_minimized());
+        }
+    }
+
+    /// Maximizes a window as a window manager says that it has: the state is
+    /// all that GTK learns of it.
+    pub fn maximize(window: &gtk4::Window) {
+        let (x, screen) = x11rb::connect(None).unwrap();
+        let root = x.setup().roots[screen].root;
+        let user = User { x, root };
+        let target = user.find(window);
+        let atom = |name: &[u8]| {
+            user.x
+                .intern_atom(false, name)
+                .unwrap()
+                .reply()
+                .unwrap()
+                .atom
+        };
+        let state = [
+            atom(b"_NET_WM_STATE_MAXIMIZED_VERT"),
+            atom(b"_NET_WM_STATE_MAXIMIZED_HORZ"),
+        ];
+        user.x
+            .change_property32(
+                PropMode::REPLACE,
+                target,
+                atom(b"_NET_WM_STATE"),
+                AtomEnum::ATOM,
+                &state,
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        wait_until("the window to be maximized", || window.is_maximized());
+    }
+
+    /// Takes the place of a window manager that grants no window another size,
+    /// and tells it so, until the value is dropped.
+    pub fn refuse_sizes() -> Refusing {
+        let (x, screen) = x11rb::connect(None).unwrap();
+        let root = x.setup().roots[screen].root;
+        let redirect =
+            ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_REDIRECT);
+        x.change_window_attributes(root, &redirect)
+            .unwrap()
+            .check()
+            .unwrap();
+        let refused = Rc::new(Cell::new(false));
+        let has_refused = Rc::clone(&refused);
+        let manage = move || {
+            while let Some(event) = x.poll_for_event().unwrap() {
+                let Event::ConfigureRequest(request) = event else {
+                    continue;
+                };
+                let geometry = x.get_geometry(request.window).unwrap().reply().unwrap();
+                let answer = ConfigureNotifyEvent {
+                    response_type: CONFIGURE_NOTIFY_EVENT,
+                    sequence: 0,
+                    event: request.window,
+                    window: request.window,
+                    above_sibling: x11rb::NONE,
+                    x: geometry.x,
+                    y: geometry.y,
+                    width: geometry.width,
+                    height: geometry.height,
+                    border_width: 0,
+                    override_redirect: false,
+                };
+                x.send_event(false, request.window, EventMask::STRUCTURE_NOTIFY, answer)
+                    .unwrap();
+                x.flush().unwrap();
+                has_refused.set(true);
+            }
+            glib::ControlFlow::Continue
+        };
+        Refusing {
+            manager: Some(glib::timeout_add_local(Duration::from_millis(2), manage)),
+            refused,
         }
     }
 

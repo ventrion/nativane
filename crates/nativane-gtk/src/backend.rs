@@ -1133,6 +1133,55 @@ impl Shared {
         }
     }
 
+    /// Does what a user does who drags the border of a window: asks GTK for
+    /// another size of the content area, not below what the window needs. What
+    /// GTK gives it is reported like any size; the core is asked for nothing,
+    /// and the properties stay as they are.
+    fn drag_border(
+        &self,
+        window: &gtk4::Window,
+        node: NodeId,
+        width: Option<f64>,
+        height: Option<f64>,
+    ) {
+        // Such a window has no border to drag. A size asked for now would
+        // only show once the user has restored it.
+        if window.is_maximized() || window.is_fullscreen() {
+            return;
+        }
+        let entry = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node);
+            entry.and_then(|entry| Some((entry.host.clone()?, entry.frame)))
+        };
+        let Some((content, frame)) = entry else {
+            return;
+        };
+        // What the window has besides its content is a title bar that GTK
+        // draws itself. Before the first layout neither is known.
+        let is_laid_out = window.width() > 0 && content.width() > 0 && content.height() > 0;
+        let (current, around) = if is_laid_out {
+            let current = (content.width(), content.height());
+            let around = (window.width() - current.0, window.height() - current.1);
+            (current, around)
+        } else {
+            ((round(frame.width), round(frame.height)), (0, 0))
+        };
+        let wanted = |length: Option<f64>, current| {
+            length.map_or(current, |length| round(length).clamp(1, MAX_SIZE))
+        };
+        // GTK would give a window that is asked to be smaller than its minimum
+        // that minimum. Asking for it at once leaves nothing to wait for. The
+        // width first, as GTK warns of a height asked for a narrower one.
+        let least_width = window.measure(gtk4::Orientation::Horizontal, -1).0;
+        let width = (wanted(width, current.0) + around.0).max(least_width);
+        let least_height = window.measure(gtk4::Orientation::Vertical, width).0;
+        let height = (wanted(height, current.1) + around.1).max(least_height);
+        self.set_asked(node, (width - around.0, height - around.1));
+        window.set_default_size(width, height);
+        content.queue_allocate();
+    }
+
     fn observed(&self, node: NodeId) -> Option<Observed> {
         let (kind, widget, host, parent, padding, children) = {
             let nodes = self.nodes.borrow();
@@ -1256,6 +1305,11 @@ impl Shared {
             }
             Action::Close if window.is_some() => {
                 window.into_iter().for_each(GtkWindowExt::close);
+            }
+            &Action::Resize { width, height } if window.is_some() => {
+                window
+                    .into_iter()
+                    .for_each(|window| self.drag_border(window, node, width, height));
             }
             _ => return Err(ActionError::Unsupported),
         }
