@@ -53,6 +53,7 @@ const UI_METHODS: &[&str] = &[
     "create",
     "finish",
     "new",
+    "quit",
     "report",
     "state",
     "upgrade",

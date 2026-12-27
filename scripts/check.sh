@@ -123,10 +123,12 @@ steps_core() {
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
-    local ffi=(-p nativane-ffi --no-default-features --features "headless test-support")
+    local ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless
+    step ffi-without-inspect cargo check --locked -p nativane-ffi --no-default-features \
+        --features headless
     step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
         --all-targets -- -D warnings
     step conformance cargo test --locked "${conformance_headless[@]}"

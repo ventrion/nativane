@@ -106,7 +106,7 @@ fn to_slot(handle: u64, expected: u64, name: &str) -> Outcome<(u32, NodeId)> {
     Ok((application, slot))
 }
 
-/// `None` if the generation is 0, which no slot has.
+/// `None` if both parts are 0, which no slot has.
 fn slot_of(rest: u64) -> Option<NodeId> {
     let (index, generation) = (rest & PART_MASK, rest >> PART);
     // Neither is cut off, both have 22 bits.
@@ -204,13 +204,13 @@ mod tests {
 
     #[test]
     fn no_other_number_is_a_handle() {
-        // Without an application, or without a generation.
+        // Without an application, or without a slot.
         for number in [
             0,
             1,
             MAX_VALUE,
             3 << TYPE,
-            1 << APPLICATION | OF_NODE << TYPE | 1,
+            1 << APPLICATION | OF_NODE << TYPE,
         ] {
             assert!(to_application(number).is_err(), "{number}");
             assert!(to_node(number).is_err(), "{number}");
