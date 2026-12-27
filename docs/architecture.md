@@ -592,6 +592,8 @@ A scenario builds a UI with the `nativane` crate, drives it only through inspect
 
 The suite is the crate `nativane-conformance`. A scenario has a name, the capabilities it needs, a function that builds the UI and a check. The UI runs in the application under test, one program that is told which scenario to build: by its argument, or on the web by `?scenario=` in the address. The check runs in the test `conformance`, outside the application, and reaches it only through the socket or `window.__nativane__`. It is the same Rust code for every backend, and neither it nor the UI can tell which one it is.
 
+**A backend that is not finished** has a list of the scenarios for which it lacks a kind of node: `UNFINISHED` in `src/lib.rs`, the only place. The suite starts each of them nevertheless and expects the application to end with the error that names the kind, so an entry cannot stay longer than its reason. The coverage of such a backend is not compared. At present this is Win32, without TextInput, Checkbox and NativeHost.
+
 **Adding a scenario.** Write a file like the others in `src/scenarios/`, or one more scenario in one of them, and add it to `SCENARIOS`. Handlers write to the `Log`, a hidden Label, and every method of the `Driver` that acts names the events it expects there, in order. An event that no check has named, an issue that no check has expected, or a line of output that starts with `nativane` fails the scenario.
 
 **Coverage.** Every property, event, action and capability of the API spec must be covered. It is not declared but recorded while the checks run:

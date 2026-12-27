@@ -12,9 +12,10 @@ workspace = true
 
 [features]
 # The backends, as in the crate `nativane`: that of the target, or none.
-default = ["gtk", "web"]
+default = ["gtk", "web", "win32"]
 gtk = ["nativane/gtk"]
 web = ["nativane/web"]
+win32 = ["nativane/win32"]
 headless = ["nativane/headless", "dep:nativane-headless"]
 
 # Starts the applications and runs the scenarios, each as one test.

@@ -1,5 +1,5 @@
-# The three parts of scripts/check.sh as parallel jobs, and the portable crates
-# on Windows, which only this can run.
+# The three parts of scripts/check.sh as parallel jobs, and Windows, which only
+# this can run.
 name: check
 
 # Runs only on request, to save CI minutes: start it by hand, or put the label
@@ -101,7 +101,8 @@ jobs:
       - run: scripts/check.sh web
 
   # What `core` does with the crates that need no other backend, with the real
-  # sockets, directories and processes of Windows.
+  # sockets, directories and processes of Windows, and what `gtk` does, with the
+  # controls of Windows.
   windows:
     if: contains(fromJSON('["all", "windows"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: windows-2025
@@ -143,9 +144,25 @@ jobs:
           cargo clippy --locked $BINDING --all-targets -- -D warnings
           cargo clippy --locked $CONFORMANCE --all-targets -- -D warnings
           cargo clippy --locked $FFI --all-targets -- -D warnings
+          # With the backend of the target.
+          cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
+          cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
+      # A window that never closes ends here, long before the limit of the job.
+      - name: Test nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-win32
+      - name: Test the conformance of nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-conformance --test conformance
+      - name: Test the examples with nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane --features inspect
       - name: Test the portable crates
         if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $OTHERS
+        run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-win32
       - name: Test with another user
         if: "!cancelled()"
         shell: pwsh

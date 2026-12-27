@@ -38,6 +38,38 @@ pub struct Scenario {
     pub check: fn(&mut Driver),
 }
 
+/// The scenarios that a backend cannot run before it has all kinds of nodes, each
+/// with the kind that is missing. The only place that leaves a scenario out. The
+/// suite starts each nevertheless: the application must end with an error that
+/// names the kind, so an entry fails once the backend has it, and the last ones to
+/// go bring back the comparison of the coverage.
+///
+/// The examples of `nativane` that need these kinds are left out in its test
+/// `examples`.
+pub static UNFINISHED: &[(&str, &str, &str)] = &[
+    ("win32", "window_answers", "Checkbox"),
+    ("win32", "checkbox", "Checkbox"),
+    ("win32", "closing", "Checkbox"),
+    ("win32", "text_input_items", "TextInput"),
+    ("win32", "checkbox_items", "Checkbox"),
+    ("win32", "native_host_items", "NativeHost"),
+    ("win32", "empty_host", "NativeHost"),
+    ("win32", "rows", "TextInput"),
+    ("win32", "text_input", "TextInput"),
+    ("win32", "destruction", "TextInput"),
+    ("win32", "echo", "TextInput"),
+    ("win32", "focus", "TextInput"),
+    ("win32", "hidden_window", "Checkbox"),
+    ("win32", "visibility", "TextInput"),
+];
+
+/// The kind for lack of which a backend cannot run a scenario yet.
+pub fn missing_kind(backend: &str, scenario: &str) -> Option<&'static str> {
+    let mut unfinished = UNFINISHED.iter();
+    let entry = unfinished.find(|(b, s, _)| *b == backend && *s == scenario)?;
+    Some(entry.2)
+}
+
 /// The scenario with this name.
 pub fn scenario(name: &str) -> Option<&'static Scenario> {
     SCENARIOS.iter().find(|scenario| scenario.name == name)

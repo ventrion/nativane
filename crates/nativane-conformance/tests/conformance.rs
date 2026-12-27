@@ -25,7 +25,9 @@ mod suite {
 
     use libtest_mimic::{Arguments, Completion, Failed, Trial};
     use nativane::untyped::Capability;
-    use nativane_conformance::{Coverage, Driver, SCENARIOS, Scenario, differences, no_effect};
+    use nativane_conformance::{
+        Coverage, Driver, SCENARIOS, Scenario, differences, missing_kind, no_effect,
+    };
 
     use super::application::Launcher;
 
@@ -90,7 +92,13 @@ mod suite {
             let run = move || suite.break_nothing();
             trials.push(Trial::test("with_the_backend_that_can_be_broken", run));
         }
-        let coverage = move || suite.compare_coverage();
+        let is_finished = SCENARIOS
+            .iter()
+            .all(|scenario| missing_kind(backend, scenario.name).is_none());
+        let coverage = move || match is_finished {
+            true => suite.compare_coverage(),
+            false => Ok(()),
+        };
         trials.push(Trial::test("the_scenarios_cover_the_spec", coverage));
         let trials = trials.into_iter().map(|trial| trial.with_kind(backend));
         libtest_mimic::run(&arguments, trials.collect()).exit_code()
@@ -109,6 +117,12 @@ mod suite {
             if let Some(capability) = missing {
                 let reason = format!("the backend has no {}", capability.name());
                 return Ok(Completion::ignored_with(reason));
+            }
+            let backend = self.launcher.backend();
+            if let Some(kind) = missing_kind(backend, scenario.name) {
+                let reason = format!("has no {kind} yet");
+                self.launcher.start_in_vain(scenario.name, &reason)?;
+                return Ok(Completion::ignored_with(format!("the backend {reason}")));
             }
             let mut covered = self.attempt(scenario, |mut driver| {
                 (scenario.check)(&mut driver);

@@ -60,8 +60,25 @@ impl Launcher {
         match self {
             Launcher::Pages(_) => "web",
             Launcher::Programs(_) if cfg!(all(target_os = "linux", feature = "gtk")) => "gtk4",
+            Launcher::Programs(_) if cfg!(all(windows, feature = "win32")) => "win32",
             Launcher::Programs(_) => "headless",
         }
+    }
+
+    /// Starts the application with a scenario that it cannot show, and checks that
+    /// it ends with an error that says `reason`.
+    #[allow(dead_code)] // For the conformance suite.
+    pub fn start_in_vain(&self, scenario: &str, reason: &str) -> Result<(), String> {
+        let Launcher::Programs(command) = self else {
+            return Err("only a program can be watched until it ends".into());
+        };
+        let (status, printed) = run_to_end(command, scenario)?;
+        if !status.success() && printed.contains(reason) {
+            return Ok(());
+        }
+        Err(format!(
+            "it was to end because {reason}, and has ended with {status}:\n{printed}"
+        ))
     }
 
     /// Starts the application with a scenario, and waits until it can be
@@ -117,7 +134,6 @@ fn program(command: &[String], scenario: &str, place: &Path) -> Result<Command, 
 
 /// Runs a program that is to end by itself before anybody inspects it, and
 /// returns how it has ended and what it has printed, on both of its outputs.
-#[allow(dead_code)] // For the test of bindings.
 pub fn run_to_end(command: &[String], scenario: &str) -> Result<(ExitStatus, String), String> {
     let fail = |error: std::io::Error| format!("the application cannot start: {error}");
     let directory = tempfile::tempdir().map_err(fail)?;
