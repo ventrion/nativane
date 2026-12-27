@@ -114,13 +114,16 @@ $ nativane close main
 nativane: main is gone
 ```
 
-The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit` (Enter in a TextInput), `focus`, `close` and `screenshot [target] --output <file>`. `--json` prints an answer as JSON. With several applications running, `--pid` chooses. Exit codes: 0 success, 1 `issues` found some, 2 wrong usage, 3 failed (no application, no such node, a refused action, an error of the application).
+Then try a narrow and a wide window, as most faults of a layout show only there: `resize <target> 400x600`, look at `tree` and `issues`, then `resize <target> 1200x`. A part left out, as here the height, keeps what there is. It does what a user does with the border, so no source and no property changes, and the line it prints has the size that the window got: it is never smaller than its content needs.
+
+The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit` (Enter in a TextInput), `focus`, `close`, `resize <target> <width>x<height>` and `screenshot [target] --output <file>`. `--json` prints an answer as JSON. With several applications running, `--pid` chooses. Exit codes: 0 success, 1 `issues` found some, 2 wrong usage, 3 failed (no application, no such node, a refused action, an error of the application).
 
 What is not obvious about the actions:
 
 - `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
 - `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text.
 - `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.
+- `resize` is refused in a browser, where the page decides the size: change the viewport or the element with the application there, for example with `setViewportSize` of Playwright.
 
 | Issue | What to do |
 |---|---|
