@@ -29,7 +29,7 @@ A proposal, not a contract: nothing of this is built. Once it is accepted, each 
 | Type | For | Rust, C++, Python, Go |
 |---|---|---|
 | `strings` | options, keys, file endings | `["A4", "Letter"]`, `{"A4", "Letter"}`, `["A4", "Letter"]`, `"A4", "Letter"` |
-| `bytes` | the picture of an Image | `&[u8]`, `std::span<const std::byte>`, `bytes`, `[]byte` |
+| `bytes` | the file for an Image | `&[u8]`, `std::span<const std::byte>`, `bytes`, `[]byte` |
 | `shortcut` | a MenuItem | a text such as `"Ctrl+S"`, which the core checks |
 
 **`value` is a text in one kind and a number in another.** The spec defines a property once, with one type, and `value` is a string. I propose that a property may have a name of its own in the spec and be spelled `value` in the API: `name = "number", spelled = "value"`. The alternative is another word for a Slider, such as `position`. It saves a few lines in the generators, and everybody would have to learn it.
@@ -142,8 +142,8 @@ All have the groups `common`, `control` and `item`, and no children.
 
 - **The application gives the bytes of a file, PNG or JPEG.** A path or an address was the alternative. Then the toolkit would read files or load from the network, report failures and do it differently in a browser. `include_bytes!`, `//go:embed` and `read_bytes()` are as short.
 - **The platform decodes.** All four know both formats ([GTK](https://docs.gtk.org/gdk4/ctor.Texture.new_from_bytes.html), [Windows](https://learn.microsoft.com/en-us/windows/win32/wic/native-wic-codecs), [macOS](https://developer.apple.com/documentation/appkit/nsimage)). A decoder in the core would make each program larger. More formats may work somewhere, but are not promised. SVG is not among them: the list of Windows does not have it.
-- **Size:** one pixel of the picture is one logical pixel. With a `width`, the height follows from the proportions. With only a `height`, the width stays as it is, because the layout knows no width that depends on the height (section 6).
-- **Sharp at scale 2:** give a picture with twice the pixels and the `width` that it shall have. No second file and no name with `@2x` is needed.
+- **Size:** one pixel of the file is one logical pixel. With a `width`, the height follows from the proportions. With only a `height`, the width stays as it is, because the layout knows no width that depends on the height (section 6).
+- **Sharp at scale 2:** give a file with twice the pixels and the `width` that it shall have. No second file and no name with `@2x` is needed.
 - **Bytes that cannot be decoded** show nothing, and the inspection reports the new issue `broken_image`. The call itself cannot fail, as a browser decodes later.
 
 ## 2. Choices
@@ -186,9 +186,9 @@ ui.RadioGroup().AccessibleLabel("Sides").Options("One", "Both").BindValue(sides)
 
 | | For | Against |
 |---|---|---|
-| text | the same as a TextInput; an agent reads and sets `Letter`; options can move | two options cannot have the same text; a translated program maps text to meaning itself |
+| text | the same as a TextInput; an agent reads and sets `Letter`; options can move | two options cannot have the same text; a translated program maps text to meaning itself, and sets the value anew when the language changes |
 | index | works with an array of values | another meaning as soon as an option is added in front; nothing for "none"; an agent sees `1` |
-| key and text | right in every case | each option is written twice, for a case that is rare |
+| key and text | right in every case | each option is written twice; it can follow as optional `keys`, as a Tab has a `key` |
 
 - Two equal options, or an empty one, are an error of `options`. `""` means that nothing is chosen.
 - If the options change, the value stays. If none has it, the control is empty.
@@ -276,7 +276,7 @@ ui.Tabs().Grow(1).Children(
 - **The room of the scroll bar** is always kept free where bars take room, as on Windows. Otherwise the bar changes the width, the width changes the height, and the height decides whether there is a bar. In CSS this is [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/scrollbar-gutter). Bars that lie over the content, as mostly on macOS and GTK, take none.
 - The core asks the backend for this room with a new method, `insets(node)`: what a control keeps for itself at each edge. Tabs need the same for their row of tabs.
 
-**Both axes at once** are left out. A large picture would want it, a form never. It can be added as a value of the enum.
+**Both axes at once** are left out. A large Image would want it, a form never. It can be added as a value of the enum.
 
 **Position.** The application neither reads nor sets it, but every node of the group `item` gets a method: `node.scroll_into_view()`. It works at the end of the turn, like `focus`. It covers what programs do: show the field with the mistake, or the last line of a log. The position as a property was the alternative. It would cause a turn for each step of the wheel, and what the application sets would fight with what the user does.
 
@@ -296,15 +296,24 @@ ui.Tabs().Grow(1).Children(
 
 - **`value` names the page shown:** the `key` of a Tab, or its `text` if it has none. A key is needed only where the text changes, as in "Inbox (3)". With `value` empty or without a match, the first page is shown. Most programs never touch `value`.
 - **Pages keep their nodes** and their state while another is shown. Nodes on a hidden page count as not shown: no frame, no issues, no actions.
-- **The size** is that of the largest page, so the window does not jump.
+- **The size** is that of the largest page, so the window does not jump. For that, hidden pages are laid out too, at the width of the one that is shown. This is an exception to section 5 of the architecture document, by which nothing invisible is measured. In CSS all pages lie in the one cell of a grid, the hidden ones with [`visibility: hidden`](https://developer.mozilla.org/en-US/docs/Web/CSS/visibility): that keeps the room, but takes no focus and is not read aloud. A page with `display: none` would have no size.
 - **Not included:** tabs with a button to close them, and tabs that the user can move.
 
 ### Grid
 
 - **Children fill the cells row by row.** A cell is not addressed by number, so a new field moves the rest by itself. An invisible child takes no cell.
-- **A column is as wide as its widest child and grows by the largest `grow` in it.** So a form needs no description of columns. The alternative, a list such as `auto 1fr 100px`, would be a small language of its own, which you do not want, or one more type of value.
-- A child with `grow` fills its cell; any other keeps its natural width, at the start. `align` places the children in the height of the row.
-- The core decides which child is in which cell, for Taffy and for the browser alike, so the two cannot disagree about that. The random comparison of both engines gets grids too, because Taffy had three differences in flexbox alone.
+- **A column is as wide as its widest child. A column that has a child with `grow` takes the rest of the width instead.** Several of them share the rest by their largest `grow`, whatever is in them: 1 and 1 are two equal halves. So a form needs no description of columns: the labels say nothing, the fields `grow(1)`. The alternative, a list such as `auto 1fr 100px`, would be a small language of its own, which you do not want, or one more type of value.
+- **In CSS** a column is `auto` or [`fr`](https://drafts.csswg.org/css-grid-2/#fr-unit), with `justify-content` and `align-content: start`. The core finds the cell of each child and the track of each column, and gives both to Taffy or to the browser. Only the ratio of the factors counts: the core divides them by the smallest, as with a sum below 1 the engines differ.
+
+| | |
+|---|---|
+| natural width | an `auto` column has that of its widest child; `fr` columns with the same `grow` are all as wide as the widest of them |
+| too little room | the `fr` columns give way first, down to their `min-content` width, then the others, where a Label wraps; after that the Grid sticks out, like a Row |
+| a child in its cell | with `grow` it fills the width, any other has its natural width, at the start; `width` and the limits apply, `shrink` has no effect |
+| height | a row is as high as its highest child and does not grow; `align` places the others in it |
+| a child that spans | its cell has the width of its columns and the gaps between them. It makes no column wider, and with `grow` it fills the cell, but no column takes the rest for it. If it does not fit into the row, it begins the next one; more than `columns` counts as all |
+
+- **Why a child that spans widens nothing:** the engines do not agree on which column then gets how much. I compared Taffy 0.17 with Chromium and Firefox on 3,000 random grids: with ordinary cells over several columns, 2 to 4 % differed, and with this rule none. In CSS and Taffy, the cell is a box with `width: 0; min-width: 100%`, and the child lies in it as in a Column. What is wider than the form, such as a row of buttons, goes into a Column with the Grid.
 - Cells over several rows are left out.
 
 ## 4. Many rows
@@ -417,7 +426,7 @@ ui.list().grow(1).records(tasks, row)
 ```
 
 ```go
-nativane.ListRecords(ui.List().Grow(1), tasks, func(task *nativane.Signal[Task]) nativane.Child {
+nativane.ListRecords(ui.List().Grow(1), tasks, func(task nativane.Signal[Task]) nativane.Child {
 	return ui.Checkbox().
 		BindText(nativane.Map(task, func(t Task) string { return t.Title })).
 		BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
@@ -431,7 +440,7 @@ nativane.ListRecords(ui.List().Grow(1), tasks, func(task *nativane.Signal[Task])
 |---|---|---|---|---|
 | Table | TableColumn only | `selection`: strings (none), `multiple`: bool (false) | `change(selection)`, `submit` | yes |
 | TableColumn | none | `text`, `width` (auto), `grow`, `text_align`: TextAlign (start; center, end), `sort`: SortOrder (none; ascending, descending); no `item` | `click` | no |
-| List | none of its own | `row_height`: length (auto) | | no |
+| List | none of its own | `row_height`: length (auto) | | yes |
 
 | | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
@@ -468,24 +477,41 @@ A key is a text and must be unique; two equal ones are an error. In CONTEXT.md, 
 
 ### How it behaves
 
-- **Selection** is a list of keys, also without `multiple`, where it has one or none. Sorting keeps it. A record that is removed is no longer shown as selected, but its key stays in the value until the user selects again; `get` then returns nothing for it. No `change` is sent for it, as the user did nothing.
+- **Selection** is a list of keys, also without `multiple`, where it has one or none. Sorting keeps it. A record that is removed is no longer shown as selected, but its key stays in the value until the user selects again; `get` then returns nothing for it. No `change` is sent for it, as the user did nothing. After Ctrl+A, `change` carries the keys of all records; no texts are made for that.
 - **A click on a row** is `change`. A double click and Enter are `submit`, the event that TextInput has. Its handler reads the selection from the state.
 - **Sorting is done by the application,** because only it knows that 9 kB is less than 10 MB. The header gives `click`, and `sort` shows the arrow. A header without a handler does not react.
 - **The width of a column** is 120 pixels unless `width` or `grow` says otherwise. The user may drag it, and the application does not learn of that.
 - **The natural height of a Table** is ten rows.
-- **All rows of a List have the same height:** `row_height`, or that of the first row. So the scroll bar is exact, and no row has to be made to know where another one is. Different heights are left out; a chat with a few hundred entries is a Column in a ScrollView.
+- **All rows of a List have the same height:** `row_height`, or that of the first row that the List ever makes. Sorting or a new width does not change it; a row that needs more is cut off, so rows with texts that wrap need `row_height`. So the scroll bar is exact, and no row has to be made to know where another one is. Different heights are left out; a chat with a few hundred entries is a Column in a ScrollView.
 - **`table.scroll_to(key)`** and the same on a List bring a row into view.
+- **A List and the keyboard:** the List takes the focus itself, and then the arrows, Page Up and Down, Home and End scroll it. Tab goes on through the controls of the rows in view and then leaves the List, so nobody has to pass 100,000 rows. Shift+Tab from behind enters at the last control in view.
+- **A List and screen readers:** each row says its place, "500 of 100,000", in a browser with [`aria-posinset` and `aria-setsize`](https://www.w3.org/TR/wai-aria-1.2/#aria-posinset). GTK has [the same two](https://docs.gtk.org/gtk4/enum.AccessibleRelation.html).
 - **The limit:** a List with rows of 40 pixels ends at about 800,000 rows, as layout knows no more than 33,554,432 pixels. In Firefox, elements can be [about half as high](https://meyerweb.com/eric/thoughts/2025/08/07/infinite-pixels/) or less.
 
 ### Who makes a row, and when
 
-**In a Table, the platform asks for a text when it draws a row,** and the core passes the question to the function of the application at once. This breaks rule 2 of section 3, by which a platform callback never calls application code. The alternative keeps the rule: the backend reports which rows are in view, and the texts come with the next turn. But turns run after drawing, so dragging the scroll bar would show empty rows all the time.
+**In a turn, for the rows in view and a margin.** Table and List do it in the same way:
 
-So the exception is narrow. The function may only compute: a call that changes a node, a state or records is refused while it runs. Its errors go to the error handler with the next turn. The core keeps the texts of the rows in view and asks again only for those when the records change.
+1. The backend reports which rows are in view, as an input event, whenever that has changed. Windows [tells it](https://learn.microsoft.com/en-us/windows/win32/controls/lvn-odcachehint) by itself.
+2. In the turn, the core asks the application for those rows and the margin, as far as it does not have them. For a Table, one call gives the texts of all of them; for a List, the rows are built.
+3. The backend gets them with the batch, and the platform draws from that. A row that is not there yet is drawn empty and appears with the next picture.
 
-**In a List, the core makes the rows in a turn,** for the part in view and about as much above and below. Dragging the scroll bar far shows an empty area for one picture. A row belongs to one record: it is destroyed when it is far out of view, and built again later. The row with the focus stays.
+So no application code runs while the platform draws or while `apply` runs, and rule 2 of section 3 stays as it is.
 
-Using a row again for another record, as GTK does with its rows, was the alternative. It saves making controls, but whatever a row holds by itself, such as a text that is not bound, would then turn up at another record. If making controls is too slow, a backend can keep a store of unused ones without a change of the API. This has to be measured in the first slice of the List.
+- **The margin** is as many rows as are in view, above and below, and at least 20 in a Table. So the wheel and Page Down reach rows that are there, and each turn asks only for a few new ones. A Table with 40 rows in view holds the texts of 120. The first 40 rows come with the records, so that a window opens filled.
+- **Dragging the bar from top to bottom:** with 100,000 rows on 400 pixels, each pixel is 250 rows. So the rows are empty while the bar moves, with the header and the lines of the platform, and have their texts one picture after it rests.
+- **The texts are kept** while their row is in view or in the margin. Whoever scrolls back asks again.
+- **When the records have changed,** the core asks again for the whole range, once in a turn. A range that was reported before counts by position: the core cuts it to the number that there is now, and asks for what is there now. So the function never gets an old index. The new number and the texts are in one batch; if the view moves by it, the backend reports again.
+- **A click that waits** while the records change means the row that the user saw: the core has its key. Rows that it does not hold, as after Ctrl+A, count by position.
+- **The function only computes,** like that of `map`, and sees only the record. If it reads a state, such as a unit, a change of that does not run it again: the handler that sets the unit calls `table.records(...)` again, which keeps selection and position. If the function fails, its row stays empty, and the error goes to the error handler.
+
+**The alternative is the direct call:** the platform asks the function when it draws a row, and no row is ever empty. Against it: GTK makes rows [while it is told of a change](https://github.com/GNOME/gtk/blob/4.18.0/gtk/gtklistitemmanager.c#L1582), so inside `apply`. Between a change of the records and the turn, the platform asks with old indexes. And in Python each cell would need the global interpreter lock, for which it may wait a [switch interval](https://docs.python.org/3/library/sys.html#sys.setswitchinterval), 5 ms by default, if another thread is busy; a range needs it once.
+
+Slice 9 measures whether empty rows are seen when scrolling with the wheel. If so, the margin grows in the direction of the movement. If that is not enough, the direct call is decided anew, with the numbers. The API for the application is the same in both.
+
+**A row of a List belongs to one record:** it is destroyed when it leaves the margin, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
+
+Using a row again for another record, as GTK does with its rows, was the alternative. It saves making controls, but what a row holds by itself would then turn up at another record. If making controls is too slow, a backend can keep a store of unused ones without a change of the API. This has to be measured in the first slice of the List.
 
 Each row is laid out by itself. The core computes in `f32`, which has steps of a quarter of a pixel at 4 million pixels.
 
@@ -750,7 +776,7 @@ main Window "Files" 0,0 640x480
     row "src/main.rs": "main.rs", "12 kB"
 ```
 
-- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-600` reads others without scrolling. Rows of a List are nodes, those that exist.
+- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-600` reads others without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
 - **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused, and the message names what is in front of it.
 
@@ -769,22 +795,28 @@ nva_status nva_select_set_options(nva_node node, const char *const *texts,
 /* bytes */
 nva_status nva_image_set_data(nva_node node, const void *data, size_t size);
 
-/* Gives the row `index`: calls nva_row_set_key and nva_row_set_cells, nothing else. */
-typedef void (*nva_row_fn)(void *context, size_t index, nva_value out);
-/* The place of the record with this key, or -1. */
-typedef int64_t (*nva_find_fn)(void *context, const char *key, size_t length);
-/* Called again after each change of the records. */
-nva_status nva_table_set_records(nva_node table, size_t count, nva_row_fn row,
+/* The texts of `count` rows from `first` on, row by row, in one call of nva_value_set_strings. */
+typedef void (*nva_cells_fn)(void *context, size_t first, size_t count, size_t columns, nva_value out);
+/* Their keys, in the same way. */
+typedef void (*nva_keys_fn)(void *context, size_t first, size_t count, nva_value out);
+/* Writes the place of each key to `places`; those that are gone keep their -1. */
+typedef void (*nva_find_fn)(void *context, const char *const *keys, const size_t *lengths,
+                            size_t count, int64_t *places);
+nva_status nva_table_set_records(nva_node table, size_t count, nva_cells_fn cells, nva_keys_fn keys,
                                  nva_find_fn find, void *context, nva_release_fn release);
+/* Other records, or another order. */
+nva_status nva_node_reset_records(nva_node node, size_t count);
+/* Only the content of this record has changed. */
+nva_status nva_node_update_record(nva_node node, size_t index);
 
 /* Builds the row `index` and appends it to `parent`. */
 typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
 ```
 
 - **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
-- **The records stay in the program.** The library knows their number and asks for rows. After a change it asks for those in view and for the place of the selected keys. So 100,000 records cost no more calls than 40. The type for records is written by hand in each binding, like signals.
-- `find` may be NULL; the library then asks for row after row. This is for programs in C.
-- **`find` returns a number,** the second callback with a result after `recompute`. It cannot fail and passes no text, so the reasons of ADR 0011 against results do not apply.
+- **The records stay in the program.** The library knows their number and asks in a turn, with one call for a range: for texts only in view and margin, for keys also where the user selects beyond that. So 100,000 records cost no more than 120 do. The type for records is written by hand in each binding, like signals.
+- **The selected keys** are looked up again only after `nva_node_reset_records`, in one call of `find`. This grows with the selection: after Ctrl+A, each sorting looks up 100,000 keys. `find` may be NULL; the library then asks for all keys and searches itself. This is for programs in C.
+- The three callbacks may do what `recompute` may. They return nothing, as ADR 0011 wants it: `find` writes into memory of the library, which is a new type of argument.
 
 ## 10. What changes in the contract
 
@@ -794,13 +826,16 @@ These parts of the architecture document change on purpose. Each needs a decisio
 |---|---|---|
 | 2 | types `strings`, `bytes`, `shortcut`; `spelled`; `payload` | 2, 3, 6, 15, 18 |
 | 3 | `value` with several lines in a TextArea | 5 |
-| 3 | a function of the application called while the platform draws | 9 |
-| 3 | an input event for the rows in view of a List | 13 |
+| 3 | input events for the rows in view and the rows selected; the first may also follow from `apply` or a new size, not only from the user; an op with the number of rows and their texts | 9 |
 | 3 | roots with an owner; opening one after the turn | 14, 15 |
 | 3 | a Window with Menus besides its child | 18 |
-| 5 | containers that scroll; `insets(node)`; Grid | 4, 7, 8 |
+| 4 | records as a signal that changes in place, without a comparison; functions for rows, which only compute | 9 |
+| 5 | containers that scroll; `insets(node)`; Grid; hidden pages of Tabs are laid out | 4, 7, 8 |
 | 5 | the largest sizes, for the content of a ScrollView | 4 |
-| 7 | `rows`, `out_of_view`, `owner`, `scroll_to`, answers beside the platform | 4, 9, 15, 16 |
+| 7 | `rows`, `out_of_view`, `owner`, `scroll_to`, answers beside the platform; outdated while rows lack texts | 4, 9, 15, 16 |
+| 8 | arguments for lists of texts, bytes and places; the callbacks of records in the table of callbacks | 3, 6, 9, 13 |
+| 10 | children that are not of the group `item`: Tab, TableColumn, Menu, MenuItem | 7, 9, 18 |
+| 2, 10 | new fixed methods: `scroll_into_view`, `scroll_to`, `records`, `open`, `context_menu`, `copy_text`, `paste_text` | 4, 9, 14, 20, 21 |
 
 ## 11. Slices
 
@@ -814,9 +849,9 @@ One kind changes about 18 generated files before a line is written by hand. The 
 | 4 | ScrollView: core, headless, GTK, web; `scroll_to` | | L | **risky**: contract, two layouts |
 | 5 | TextArea: core, headless, GTK, web | | M | input methods |
 | 6 | Image, `bytes` | 3 | M | pattern, except for decoding |
-| 7 | Tabs: all platforms | 4, 10 | L | `insets` |
+| 7 | Tabs: all platforms | 4, 10 | L | `insets`, hidden pages |
 | 8 | Grid | | M | two layouts to compare |
-| 9 | Table, Records: core, headless, GTK, Rust, C ABI | 3 | L | **risky**: call while drawing |
+| 9 | Table, Records: core, headless, GTK, Rust, C ABI | 3 | L | new input events; empty rows to measure |
 | 10 | ScrollView: Win32, AppKit | 4 | L | **risky**: controls get another parent |
 | 11 | Table: Win32, AppKit; then the web | 9 | L, M | two tickets |
 | 12 | Records and Table in C++, Python, Go | 9 | L | by hand in each language |
@@ -825,9 +860,9 @@ One kind changes about 18 generated files before a line is written by hand. The 
 | 15 | Message; `payload` | 14 | M | loops of Windows |
 | 16 | OpenDialog, SaveDialog | 3, 15 | M | follows 15 |
 | 17 | TextArea: Win32, AppKit | 5 | L | input methods, tested on real machines |
-| 18 | Menu bar, shortcuts: core, headless, GTK | | L | **risky**: contract |
+| 18 | Menu bar, shortcuts: core, headless, GTK | 1 | L | **risky**: contract |
 | 19 | Menu bar: Win32, AppKit | 18 | L | the bar of macOS |
-| 20 | Context menus: all platforms | 19 | M | pattern |
+| 20 | Context menus: all platforms | 11, 19 | M | pattern |
 | 21 | Clipboard | | S | pattern |
 | 22 | Example application, documentation, measurements, acceptance | all | M | |
 
@@ -835,16 +870,16 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 
 **Half a kind.** Slices 4, 5, 9 and 18, and the first ticket of 11, end with a kind that some platforms do not have yet. The conformance suite would fail there. I propose a list of such kinds for each backend, on the branch of the milestone only: the backend shows an empty place, and the suite leaves the kind out. The list has to be empty before the milestone is merged.
 
-**At the same time.** Three people can work without waiting for each other: one on 1, 2, 3, 6, 9 and 12 (values and rows), one on 4, 10, 7, 8 and 13 (layout), one on 14, 15, 16, 18, 19 and 20 (windows and menus). 5, 17 and 21 fit in anywhere. All change `spec/nativane.toml` and the generated files, so they land one after the other, and each runs `cargo xtask gen` again after its rebase.
+**At the same time.** Three people can work next to each other: one on 1, 2, 3, 6, 9, 11 and 12 (values and rows), one on 4, 10, 7, 8 and 13 (layout), one on 14, 15, 16, 18, 19 and 20 (windows and menus). They wait for the first one in four places: 13 for 12, 16 for 3, 18 for 1, and 20 for 11. 5, 17 and 21 fit in anywhere. All change `spec/nativane.toml` and the generated files, so they land one after the other, and each runs `cargo xtask gen` again after its rebase.
 
 **What can be shown early:**
 
 1. After 1 to 3: a settings window with switch, slider, progress and choices, on all platforms and in all languages.
-2. After 9: 100,000 files in a Table on Linux, in Rust. This also answers the question whether calling the application while drawing holds. If it does not, only the way of the texts changes, not the API.
+2. After 9: 100,000 files in a Table on Linux, in Rust. This also shows whether empty rows are seen while scrolling. If so, only the margin or the way of the texts changes, not the API.
 3. After 10 and 7: a form with pages that scrolls, on all platforms.
 4. After 16 and 19: a small editor with menu, "Save the changes?" and file dialogs.
 
-**To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting. In Rust and in Python, as Python is the slowest. The target: open in less than half a second, no step longer than one picture (16 ms).
+**To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting, also with everything selected. In Rust and in Python, as Python is the slowest, there also with a second thread that computes all the time. The target: open in less than half a second, no step longer than one picture (16 ms).
 
 ## 12. Left out
 
@@ -852,8 +887,9 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 |---|---|
 | Notifications | need packaging (question 4) |
 | Menus, file dialogs on the web | question 3 |
-| Table with cells that can be edited, check boxes or pictures in cells, tree table | large on each platform; a List or a Dialog does it for now |
+| Table with cells that can be edited, check boxes or images in cells, tree table | large on each platform; a List or a Dialog does it for now |
 | Drag and drop, also of rows and files | a topic of its own, with a contract for data |
+| Finding a row of a Table by typing its first letters | needs the texts of all rows |
 | Selection in a List, rows of different heights | can be added without a change of what is there |
 | ScrollView on both axes, vertical Slider, Tabs that close | rarely needed; each can be added |
 | Icons in Button, MenuItem and Tab | need an answer to where icons come from on each platform |
@@ -861,9 +897,9 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 
 ## 13. What is not verified
 
-Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal. Open are:
+Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal, except for the comparison of grids in section 3. Open are:
 
-- **GTK:** whether the content of a `GtkViewport` can be higher than 8,192 pixels without the X11 error that the limit prevents; whether `GtkColumnView` bears a call into the application in all its signals; which controls a user without a portal gets for file dialogs.
+- **GTK:** whether the content of a `GtkViewport` can be higher than 8,192 pixels without the X11 error that the limit prevents; how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
 - **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether a TextInput keeps an input method while its ScrollView moves. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
