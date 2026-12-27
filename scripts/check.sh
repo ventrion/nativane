@@ -464,6 +464,8 @@ steps_macos() {
         exit 2
     fi
     goes_on=1
+    # Else what a test starts may come to the front, with an icon in the Dock.
+    export NATIVANE_BACKGROUND=1
     step lock-file check_lock_file
     step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
     # The command alone has only the client's side of the inspection.
