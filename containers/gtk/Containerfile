@@ -14,6 +14,16 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && rustup component add clippy rustfmt
 
+# For the bindings: CMake finds that of C++, PyGObject brings GTK to Python, and
+# Go. In a layer of its own, so that a change here leaves the one above alone.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        cmake \
+        gir1.2-gtk-4.0 \
+        golang-go \
+        python3-gi \
+ && rm -rf /var/lib/apt/lists/*
+
 # One named font and no hinting, so that text measures the same on every host.
 RUN mkdir -p /etc/gtk-4.0 \
  && printf '%s\n' \
