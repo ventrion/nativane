@@ -12,6 +12,7 @@ from ._node import Node
 from ._values import shown
 
 if TYPE_CHECKING:
+    from AppKit import NSView
     from gi.repository import Gtk
 
 
@@ -20,7 +21,7 @@ class HostContent(Node):
 
     __slots__ = ()
 
-    def content(self, widget: Gtk.Widget | int) -> Self:
+    def content(self, widget: Gtk.Widget | NSView | ctypes.c_void_p | int) -> Self:
         """Shows a widget of the platform in the host, in place of the one it has. On
         Linux that is one of GTK 4, made with PyGObject. ``nativane.gtk`` has its
         ``Gtk`` in the right version::
@@ -37,6 +38,16 @@ class HostContent(Node):
 
             calendar = win32.control(ui, "SysMonthCal32", "", 0, 230, 165)
             ui.native_host().content(calendar)
+
+        On macOS it is a view of AppKit, made with PyObjC::
+
+            from AppKit import NSDatePicker
+
+            ui.native_host().content(NSDatePicker.alloc().init())
+
+        A view from elsewhere, as from ctypes or a library in C, is given by its
+        address in a ``ctypes.c_void_p``. That has to be right, as nothing can check
+        it: with a wrong one the program crashes.
 
         The widget belongs to the application, as do its events, its focus and its
         looks; the host gives it the frame of the node. The host keeps it until it
@@ -61,7 +72,8 @@ class HostContent(Node):
         Without effect if there is none.
 
         It is no longer the content at once. With GTK it loses its parent with the next
-        iteration of the main loop, and another host can have it before that.
+        iteration of the main loop, and another host can have it before that. On macOS
+        the host was the only one to keep a view that the program has no object for.
         """
         self._change_content("remove_content", "remove_content")
 
@@ -107,8 +119,22 @@ def _window(widget: object) -> int | None:
     return None
 
 
-_WIDGET: Final = (
-    _Widget("the HWND of a window, a number", "nva_win32_native_host", _window)
-    if sys.platform == "win32"
-    else _Widget("a widget of GTK 4", "nva_gtk_native_host", _gtk_widget)
+def _view(widget: object) -> int | None:
+    """The `NSView *` of a view of PyObjC, whose type the library checks, or an address
+    that is said to be one. Not a plain number, which would get there by mistake."""
+    if not isinstance(widget, ctypes.c_void_p | type):
+        # PyObjC has this for each of its objects, as for `ctypes`.
+        address = getattr(widget, "__c_void_p__", None)
+        widget = address() if callable(address) else None
+    return widget.value or 0 if isinstance(widget, ctypes.c_void_p) else None
+
+
+_WIDGETS: Final = {
+    "win32": _Widget(
+        "the HWND of a window, a number", "nva_win32_native_host", _window
+    ),
+    "darwin": _Widget("an NSView of PyObjC", "nva_appkit_native_host", _view),
+}
+_WIDGET: Final = _WIDGETS.get(
+    sys.platform, _Widget("a widget of GTK 4", "nva_gtk_native_host", _gtk_widget)
 )

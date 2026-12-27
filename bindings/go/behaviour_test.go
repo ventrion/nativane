@@ -318,6 +318,9 @@ func TestAPanicWhileBuildingGoesOn(t *testing.T) {
 
 // FailNow of a test does this. No frame of C is in between, so nothing is left.
 func TestGoexitWhileBuilding(t *testing.T) {
+	if isMainOnly {
+		t.Skip("it needs an application on another goroutine than that of main")
+	}
 	output, status := runProgram(t, "goexit while building")
 	equal(t, status, 0)
 	equal(t, strings.Count(output, "\n"), 1)
@@ -770,6 +773,9 @@ func TestAMistakeOfTheErrorHandlerIsPrintedOnce(t *testing.T) {
 func TestRunGivesTheThreadBack(t *testing.T) {
 	for _, end := range []string{"succeeds", "is refused", "cannot build", "panics"} {
 		for _, before := range []string{"free", "locked"} {
+			if isMainOnly && before == "free" {
+				continue
+			}
 			output, status := runProgram(t, "run "+end+", "+before)
 			if status != 0 || output != "" {
 				t.Errorf("Run that %s on a %s goroutine: status %d\n%s", end, before, status, output)
@@ -822,19 +828,27 @@ func init() {
 			if isLockedBefore {
 				before = "locked"
 			}
+			run := func() {
+				if err := end(); err != nil {
+					fmt.Println(err)
+				}
+				if isLocked() != isLockedBefore {
+					fmt.Println("locked to its thread afterwards:", isLocked())
+				}
+			}
 			programs["run "+name+", "+before] = func() {
+				if isMainOnly {
+					// It is locked since the start of the program.
+					run()
+					return
+				}
 				done := make(chan bool)
 				go func() {
 					defer close(done)
 					if isLockedBefore {
 						runtime.LockOSThread()
 					}
-					if err := end(); err != nil {
-						fmt.Println(err)
-					}
-					if isLocked() != isLockedBefore {
-						fmt.Println("locked to its thread afterwards:", isLocked())
-					}
+					run()
 				}()
 				<-done
 			}
@@ -935,6 +949,9 @@ func TestGoexitInAHandler(t *testing.T) {
 	output, status := runProgram(t, "goexit")
 	equal(t, status, 2)
 	contains(t, output, "UI.Post: runtime.Goexit was called", "behaviour_test.go:")
+	if isMainOnly {
+		return
+	}
 	// Of a test, for example, whose handler calls FailNow.
 	output, status = runProgram(t, "goexit elsewhere")
 	equal(t, status, 0)

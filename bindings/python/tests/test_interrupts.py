@@ -9,7 +9,7 @@ import sys
 import threading
 import unittest
 
-from support import kill, output_of, start
+from support import HAS_APPKIT, kill, output_of, start
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -288,7 +288,7 @@ App("dev.nativane.Test").run(build)
                 """
 import os, signal, sys, threading
 from nativane import App
-fds = lambda: len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else 0
+fds = lambda: len(os.listdir("/dev/fd")) if os.path.isdir("/dev/fd") else 0
 _, mine = os.pipe()
 if hasattr(os, "set_blocking"):
     os.set_blocking(mine, False)
@@ -333,6 +333,7 @@ asyncio.run(main())
         )
         self.assertEqual((status, out, err), (0, ["came"], ""))
 
+    @unittest.skipIf(HAS_APPKIT, "AppKit has only the main thread")
     def test_an_application_on_another_thread_is_ended_by_the_main_one(self) -> None:
         status, out, err = self.signalled(
             """

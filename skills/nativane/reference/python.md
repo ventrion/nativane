@@ -1,13 +1,13 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Python
 
-The API of Nativane for applications in Python, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
 Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
-Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian), and on Windows the build tools of Visual Studio, for Rust. With the checkout in `../nativane`:
+Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`), both for Rust. With the checkout in `../nativane`:
 
 ```sh
 (cd ../nativane && cargo build -p nativane-ffi)
@@ -15,7 +15,15 @@ export PYTHONPATH="$PWD/../nativane/bindings/python/src"
 export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
 ```
 
-The same on Windows, in PowerShell:
+The same on macOS, where the library has another ending:
+
+```sh
+(cd ../nativane && cargo build -p nativane-ffi)
+export PYTHONPATH="$PWD/../nativane/bindings/python/src"
+export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.dylib"
+```
+
+And on Windows, in PowerShell:
 
 ```powershell
 cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
@@ -34,7 +42,9 @@ $env:NATIVANE_INSPECT = 1
 python notes.py
 ```
 
-A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On Windows the file is `nativane_ffi.dll`. There, `pythonw` runs an application without a console, where printed errors are lost.
+A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On macOS the file is `libnativane_ffi.dylib`, on Windows `nativane_ffi.dll`. There, `pythonw` runs an application without a console, where printed errors are lost.
+
+On macOS any Python 3.11 or later will do, that of Homebrew, python.org or uv, but not the older `/usr/bin/python3`. `App.run` has to be called on the main thread; on another it raises a `RunError`. In the Dock and the menu bar the application has the name of the interpreter. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
 
 ## A whole application
 
@@ -289,6 +299,8 @@ host = ui.native_host().accessible_label("Calendar").content(calendar)
 ```
 
 An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `ui.native_host().content(NSDatePicker.alloc().init())`, after `from AppKit import NSDatePicker`. Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. A view from elsewhere is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
 
 ## Node kinds
 

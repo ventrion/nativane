@@ -81,6 +81,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 - **Work without an end** therefore holds up neither input nor drawing: there is always one round of the loop between two turns. A block for `dispatch_get_main_queue`, or a source of the run loop, would come before the drawing.
 - **While AppKit follows the mouse**, as when the user resizes a window, holds a button or has a menu open, it runs the same loop in another mode. The observer belongs to all the common modes, so turns run there like anywhere, at full speed.
 - **The end:** `stop` and an event for `NSApplication` to notice it, not `terminate`, which ends the process. `run` can be called again, for the next application of the process. Before it returns, the loop goes round once more without waiting: macOS 26 takes the window that was closed last off the screen only then, and it would stay there while the program goes on without a loop.
+- **A menu that is open at the end** is closed (`cancelTracking`), as its loop goes on until the user closes it, and `run` with it. AppKit tells which menu that is in a notification, also for one of the application. Only then the outer loop is stopped, as the menu would take the event for that.
 - **A panic** is caught where AppKit calls the backend, stops the loop, and goes on behind `run`. If the user is dragging something, that is when they let go. In the loop of a program that runs `NSApplication` itself there is nobody to hand it to; there it is only printed.
 
 **"Quit"** (Command and Q, the Dock, the end of the session) asks each window to close, as if the user had clicked its button, in the order of their creation. So `close_requested` runs, a window may stay, and the application goes on with it. If all windows close, the application ends by itself a moment later. Without a window there is nobody to ask, so the application that `run` runs ends as by `quit`: it may be one that opens its first window later. The answer to macOS is "not now" in all these cases, because "yes" would end the process, and `run` would never return. Only a process in which there is no window and no `run`, one that runs `NSApplication` itself and has got its delegate from an earlier `run`, is let go. **What it costs:** macOS takes this for a refusal, so logging out or shutting down stops there, and the user has to ask for it again.
@@ -113,5 +114,6 @@ The tests of the crate, the conformance suite and the examples were also run on 
 - A view of SwiftUI (`NSHostingView`) in a NativeHost.
 - A real screen with two pixels for each point. A test adds a virtual one on macOS 15, moves a window there and back and looks at frames and pictures, with `CGVirtualDisplay`, which is private. On the runner with macOS 26 that screen gets no modes and does not come, so two pixels were not tried there.
 - A window that fills the screen, and logging out.
-- A program with a bundle.
+- A program with a bundle, other than the `Python.app` of Homebrew.
+- C++, Python and Go before macOS 27. Their tests have run there, with the screen locked.
 - Intel processors, and macOS before 15. The calls that the backend makes exist since macOS 11.

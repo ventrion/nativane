@@ -1,4 +1,4 @@
-//go:build !gtk && !win32
+//go:build !gtk && !win32 && !appkit
 
 package main
 

@@ -130,6 +130,7 @@ pub fn generate_abi(spec: &Spec) -> String {
     let mut sections = c_abi::sections(spec);
     sections.push(c_abi::gtk_section());
     sections.push(c_abi::win32_section());
+    sections.push(c_abi::appkit_section());
     for function in sections.iter().flat_map(|section| &section.functions) {
         let parameters = function.parameters.iter().map(|parameter| &parameter.ty);
         let returns = signature_type(&function.returns);
@@ -172,6 +173,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Signals => "Signals",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
+        CType::NsView => "NSView",
         CType::UserData => "UserData",
         CType::Function(name) => name,
     }

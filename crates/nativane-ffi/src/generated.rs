@@ -13,7 +13,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 4);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 5);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
@@ -5488,5 +5488,23 @@ extern "C" fn nva_win32_native_host_set_content(node: u64, window: crate::win32:
 extern "C" fn nva_win32_native_host_remove_content(node: u64) -> i32 {
     export(c"nva_win32_native_host_remove_content", node, move || {
         crate::win32::native_host_remove_content(node)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_appkit_native_host_set_content(node: u64, view: *mut c_void) -> i32 {
+    // SAFETY: the caller passes a view as section 8 defines it.
+    let view = unsafe { crate::appkit::View::new(view) };
+    export(c"nva_appkit_native_host_set_content", node, move || {
+        crate::appkit::native_host_set_content(node, view)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_appkit_native_host_remove_content(node: u64) -> i32 {
+    export(c"nva_appkit_native_host_remove_content", node, move || {
+        crate::appkit::native_host_remove_content(node)
     })
 }

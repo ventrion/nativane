@@ -49,8 +49,8 @@ static void *inspect(void *user_data)
     ask(connection, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tree\"}\n", answer, sizeof answer);
     CHECK(strstr(answer, "\"kind\":\"Button\"") != NULL);
     CHECK(strstr(answer, "\"text\":\"Quit\"") != NULL);
-#ifndef GTK
-    /* The socket is that of the process, and GTK has only one thread. */
+#if !defined GTK && !defined APPKIT
+    /* The socket is that of the process, and those two have only one thread. */
     nva_app other;
     CHECK_REFUSED(nva_app_run(app_with_a_button(&other)), NVA_ERROR_PLATFORM);
     CHECK(strstr(nva_last_error_message(), "in use already") != NULL);

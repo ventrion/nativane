@@ -4,6 +4,7 @@ another thread. What each has to do says `platform.rs` of the program in Rust.""
 # pyright: basic, reportAttributeAccessIssue=false
 # There are no types for GTK.
 
+import ctypes
 import sys
 import threading
 import time
@@ -16,9 +17,23 @@ from scenarios import button
 from nativane import Ui, win32
 
 
+def view(name: str) -> ctypes.c_void_p:
+    """A new object of a class of AppKit. An application has PyObjC for this, without
+    which the suite can do. Nobody releases it, as the program ends soon."""
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+    send = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+        ("objc_msgSend", objc)
+    )
+    of = objc.objc_getClass(name.encode())
+    return ctypes.c_void_p(send(of, objc.sel_registerName(b"new")))
+
+
 def drawing(ui: Ui) -> Any:
     if sys.platform == "win32":
         return win32.control(ui, "Static", "", 0, 100, 20)
+    if sys.platform == "darwin":
+        return view("NSView")
     # Only here, as there may be no GTK for the other scenarios.
     from nativane.gtk import Gtk
 
@@ -29,6 +44,8 @@ def field(ui: Ui) -> Any:
     if sys.platform == "win32":
         ws_tabstop = 0x00010000
         return win32.control(ui, "Edit", "", ws_tabstop, 100, 20)
+    if sys.platform == "darwin":
+        return view("NSTextField")
     from nativane.gtk import Gtk
 
     return Gtk.Entry()

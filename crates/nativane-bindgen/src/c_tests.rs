@@ -134,6 +134,15 @@ pub fn generate(spec: &Spec) -> String {
             .iter()
             .map(|function| format!("WIN32_FUNCTION({})", function.name)),
     );
+    list(
+        &mut out,
+        "The same for those of nativane_appkit.h",
+        "EVERY_APPKIT_FUNCTION(APPKIT_FUNCTION)",
+        c_abi::appkit_section()
+            .functions
+            .iter()
+            .map(|function| format!("APPKIT_FUNCTION({})", function.name)),
+    );
     out.push_str("\n#endif\n");
     out
 }

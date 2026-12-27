@@ -19,7 +19,7 @@ from nativane._library import library
 HAS_GTK = hasattr(library, "nva_gtk_native_host_set_content")
 
 
-@unittest.skipIf(HAS_GTK or sys.platform == "win32", "there are widgets")
+@unittest.skipIf(HAS_GTK or sys.platform != "linux", "has other widgets")
 class WithoutGtk(unittest.TestCase):
     def test_there_is_no_place_for_a_widget(self) -> None:
         def build(ui: Ui) -> None:

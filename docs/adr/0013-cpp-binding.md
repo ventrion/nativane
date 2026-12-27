@@ -61,6 +61,14 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **What is printed** is UTF-8, which a console shows as such only after `SetConsoleOutputCP`. The binding does not call that, as it would change the console of the user for good.
 
+## On macOS
+
+**The same CMake package,** which gives the target the name that the library has for itself, `@rpath/libnativane_ffi.dylib`. With that CMake adds the directory of the library to the rpath of a program that it builds, as it does on Linux, so the program runs from its build directory. `cmake --install` takes the rpath out again, and the program that is given to others needs an `INSTALL_RPATH` of its own, such as `@executable_path`. There is no file for pkg-config, which macOS does not have.
+
+**`<nativane/appkit.hpp>` needs no Objective-C,** but fits it: `NSView` is the class there and an unknown type in C++, and both have the same name for the linker, so files of both kinds can be in one program. With `void *` a handler or a window would compile as content.
+
+**AddressSanitizer** finds no leaks there, as the compiler of Apple lacks that part. So `tests/appkit.mm` looks with `__weak` whether a view is gone.
+
 ## Consequences
 
 - `[&]` in a handler compiles, and refers to variables that are gone. No library of C++ can notice it, so it is the first rule in the documentation.

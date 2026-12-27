@@ -91,7 +91,9 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
         if IS_QUIT_ASKED.take() {
             app.quit();
         }
-        if look() {
+        // The loop of an open menu would go on until the user closes that, and take the
+        // event with which the outer one stops.
+        if look() && !sys::close_menu() {
             sys::stop(&platform);
         }
     };

@@ -78,4 +78,20 @@ cmake --install build --prefix "$HOME\nativane"
 
 [`<nativane/win32.hpp>`](include/nativane/win32.hpp) places a window in a native host, given by its `HWND`, and makes one of the controls of Windows for it. It needs no component. pkg-config is for Linux only.
 
-`scripts/binding-tests.sh cpp gtk` runs the tests, and `cpp win32` in Git Bash those on Windows; AGENTS.md has the rest.
+## On macOS
+
+It needs Rust, CMake, and the command line tools of Xcode (`xcode-select --install`). The library has another ending:
+
+```sh
+cargo build --release -p nativane-ffi
+cmake -S bindings/cpp -B build -DNATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.dylib
+cmake --install build --prefix ~/nativane
+```
+
+- **Where a program finds the library:** the program has the directories for that in itself (`-rpath`). CMake adds that of the installed library, so a program runs from its build directory. `cmake --install` takes it out again. For a program that others get with the library next to it, set `INSTALL_RPATH` of the target to `@executable_path`. Without CMake, the flags are `-std=c++20 -I<prefix>/include -L<prefix>/lib -lnativane_ffi -Wl,-rpath,<prefix>/lib`.
+- **The first thread** of the process is the only one that may have windows, so call `run` from `main`. On another it returns an error.
+- **In the Dock and the menu bar** the program has the name of its file, also without an application bundle. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
+
+[`<nativane/appkit.hpp>`](include/nativane/appkit.hpp) places an `NSView` in a native host, from Objective-C++ (`.mm`) or C++. The host retains it. It needs no component; the program links `"-framework AppKit"` for what it uses of AppKit itself.
+
+`scripts/binding-tests.sh cpp gtk` runs the tests, `cpp win32` in Git Bash those on Windows, and `cpp appkit` those on macOS; AGENTS.md has the rest.

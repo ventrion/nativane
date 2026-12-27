@@ -1,6 +1,6 @@
 # Nativane for Python
 
-[Nativane](https://nativane.dev/) builds native user interfaces from code: one API drives the controls of the platform itself, which is GTK 4 on Linux and Win32 on Windows.
+[Nativane](https://nativane.dev/) builds native user interfaces from code: one API drives the controls of the platform itself, which is GTK 4 on Linux, Win32 on Windows and AppKit on macOS.
 
 ```python
 """A counter."""
@@ -44,6 +44,8 @@ if __name__ == "__main__":
 - On Linux, GTK 4.14 or later from the system. PyGObject is needed only for widgets of your own in a `NativeHost`; `nativane.gtk` says how.
 - On Windows nothing else. `nativane.win32` makes controls of Windows for a `NativeHost`, which takes any `HWND`.
 
+- On macOS nothing else. PyObjC is needed only for views of your own in a `NativeHost`, which `content` takes as they are.
+
 Nothing is published yet. To build a wheel, with Rust and the development files of GTK:
 
 ```sh
@@ -51,7 +53,7 @@ cargo build --release -p nativane-ffi
 NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python
 ```
 
-On Windows, in PowerShell with Rust and the build tools of Visual Studio:
+On macOS it is `libnativane_ffi.dylib`, and Rust needs the command line tools of Xcode (`xcode-select --install`). On Windows, in PowerShell with Rust and the build tools of Visual Studio:
 
 ```powershell
 cargo build --release -p nativane-ffi
@@ -68,6 +70,15 @@ The library is looked for in this order: the file that `NATIVANE_LIBRARY` names,
 - Ctrl-C in the console ends the application as on Linux: its windows close and `run` raises `KeyboardInterrupt`. Ctrl-Break runs the handler for `signal.SIGBREAK`, if there is one. There are no other signals from outside.
 - `pythonw`, or a script with the ending `.pyw`, runs without a console. Errors that would be printed are lost then, so give `App.on_error` a handler.
 - The Python has to be one for 64 bits, like the library.
+
+## On macOS
+
+- Any Python 3.11 or later will do, that of Homebrew, python.org or uv. The `/usr/bin/python3` of Apple is older. No variable for the loader is needed (`DYLD_LIBRARY_PATH`).
+- `App.run` works on the main thread only, as AppKit does, and raises a `RunError` on another.
+- Ctrl-C in the terminal ends the application as on Linux, also while a menu is open.
+- In the Dock and the menu bar the application has the name of the interpreter, such as "Python". Command and Q asks every window to close, as the user does with its button; `run` then returns.
+- A view that is no object of PyObjC is given by its address in a `ctypes.c_void_p`. A wrong address ends the program.
+- `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
 
 ## Examples
 

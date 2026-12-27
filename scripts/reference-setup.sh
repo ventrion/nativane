@@ -7,12 +7,17 @@
 #   scripts/reference-setup.sh rust|cpp|python|go
 #
 # It needs GTK4 and a display, so it runs in the container of scripts/check.sh,
-# after the command has been built.
+# after the command has been built. On macOS it runs as it is, and follows the steps for
+# that where they differ.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 target=${CARGO_TARGET_DIR:-$root/target}
 language=${1:-}
+system=
+if [[ $(uname) == Darwin ]]; then
+    system=_macos
+fi
 apps=$root/docs/reference/apps
 # The same place each time, so that nothing is built twice.
 work=$target/reference-setup
@@ -67,6 +72,19 @@ build_cpp() {
     # end: cpp-build
 }
 
+build_cpp_macos() {
+    cp "$apps/CMakeLists.txt" .
+    cp "$checkout/bindings/cpp/examples/tasks.cpp" main.cpp
+    # snippet: cpp-build-macos
+    (cd ../nativane && cargo build -p nativane-ffi)
+    cmake -S ../nativane/bindings/cpp -B build-nativane \
+        -DNATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.dylib"
+    cmake --install build-nativane --prefix "$PWD/nativane-installed"
+    cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed"
+    cmake --build build
+    # end: cpp-build-macos
+}
+
 run_cpp() {
     # snippet: cpp-run
     NATIVANE_INSPECT=1 ./build/notes
@@ -80,6 +98,15 @@ build_python() {
     export PYTHONPATH="$PWD/../nativane/bindings/python/src"
     export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
     # end: python-build
+}
+
+build_python_macos() {
+    cp "$checkout/bindings/python/examples/tasks.py" notes.py
+    # snippet: python-build-macos
+    (cd ../nativane && cargo build -p nativane-ffi)
+    export PYTHONPATH="$PWD/../nativane/bindings/python/src"
+    export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.dylib"
+    # end: python-build-macos
 }
 
 run_python() {
@@ -119,7 +146,9 @@ ln -s "$target" "$checkout/target"
 cd "$work/$language"
 export CARGO_NET_OFFLINE=true XDG_RUNTIME_DIR=$work/$language/run
 
-"build_$language"
+build=build_$language
+[[ $(type -t "$build$system") != function ]] || build+=$system
+"$build"
 "run_$language" > log 2>&1 &
 app=$!
 fail() {

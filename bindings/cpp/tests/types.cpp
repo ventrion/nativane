@@ -162,7 +162,7 @@ void test()
     POSSIBLE(u.ui().state(1).update([](int& n) { ++n; }));
     POSSIBLE(u.ui().state(1).update([](auto& n) { ++n; }));
     // These would change a copy.
-    IMPOSSIBLE(u.ui().state(1).update([](int n) { ++n; }));
+    IMPOSSIBLE(u.ui().state(1).update([](int n) { ++n; (void)n; }));
     IMPOSSIBLE(u.ui().state(1).update([](int n) { return n + 1; }));
     POSSIBLE(u.ui().state(std::make_unique<int>(1)).set(nullptr));
     IMPOSSIBLE(u.ui().state(std::make_unique<int>(1)).get());

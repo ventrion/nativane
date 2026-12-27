@@ -8,7 +8,11 @@ import unittest
 
 from support import output_of, start
 
-OTHERS = {"linux": "libc.so.6", "win32": "kernel32.dll"}
+OTHERS = {
+    "linux": "libc.so.6",
+    "win32": "kernel32.dll",
+    "darwin": "/usr/lib/libSystem.B.dylib",
+}
 
 RUN = """
 from nativane import App, RunError

@@ -5,8 +5,9 @@
 #   cmake -S bindings/cpp -B build -DNATIVANE_LIBRARY=target/release/libnativane_ffi.so
 #   cmake --install build --prefix /usr/local
 #
-# On Windows the library is target/release/nativane_ffi.dll. Its import library,
-# nativane_ffi.dll.lib, is next to it.
+# On macOS the library is target/release/libnativane_ffi.dylib. On Windows it is
+# target/release/nativane_ffi.dll. Its import library, nativane_ffi.dll.lib, is next
+# to it.
 #
 # An application then says
 #
@@ -25,17 +26,18 @@ include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 
 set(NATIVANE_LIBRARY "" CACHE FILEPATH "The shared library of the crate nativane-ffi")
-if(WIN32)
+if(WIN32 OR APPLE)
     set(nativane_has_gtk OFF)
 else()
     set(nativane_has_gtk ON)
 endif()
 option(NATIVANE_GTK "Whether the library has the backend for GTK4" ${nativane_has_gtk})
 option(NATIVANE_WIN32 "Whether the library has the backend for Windows" ${WIN32})
+option(NATIVANE_APPKIT "Whether the library has the backend for macOS" ${APPLE})
 option(NATIVANE_TESTS "Build the examples and the tests" OFF)
 if(NOT NATIVANE_LIBRARY)
-    message(FATAL_ERROR "Set NATIVANE_LIBRARY to libnativane_ffi.so, or on Windows to "
-        "nativane_ffi.dll, which `cargo build --release -p nativane-ffi` makes")
+    message(FATAL_ERROR "Set NATIVANE_LIBRARY to libnativane_ffi.so, on macOS to "
+        "libnativane_ffi.dylib, or on Windows to nativane_ffi.dll, which `cargo build --release -p nativane-ffi` makes")
 endif()
 
 file(TO_CMAKE_PATH "${NATIVANE_LIBRARY}" NATIVANE_LIBRARY)
@@ -65,19 +67,23 @@ configure_file(cmake/nativane-pc.cmake.in nativane-pc.cmake @ONLY)
 configure_file(cmake/nativane-gtk.pc.in nativane-gtk.pc @ONLY)
 
 install(DIRECTORY include/ DESTINATION ${include_dir} PATTERN gtk.hpp EXCLUDE
-    PATTERN win32.hpp EXCLUDE)
+    PATTERN win32.hpp EXCLUDE PATTERN appkit.hpp EXCLUDE)
 install(FILES ${NATIVANE_C_HEADERS}/nativane.h DESTINATION ${include_dir})
 install(PROGRAMS ${NATIVANE_LIBRARY} DESTINATION ${library_dir})
 install(FILES cmake/nativane-targets.cmake ${PROJECT_BINARY_DIR}/nativane-config.cmake
     ${PROJECT_BINARY_DIR}/nativane-config-version.cmake DESTINATION ${package_dir})
 if(WIN32)
     install(FILES ${nativane_import_library} DESTINATION ${import_library_dir})
-else()
+elseif(NOT APPLE)
     install(SCRIPT ${PROJECT_BINARY_DIR}/nativane-pc.cmake)
 endif()
 if(NATIVANE_WIN32)
     install(FILES include/nativane/win32.hpp DESTINATION ${include_dir}/nativane)
     install(FILES ${NATIVANE_C_HEADERS}/nativane_win32.h DESTINATION ${include_dir})
+endif()
+if(NATIVANE_APPKIT)
+    install(FILES include/nativane/appkit.hpp DESTINATION ${include_dir}/nativane)
+    install(FILES ${NATIVANE_C_HEADERS}/nativane_appkit.h DESTINATION ${include_dir})
 endif()
 if(NATIVANE_GTK)
     install(FILES include/nativane/gtk.hpp DESTINATION ${include_dir}/nativane)
@@ -131,6 +137,16 @@ if(NATIVANE_TESTS)
         add_executable(win32 tests/win32.cpp)
         target_link_libraries(win32 PRIVATE comctl32)
         list(APPEND tests win32)
+    endif()
+    if(NATIVANE_APPKIT)
+        # In C++, which gets its views from the runtime of Objective-C.
+        target_compile_definitions(conformance PRIVATE APPKIT)
+        target_link_libraries(conformance PRIVATE "-framework AppKit")
+        enable_language(OBJCXX)
+        add_executable(appkit tests/appkit.mm)
+        target_compile_options(appkit PRIVATE -fobjc-arc)
+        target_link_libraries(appkit PRIVATE "-framework AppKit")
+        list(APPEND tests appkit)
     endif()
     set_target_properties(${tests} PROPERTIES RUNTIME_OUTPUT_DIRECTORY tests)
 endif()

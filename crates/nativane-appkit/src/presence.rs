@@ -21,7 +21,7 @@ const BACKGROUND: &str = "NATIVANE_BACKGROUND";
 
 thread_local! {
     /// `NSApplication` does not hold its delegate.
-    static DELEGATE: OnceCell<Retained<ProcessListener>> = const { OnceCell::new() };
+    static LISTENER: OnceCell<Retained<ProcessListener>> = const { OnceCell::new() };
 }
 
 pub(crate) fn is_in_background() -> bool {
@@ -42,12 +42,12 @@ pub(crate) fn prepare(main: MainThreadMarker) {
     if app.mainMenu().is_none() {
         set_menu(main, &app);
     }
-    if app.delegate().is_none() {
-        DELEGATE.with(|delegate| {
-            let delegate = delegate.get_or_init(|| ProcessListener::new(main));
-            app.setDelegate(Some(ProtocolObject::from_ref(&**delegate)));
-        });
-    }
+    LISTENER.with(|listener| {
+        let listener = listener.get_or_init(|| ProcessListener::new(main));
+        if app.delegate().is_none() {
+            app.setDelegate(Some(ProtocolObject::from_ref(&**listener)));
+        }
+    });
 }
 
 /// Shows a window. The first one of an application brings it to the front, as the

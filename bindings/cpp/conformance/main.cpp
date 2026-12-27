@@ -7,6 +7,11 @@
 #include <nativane/gtk.hpp>
 #elif defined(WIN32_BACKEND)
 #include <nativane/win32.hpp>
+#elif defined(APPKIT)
+#include <objc/message.h>
+#include <objc/runtime.h>
+
+#include <nativane/appkit.hpp>
 #endif
 
 #include <atomic>
@@ -315,13 +320,29 @@ HWND field(nativane::ui ui)
     constexpr std::uint32_t tab_stop = 0x00010000; // WS_TABSTOP
     return nativane::win32::control(ui, "Edit", "", tab_stop, 100, 20);
 }
+#elif defined(APPKIT)
+/// `[[[name alloc] init] autorelease]`: the host retains it.
+NSView* view(const char* name)
+{
+    const auto send = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend);
+    const id made = send(reinterpret_cast<id>(objc_getClass(name)), sel_registerName("new"));
+    return reinterpret_cast<NSView*>(send(made, sel_registerName("autorelease")));
+}
+NSView* drawing(nativane::ui)
+{
+    return view("NSView");
+}
+NSView* field(nativane::ui)
+{
+    return view("NSTextField");
+}
 #endif
 
 /// A widget of the platform in a native host, replaced, given the focus and taken
 /// out.
 void content(nativane::ui ui)
 {
-#if defined(GTK) || defined(WIN32_BACKEND)
+#if defined(GTK) || defined(WIN32_BACKEND) || defined(APPKIT)
     event_log log(ui);
     auto host = ui.native_host().id("host").content(drawing(ui));
     ui.window().id("main").child(

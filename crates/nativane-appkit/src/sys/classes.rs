@@ -10,7 +10,8 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel}
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSControl,
-    NSControlTextEditingDelegate, NSFontSetChangedNotification, NSTextFieldDelegate,
+    NSControlTextEditingDelegate, NSFontSetChangedNotification, NSMenu,
+    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSTextFieldDelegate,
     NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
     NSWindowDelegate,
 };
@@ -352,12 +353,41 @@ impl Listener {
     }
 }
 
+thread_local! {
+    /// The menu that the user has open, with those in it.
+    static OPEN_MENU: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+}
+
+/// Closes the menu that the user has open, if there is one, whose loop then ends a
+/// little later. Whether it is still open.
+pub(crate) fn close_menu() -> bool {
+    let open = OPEN_MENU.with(|menu| menu.borrow().clone());
+    if let Some(menu) = &open {
+        menu.cancelTrackingWithoutAnimation();
+    }
+    open.is_some()
+}
+
 define_class!(
-    /// The delegate of `NSApplication` in a process that has none.
+    /// The delegate of `NSApplication` in a process that has none, and what learns of
+    /// its menus in any.
     // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
     pub(crate) struct ProcessListener;
+
+    impl ProcessListener {
+        #[unsafe(method(menuOpened:))]
+        fn menu_opened(&self, notification: &NSNotification) {
+            let menu = notification.object().and_then(|menu| menu.downcast().ok());
+            OPEN_MENU.set(menu);
+        }
+
+        #[unsafe(method(menuClosed:))]
+        fn menu_closed(&self, _: &NSNotification) {
+            OPEN_MENU.set(None);
+        }
+    }
 
     // SAFETY: the protocol has no requirements.
     unsafe impl NSObjectProtocol for ProcessListener {}
@@ -386,6 +416,16 @@ impl ProcessListener {
     pub fn new(main: MainThreadMarker) -> Retained<ProcessListener> {
         let this = ProcessListener::alloc(main).set_ivars(());
         // SAFETY: the initializer of `NSObject`.
-        unsafe { msg_send![super(this), init] }
+        let this: Retained<ProcessListener> = unsafe { msg_send![super(this), init] };
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: the methods take a notification. The center forgets an observer that
+        // is gone.
+        unsafe {
+            let name = Some(NSMenuDidBeginTrackingNotification);
+            center.addObserver_selector_name_object(&this, sel!(menuOpened:), name, None);
+            let name = Some(NSMenuDidEndTrackingNotification);
+            center.addObserver_selector_name_object(&this, sel!(menuClosed:), name, None);
+        }
+        this
     }
 }
