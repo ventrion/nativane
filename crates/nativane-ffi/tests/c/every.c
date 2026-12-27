@@ -349,6 +349,209 @@ static void every_kind_property_and_event_works(void)
     }
 }
 
+/* ---- Bound properties ---- */
+
+/* What a property follows, and how often its callback was called and released. */
+struct bound {
+    enum { BOOL, F64, STRING, LENGTH, INSETS, ENUM } type;
+    int kind;
+    const char *property, *of;
+    nva_status (*bind)(nva_node, const nva_signal *, size_t, nva_value_fn, void *, nva_release_fn);
+    int calls, releases;
+};
+
+static struct bound bounds[] = {
+#define ENTRY(type, kind, property, of) \
+    {type, KIND_##kind, #property, #of, nva_##kind##_bind_##property, 0, 0},
+#define ENTRY_BOOL(kind, property) ENTRY(BOOL, kind, property, )
+#define ENTRY_F64(kind, property, min) ENTRY(F64, kind, property, )
+#define ENTRY_STRING(kind, property) ENTRY(STRING, kind, property, )
+#define ENTRY_LENGTH(kind, property) ENTRY(LENGTH, kind, property, )
+#define ENTRY_INSETS(kind, property, min) ENTRY(INSETS, kind, property, )
+#define ENTRY_ENUM(kind, property, Of) ENTRY(ENUM, kind, property, Of)
+    EVERY_PROPERTY(ENTRY_BOOL, ENTRY_F64, ENTRY_STRING, ENTRY_LENGTH, ENTRY_INSETS, ENTRY_ENUM)
+};
+
+static struct {
+    struct scene scene;
+    nva_signal source, twice;
+    /* The value of the source, and of the signal derived from it. */
+    int version, doubled;
+    int effects, effect_releases, twice_releases, closed;
+    nva_effect effect;
+} follows;
+
+static const struct code *code_of(const char *of, int index)
+{
+    for (size_t i = 0; i < COUNT(codes); i++)
+        if (strcmp(codes[i].of, of) == 0 && index-- == 0)
+            return &codes[i];
+    CHECK(!"an enum has two values");
+    return NULL;
+}
+
+static void compute_value(void *user_data, nva_value out)
+{
+    struct bound *bound = user_data;
+    int doubled = follows.doubled;
+    char text[32];
+    bound->calls++;
+    switch (bound->type) {
+    case BOOL:
+        CHECK(USE(nva_value_set_bool)(out, doubled) == NVA_OK);
+        break;
+    case F64:
+        CHECK(USE(nva_value_set_f64)(out, doubled + 0.5) == NVA_OK);
+        break;
+    case STRING:
+        snprintf(text, sizeof text, "%d and more", doubled);
+        CHECK(USE(nva_value_set_string)(out, text, strlen(text) - 5) == NVA_OK);
+        /* It is copied. */
+        memset(text, 'x', sizeof text);
+        break;
+    case LENGTH:
+        CHECK(USE(nva_value_set_length)(out, doubled == 0 ? 40 : NVA_AUTO) == NVA_OK);
+        break;
+    case INSETS:
+        CHECK(USE(nva_value_set_insets)(out, doubled, 2.5, 3, 4) == NVA_OK);
+        break;
+    case ENUM:
+        CHECK(USE(nva_value_set_enum)(out, code_of(bound->of, doubled / 2)->code) == NVA_OK);
+        break;
+    }
+}
+
+static void check_bound(const struct bound *bound, int doubled)
+{
+    char expected[128] = "";
+    switch (bound->type) {
+    case BOOL:
+        snprintf(expected, sizeof expected, "Bool(%s)", doubled ? "true" : "false");
+        break;
+    case F64:
+        snprintf(expected, sizeof expected, "F64(%.1f)", doubled + 0.5);
+        break;
+    case STRING:
+        snprintf(expected, sizeof expected, "String(\"%d and\")", doubled);
+        break;
+    case LENGTH:
+        snprintf(expected, sizeof expected, "Length(Length(%s))", doubled ? "None" : "Some(40.0)");
+        break;
+    case INSETS:
+        snprintf(expected, sizeof expected,
+                 "Insets(Insets { top: %d.0, right: 2.5, bottom: 3.0, left: 4.0 })", doubled);
+        break;
+    case ENUM:
+        snprintf(expected, sizeof expected, "Enum(%s(%s))", bound->of,
+                 code_of(bound->of, doubled / 2)->name);
+        break;
+    }
+    CHECK_TEXT(nva_test_property(follows.scene.nodes[bound->kind], bound->property), expected);
+}
+
+static void bound_release(void *user_data)
+{
+    ((struct bound *)user_data)->releases++;
+}
+
+static nva_bool compute_twice(void *user_data)
+{
+    CHECK(user_data == &follows);
+    int before = follows.doubled;
+    follows.doubled = 2 * follows.version;
+    return follows.doubled != before;
+}
+
+static void count_effect(void *user_data)
+{
+    CHECK(user_data == &follows);
+    follows.effects++;
+}
+
+static void effect_released(void *user_data)
+{
+    CHECK(user_data == &follows);
+    follows.effect_releases++;
+}
+
+static void twice_released(void *user_data)
+{
+    CHECK(user_data == &follows);
+    follows.twice_releases++;
+}
+
+static void window_closed(void *user_data, nva_node window)
+{
+    (void)user_data;
+    CHECK(window == follows.scene.nodes[KIND_window]);
+    follows.closed++;
+}
+
+static void check_and_quit(void *user_data)
+{
+    (void)user_data;
+    for (size_t i = 0; i < COUNT(bounds); i++) {
+        check_bound(&bounds[i], 2);
+        CHECK(bounds[i].calls == 2 && bounds[i].releases == 0);
+    }
+    /* At first and after the change. */
+    CHECK(follows.effects == 2 && follows.effect_releases == 0);
+    CHECK(USE(nva_effect_release)(follows.effect) == NVA_OK);
+    CHECK(follows.effect_releases == 1);
+    CHECK(USE(nva_app_quit)(follows.scene.app) == NVA_OK);
+}
+
+static void change_the_source(void *user_data)
+{
+    (void)user_data;
+    CHECK(USE(nva_source_changed)(follows.source) == NVA_OK);
+    follows.version = 1;
+    /* It is read before the turn settles. */
+    CHECK(follows.doubled == 0);
+    CHECK(USE(nva_signal_refresh)(follows.twice) == NVA_OK);
+    CHECK(follows.doubled == 2);
+    /* The properties keep it. */
+    CHECK(USE(nva_signal_release)(follows.twice) == NVA_OK);
+    CHECK(nva_signal_release(follows.source) == NVA_OK);
+    CHECK(follows.twice_releases == 0);
+    CHECK(nva_app_post(follows.scene.app, check_and_quit, NULL, NULL) == NVA_OK);
+}
+
+static void after_the_first_turn(void *user_data)
+{
+    CHECK(nva_app_post(follows.scene.app, change_the_source, user_data, NULL) == NVA_OK);
+}
+
+static void every_property_follows_signals(void)
+{
+    struct scene scene = follows.scene = scene_new();
+    follows.source = USE(nva_source_new)(scene.app);
+    follows.twice = USE(nva_derived_new)(scene.app, &follows.source, 1, compute_twice, &follows,
+                                         twice_released);
+    CHECK(follows.source != 0 && follows.twice != 0);
+    follows.effect = USE(nva_effect_new)(scene.nodes[KIND_window], &follows.twice, 1, count_effect,
+                                         &follows, effect_released);
+    CHECK(follows.effect != 0);
+    for (size_t i = 0; i < COUNT(bounds); i++) {
+        struct bound *bound = &bounds[i];
+        CHECK(bound->bind(scene.nodes[bound->kind], &follows.twice, 1, compute_value, bound,
+                          bound_release) == NVA_OK);
+        check_bound(bound, 0);
+    }
+/* For the list of functions that were called. */
+#define ANY(kind, ...) FIRST(kind, __VA_ARGS__, )
+#define FIRST(kind, property, ...) count_call("nva_" #kind "_bind_" #property);
+    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY)
+#undef ANY
+#undef FIRST
+    CHECK(nva_window_on_closed(scene.nodes[KIND_window], window_closed, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_post(scene.app, after_the_first_turn, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_run(scene.app) == NVA_OK);
+    CHECK(follows.twice_releases == 1 && follows.closed == 1);
+    for (size_t i = 0; i < COUNT(bounds); i++)
+        CHECK(bounds[i].calls == 2 && bounds[i].releases == 1);
+}
+
 /* ---- What is not of one kind ---- */
 
 static void the_tree_takes_the_shape_that_is_asked_for(void)
@@ -388,10 +591,31 @@ static void the_tree_takes_the_shape_that_is_asked_for(void)
 static void an_error_can_be_asked_for(void)
 {
     CHECK(USE(nva_abi_version)() == NVA_ABI_VERSION);
-    CHECK(nva_window_new(UINT64_MAX) == 0);
+    CHECK(nva_window_new(1) == 0);
     CHECK(USE(nva_last_error)() == NVA_ERROR_HANDLE);
     CHECK_TEXT(USE(nva_last_error_message)(), "the number is not a handle");
     CHECK_TEXT(USE(nva_last_error_function)(), "nva_window_new");
+}
+
+static void not_run(void *user_data)
+{
+    (void)user_data;
+    CHECK(!"the application does not run");
+}
+
+static void fails(void *user_data)
+{
+    (void)user_data;
+    CHECK(USE(nva_callback_fail)("no reason", NVA_STRLEN) == NVA_OK);
+}
+
+static void a_callback_can_fail(void)
+{
+    nva_app app = test_app();
+    CHECK(nva_app_post(app, not_run, NULL, fails) == NVA_OK);
+    CHECK(nva_app_destroy(app) == NVA_OK);
+    CHECK(nva_last_error() == NVA_ERROR_CALLBACK);
+    CHECK_TEXT(nva_last_error_message(), "no reason");
 }
 
 static void nothing_was_left_out(void)
@@ -408,8 +632,10 @@ static void nothing_was_left_out(void)
 int main(void)
 {
     every_kind_property_and_event_works();
+    every_property_follows_signals();
     the_tree_takes_the_shape_that_is_asked_for();
     an_error_can_be_asked_for();
+    a_callback_can_fail();
     nothing_was_left_out();
     return 0;
 }

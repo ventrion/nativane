@@ -26,9 +26,21 @@ impl Text {
     }
 
     pub fn read(&self) -> Outcome<&str> {
+        let refuse = |message: String| Err(Failure::new(status::VALUE, message));
+        std::str::from_utf8(self.bytes()?)
+            .or_else(|error| refuse(format!("the string is not UTF-8: {error}")))
+    }
+
+    /// The same for a text that is never refused: what cannot be read is replaced
+    /// or left out.
+    pub fn read_anyway(&self) -> String {
+        String::from_utf8_lossy(self.bytes().unwrap_or_default()).into_owned()
+    }
+
+    fn bytes(&self) -> Outcome<&[u8]> {
         let refuse = |message: &str| Err(Failure::new(status::VALUE, message));
-        let bytes = match self.len {
-            0 => return Ok(""),
+        Ok(match self.len {
+            0 => &[],
             _ if self.start.is_null() => return refuse("the string is NULL"),
             // SAFETY: the caller of `new` has promised a string with a NUL.
             STRLEN => unsafe { CStr::from_ptr(self.start) }.to_bytes(),
@@ -36,8 +48,6 @@ impl Text {
             len if len > isize::MAX as usize => return refuse("the string is too long"),
             // SAFETY: the caller of `new` has promised `len` bytes.
             len => unsafe { std::slice::from_raw_parts(self.start.cast(), len) },
-        };
-        std::str::from_utf8(bytes)
-            .or_else(|error| refuse(&format!("the string is not UTF-8: {error}")))
+        })
     }
 }

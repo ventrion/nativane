@@ -23,7 +23,7 @@ case $backend in
     *) echo "usage: scripts/c-tests.sh headless|gtk [address]" >&2; exit 2 ;;
 esac
 
-cargo build --locked -p nativane-ffi --no-default-features --features "$backend test-support"
+cargo build --locked -p nativane-ffi --no-default-features --features "$backend inspect test-support"
 # Away from where the next build puts one without the functions for tests.
 library=$target/c-tests/$backend
 mkdir -p "$library"
@@ -37,7 +37,9 @@ if [[ -n $others ]]; then
 fi
 
 # And everything of the list is there, whether a program uses it or not.
-declared=$(sed -n 's/.*FUNCTION(\(nva_[a-z0-9_]*\)).*/\1/p' "$tests/every.h" | sort)
+lists='^ *FUNCTION'
+[[ $backend != gtk ]] || lists='^ *\(GTK_\)\?FUNCTION'
+declared=$(grep "$lists" "$tests/every.h" | grep -o 'nva_[a-z0-9_]*' | sort)
 exported=$(nm -D --defined-only "$library/libnativane_ffi.so" |
     awk '$3 ~ /^nva_/ && $3 !~ /^nva_test_/ { print $3 }' | sort)
 if ! diff <(echo "$declared") <(echo "$exported") >&2; then

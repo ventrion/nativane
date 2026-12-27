@@ -11,7 +11,9 @@
 
 struct target {
     const char *name;
-    enum { OF_APP, OF_NODE, OF_CHILD } of;
+    /* What the handle stands for. A child and a signal in a list come with another
+       handle, which is valid, and whose application is told. */
+    enum of { OF_APP, OF_NODE, OF_CHILD, OF_SIGNAL, OF_LISTED, OF_EFFECT, OF_VALUE } of;
     /* The only kind that the function takes, or KINDS. */
     int kind;
     int has_callback;
@@ -19,12 +21,27 @@ struct target {
     nva_status (*call)(uint64_t handle, struct data *data);
 };
 
-/* A valid parent for the functions that also take a child. */
+/* A valid parent for the functions that also take a child, and valid nodes for
+   those that take signals. */
 static nva_node parent;
+static const struct scene *of;
+static nva_signal valid_signal;
 
 static void not_called(void *user_data)
 {
     ((struct data *)user_data)->counts->calls++;
+}
+
+static nva_bool recompute_not_called(void *user_data)
+{
+    not_called(user_data);
+    return 0;
+}
+
+static void value_not_called(void *user_data, nva_value out)
+{
+    (void)out;
+    not_called(user_data);
 }
 
 static void plain_not_called(void *user_data, nva_node node)
@@ -84,6 +101,21 @@ EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, ENUM)
 #undef ENUM
 #undef SET
 
+/* Once with this node, and once with this signal after a valid one. */
+#define BIND(kind, property)                                                          \
+    TARGET(nva_##kind##_bind_##property, &valid_signal, 1, value_not_called, data,    \
+           data_release)                                                              \
+    static nva_status list_nva_##kind##_bind_##property(uint64_t handle, struct data *data) \
+    {                                                                                 \
+        const nva_signal signals[] = {valid_signal, handle};                          \
+        return nva_##kind##_bind_##property(of->nodes[KIND_##kind], signals, 2,       \
+                                            value_not_called, data, data_release);    \
+    }
+#define BIND_3(kind, property, third) BIND(kind, property)
+EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND_3)
+#undef BIND
+#undef BIND_3
+
 #define PLAIN(kind, event, property) \
     TARGET(nva_##kind##_on_##event, plain_not_called, data, data_release)
 #define STRING(kind, event, property) \
@@ -107,6 +139,59 @@ EVERY_KIND(KIND)
 TARGET(nva_app_post, not_called, data, data_release)
 TARGET(nva_app_on_error, error_not_called, data, data_release)
 TARGET(nva_app_has, NVA_CAPABILITY_SCREENSHOT)
+TARGET(nva_value_set_bool, 1)
+TARGET(nva_value_set_f64, 7)
+TARGET(nva_value_set_string, "changed", NVA_STRLEN)
+TARGET(nva_value_set_length, 7)
+TARGET(nva_value_set_insets, 7, 7, 7, 7)
+TARGET(nva_value_set_enum, NVA_ALIGN_CENTER)
+
+/* The status of a function that makes something, for a wrong handle. */
+static nva_status made(uint64_t handle)
+{
+    return handle == 0 ? NVA_ERROR_HANDLE : NVA_OK;
+}
+
+static nva_status call_nva_source_new(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return made(nva_source_new(handle));
+}
+
+static nva_status call_nva_derived_new(uint64_t handle, struct data *data)
+{
+    return made(nva_derived_new(handle, NULL, 0, recompute_not_called, data, data_release));
+}
+
+static nva_status list_nva_derived_new(uint64_t handle, struct data *data)
+{
+    const nva_signal signals[] = {valid_signal, handle};
+    return made(
+        nva_derived_new(of->app, signals, 2, recompute_not_called, data, data_release));
+}
+
+static nva_status call_nva_effect_new(uint64_t handle, struct data *data)
+{
+    return made(nva_effect_new(handle, NULL, 0, not_called, data, data_release));
+}
+
+static nva_status list_nva_effect_new(uint64_t handle, struct data *data)
+{
+    const nva_signal signals[] = {valid_signal, handle};
+    return made(
+        nva_effect_new(of->nodes[KIND_label], signals, 2, not_called, data, data_release));
+}
+
+static const struct {
+    int kind;
+    nva_status (*bind)(nva_node, const nva_signal *, size_t, nva_value_fn, void *, nva_release_fn);
+} binds[] = {
+#define BIND(kind, property) {KIND_##kind, nva_##kind##_bind_##property},
+#define BIND_3(kind, property, third) BIND(kind, property)
+    EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND_3)
+#undef BIND
+#undef BIND_3
+};
 
 #define ONLY_HANDLE(name)                                             \
     static nva_status call_##name(uint64_t handle, struct data *data) \
@@ -116,6 +201,11 @@ TARGET(nva_app_has, NVA_CAPABILITY_SCREENSHOT)
     }
 ONLY_HANDLE(nva_app_run)
 ONLY_HANDLE(nva_app_destroy)
+ONLY_HANDLE(nva_app_quit)
+ONLY_HANDLE(nva_source_changed)
+ONLY_HANDLE(nva_signal_refresh)
+ONLY_HANDLE(nva_signal_release)
+ONLY_HANDLE(nva_effect_release)
 ONLY_HANDLE(nva_node_detach)
 ONLY_HANDLE(nva_node_destroy)
 ONLY_HANDLE(nva_node_clear)
@@ -161,6 +251,15 @@ static const struct target targets[] = {
     EVERY_PROPERTY(SET, SET_3, SET, SET, SET_3, SET_3)
 #undef SET
 #undef SET_3
+#define BIND(kind, property)                                                             \
+    {"nva_" #kind "_bind_" #property, OF_NODE, KIND_##kind, 1,                           \
+     call_nva_##kind##_bind_##property},                                                 \
+        {"nva_" #kind "_bind_" #property, OF_LISTED, KINDS, 1,                           \
+         list_nva_##kind##_bind_##property},
+#define BIND_3(kind, property, third) BIND(kind, property)
+    EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND_3)
+#undef BIND
+#undef BIND_3
 #define ON(kind, event, property) \
     {"nva_" #kind "_on_" #event, OF_NODE, KIND_##kind, 1, call_nva_##kind##_on_##event},
     EVERY_EVENT(ON, ON, ON)
@@ -170,6 +269,22 @@ static const struct target targets[] = {
     {"nva_app_post", OF_APP, KINDS, 1, call_nva_app_post},
     {"nva_app_on_error", OF_APP, KINDS, 1, call_nva_app_on_error},
     {"nva_app_has", OF_APP, KINDS, 0, call_nva_app_has},
+    {"nva_app_quit", OF_APP, KINDS, 0, call_nva_app_quit},
+    {"nva_source_new", OF_APP, KINDS, 0, call_nva_source_new},
+    {"nva_source_changed", OF_SIGNAL, KINDS, 0, call_nva_source_changed},
+    {"nva_derived_new", OF_APP, KINDS, 1, call_nva_derived_new},
+    {"nva_derived_new", OF_LISTED, KINDS, 1, list_nva_derived_new},
+    {"nva_signal_refresh", OF_SIGNAL, KINDS, 0, call_nva_signal_refresh},
+    {"nva_signal_release", OF_SIGNAL, KINDS, 0, call_nva_signal_release},
+    {"nva_effect_new", OF_NODE, KINDS, 1, call_nva_effect_new},
+    {"nva_effect_new", OF_LISTED, KINDS, 1, list_nva_effect_new},
+    {"nva_effect_release", OF_EFFECT, KINDS, 0, call_nva_effect_release},
+    {"nva_value_set_bool", OF_VALUE, KINDS, 0, call_nva_value_set_bool},
+    {"nva_value_set_f64", OF_VALUE, KINDS, 0, call_nva_value_set_f64},
+    {"nva_value_set_string", OF_VALUE, KINDS, 0, call_nva_value_set_string},
+    {"nva_value_set_length", OF_VALUE, KINDS, 0, call_nva_value_set_length},
+    {"nva_value_set_insets", OF_VALUE, KINDS, 0, call_nva_value_set_insets},
+    {"nva_value_set_enum", OF_VALUE, KINDS, 0, call_nva_value_set_enum},
     {"nva_node_append", OF_NODE, KINDS, 0, append_to},
     {"nva_node_append", OF_CHILD, KINDS, 0, append_child},
     {"nva_node_insert", OF_NODE, KINDS, 0, insert_into},
@@ -181,10 +296,11 @@ static const struct target targets[] = {
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
 };
 
-/* Those without a handle. nva_app_new has a test of its own below. */
+/* Those without a handle. nva_app_new and nva_callback_fail have tests of their
+   own below. */
 static const char *const without_handle[] = {
     "nva_last_error",  "nva_last_error_message", "nva_last_error_function",
-    "nva_abi_version", "nva_app_new",
+    "nva_abi_version", "nva_app_new",            "nva_callback_fail",
 };
 
 static void no_function_is_left_out(void)
@@ -258,7 +374,7 @@ static void refuse(const struct target *target, const char *wrong, uint64_t hand
 
     nva_status status = target->call(handle, data);
     /* That of a function that makes something. */
-    if (target->of == OF_APP && strstr(target->name, "_new") != NULL && handle != 0) {
+    if (strstr(target->name, "_new") != NULL && handle != 0) {
         CHECK_CALL(status != NVA_OK);
         status = nva_last_error();
     }
@@ -281,6 +397,51 @@ static void refuse(const struct target *target, const char *wrong, uint64_t hand
 
 /* ---- Handles ---- */
 
+/* What belongs to an application besides its nodes. */
+struct others {
+    nva_signal source, derived, released;
+    nva_effect effect, ended;
+    /* Of a callback that has returned: there is no other outside of one. */
+    nva_value value;
+};
+
+static nva_bool unchanged(void *user_data)
+{
+    (void)user_data;
+    return 0;
+}
+
+static void ignore(void *user_data)
+{
+    (void)user_data;
+}
+
+static void keep_value(void *user_data, nva_value out)
+{
+    *(nva_value *)user_data = out;
+}
+
+static struct others others_new(const struct scene *scene)
+{
+    struct others others = {0};
+    nva_node label = scene->nodes[KIND_label];
+    others.released = nva_source_new(scene->app);
+    CHECK(nva_signal_release(others.released) == NVA_OK);
+    others.source = nva_source_new(scene->app);
+    CHECK(others.source != 0 && others.source != others.released);
+    others.derived = nva_derived_new(scene->app, &others.source, 1, unchanged, NULL, NULL);
+    CHECK(others.derived != 0);
+    others.ended = nva_effect_new(label, NULL, 0, ignore, NULL, NULL);
+    CHECK(others.ended != 0 && nva_effect_release(others.ended) == NVA_OK);
+    others.effect = nva_effect_new(label, &others.source, 1, ignore, NULL, NULL);
+    CHECK(others.effect != 0);
+    CHECK(nva_label_bind_text(label, NULL, 0, keep_value, &others.value, NULL) == NVA_OK);
+    CHECK(others.value != 0);
+    /* It holds a pointer to a variable here. */
+    CHECK(nva_label_set_text(label, "", 0) == NVA_OK);
+    return others;
+}
+
 static void every_wrong_handle_is_refused(void)
 {
     struct scene scene = scene_new(), other = scene_new(), ended = scene_new();
@@ -293,10 +454,13 @@ static void every_wrong_handle_is_refused(void)
     child = nva_label_new(scene.app);
     CHECK(child != 0 && child != stale);
     parent = scene.nodes[KIND_column];
+    of = &scene;
+    const struct others own = others_new(&scene), foreign = others_new(&other);
+    valid_signal = own.source;
     char *before = state(&scene), *other_before = state(&other);
 
     const uint64_t never_made[] = {
-        1, 2, 1ull << 44, 1ull << 45, 3ull << 44, 1ull << 46 | 1ull << 45, UINT64_MAX,
+        1, 2, 1ull << 44, 1ull << 45, 3ull << 44, 1ull << 46 | 1ull << 44, UINT64_MAX,
         /* As those of an application that does not exist yet. */
         scene.app + (1000ull << 46), scene.nodes[KIND_label] + (1000ull << 46),
     };
@@ -304,20 +468,47 @@ static void every_wrong_handle_is_refused(void)
         const struct target *target = &targets[i];
         refuse(target, "0", 0, NVA_ERROR_HANDLE, TELLS_NOBODY);
         /* A child that is wrong is told to the application of the parent. */
-        enum tells elsewhere = target->of == OF_CHILD ? TELLS_THE_HANDLER : TELLS_NOBODY;
+        int is_second = target->of == OF_CHILD || target->of == OF_LISTED;
+        enum tells elsewhere = is_second ? TELLS_THE_HANDLER : TELLS_NOBODY;
         for (size_t j = 0; j < COUNT(never_made); j++)
             refuse(target, "a random number", never_made[j], NVA_ERROR_HANDLE, elsewhere);
+        /* What stands for something else, or did for the right thing. */
+        const struct {
+            const char *name;
+            uint64_t handle;
+            enum of is;
+        } wrong_ones[] = {
+            {"an application", scene.app, OF_APP},
+            {"a node", scene.nodes[KIND_label], OF_NODE},
+            {"a signal", own.source, OF_SIGNAL},
+            {"an effect", own.effect, OF_EFFECT},
+            {"a destroyed node", stale, OF_VALUE},
+            {"a released signal", own.released, OF_VALUE},
+            {"a released effect", own.ended, OF_VALUE},
+            {"a value from before", own.value, OF_APP},
+        };
+        enum of expected = target->of == OF_CHILD ? OF_NODE
+                           : target->of == OF_LISTED ? OF_SIGNAL
+                                                     : target->of;
+        /* What nva_app_run returns is for its caller alone. */
+        enum tells tells =
+            strcmp(target->name, "nva_app_run") == 0 ? TELLS_NOBODY : TELLS_THE_HANDLER;
+        for (size_t j = 0; j < COUNT(wrong_ones); j++)
+            /* The last ones are wrong for every function. */
+            if (j >= 4 || wrong_ones[j].is != expected)
+                refuse(target, wrong_ones[j].name, wrong_ones[j].handle, NVA_ERROR_HANDLE, tells);
         if (target->of == OF_APP) {
-            /* What nva_app_run returns is for its caller alone. */
-            enum tells tells =
-                strcmp(target->name, "nva_app_run") == 0 ? TELLS_NOBODY : TELLS_THE_HANDLER;
-            refuse(target, "a node", scene.nodes[KIND_label], NVA_ERROR_HANDLE, tells);
             refuse(target, "an application that has ended", ended.app, NVA_ERROR_ENDED,
                    TELLS_NOBODY);
             continue;
         }
-        refuse(target, "an application", scene.app, NVA_ERROR_HANDLE, TELLS_THE_HANDLER);
-        refuse(target, "a destroyed node", stale, NVA_ERROR_HANDLE, TELLS_THE_HANDLER);
+        if (strcmp(target->name, "nva_source_changed") == 0)
+            refuse(target, "a derived signal", own.derived, NVA_ERROR_KIND, TELLS_THE_HANDLER);
+        if (target->of == OF_LISTED)
+            refuse(target, "a signal of another application", foreign.source,
+                   NVA_ERROR_OTHER_APPLICATION, TELLS_THE_HANDLER);
+        if (expected != OF_NODE)
+            continue;
         int kind = target->kind == KINDS ? KIND_button : target->kind;
         refuse(target, "a node of an application that has ended", ended.nodes[kind],
                NVA_ERROR_ENDED, elsewhere);
@@ -384,8 +575,6 @@ static void the_handle_0_is_never_told_to_the_application(void)
 }
 
 /* ---- Values ---- */
-
-static const struct scene *of;
 
 /* Checks one wrong value: the call is written out for the message. */
 #define REFUSE_VALUE(node, name, call)                                   \
@@ -468,6 +657,51 @@ static void refuse_enum(nva_node node, const char *name, const char *enumeration
             REFUSE_VALUE(node, name, set(node, codes[i].code));
 }
 
+/* The same for each function that takes signals and a callback. */
+#define REFUSE_LIST(call_with)                                                             \
+    do {                                                                                   \
+        struct counts counts_ = {0, 0};                                                    \
+        told = (struct told){0, 0, 0};                                                     \
+        nva_signal source_ = valid_signal;                                                 \
+        CHECK((call_with(NULL, 1, not_null, data_new(&counts_))) == 0);                    \
+        CHECK((call_with(&source_, SIZE_MAX, not_null, data_new(&counts_))) == 0);         \
+        CHECK((call_with(&source_, SIZE_MAX / 8, not_null, data_new(&counts_))) == 0);     \
+        CHECK((call_with(&source_, 1, NULL, data_new(&counts_))) == 0);                    \
+        CHECK(nva_last_error() == NVA_ERROR_VALUE && counts_.calls == 0);                  \
+        CHECK(counts_.releases == 4 && told.calls == 4 && told.status == NVA_ERROR_VALUE); \
+    } while (0)
+
+static void wrong_lists_and_callbacks_are_refused(const struct scene *scene)
+{
+    valid_signal = nva_source_new(scene->app);
+    CHECK(valid_signal != 0);
+#define DERIVED(signals, count, callback, data) \
+    nva_derived_new(scene->app, signals, count, callback, data, data_release)
+#define EFFECT(signals, count, callback, data) \
+    nva_effect_new(scene->nodes[KIND_label], signals, count, callback, data, data_release)
+    {
+        nva_recompute_fn not_null = recompute_not_called;
+        REFUSE_LIST(DERIVED);
+    }
+    {
+        nva_task_fn not_null = not_called;
+        REFUSE_LIST(EFFECT);
+    }
+#undef DERIVED
+#undef EFFECT
+    nva_value_fn not_null = value_not_called;
+    char *before = state(scene);
+    for (size_t i = 0; i < COUNT(binds); i++) {
+        nva_node node = scene->nodes[binds[i].kind];
+#define BIND(signals, count, callback, data) \
+    binds[i].bind(node, signals, count, callback, data, data_release) - NVA_ERROR_VALUE
+        REFUSE_LIST(BIND);
+#undef BIND
+    }
+    CHECK_TEXT(nva_test_describe(scene->nodes[KIND_window]), before);
+    free(before);
+}
+
 static void every_wrong_value_is_refused(void)
 {
     struct scene scene = scene_new();
@@ -490,6 +724,7 @@ static void every_wrong_value_is_refused(void)
         if (strcmp(codes[i].of, "Capability") != 0)
             CHECK_REFUSED(nva_app_has(scene.app, codes[i].code), NVA_ERROR_VALUE);
 
+    wrong_lists_and_callbacks_are_refused(&scene);
     struct counts counts = {0, 0};
     told = (struct told){0, 0, 0};
     CHECK_REFUSED(nva_app_post(scene.app, NULL, data_new(&counts), data_release),
@@ -525,10 +760,22 @@ static void no_application_without_a_proper_start(void)
 
 /* ---- The wrong moment ---- */
 
-static uint64_t right_handle(const struct scene *scene, const struct target *target)
+struct thread_test {
+    const struct scene *scene;
+    struct others others;
+};
+
+static uint64_t right_handle(const struct thread_test *test, const struct target *target)
 {
+    const struct scene *scene = test->scene;
     if (target->of == OF_APP)
         return scene->app;
+    if (target->of == OF_SIGNAL || target->of == OF_LISTED)
+        return test->others.source;
+    if (target->of == OF_EFFECT)
+        return test->others.effect;
+    if (target->of == OF_VALUE)
+        return test->others.value;
     if (strcmp(target->name, "nva_node_focus") == 0)
         return scene->nodes[KIND_button];
     return scene->nodes[target->kind == KINDS ? KIND_column : target->kind];
@@ -536,10 +783,11 @@ static uint64_t right_handle(const struct scene *scene, const struct target *tar
 
 static void *call_everything(void *user_data)
 {
-    const struct scene *scene = user_data;
+    const struct thread_test *test = user_data;
     for (size_t i = 0; i < COUNT(targets); i++)
-        if (strcmp(targets[i].name, "nva_app_post") != 0)
-            refuse(&targets[i], "a handle of another thread", right_handle(scene, &targets[i]),
+        if (strcmp(targets[i].name, "nva_app_post") != 0 &&
+            strcmp(targets[i].name, "nva_app_quit") != 0)
+            refuse(&targets[i], "a handle of another thread", right_handle(test, &targets[i]),
                    NVA_ERROR_THREAD, TELLS_NOBODY);
     return NULL;
 }
@@ -550,9 +798,12 @@ static void another_thread_is_refused(void)
     CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
     parent = scene.nodes[KIND_column];
     child = nva_label_new(scene.app);
+    struct thread_test test = {&scene, others_new(&scene)};
+    of = &scene;
+    valid_signal = test.others.source;
     char *before = state(&scene);
     pthread_t thread;
-    CHECK(pthread_create(&thread, NULL, call_everything, &scene) == 0);
+    CHECK(pthread_create(&thread, NULL, call_everything, &test) == 0);
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
     free(before);
@@ -567,10 +818,13 @@ static void everything_is_refused_after_the_end(void)
     CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
     parent = scene.nodes[KIND_column];
     child = nva_label_new(scene.app);
+    struct thread_test test = {&scene, others_new(&scene)};
+    of = &scene;
+    valid_signal = test.others.source;
     CHECK(nva_node_close(scene.nodes[KIND_window]) == NVA_OK);
     CHECK(nva_app_run(scene.app) == NVA_OK);
     for (size_t i = 0; i < COUNT(targets); i++)
-        refuse(&targets[i], "a handle from before the end", right_handle(&scene, &targets[i]),
+        refuse(&targets[i], "a handle from before the end", right_handle(&test, &targets[i]),
                NVA_ERROR_ENDED, TELLS_NOBODY);
 }
 

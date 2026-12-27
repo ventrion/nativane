@@ -77,6 +77,35 @@ static inline void data_release(void *user_data)
     free(data);
 }
 
+/* Runs one step in each turn, so that the effect of one is there for the next. */
+struct steps {
+    nva_app app;
+    void (*const *steps)(void);
+    size_t count, next;
+};
+
+static inline void run_next_step(void *user_data)
+{
+    struct steps *steps = user_data;
+    steps->steps[steps->next++]();
+    if (steps->next < steps->count)
+        CHECK(nva_app_post(steps->app, run_next_step, steps, NULL) == NVA_OK);
+}
+
+static inline void run_steps(nva_app app, void (*const *of)(void), size_t count)
+{
+    struct steps steps = {app, of, count, 0};
+    CHECK(nva_app_post(app, run_next_step, &steps, NULL) == NVA_OK);
+    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(steps.next == count);
+}
+
+#define RUN_STEPS(app, ...)                                 \
+    do {                                                    \
+        static void (*const steps_[])(void) = {__VA_ARGS__}; \
+        run_steps(app, steps_, sizeof steps_ / sizeof *steps_); \
+    } while (0)
+
 static inline nva_app test_app(void)
 {
     nva_app app = nva_app_new(NVA_ABI_VERSION, "org.example.Test", NVA_STRLEN);

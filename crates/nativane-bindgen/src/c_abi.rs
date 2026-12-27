@@ -1,5 +1,5 @@
-//! The C ABI as data: everything that `nativane.h` declares and the crate
-//! `nativane-ffi` exports, in the order of the header.
+//! The C ABI as data: everything that `nativane.h` and `nativane_gtk.h` declare
+//! and the crate `nativane-ffi` exports, in the order of the headers.
 //!
 //! [`c_header`](crate::c_header) and [`rust_ffi`](crate::rust_ffi) are rendered
 //! from the same list, so a declaration and its definition cannot differ. The
@@ -18,6 +18,12 @@ pub enum CType {
     App,
     /// `nva_node`
     Node,
+    /// `nva_signal`
+    Signal,
+    /// `nva_effect`
+    Effect,
+    /// `nva_value`
+    Value,
     /// `nva_bool`
     Bool,
     /// `double`
@@ -28,8 +34,12 @@ pub enum CType {
     U32,
     /// `size_t`
     Size,
-    /// `const char *`
+    /// `const char *`, always followed by its length
     Text,
+    /// `const nva_signal *`, always followed by their number
+    Signals,
+    /// `GtkWidget *`, only in `nativane_gtk.h`
+    GtkWidget,
     /// `void *`
     UserData,
     /// The capability or enum of this name in snake_case, which has a typedef
@@ -57,8 +67,12 @@ pub enum Body<'a> {
     Create(&'a Kind),
     /// Sets a property.
     Set(&'a Kind, &'a Property),
+    /// Has a property follow signals.
+    Bind(&'a Kind, &'a Property),
     /// Sets the handler of an event.
     Handle(&'a Kind, &'a KindEvent),
+    /// Written by hand for GTK, under the name without the prefix `nva_gtk_`.
+    Gtk,
 }
 
 /// An exported function.
@@ -77,14 +91,16 @@ pub struct Function<'a> {
 }
 
 /// The type of a callback. Its first parameter is always the user data.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct FunctionType {
     /// The name of the typedef.
     pub name: &'static str,
     /// The documentation, one paragraph.
     pub doc: &'static str,
-    /// The parameters after the user data. None returns anything.
+    /// The parameters after the user data.
     pub parameters: &'static [(&'static str, CType)],
+    /// The result, if there is one.
+    pub returns: Option<CType>,
 }
 
 /// A constant of the type `int32_t`.
@@ -112,6 +128,8 @@ pub struct Section<'a> {
 const RELEASE: &str = "nva_release_fn";
 const TASK: &str = "nva_task_fn";
 const ERROR: &str = "nva_error_fn";
+const RECOMPUTE: &str = "nva_recompute_fn";
+const VALUE: &str = "nva_value_fn";
 const EVENT: &str = "nva_event_fn";
 const STRING_EVENT: &str = "nva_string_event_fn";
 const BOOL_EVENT: &str = "nva_bool_event_fn";
@@ -122,11 +140,13 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         name: RELEASE,
         doc: "Releases the user data of a callback, which is not called again.",
         parameters: &[],
+        returns: None,
     },
     FunctionType {
         name: TASK,
-        doc: "Work for the UI thread.",
+        doc: "Work for the UI thread: a task, or an effect.",
         parameters: &[],
+        returns: None,
     },
     FunctionType {
         name: ERROR,
@@ -134,11 +154,28 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
               `is_returned` says whether the call that failed also returns the status; \
               if not, nobody else learns of it.",
         parameters: &[("status", CType::Status), ("is_returned", CType::Bool)],
+        returns: None,
+    },
+    FunctionType {
+        name: RECOMPUTE,
+        doc: "Computes the value of a derived signal from those of its signals, stores it in the \
+              memory of the program, and returns whether it has changed: 0 if not. It may not \
+              call nva_source_changed.",
+        parameters: &[],
+        returns: Some(CType::Bool),
+    },
+    FunctionType {
+        name: VALUE,
+        doc: "Passes the value for a bound property to the nva_value_set_... of its type. The \
+              last call counts; without one, the property stays as it is.",
+        parameters: &[("out", CType::Value)],
+        returns: None,
     },
     FunctionType {
         name: EVENT,
         doc: "Handles an event of a node.",
         parameters: &[("node", CType::Node)],
+        returns: None,
     },
     FunctionType {
         name: STRING_EVENT,
@@ -149,11 +186,13 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
             ("value", CType::Text),
             ("value_len", CType::Size),
         ],
+        returns: None,
     },
     FunctionType {
         name: BOOL_EVENT,
         doc: "Handles an event that carries a truth value, 0 or 1.",
         parameters: &[("node", CType::Node), ("value", CType::Bool)],
+        returns: None,
     },
 ];
 
@@ -185,17 +224,18 @@ const STATUSES: &[(&str, i32, &str)] = &[
     (
         "ERROR_HANDLE",
         -6,
-        "The handle is 0, its node was destroyed, or it never was one.",
+        "The handle is 0, never was one, or what it stood for is gone: the node was \
+         destroyed, the signal or effect released, the callback with the value has returned.",
     ),
     (
         "ERROR_KIND",
         -7,
-        "The node is of a kind that the function is not for.",
+        "The node, the signal or the value is of a kind that the function is not for.",
     ),
     (
         "ERROR_OTHER_APPLICATION",
         -8,
-        "The two nodes belong to different applications.",
+        "The nodes or signals belong to different applications.",
     ),
     (
         "ERROR_VALUE",
@@ -217,7 +257,8 @@ const STATUSES: &[(&str, i32, &str)] = &[
     (
         "ERROR_STATE",
         -12,
-        "The call is not allowed at this moment, such as nva_app_run in a callback.",
+        "The call is not allowed at this moment, such as nva_app_run in a callback or \
+         nva_source_changed while a derived signal is computed.",
     ),
     ("ERROR_LIMIT", -13, "There are too many of these."),
     (
@@ -230,6 +271,11 @@ const STATUSES: &[(&str, i32, &str)] = &[
         "ERROR_TURN",
         -15,
         "The application has run, but a turn has failed.",
+    ),
+    (
+        "ERROR_CALLBACK",
+        -16,
+        "A callback of the program has failed, as it has said with nva_callback_fail.",
     ),
 ];
 
@@ -277,6 +323,45 @@ pub fn sections(spec: &Spec) -> Vec<Section<'_>> {
     sections
 }
 
+/// The functions of `nativane_gtk.h`, which only the library with GTK exports.
+pub fn gtk_section() -> Section<'static> {
+    let function = |name: &str, others: Vec<Parameter>, doc: &str| Function {
+        name: format!("nva_gtk_{name}"),
+        doc: doc.to_owned(),
+        parameters: with_node(others),
+        returns: CType::Status,
+        body: Body::Gtk,
+    };
+    Section {
+        title: "NativeHost".to_owned(),
+        doc: "A NativeHost shows one widget of the program, in the frame of its node. The events \
+              of the widget, its focus and its looks are those of the program."
+            .to_owned(),
+        functions: vec![
+            function(
+                "native_host_set_content",
+                vec![parameter("widget", CType::GtkWidget)],
+                "Shows a widget in a NativeHost, in place of the one it has. The host takes a reference of its own, as \
+                 gtk_box_append does: it sinks a floating one, so a new widget needs no other \
+                 owner, and a caller that owns one keeps it. If the call is refused, the widget \
+                 is as before, floating or not. A widget that has a parent, that contains the \
+                 host or is the control of a node, a window and a popover are refused with \
+                 NVA_ERROR_VALUE. The widget gets its parent with the next iteration of the main \
+                 loop.",
+            ),
+            function(
+                "native_host_remove_content",
+                vec![],
+                "Takes the widget out of a NativeHost, if there is one. The host gives its \
+                 reference back, as it does when it gets another widget, when the node is \
+                 destroyed and when the application ends: a caller that wants to keep the widget \
+                 needs a reference of its own. The widget loses its parent with the next \
+                 iteration of the main loop, but can be given to another host before that.",
+            ),
+        ],
+    }
+}
+
 fn parameter(name: &'static str, ty: CType) -> Parameter {
     Parameter { name, ty }
 }
@@ -291,7 +376,9 @@ fn callback(name: &'static str, function: &'static str) -> [Parameter; 3] {
 }
 
 fn by_hand() -> Vec<Section<'static>> {
-    use CType::{App, Code, I32, Node, Size, Status, Text, U32};
+    use CType::{
+        App, Bool, Code, Effect, F64, I32, Node, Signal, Signals, Size, Status, Text, U32, Value,
+    };
 
     let function = |name: &str, returns, parameters: Vec<Parameter>, doc: &str| Function {
         name: format!("nva_{name}"),
@@ -303,6 +390,12 @@ fn by_hand() -> Vec<Section<'static>> {
     let app = || parameter("app", App);
     let node = || parameter("node", Node);
     let with_callback = |name, ty| [app()].into_iter().chain(callback(name, ty)).collect();
+    let signal = || parameter("signal", Signal);
+    let set_value = |name: &str, others: Vec<Parameter>, doc: &str| {
+        let value = parameter("out", Value);
+        let parameters = std::iter::once(value).chain(others).collect();
+        function(&format!("value_set_{name}"), Status, parameters, doc)
+    };
     vec![
         Section {
             title: "Errors".to_owned(),
@@ -338,6 +431,21 @@ fn by_hand() -> Vec<Section<'static>> {
             ],
         },
         Section {
+            title: "Callbacks".to_owned(),
+            doc: "What a callback cannot return.".to_owned(),
+            functions: vec![function(
+                "callback_fail",
+                Status,
+                vec![parameter("message", Text), parameter("message_len", Size)],
+                "Says that the callback that is running has failed, for example with an exception \
+                 that must not leave it. The callback still has to return; what it returns, or has \
+                 passed to nva_value_set_..., does not count then. After that the message goes to \
+                 the function of nva_app_on_error as NVA_ERROR_CALLBACK. The first message counts. \
+                 The call fails only if no callback is running on this thread: what is not UTF-8 \
+                 is replaced, and an empty message gets a general one.",
+            )],
+        },
+        Section {
             title: "Application".to_owned(),
             doc: "Make an application, build its interface with the functions below, and run it."
                 .to_owned(),
@@ -364,9 +472,9 @@ fn by_hand() -> Vec<Section<'static>> {
                      application, also if it returns an error. If a call has failed since \
                      nva_app_new, or if there is no window, nothing is shown and the first error is \
                      returned. The error of a turn does not end it unless the platform has failed; \
-                     the first one is returned at the end. A program quits by closing each of its \
-                     windows with nva_node_close, in one callback or task. Not allowed in a callback, \
-                     nor in a function that the platform calls while the application runs. That error \
+                     the first one is returned at the end. If the environment variable \
+                     NATIVANE_INSPECT is 1, other programs of the same user can inspect and operate \
+                     the application while it runs. Not allowed in a callback, nor in a function that the platform calls while the application runs. That error \
                      and all others are only returned, and nva_app_on_error does not learn of them.",
                 ),
                 function(
@@ -380,12 +488,21 @@ fn by_hand() -> Vec<Section<'static>> {
                     "app_post",
                     Status,
                     with_callback("task", TASK),
-                    "Runs a task in the next turn, on the thread of the application. The only \
-                     function of an application that may be called on any thread. Tasks run in the \
-                     order in which they were posted. If the application ends before that, the task \
-                     is only released. It must not be called in a signal handler: a program that ends \
-                     with Ctrl-C receives the signal on a thread, for example with sigwait, and posts \
-                     from there.",
+                    "Runs a task in the next turn, on the thread of the application. It may be \
+                     called on any thread, but not in a signal handler. Tasks run in the order in \
+                     which they were posted. If the application ends before that, the task is only \
+                     released.",
+                ),
+                function(
+                    "app_quit",
+                    Status,
+                    vec![app()],
+                    "Ends an application from inside, for a Quit in a menu or Ctrl-C: in the next \
+                     turn all its windows close and nva_app_run returns. The handlers for `closed` \
+                     run, those for `close_requested` do not. A window that is opened then is not \
+                     shown and changes nothing. It may be called in callbacks and on any thread, \
+                     but not in a signal handler: a program receives the signal of Ctrl-C on a \
+                     thread, for example with sigwait, and calls this there.",
                 ),
                 function(
                     "app_on_error",
@@ -465,6 +582,114 @@ fn by_hand() -> Vec<Section<'static>> {
                 ),
             ],
         },
+        Section {
+            title: "Signals".to_owned(),
+            doc: "A signal stands for a value that changes and that the program keeps. The library \
+                  only knows what depends on what: it asks for a value when it is needed, once and \
+                  in the right order. A property is bound to signals with the function for its \
+                  kind, such as nva_label_bind_text. Wherever a function takes signals, NULL with \
+                  the count 0 is an empty list, and the list is copied."
+                .to_owned(),
+            functions: vec![
+                function(
+                    "source_new",
+                    Signal,
+                    vec![app()],
+                    "Makes a signal for a value that the program sets. Returns 0 if it fails.",
+                ),
+                function(
+                    "source_changed",
+                    Status,
+                    vec![parameter("source", Signal)],
+                    "Says that the value of a source changes. Call it first, and store the value if \
+                     it succeeds: no callback runs before it returns. What depends on the source \
+                     follows in the next turn. Not allowed while a derived signal is computed.",
+                ),
+                function(
+                    "derived_new",
+                    Signal,
+                    [app(), parameter("signals", Signals), parameter("count", Size)]
+                        .into_iter()
+                        .chain(callback("recompute", RECOMPUTE))
+                        .collect(),
+                    "Makes a signal whose value is computed from those of other signals: at once, \
+                     and when one of them has changed. The library keeps these signals for as long \
+                     as it needs them, also if they are released, but the values that `recompute` \
+                     reads are the program's to keep until `release` runs. Returns 0 if it fails, \
+                     also if the first computation says that it has failed. A later one that fails \
+                     leaves the signal unchanged.",
+                ),
+                function(
+                    "signal_refresh",
+                    Status,
+                    vec![signal()],
+                    "Computes a derived signal now if one of its signals has changed. Call it \
+                     before the program reads the value outside of the callbacks that depend on the \
+                     signal. Does nothing for a source.",
+                ),
+                function(
+                    "signal_release",
+                    Status,
+                    vec![signal()],
+                    "Gives the handle of a signal up. The signal itself stays for as long as a \
+                     derived signal, an effect or a bound property depends on it.",
+                ),
+                function(
+                    "effect_new",
+                    Effect,
+                    [node(), parameter("signals", Signals), parameter("count", Size)]
+                        .into_iter()
+                        .chain(callback("run", TASK))
+                        .collect(),
+                    "Runs a function in the next turn, and again whenever one of the signals has \
+                     changed. The effect belongs to the node and ends with it. Returns 0 if it \
+                     fails.",
+                ),
+                function(
+                    "effect_release",
+                    Status,
+                    vec![parameter("effect", Effect)],
+                    "Ends an effect before its node.",
+                ),
+            ],
+        },
+        Section {
+            title: "Values of bound properties".to_owned(),
+            doc: "The functions such as nva_label_bind_text have a property follow signals. They \
+                  ask their callback for the value at once, and in a turn after one of the signals \
+                  has changed or the user has edited the property. The callback passes the value \
+                  to the function here that is for the type of the property, with the `out` that it \
+                  was given. That is a number like a handle, and an error once the callback has \
+                  returned. A value that the property does not allow is an error, and leaves what \
+                  was passed before."
+                .to_owned(),
+            functions: vec![
+                set_value("bool", vec![parameter("value", Bool)], "The value is a truth value."),
+                set_value("f64", vec![parameter("value", F64)], "The value is a number."),
+                set_value(
+                    "string",
+                    vec![parameter("value", Text), parameter("value_len", Size)],
+                    "The value is a text, which is copied.",
+                ),
+                set_value(
+                    "length",
+                    vec![parameter("value", F64)],
+                    "The value is a width or height in logical pixels, or NVA_AUTO.",
+                ),
+                set_value(
+                    "insets",
+                    ["top", "right", "bottom", "left"]
+                        .map(|side| parameter(side, F64))
+                        .to_vec(),
+                    "The value is a distance for each side.",
+                ),
+                set_value(
+                    "enum",
+                    vec![parameter("value", I32)],
+                    "The value is one of the enum of the property, such as NVA_ALIGN_CENTER.",
+                ),
+            ],
+        },
     ]
 }
 
@@ -480,12 +705,35 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
     let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties and events that exist.
     let properties = properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name));
-    functions.extend(properties.map(|property| Function {
-        name: format!("{prefix}_set_{}", property.name),
-        doc: property_doc(property),
-        parameters: with_node(value(&property.ty)),
-        returns: CType::Status,
-        body: Body::Set(kind, property),
+    functions.extend(properties.flat_map(|property| {
+        let set = Function {
+            name: format!("{prefix}_set_{}", property.name),
+            doc: property_doc(property),
+            parameters: with_node(value(&property.ty)),
+            returns: CType::Status,
+            body: Body::Set(kind, property),
+        };
+        let signals = vec![
+            parameter("signals", CType::Signals),
+            parameter("count", CType::Size),
+        ];
+        let bind = Function {
+            name: format!("{prefix}_bind_{}", property.name),
+            doc: format!(
+                "Has `{}` follow signals, through {}, until it is set or bound again.",
+                property.name,
+                value_setter(&property.ty),
+            ),
+            parameters: with_node(
+                signals
+                    .into_iter()
+                    .chain(callback("value", VALUE))
+                    .collect(),
+            ),
+            returns: CType::Status,
+            body: Body::Bind(kind, property),
+        };
+        [set, bind]
     }));
     functions.extend(kind.events.iter().map(|event| {
         let doc = spec.events.iter().find(|e| e.name == event.name);
@@ -528,6 +776,18 @@ fn value(ty: &Type) -> Vec<Parameter> {
             .map(|side| parameter(side, CType::F64))
             .to_vec(),
         Type::Enum(name) => vec![parameter("value", CType::Code(snake(name)))],
+    }
+}
+
+/// The function with which a callback passes a value on.
+fn value_setter(ty: &Type) -> &'static str {
+    match ty {
+        Type::Bool => "nva_value_set_bool",
+        Type::F64 => "nva_value_set_f64",
+        Type::String => "nva_value_set_string",
+        Type::Length => "nva_value_set_length",
+        Type::Insets => "nva_value_set_insets",
+        Type::Enum(_) => "nva_value_set_enum",
     }
 }
 

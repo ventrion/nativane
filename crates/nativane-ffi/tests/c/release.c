@@ -59,35 +59,6 @@ static nva_status on_click(nva_node button, struct callback *callback)
     return nva_button_on_click(button, on_event, callback, release);
 }
 
-/* Runs one step in each turn, so that the effect of one is there for the next. */
-struct steps {
-    nva_app app;
-    void (*const *steps)(void);
-    size_t count, next;
-};
-
-static void next_step(void *user_data)
-{
-    struct steps *steps = user_data;
-    steps->steps[steps->next++]();
-    if (steps->next < steps->count)
-        CHECK(nva_app_post(steps->app, next_step, steps, NULL) == NVA_OK);
-}
-
-static void run_steps(nva_app app, void (*const *of)(void), size_t count)
-{
-    struct steps steps = {app, of, count, 0};
-    CHECK(nva_app_post(app, next_step, &steps, NULL) == NVA_OK);
-    CHECK(nva_app_run(app) == NVA_OK);
-    CHECK(steps.next == count);
-}
-
-#define RUN_STEPS(app, ...)                                 \
-    do {                                                    \
-        static void (*const steps_[])(void) = {__VA_ARGS__}; \
-        run_steps(app, steps_, sizeof steps_ / sizeof *steps_); \
-    } while (0)
-
 /* ---- Each case ---- */
 
 static void a_release_runs_once_in_every_case(void)

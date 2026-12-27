@@ -12,6 +12,7 @@ const CORE: &str = "crates/nativane-core/src/generated.rs";
 const RUST: &str = "crates/nativane/src/generated.rs";
 const FFI: &str = "crates/nativane-ffi/src/generated.rs";
 const HEADER: &str = "crates/nativane-ffi/include/nativane.h";
+const GTK_HEADER: &str = "crates/nativane-ffi/include/nativane_gtk.h";
 const C_TESTS: &str = "crates/nativane-ffi/tests/c/every.h";
 const EVERY: &str = "crates/nativane-conformance/src/bin/nativane-binding/every.rs";
 
@@ -25,6 +26,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (RUST, rust_binding::generate(&spec)?),
         (FFI, rust_ffi::generate(&spec)?),
         (HEADER, c_header::generate(&spec)),
+        (GTK_HEADER, c_header::generate_gtk()),
         (C_TESTS, c_tests::generate(&spec)),
         (EVERY, rust_every::generate(&spec)?),
     ];
@@ -50,7 +52,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 6] = [CORE, RUST, FFI, HEADER, C_TESTS, EVERY];
+    const ALL: [&str; 7] = [CORE, RUST, FFI, HEADER, GTK_HEADER, C_TESTS, EVERY];
 
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();

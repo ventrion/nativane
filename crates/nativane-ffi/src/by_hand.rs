@@ -13,7 +13,15 @@ use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
 use crate::handle;
 use crate::node::with_node;
+pub(crate) use crate::signal::{
+    derived_new, effect_new, effect_release, signal_refresh, signal_release, source_changed,
+    source_new,
+};
 use crate::text::Text;
+pub(crate) use crate::value::{
+    value_set_bool, value_set_enum, value_set_f64, value_set_insets, value_set_length,
+    value_set_string,
+};
 
 pub(crate) fn last_error() -> i32 {
     error::last_status()
@@ -30,6 +38,18 @@ pub(crate) fn last_error_function() -> *const c_char {
 pub(crate) fn abi_version() -> u32 {
     let (major, minor) = ABI_VERSION;
     u32::from(major) << 16 | u32::from(minor)
+}
+
+pub(crate) fn callback_fail(message: Text) -> Outcome<()> {
+    if !callback::is_running() {
+        return Err(Failure::new(status::STATE, "no callback is running"));
+    }
+    let message = message.read_anyway();
+    callback::fail(match message.is_empty() {
+        true => "a callback has failed".to_owned(),
+        false => message,
+    });
+    Ok(())
 }
 
 /// Whether this library serves a program that was built for `version`. Before
@@ -89,14 +109,18 @@ pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
 
 pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
     let poster = application::poster(app)?;
-    if task.is_null() {
-        return Err(Failure::new(status::VALUE, "the task is NULL"));
-    }
+    task.check("task")?;
     let task = move |_: &Application| {
         // SAFETY: a task takes only its user data.
         task.call(|run, data| unsafe { run(data) });
     };
     poster.post(task).map_err(|_| application::ended())
+}
+
+/// Always as a task, so that it is the same on every thread.
+pub(crate) fn app_quit(app: u64) -> Outcome<()> {
+    let posted = application::poster(app)?.post(Application::quit);
+    posted.map_err(|_| application::ended())
 }
 
 pub(crate) fn app_on_error(app: u64, handler: Callback<ErrorFn>) -> Outcome<()> {
@@ -132,11 +156,7 @@ fn with_child(
 ) -> Outcome<()> {
     with_node(parent, |app, parent| {
         let (number, child) = handle::to_node(child)?;
-        if number != app.number {
-            // Its own application may have ended.
-            application::find(number)?;
-            return Err(UsageError::OtherApplication.into());
-        }
+        app.check_owns(number)?;
         Ok(insert(&app.core, parent, child)?)
     })
 }

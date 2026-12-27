@@ -116,6 +116,15 @@ pub fn generate(spec: &Spec) -> String {
         "EVERY_FUNCTION(FUNCTION)",
         functions.map(|function| format!("FUNCTION({})", function.name)),
     );
+    list(
+        &mut out,
+        "The same for those of nativane_gtk.h",
+        "EVERY_GTK_FUNCTION(GTK_FUNCTION)",
+        c_abi::gtk_section()
+            .functions
+            .iter()
+            .map(|function| format!("GTK_FUNCTION({})", function.name)),
+    );
     out.push_str("\n#endif\n");
     out
 }

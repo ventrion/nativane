@@ -25,7 +25,7 @@ pub(crate) struct App {
     platform: Platform,
     on_error: RefCell<Option<Rc<Callback<ErrorFn>>>>,
     is_telling: Cell<bool>,
-    /// The failed calls that build the interface.
+    /// The failed calls and callbacks while the interface is built.
     refused: RefCell<Refused>,
 }
 
@@ -97,7 +97,8 @@ pub(crate) fn find(number: u32) -> Outcome<Rc<App>> {
     found.ok_or_else(|| match posters().contains_key(&number) {
         true => Failure::new(
             status::THREAD,
-            "the application belongs to another thread, where only nva_app_post reaches it",
+            "the application belongs to another thread, where only nva_app_post and \
+             nva_app_quit reach it",
         ),
         false => gone(number),
     })
@@ -136,6 +137,13 @@ impl App {
     /// Shows the interface and runs until the last window has closed.
     pub fn run(&self) -> Outcome<()> {
         self.check_interface()?;
+        #[cfg(all(feature = "inspect", unix))]
+        // Until the loop has ended: it then waits for the last answers to be sent.
+        let _server = nativane_inspect::start(&self.core).map_err(|error| {
+            let cause = std::error::Error::source(&error);
+            let cause = cause.map(|cause| format!(": {cause}")).unwrap_or_default();
+            Failure::new(status::PLATFORM, format!("{error}{cause}"))
+        })?;
         self.platform.run(&self.core)
     }
 
@@ -155,6 +163,17 @@ impl App {
             return Err(Failure::new(status::INTERFACE, message));
         }
         Ok(())
+    }
+
+    /// Refuses a further argument that belongs to the application `number`, if it
+    /// is not this one.
+    pub fn check_owns(&self, number: u32) -> Outcome<()> {
+        if number == self.number {
+            return Ok(());
+        }
+        // Its own application may have ended.
+        find(number)?;
+        Err(nativane_core::UsageError::OtherApplication.into())
     }
 
     /// Whether a function further up the stack uses the application: its loop, a
@@ -189,7 +208,9 @@ impl App {
         let function = function.to_str().unwrap_or_default();
         {
             let mut refused = self.refused.borrow_mut();
-            if !refused.is_built && is_returned {
+            // A callback has failed where a call would have.
+            let counts = is_returned || status == status::CALLBACK;
+            if !refused.is_built && counts {
                 match refused.first {
                     None => refused.first = Some((status, format!("{function}: {message}"))),
                     Some(_) => refused.others += 1,

@@ -3,11 +3,13 @@
 use nativane_core::{Event, EventKind, Insets, Length, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::application::{self, App};
-use crate::callback::{BoolEventFn, Callback, EventFn, StringEventFn};
+use crate::callback::{BoolEventFn, Callback, EventFn, StringEventFn, ValueFn};
 use crate::error::{Failure, Outcome};
 use crate::generated::{enum_value, status};
 use crate::handle;
+use crate::signal::Signals;
 use crate::text::Text;
+use crate::value;
 
 /// `NVA_AUTO`
 const AUTO: f64 = -1.0;
@@ -22,7 +24,7 @@ pub(crate) fn with_node<T>(
 }
 
 /// The same with a node of one kind.
-fn with_kind(
+pub(crate) fn with_kind(
     kind: WidgetKind,
     handle: u64,
     call: impl FnOnce(&App, NodeId) -> Outcome<()>,
@@ -86,11 +88,15 @@ pub(crate) fn set_length(
     node: u64,
     value: f64,
 ) -> Outcome<()> {
-    set(kind, property, node, || match value {
+    set(kind, property, node, || length(value))
+}
+
+pub(crate) fn length(value: f64) -> Outcome<Value> {
+    match value {
         // Exactly this number, which is no result of a calculation.
         value if value == AUTO => Ok(Length::AUTO.into()),
         value => Ok(Length::px(value)?.into()),
-    })
+    }
 }
 
 pub(crate) fn set_insets(
@@ -113,12 +119,31 @@ pub(crate) fn set_enum(
     node: u64,
     value: i32,
 ) -> Outcome<()> {
-    set(kind, property, node, || match enum_value(value) {
-        Some(value) => Ok(value),
-        None => {
-            let message = format!("property \"{}\" has no value {value}", property.name());
-            Err(Failure::new(status::VALUE, message))
-        }
+    set(kind, property, node, || code(property, value))
+}
+
+pub(crate) fn code(property: PropertyId, value: i32) -> Outcome<Value> {
+    enum_value(value).ok_or_else(|| {
+        let message = format!("property \"{}\" has no value {value}", property.name());
+        Failure::new(status::VALUE, message)
+    })
+}
+
+/// Has a property follow signals. As with the binding for Rust, a callback that
+/// fails, also the first time, leaves the property as it is and stays bound.
+pub(crate) fn bind(
+    kind: WidgetKind,
+    property: PropertyId,
+    node: u64,
+    signals: Signals,
+    value: Callback<ValueFn>,
+) -> Outcome<()> {
+    with_kind(kind, node, |app, node| {
+        let signals = signals.read(app)?;
+        value.check("value")?;
+        let application = app.number;
+        let compute = move |_: &_| value::compute(application, property, &value);
+        Ok(app.core.bind(node, property, &signals, compute)?)
     })
 }
 

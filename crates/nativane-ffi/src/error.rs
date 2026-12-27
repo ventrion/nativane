@@ -83,8 +83,15 @@ impl From<UsageError> for Failure {
             UsageError::ApplicationGone => status::ENDED,
         };
         let message = match error {
-            // A number that nobody has seen in this form.
+            // Numbers that nobody has seen in this form.
             UsageError::StaleNode(_) => "the node was destroyed".to_owned(),
+            UsageError::StaleSignal(_) => "the signal was released".to_owned(),
+            UsageError::StaleEffect(_) => {
+                "the effect was released, or its node destroyed".to_owned()
+            }
+            UsageError::NotASource(_) => {
+                "the signal is computed from others, so the program cannot change it".to_owned()
+            }
             error => error.to_string(),
         };
         Failure::new(status, message)
@@ -172,15 +179,26 @@ pub(crate) fn export<T: Returned>(
         Ok(value) => value.succeeded(),
         Err(failure) => {
             let status = failure.status;
-            // None if it has ended by now, or belongs to another thread.
-            let owner = handle::owner(handle).and_then(|number| application::find(number).ok());
-            tell(function, owner.as_deref(), failure, true);
+            tell_owner(function, handle, failure, true);
             T::failed(status)
         }
     }
 }
 
-/// Keeps an error as the last one, and tells the application of it.
+/// Tells the application that a handle belongs to, unless it has ended by now or
+/// belongs to another thread.
+pub(crate) fn tell_owner(
+    function: &'static CStr,
+    handle: u64,
+    failure: Failure,
+    is_returned: bool,
+) {
+    let owner = handle::owner(handle).and_then(|number| application::find(number).ok());
+    tell(function, owner.as_deref(), failure, is_returned);
+}
+
+/// Keeps an error as the last one, and tells the application of it. Without an
+/// application it is printed, unless a call returns it.
 pub(crate) fn tell(
     function: &'static CStr,
     app: Option<&App>,
@@ -199,6 +217,9 @@ pub(crate) fn tell(
     let error = LastError::new(status, function, &message);
     let Some(app) = app.filter(|_| !is_consequence && !is_for_the_caller) else {
         set(error);
+        if !is_returned {
+            print(function.to_str().unwrap_or_default(), &message);
+        }
         return;
     };
     set(error.clone());

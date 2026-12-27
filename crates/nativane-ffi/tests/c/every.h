@@ -178,10 +178,12 @@
     FUNCTION(nva_last_error_message) \
     FUNCTION(nva_last_error_function) \
     FUNCTION(nva_abi_version) \
+    FUNCTION(nva_callback_fail) \
     FUNCTION(nva_app_new) \
     FUNCTION(nva_app_run) \
     FUNCTION(nva_app_destroy) \
     FUNCTION(nva_app_post) \
+    FUNCTION(nva_app_quit) \
     FUNCTION(nva_app_on_error) \
     FUNCTION(nva_app_has) \
     FUNCTION(nva_node_append) \
@@ -191,139 +193,277 @@
     FUNCTION(nva_node_clear) \
     FUNCTION(nva_node_focus) \
     FUNCTION(nva_node_close) \
+    FUNCTION(nva_source_new) \
+    FUNCTION(nva_source_changed) \
+    FUNCTION(nva_derived_new) \
+    FUNCTION(nva_signal_refresh) \
+    FUNCTION(nva_signal_release) \
+    FUNCTION(nva_effect_new) \
+    FUNCTION(nva_effect_release) \
+    FUNCTION(nva_value_set_bool) \
+    FUNCTION(nva_value_set_f64) \
+    FUNCTION(nva_value_set_string) \
+    FUNCTION(nva_value_set_length) \
+    FUNCTION(nva_value_set_insets) \
+    FUNCTION(nva_value_set_enum) \
     FUNCTION(nva_window_new) \
     FUNCTION(nva_window_set_id) \
+    FUNCTION(nva_window_bind_id) \
     FUNCTION(nva_window_set_visible) \
+    FUNCTION(nva_window_bind_visible) \
     FUNCTION(nva_window_set_accessible_label) \
+    FUNCTION(nva_window_bind_accessible_label) \
     FUNCTION(nva_window_set_accessible_description) \
+    FUNCTION(nva_window_bind_accessible_description) \
     FUNCTION(nva_window_set_title) \
+    FUNCTION(nva_window_bind_title) \
     FUNCTION(nva_window_set_width) \
+    FUNCTION(nva_window_bind_width) \
     FUNCTION(nva_window_set_height) \
+    FUNCTION(nva_window_bind_height) \
     FUNCTION(nva_window_on_close_requested) \
     FUNCTION(nva_window_on_closed) \
     FUNCTION(nva_column_new) \
     FUNCTION(nva_column_set_id) \
+    FUNCTION(nva_column_bind_id) \
     FUNCTION(nva_column_set_visible) \
+    FUNCTION(nva_column_bind_visible) \
     FUNCTION(nva_column_set_accessible_label) \
+    FUNCTION(nva_column_bind_accessible_label) \
     FUNCTION(nva_column_set_accessible_description) \
+    FUNCTION(nva_column_bind_accessible_description) \
     FUNCTION(nva_column_set_enabled) \
+    FUNCTION(nva_column_bind_enabled) \
     FUNCTION(nva_column_set_width) \
+    FUNCTION(nva_column_bind_width) \
     FUNCTION(nva_column_set_height) \
+    FUNCTION(nva_column_bind_height) \
     FUNCTION(nva_column_set_min_width) \
+    FUNCTION(nva_column_bind_min_width) \
     FUNCTION(nva_column_set_min_height) \
+    FUNCTION(nva_column_bind_min_height) \
     FUNCTION(nva_column_set_max_width) \
+    FUNCTION(nva_column_bind_max_width) \
     FUNCTION(nva_column_set_max_height) \
+    FUNCTION(nva_column_bind_max_height) \
     FUNCTION(nva_column_set_grow) \
+    FUNCTION(nva_column_bind_grow) \
     FUNCTION(nva_column_set_shrink) \
+    FUNCTION(nva_column_bind_shrink) \
     FUNCTION(nva_column_set_align_self) \
+    FUNCTION(nva_column_bind_align_self) \
     FUNCTION(nva_column_set_gap) \
+    FUNCTION(nva_column_bind_gap) \
     FUNCTION(nva_column_set_padding) \
+    FUNCTION(nva_column_bind_padding) \
     FUNCTION(nva_column_set_align) \
+    FUNCTION(nva_column_bind_align) \
     FUNCTION(nva_column_set_justify) \
+    FUNCTION(nva_column_bind_justify) \
     FUNCTION(nva_row_new) \
     FUNCTION(nva_row_set_id) \
+    FUNCTION(nva_row_bind_id) \
     FUNCTION(nva_row_set_visible) \
+    FUNCTION(nva_row_bind_visible) \
     FUNCTION(nva_row_set_accessible_label) \
+    FUNCTION(nva_row_bind_accessible_label) \
     FUNCTION(nva_row_set_accessible_description) \
+    FUNCTION(nva_row_bind_accessible_description) \
     FUNCTION(nva_row_set_enabled) \
+    FUNCTION(nva_row_bind_enabled) \
     FUNCTION(nva_row_set_width) \
+    FUNCTION(nva_row_bind_width) \
     FUNCTION(nva_row_set_height) \
+    FUNCTION(nva_row_bind_height) \
     FUNCTION(nva_row_set_min_width) \
+    FUNCTION(nva_row_bind_min_width) \
     FUNCTION(nva_row_set_min_height) \
+    FUNCTION(nva_row_bind_min_height) \
     FUNCTION(nva_row_set_max_width) \
+    FUNCTION(nva_row_bind_max_width) \
     FUNCTION(nva_row_set_max_height) \
+    FUNCTION(nva_row_bind_max_height) \
     FUNCTION(nva_row_set_grow) \
+    FUNCTION(nva_row_bind_grow) \
     FUNCTION(nva_row_set_shrink) \
+    FUNCTION(nva_row_bind_shrink) \
     FUNCTION(nva_row_set_align_self) \
+    FUNCTION(nva_row_bind_align_self) \
     FUNCTION(nva_row_set_gap) \
+    FUNCTION(nva_row_bind_gap) \
     FUNCTION(nva_row_set_padding) \
+    FUNCTION(nva_row_bind_padding) \
     FUNCTION(nva_row_set_align) \
+    FUNCTION(nva_row_bind_align) \
     FUNCTION(nva_row_set_justify) \
+    FUNCTION(nva_row_bind_justify) \
     FUNCTION(nva_label_new) \
     FUNCTION(nva_label_set_id) \
+    FUNCTION(nva_label_bind_id) \
     FUNCTION(nva_label_set_visible) \
+    FUNCTION(nva_label_bind_visible) \
     FUNCTION(nva_label_set_accessible_label) \
+    FUNCTION(nva_label_bind_accessible_label) \
     FUNCTION(nva_label_set_accessible_description) \
+    FUNCTION(nva_label_bind_accessible_description) \
     FUNCTION(nva_label_set_enabled) \
+    FUNCTION(nva_label_bind_enabled) \
     FUNCTION(nva_label_set_width) \
+    FUNCTION(nva_label_bind_width) \
     FUNCTION(nva_label_set_height) \
+    FUNCTION(nva_label_bind_height) \
     FUNCTION(nva_label_set_min_width) \
+    FUNCTION(nva_label_bind_min_width) \
     FUNCTION(nva_label_set_min_height) \
+    FUNCTION(nva_label_bind_min_height) \
     FUNCTION(nva_label_set_max_width) \
+    FUNCTION(nva_label_bind_max_width) \
     FUNCTION(nva_label_set_max_height) \
+    FUNCTION(nva_label_bind_max_height) \
     FUNCTION(nva_label_set_grow) \
+    FUNCTION(nva_label_bind_grow) \
     FUNCTION(nva_label_set_shrink) \
+    FUNCTION(nva_label_bind_shrink) \
     FUNCTION(nva_label_set_align_self) \
+    FUNCTION(nva_label_bind_align_self) \
     FUNCTION(nva_label_set_text) \
+    FUNCTION(nva_label_bind_text) \
     FUNCTION(nva_label_set_wrap) \
+    FUNCTION(nva_label_bind_wrap) \
     FUNCTION(nva_button_new) \
     FUNCTION(nva_button_set_id) \
+    FUNCTION(nva_button_bind_id) \
     FUNCTION(nva_button_set_visible) \
+    FUNCTION(nva_button_bind_visible) \
     FUNCTION(nva_button_set_accessible_label) \
+    FUNCTION(nva_button_bind_accessible_label) \
     FUNCTION(nva_button_set_accessible_description) \
+    FUNCTION(nva_button_bind_accessible_description) \
     FUNCTION(nva_button_set_enabled) \
+    FUNCTION(nva_button_bind_enabled) \
     FUNCTION(nva_button_set_width) \
+    FUNCTION(nva_button_bind_width) \
     FUNCTION(nva_button_set_height) \
+    FUNCTION(nva_button_bind_height) \
     FUNCTION(nva_button_set_min_width) \
+    FUNCTION(nva_button_bind_min_width) \
     FUNCTION(nva_button_set_min_height) \
+    FUNCTION(nva_button_bind_min_height) \
     FUNCTION(nva_button_set_max_width) \
+    FUNCTION(nva_button_bind_max_width) \
     FUNCTION(nva_button_set_max_height) \
+    FUNCTION(nva_button_bind_max_height) \
     FUNCTION(nva_button_set_grow) \
+    FUNCTION(nva_button_bind_grow) \
     FUNCTION(nva_button_set_shrink) \
+    FUNCTION(nva_button_bind_shrink) \
     FUNCTION(nva_button_set_align_self) \
+    FUNCTION(nva_button_bind_align_self) \
     FUNCTION(nva_button_set_text) \
+    FUNCTION(nva_button_bind_text) \
     FUNCTION(nva_button_on_click) \
     FUNCTION(nva_text_input_new) \
     FUNCTION(nva_text_input_set_id) \
+    FUNCTION(nva_text_input_bind_id) \
     FUNCTION(nva_text_input_set_visible) \
+    FUNCTION(nva_text_input_bind_visible) \
     FUNCTION(nva_text_input_set_accessible_label) \
+    FUNCTION(nva_text_input_bind_accessible_label) \
     FUNCTION(nva_text_input_set_accessible_description) \
+    FUNCTION(nva_text_input_bind_accessible_description) \
     FUNCTION(nva_text_input_set_enabled) \
+    FUNCTION(nva_text_input_bind_enabled) \
     FUNCTION(nva_text_input_set_width) \
+    FUNCTION(nva_text_input_bind_width) \
     FUNCTION(nva_text_input_set_height) \
+    FUNCTION(nva_text_input_bind_height) \
     FUNCTION(nva_text_input_set_min_width) \
+    FUNCTION(nva_text_input_bind_min_width) \
     FUNCTION(nva_text_input_set_min_height) \
+    FUNCTION(nva_text_input_bind_min_height) \
     FUNCTION(nva_text_input_set_max_width) \
+    FUNCTION(nva_text_input_bind_max_width) \
     FUNCTION(nva_text_input_set_max_height) \
+    FUNCTION(nva_text_input_bind_max_height) \
     FUNCTION(nva_text_input_set_grow) \
+    FUNCTION(nva_text_input_bind_grow) \
     FUNCTION(nva_text_input_set_shrink) \
+    FUNCTION(nva_text_input_bind_shrink) \
     FUNCTION(nva_text_input_set_align_self) \
+    FUNCTION(nva_text_input_bind_align_self) \
     FUNCTION(nva_text_input_set_value) \
+    FUNCTION(nva_text_input_bind_value) \
     FUNCTION(nva_text_input_set_placeholder) \
+    FUNCTION(nva_text_input_bind_placeholder) \
     FUNCTION(nva_text_input_on_change) \
     FUNCTION(nva_text_input_on_submit) \
     FUNCTION(nva_checkbox_new) \
     FUNCTION(nva_checkbox_set_id) \
+    FUNCTION(nva_checkbox_bind_id) \
     FUNCTION(nva_checkbox_set_visible) \
+    FUNCTION(nva_checkbox_bind_visible) \
     FUNCTION(nva_checkbox_set_accessible_label) \
+    FUNCTION(nva_checkbox_bind_accessible_label) \
     FUNCTION(nva_checkbox_set_accessible_description) \
+    FUNCTION(nva_checkbox_bind_accessible_description) \
     FUNCTION(nva_checkbox_set_enabled) \
+    FUNCTION(nva_checkbox_bind_enabled) \
     FUNCTION(nva_checkbox_set_width) \
+    FUNCTION(nva_checkbox_bind_width) \
     FUNCTION(nva_checkbox_set_height) \
+    FUNCTION(nva_checkbox_bind_height) \
     FUNCTION(nva_checkbox_set_min_width) \
+    FUNCTION(nva_checkbox_bind_min_width) \
     FUNCTION(nva_checkbox_set_min_height) \
+    FUNCTION(nva_checkbox_bind_min_height) \
     FUNCTION(nva_checkbox_set_max_width) \
+    FUNCTION(nva_checkbox_bind_max_width) \
     FUNCTION(nva_checkbox_set_max_height) \
+    FUNCTION(nva_checkbox_bind_max_height) \
     FUNCTION(nva_checkbox_set_grow) \
+    FUNCTION(nva_checkbox_bind_grow) \
     FUNCTION(nva_checkbox_set_shrink) \
+    FUNCTION(nva_checkbox_bind_shrink) \
     FUNCTION(nva_checkbox_set_align_self) \
+    FUNCTION(nva_checkbox_bind_align_self) \
     FUNCTION(nva_checkbox_set_text) \
+    FUNCTION(nva_checkbox_bind_text) \
     FUNCTION(nva_checkbox_set_checked) \
+    FUNCTION(nva_checkbox_bind_checked) \
     FUNCTION(nva_checkbox_on_change) \
     FUNCTION(nva_native_host_new) \
     FUNCTION(nva_native_host_set_id) \
+    FUNCTION(nva_native_host_bind_id) \
     FUNCTION(nva_native_host_set_visible) \
+    FUNCTION(nva_native_host_bind_visible) \
     FUNCTION(nva_native_host_set_accessible_label) \
+    FUNCTION(nva_native_host_bind_accessible_label) \
     FUNCTION(nva_native_host_set_accessible_description) \
+    FUNCTION(nva_native_host_bind_accessible_description) \
     FUNCTION(nva_native_host_set_enabled) \
+    FUNCTION(nva_native_host_bind_enabled) \
     FUNCTION(nva_native_host_set_width) \
+    FUNCTION(nva_native_host_bind_width) \
     FUNCTION(nva_native_host_set_height) \
+    FUNCTION(nva_native_host_bind_height) \
     FUNCTION(nva_native_host_set_min_width) \
+    FUNCTION(nva_native_host_bind_min_width) \
     FUNCTION(nva_native_host_set_min_height) \
+    FUNCTION(nva_native_host_bind_min_height) \
     FUNCTION(nva_native_host_set_max_width) \
+    FUNCTION(nva_native_host_bind_max_width) \
     FUNCTION(nva_native_host_set_max_height) \
+    FUNCTION(nva_native_host_bind_max_height) \
     FUNCTION(nva_native_host_set_grow) \
+    FUNCTION(nva_native_host_bind_grow) \
     FUNCTION(nva_native_host_set_shrink) \
-    FUNCTION(nva_native_host_set_align_self)
+    FUNCTION(nva_native_host_bind_shrink) \
+    FUNCTION(nva_native_host_set_align_self) \
+    FUNCTION(nva_native_host_bind_align_self)
+
+/* The same for those of nativane_gtk.h */
+#define EVERY_GTK_FUNCTION(GTK_FUNCTION) \
+    GTK_FUNCTION(nva_gtk_native_host_set_content) \
+    GTK_FUNCTION(nva_gtk_native_host_remove_content)
 
 #endif

@@ -21,7 +21,7 @@ fn source(spec: &Spec) -> String {
          use std::ffi::{{c_char, c_void}};\n\n\
          use nativane_core::{{Capability, EventKind, PropertyId, Value, WidgetKind}};\n\
          use nativane_core::{{{}}};\n\n\
-         use crate::callback::{{self, Callback}};\nuse crate::error::export;\n\
+         use crate::callback::{{self, Callback, Origin}};\nuse crate::error::export;\n\
          use crate::{{by_hand, node}};\n\n\
          /// The version of the C ABI: the major and the minor part.\n\
          pub(crate) const ABI_VERSION: (u16, u16) = ({}, {});\n\n\
@@ -64,6 +64,10 @@ fn source(spec: &Spec) -> String {
     for section in c_abi::sections(spec) {
         section.functions.iter().for_each(|f| function(&mut out, f));
     }
+    for gtk in c_abi::gtk_section().functions {
+        out.push_str("#[cfg(all(target_os = \"linux\", feature = \"gtk\"))]\n");
+        function(&mut out, &gtk);
+    }
     out
 }
 
@@ -72,7 +76,15 @@ fn function(out: &mut String, function: &Function) {
     let parameters = function.parameters.iter();
     let declared = parameters.map(|p| format!("{}: {}", p.name, rust_type(&p.ty)));
     let declared: Vec<_> = declared.collect();
-    let (passed, prepared, is_unsafe) = arguments(function);
+    // The handle whose application is told of an error. There is none yet when
+    // one is made.
+    let first = function.parameters.first();
+    let handle = first.filter(|first| {
+        use CType::{App, Effect, Node, Signal, Value};
+        matches!(first.ty, App | Node | Signal | Effect | Value)
+    });
+    let handle = handle.map_or("0", |handle| handle.name);
+    let (passed, prepared, is_unsafe) = arguments(function, handle);
     let call = match function.body {
         Body::ByHand => format!("by_hand::{}({passed})", name.trim_start_matches("nva_")),
         Body::Create(kind) => format!("node::create({passed}, WidgetKind::{})", kind.name),
@@ -81,6 +93,15 @@ fn function(out: &mut String, function: &Function) {
             setter(&property.ty),
             kind.name,
             pascal(&property.name),
+        ),
+        Body::Bind(kind, property) => format!(
+            "node::bind(WidgetKind::{}, PropertyId::{}, {passed})",
+            kind.name,
+            pascal(&property.name),
+        ),
+        Body::Gtk => format!(
+            "crate::gtk::{}({passed})",
+            name.trim_start_matches("nva_gtk_")
         ),
         Body::Handle(kind, event) => format!(
             "node::{}(WidgetKind::{}, EventKind::{}, {passed})",
@@ -94,11 +115,6 @@ fn function(out: &mut String, function: &Function) {
     let (call, prepared) = match is_plain {
         true => (call, prepared),
         false => {
-            // The handle whose application is told of an error. There is none
-            // yet when one is made.
-            let first = function.parameters.first();
-            let handle = first.filter(|first| matches!(first.ty, CType::App | CType::Node));
-            let handle = handle.map_or("0", |handle| handle.name);
             let call = format!("export(c\"{name}\", {handle}, move || {call})");
             (call, prepared)
         }
@@ -114,7 +130,7 @@ fn function(out: &mut String, function: &Function) {
 
 /// The arguments as the functions written by hand take them, what has to be done
 /// before, and whether the caller has to promise something about them.
-fn arguments(function: &Function) -> (String, String, bool) {
+fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
     let mut passed = Vec::new();
     let mut prepared = String::new();
     let mut parameters = function.parameters.iter().peekable();
@@ -130,6 +146,22 @@ fn arguments(function: &Function) -> (String, String, bool) {
                      let {name} = unsafe {{ crate::text::Text::new({name}, {name}_len) }};"
                 );
             }
+            // Together with their number.
+            CType::Signals => {
+                parameters.next();
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes a list as section 8 defines it.\n\
+                     let {name} = unsafe {{ crate::signal::Signals::new({name}, count) }};"
+                );
+            }
+            CType::GtkWidget => {
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes a widget as section 8 defines it.\n\
+                     let {name} = unsafe {{ crate::gtk::Widget::new({name}) }};"
+                );
+            }
             // Together with its user data and release function. Before anything
             // else, so that a call that is refused releases it.
             CType::Function(_) => {
@@ -138,7 +170,9 @@ fn arguments(function: &Function) -> (String, String, bool) {
                 let _ = writeln!(
                     prepared,
                     "// SAFETY: the caller passes a callback as section 8 defines it.\n\
-                     let {name} = unsafe {{ Callback::new({name}, user_data, release) }};"
+                     let {name} = unsafe {{ Callback::new({name}, user_data, release, \
+                     Origin {{ function: c\"{}\", handle: {handle} }}) }};",
+                    function.name
                 );
             }
             _ => {}
@@ -177,11 +211,13 @@ fn handler(payload: Option<&Payload>) -> &'static str {
 fn rust_type(ty: &CType) -> String {
     let ty = match ty {
         CType::Status | CType::Bool | CType::I32 | CType::Code(_) => "i32",
-        CType::App | CType::Node => "u64",
+        CType::App | CType::Node | CType::Signal | CType::Effect | CType::Value => "u64",
         CType::F64 => "f64",
         CType::U32 => "u32",
         CType::Size => "usize",
         CType::Text => "*const c_char",
+        CType::Signals => "*const u64",
+        CType::GtkWidget => "*mut crate::gtk::GtkWidget",
         CType::UserData => "*mut c_void",
         CType::Function(name) => {
             // `nva_string_event_fn` is `callback::StringEventFn`.
