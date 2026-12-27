@@ -1,0 +1,52 @@
+# The C++ binding is headers of C++20 whose handles are plain numbers
+
+The contract is section 10 of the architecture document; the documentation for an application is in `bindings/cpp/include/nativane.hpp`. ADR 0011 and 0012 say what the C ABI does.
+
+## Decisions
+
+**C++20**, for `std::source_location`, without which an error has no line unless every call is a macro, and for concepts, with which a wrong value is an error at the call and not deep inside a header. GCC 14 and 15 are tested. The binding uses nothing of C++23.
+
+**Headers only.** The shared library with its C ABI works with every compiler, standard library and set of flags. A compiled part in C++ would work only with the one it was built with, so every application would have to build it. What does not depend on a type is in functions that are no templates, so a handler adds little more than itself.
+
+| GCC 15 on ARM | C | C++ |
+|---|---|---|
+| to compile the counter with `-O0` | | 1.0 s |
+| the same with `-O2` | 0.07 s | 1.6 s |
+| only `nativane.hpp`, of which `<string>`, `<vector>` and `<memory>` are 0.38 s | | 0.43 s |
+| the program with `-O2`, stripped | 68 kB | 70 kB |
+
+`std::format` instead of `std::to_string` in the counter makes 3.8 s and 135 kB of it, so the binding and its examples do without. It also does without `<functional>`.
+
+**A node and `ui` are a number, and nothing else.** So a copy costs nothing and can keep nothing alive. The place for the errors is found the other way round: the library calls its handler for errors with the application of the call that has failed, before that call returns. The handler notes the application for the thread, and the method, which knows its place, reports the error. An alternative was a counted reference to the application in every handle.
+
+**A state is counted**, unlike in Rust (ADR 0010), as copying a value into `[=]` needs no extra line in C++. It has the three objects of ADR 0012. If another thread drops the last copy, the signal is released by a task.
+
+**`run` returns what `main` returns, and says on stderr what was wrong.** Section 10 has `run` return the errors. In C++ that would be an exception or an object. An exception that `main` does not catch ends the process with a core dump, for something as harmless as a missing display, and so every program would need a `try`. An object that is not looked at says nothing. `QApplication::exec` and `Gtk::Application::run` return an `int` too, so `return app.run(...)` is what a reader expects. A program that wants the errors passes a `run_error&`, which gets the list and the exception, as functions of `std::filesystem` take a `std::error_code&`.
+
+**An exception may leave every function of the application.** With Qt, one that leaves a slot is [undefined behaviour](https://doc.qt.io/qt-6/exceptionsafety.html). wxWidgets hands it to [`OnExceptionInMainLoop`](https://docs.wxwidgets.org/3.2/overview_exceptions.html), and glibmm to the functions of [`add_exception_handler`](https://github.com/GNOME/glibmm/blob/master/glib/glibmm/exceptionhandler.cc). Here it is one more error for the one handler, which has the place where the function was given to the binding, and the application goes on. An exception from the function that builds the interface ends the start.
+
+**`signal::get` throws if there is no value**, which is only so if the function of a `map` or `combine` has thrown the first time. There is no other answer for a type without a default, and a program without exceptions cannot get there.
+
+**`-fno-exceptions` and `-fno-rtti` work** and are tested. Nothing here needs either, and games and embedded programs are built like that. All files of a program have to agree, as with every inline function.
+
+**A value needs no `==`.** Without it every `set` counts as a change, which costs an update that shows nothing new. The binding looks into containers, pairs and tuples for it, since `std::vector<T>` seems to have `==` also where `T` has none, and using it does not compile then.
+
+**Text is what converts to `std::string_view`**, and is UTF-8, as in Dear ImGui and GTK. Qt and wxWidgets have a string type of their own instead, from a time without UTF-8. A signal keeps text as `std::string`, whatever it was given, because a pointer or a `string_view` in it would outlive what it points to. So `ui.state("a")` is a state of `std::string`.
+
+**Conversions are stricter than those of C++.** A `bool` takes only a `bool`, as `visible("false")` would otherwise be true, and a number takes neither a `bool` nor a `char`. Every type of number stands for a `double`, because `size()` is a common one.
+
+**A handler returns nothing, and `update` gets a reference.** `[] { return true; }` looks as if it stopped an event, as in GTK, and `update([](int n) { n += 1; })` changes a copy. Neither compiles.
+
+**A keyword gets a `_`**: `align_self::auto_`, `length::auto_`. Another word would break the rule that no name is replaced.
+
+**`children({a, b})` takes nodes of different kinds**, as every item converts to `nativane::child`. In Rust it takes one kind.
+
+**`content` is a template that the header for the platform completes.** C++ cannot add a method to a class from another header, and a free function would break the chain of calls. Without the header the error of the compiler names it.
+
+**CMake and pkg-config.** CMake is what most projects in C++ use, and pkg-config is how GTK is found, also by Meson. Both are written by hand and have a target of its own for GTK, so that `nativane.hpp` needs none.
+
+## Consequences
+
+- `[&]` in a handler compiles, and refers to variables that are gone. No library of C++ can notice it, so it is the first rule in the documentation.
+- What the handler for errors itself does wrong while it is told of a failed callback or turn is printed by the library, with the name of a function in C and without a line. The library calls it then, and the binding only learns the status.
+- `width(-1)` is an error that says "not -1.0000000000000002", as -1 is `NVA_AUTO` in the C ABI and the binding must not pass it on.

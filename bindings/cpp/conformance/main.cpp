@@ -1,0 +1,358 @@
+// The C++ program of the suite for bindings. What it does and prints is said in
+// crates/nativane-conformance/src/bin/nativane-binding/main.rs, the same program
+// in Rust, whose interfaces these are.
+
+#include <nativane.hpp>
+#ifdef GTK
+#include <nativane/gtk.hpp>
+#endif
+
+#include <cctype>
+#include <cstdio>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "every.hpp"
+#include "log.hpp"
+
+namespace {
+
+/// A button with its id as text. It writes its click to the log and then does
+/// `action`.
+template <class F>
+nativane::button button(nativane::ui ui, event_log log, std::string id, F action)
+{
+    return ui.button().id(id).text(id).on_click([=] {
+        log.event(id, "click");
+        action();
+    });
+}
+
+void signals(nativane::ui ui)
+{
+    event_log log(ui);
+    auto count = ui.state(0);
+    auto name = ui.state("Ada");
+    auto code = ui.state("AB");
+    auto is_on = ui.state(false);
+
+    auto counted = count.map([](int n) { return std::to_string(n) + " clicks"; });
+    auto summary = name.combine(
+        count, [](const std::string& of, int n) { return of + ": " + std::to_string(n); });
+    // Its text follows the signal, until the button `fix` sets one.
+    auto shown = ui.label().id("counted").text(counted);
+    // A double, insets, a length and an enum that follow.
+    auto bound = ui.column()
+                     .id("bound")
+                     .gap(count.map([](int n) { return n * 1.0; }))
+                     .padding(count)
+                     .width(count.map([](int n) { return 200 + n; }))
+                     .align(is_on.map([](bool on) {
+                         return on ? nativane::align::center : nativane::align::start;
+                     }));
+
+    // The handler of this one takes what was entered over into the state.
+    auto by_name = ui.text_input().id("name").value(name).on_change([=](std::string text) {
+        log.event("name", "change", text);
+        name.set(text);
+    });
+    // And the handler of this one corrects it.
+    auto by_code = ui.text_input().id("code").value(code).on_change([=](std::string text) {
+        log.event("code", "change", text);
+        for (char& c : text)
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        code.set(text);
+    });
+    auto on = ui.checkbox().id("on").text("On").checked(is_on).on_change([=](bool value) {
+        log.event("on", "change", value);
+        is_on.set(value);
+    });
+
+    auto more = button(ui, log, "more", [=] { count.update([](int& n) { n += 1; }); });
+    auto reset = button(ui, log, "reset", [=] { count.set(0); });
+    // A value ends the binding.
+    auto fix = button(ui, log, "fix", [=] { shown.text("fixed"); });
+    auto copy = ui.label().id("copy");
+    auto take = button(ui, log, "take", [=] { copy.text(name.get()); });
+
+    ui.window().id("main").child(
+        ui.column()
+            .child(shown)
+            .child(ui.label().id("summary").text(summary))
+            .child(bound)
+            .child(by_name)
+            .child(by_code)
+            .child(on)
+            // A bool that follows.
+            .child(ui.label().id("hint").text("On").visible(is_on))
+            .child(ui.button().id("off").text("Off").enabled(is_on.map([](bool value) { return !value; })))
+            .children({more, reset, fix, take})
+            .child(copy)
+            .child(log.label()));
+}
+
+void children(nativane::ui ui)
+{
+    event_log log(ui);
+    auto item = [=](const char* id) { return ui.label().id(id).text(id); };
+    auto a = item("a"), b = item("b"), c = item("c"), d = item("d"), e = item("e");
+    auto list = ui.column().id("list").children(std::vector{a, b}).child(c);
+    auto other = ui.row().id("other").children({e});
+    auto own = ui.button().id("own").text("own");
+    own.on_click([=] {
+        log.event("own", "click");
+        own.destroy();
+    });
+    ui.window().id("main").child(
+        ui.column()
+            .children({list, other})
+            .children({
+                button(ui, log, "insert", [=] { list.insert(1, d); }),
+                // To another parent, and to the end of the same one.
+                button(ui, log, "move", [=] { other.child(a); }),
+                button(ui, log, "last", [=] { list.child(d); }),
+                // What is taken out keeps its state, and can be a child again.
+                button(ui, log, "detach", [=] { c.detach(); }),
+                button(ui, log, "attach", [=] { other.insert(0, c); }),
+                button(ui, log, "destroy", [=] { b.destroy(); }),
+                button(ui, log, "clear", [=] { list.clear(); }),
+            })
+            .child(own)
+            .child(log.label()));
+}
+
+void windows(nativane::ui ui)
+{
+    event_log log(ui);
+    auto second = ui.state<std::optional<nativane::window>>({});
+    auto input = ui.text_input().id("input").accessible_label("Input");
+    auto main = ui.window().id("main").title("Main");
+    main.on_close_requested([=] { log.event("main", "close_requested"); })
+        .child(
+            ui.column()
+                .children({
+                    button(ui, log, "open",
+                        [=] {
+                            // With the first handler it stays when the user asks to
+                            // close it.
+                            second.set(ui.window()
+                                           .id("second")
+                                           .title("Second")
+                                           .on_close_requested(
+                                               [=] { log.event("second", "close_requested"); })
+                                           .on_closed([=] { log.event("second", "closed"); })
+                                           .child(ui.label().id("inside").text("Inside")));
+                        }),
+                    button(ui, log, "shut",
+                        [=] {
+                            if (auto window = second.get())
+                                window->close();
+                        }),
+                    button(ui, log, "focus", [=] { input.focus(); }),
+                    // Closing the last window ends the application, without asking.
+                    button(ui, log, "end", [=] { main.close(); }),
+                })
+                .child(input)
+                .child(log.label()));
+}
+
+/// Ends the application from inside, with a window whose handler would keep it.
+void quit(nativane::ui ui)
+{
+    event_log log(ui);
+    ui.window().id("main").title("Main").child(
+        ui.column()
+            .children({
+                button(ui, log, "open",
+                    [=] {
+                        ui.window().id("second").title("Second").on_close_requested(
+                            [=] { log.event("second", "close_requested"); });
+                    }),
+                button(ui, log, "quit", [=] { ui.quit(); }),
+            })
+            .child(log.label()));
+}
+
+/// Mistakes, each in a line of its own and in this order.
+void errors(nativane::ui ui)
+{
+    auto window = ui.window();
+    auto column = ui.column();
+    window.child(column);
+    auto gone = ui.button();
+    gone.destroy();
+    auto count = ui.state(0);
+    auto other = ui.state(0);
+
+    ui.checkbox().width(-4);
+    ui.text_input().height(-3);
+    ui.label().min_width(-2);
+    ui.row().gap(-8);
+    column.padding(-1);
+    gone.text("too late");
+    window.child(ui.label());
+    // A function that computes must not set a state.
+    auto unused = count.map([=](int n) {
+        other.set(1);
+        return n;
+    });
+    throw std::runtime_error("the application's own error");
+}
+
+/// An interface without a window, which would never end.
+void no_window(nativane::ui ui)
+{
+    ui.label().text("Alone");
+}
+
+/// What the handler for errors needs, once the interface is there.
+struct error_list {
+    nativane::state<std::string> text;
+    nativane::column column;
+};
+
+/// Mistakes made while the application runs. The handler for errors adds each as
+/// a line to the text of the label `errors`.
+int later_errors(nativane::app app)
+{
+    auto list = std::make_shared<std::optional<error_list>>();
+    app.on_error([=](const nativane::error& error) {
+        if (!*list)
+            return;
+        (*list)->text.update([&](std::string& all) { all += std::string(error.what()) + "\n"; });
+        // A mistake of the handler itself is printed, and not given to it.
+        if (std::string(error.method()) == "width")
+            (*list)->column.padding(-1);
+    });
+    return app.run([=](nativane::ui ui) {
+        event_log log(ui);
+        auto text = ui.state("");
+        auto is_wrong = ui.state(false);
+        auto column = ui.column();
+        *list = error_list{text, column};
+
+        auto gone = ui.button();
+        gone.destroy();
+        // The mistake of a later value of a signal.
+        auto row = ui.row().gap(is_wrong.map([](bool wrong) { return wrong ? -1 : 2; }));
+        auto status = ui.label().id("status").text("started");
+        ui.window().id("main").child(
+            column
+                .children({
+                    button(ui, log, "wrong", [=] { column.gap(-1); }),
+                    button(ui, log, "gone", [=] { gone.text("x"); }),
+                    button(ui, log, "signal", [=] { is_wrong.set(true); }),
+                    // The handler for errors makes a mistake when it gets this one.
+                    button(ui, log, "inner", [=] { status.width(-1); }),
+                    button(ui, log, "more", [=] { status.text("still here"); }),
+                })
+                .child(row)
+                .child(status)
+                .child(ui.label().id("errors").text(text))
+                .child(log.label()));
+    });
+}
+
+/// A handler that throws.
+int failing_handler(nativane::app app)
+{
+    auto errors = std::make_shared<std::optional<nativane::state<std::string>>>();
+    app.on_error([=](const nativane::error& error) {
+        if (*errors)
+            (*errors)->update([&](std::string& all) { all += std::string(error.what()) + "\n"; });
+    });
+    return app.run([=](nativane::ui ui) {
+        event_log log(ui);
+        *errors = ui.state("");
+        auto did = ui.label().id("did");
+        auto status = ui.label().id("status").text("started");
+        ui.window().id("main").child(
+            ui.column()
+                .children({
+                    button(ui, log, "fail",
+                        [=] {
+                            did.text("before");
+                            throw std::runtime_error("the handler fails");
+                        }),
+                    button(ui, log, "more", [=] { status.text("still here"); }),
+                })
+                .children({did, status})
+                .child(ui.label().id("errors").text(**errors))
+                .child(log.label()));
+    });
+}
+
+/// A GTK widget in a native host, replaced, given the focus and taken out.
+void content(nativane::ui ui)
+{
+#ifdef GTK
+    event_log log(ui);
+    auto host = ui.native_host().id("host").content(gtk_drawing_area_new());
+    ui.window().id("main").child(
+        ui.column()
+            .child(host)
+            .children({
+                button(ui, log, "replace", [=] { host.content(gtk_entry_new()); }),
+                button(ui, log, "focus", [=] { host.focus(); }),
+                button(ui, log, "remove", [=] { host.remove_content(); }),
+            })
+            .child(log.label()));
+#else
+    // The suite does not run it without the capability.
+    ui.window();
+#endif
+}
+
+/// `start` has another thread hand two texts to that of the application, which
+/// appends each to the state that `done` shows.
+void post(nativane::ui ui)
+{
+    event_log log(ui);
+    auto done = ui.state("");
+    ui.window().id("main").child(
+        ui.column()
+            .child(ui.button().id("start").text("start").on_click([=] {
+                log.event("start", "click");
+                std::thread([=] {
+                    for (const char* part : {"one ", "two"})
+                        ui.post([=] { done.update([=](std::string& all) { all += part; }); });
+                }).detach();
+            }))
+            .child(ui.label().id("done").text(done))
+            .child(log.label()));
+}
+
+} // namespace
+
+int main(int count, char** arguments)
+{
+    const std::string scenario = count > 1 ? arguments[count - 1] : "";
+    nativane::app app("dev.nativane.Binding");
+    if (scenario == "every")
+        return app.run(every);
+    if (scenario == "signals")
+        return app.run(signals);
+    if (scenario == "children")
+        return app.run(children);
+    if (scenario == "windows")
+        return app.run(windows);
+    if (scenario == "quit")
+        return app.run(quit);
+    if (scenario == "errors")
+        return app.run(errors);
+    if (scenario == "no_window")
+        return app.run(no_window);
+    if (scenario == "later_errors")
+        return later_errors(app);
+    if (scenario == "failing_handler")
+        return failing_handler(app);
+    if (scenario == "content")
+        return app.run(content);
+    if (scenario == "post")
+        return app.run(post);
+    std::fprintf(stderr, "there is no scenario \"%s\"\n", scenario.c_str());
+    return 1;
+}

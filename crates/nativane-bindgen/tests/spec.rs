@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use nativane_bindgen::{Default, Spec, SpecError, Type, rust_binding, rust_core};
+use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, rust_binding, rust_core};
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
 
@@ -580,6 +580,62 @@ fn a_kind_may_not_take_the_name_of_a_fixed_method() {
             "{error}"
         );
     }
+}
+
+/// A keyword of C++ gets a `_`, since a name that is none in other languages must
+/// not depend on it.
+#[test]
+fn a_keyword_of_cpp_is_marked() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"double\"")
+        .replace("\"gap\"", "\"double\"")
+        .replace("name = \"Button\"", "name = \"Switch\"");
+    let source = cpp::generate(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "class switch_ : public",
+        "nativane::switch_ switch_(",
+        "nativane::switch_ double_(const property<double>& double_,",
+        "&nva_switch_set_double,",
+        "{\"switch_\", \"double_\", where}",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
+#[test]
+fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
+    let headers = [
+        include_str!("../../../bindings/cpp/include/nativane/app.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/error.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/node.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/property.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/signal.hpp"),
+    ];
+    // Those in `detail` are not in the way, but there is no need for them either.
+    let types = headers.iter().flat_map(|header| header.lines());
+    let types = types.filter_map(|line| line.strip_prefix("class "));
+    let types: Vec<_> = types
+        .filter_map(|rest| rest.split([' ', ';', '<']).next())
+        .filter(|name| !["node", "reporter", "ui_base"].contains(name))
+        .collect();
+    for expected in ["app", "child", "error", "length", "property", "signal"] {
+        assert!(types.contains(&expected), "{expected} is not in {types:?}");
+    }
+    let methods = ["state", "post", "quit", "handle", "make"];
+    for name in types.into_iter().chain(methods) {
+        let words = name.split('_');
+        let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    let property = error("name = \"gap\"", "name = \"handle\"");
+    assert!(property.starts_with("property \"handle\": "), "{property}");
+    // A class of C++ cannot have a member of its own name.
+    let same = error("name = \"Button\"", "name = \"Gap\"");
+    assert!(same.starts_with("kind \"Gap\": "), "{same}");
 }
 
 #[test]
