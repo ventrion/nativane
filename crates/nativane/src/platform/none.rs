@@ -4,15 +4,25 @@ use nativane_core::Application;
 
 use crate::RunError;
 
-#[cfg(any(target_os = "linux", target_arch = "wasm32", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_arch = "wasm32",
+    windows
+))]
 compile_error!(
     "nativane has no backend: keep its default features, \
      or enable the feature `headless` for an application without a screen"
 );
-#[cfg(not(any(target_os = "linux", target_arch = "wasm32", windows)))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_arch = "wasm32",
+    windows
+)))]
 compile_error!(
     "nativane has no backend for this target yet: build for Linux (GTK4), \
-     Windows (Win32) or wasm32-unknown-unknown (web), or enable the feature `headless` for an \
+     macOS (AppKit), Windows (Win32) or wasm32-unknown-unknown (web), or enable the feature `headless` for an \
      application without a screen"
 );
 

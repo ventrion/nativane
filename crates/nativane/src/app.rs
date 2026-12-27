@@ -89,12 +89,15 @@ impl App {
     ///
     /// # Backends
     ///
-    /// The target decides on the backend: GTK4 on Linux, Win32 on Windows and the
-    /// web on `wasm32`, each with the cargo feature of its name (`gtk`, `win32`,
-    /// `web`), which are on by default. With `default-features = false` and the
+    /// The target decides on the backend: GTK4 on Linux, Win32 on Windows, AppKit on
+    /// macOS and the web on `wasm32`, each with the cargo feature of its name (`gtk`,
+    /// `win32`, `appkit`, `web`), which are on by default. With `default-features = false` and the
     /// feature `headless` there is no screen, so that nobody closes the window
     /// but the inspection, or the application with
     /// [`close`](crate::Window::close). Other targets have only `headless` so far.
+    ///
+    /// AppKit has no TextInput, Checkbox and NativeHost yet: an application with
+    /// one of them ends with an error.
     ///
     /// With the feature `inspect`, an application that is started with
     /// `NATIVANE_INSPECT=1` can be inspected and operated by another program. In

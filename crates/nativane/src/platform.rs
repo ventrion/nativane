@@ -12,12 +12,17 @@ mod backend;
 #[path = "platform/win32.rs"]
 mod backend;
 
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[path = "platform/appkit.rs"]
+mod backend;
+
 #[cfg(all(
     feature = "headless",
     not(any(
         all(target_arch = "wasm32", feature = "web"),
         all(target_os = "linux", feature = "gtk"),
-        all(windows, feature = "win32")
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
     ))
 ))]
 #[path = "platform/headless.rs"]
@@ -27,6 +32,7 @@ mod backend;
     all(target_arch = "wasm32", feature = "web"),
     all(target_os = "linux", feature = "gtk"),
     all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit"),
     feature = "headless"
 )))]
 #[path = "platform/none.rs"]

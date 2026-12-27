@@ -13,10 +13,11 @@ workspace = true
 [features]
 # The backend of the target. Each has an effect on its own target only, so an
 # application needs none of them by name.
-default = ["gtk", "web", "win32"]
+default = ["gtk", "web", "win32", "appkit"]
 gtk = ["dep:nativane-gtk"]
 web = ["dep:nativane-web", "dep:web-sys"]
 win32 = ["dep:nativane-win32"]
+appkit = ["dep:nativane-appkit"]
 # No screen, for tests. The backend of `App::run` only where none of the
 # above applies.
 headless = ["dep:nativane-headless"]
@@ -57,6 +58,9 @@ thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nativane-gtk = { path = "../nativane-gtk", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nativane-appkit = { path = "../nativane-appkit", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 nativane-win32 = { path = "../nativane-win32", optional = true }
