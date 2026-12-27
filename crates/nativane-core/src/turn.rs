@@ -33,6 +33,8 @@ impl Inner {
             || self.signals.borrow().is_pending()
             || self.tree.borrow().has_unsent()
             || self.has_stale_layout()
+            // A release function has opened a window while `quit` took one.
+            || (self.quit.get() == Quit::Done && !self.tree.borrow().roots().is_empty())
     }
 
     /// The last step of a turn that has settled: `focus` was called.
@@ -192,7 +194,8 @@ impl Application {
             return Ok(());
         }
         let edited = self.waiting_edits();
-        let ops = self.inner.tree.borrow_mut().take_ops(&edited);
+        let finished = self.inner.quit.get() == Quit::Done;
+        let ops = self.inner.tree.borrow_mut().take_ops(&edited, finished);
         if ops.is_empty() {
             return Ok(());
         }

@@ -388,6 +388,63 @@ fn quit_closes_every_window_and_nothing_that_opens_then_is_shown() {
 }
 
 #[test]
+fn once_quit_is_done_nothing_is_created_on_the_platform() {
+    /// Runs when the handler that holds it is released.
+    struct OnRelease<F: FnMut()>(F);
+    impl<F: FnMut()> Drop for OnRelease<F> {
+        fn drop(&mut self) {
+            (self.0)();
+        }
+    }
+
+    let harness = Harness::new();
+    let (window, column) = harness.window();
+    let detached = harness.create(WidgetKind::Column);
+    harness.turn();
+    let app = harness.app.clone();
+    harness.on(window, EventKind::Closed, move |_| {
+        // A detached tree that is not shown, and a window.
+        let label = app.create(WidgetKind::Label).unwrap();
+        app.append(detached, label).unwrap();
+        let next = app.create(WidgetKind::Window).unwrap();
+        let other = app.clone();
+        let release = OnRelease(move || {
+            let last = other.create(WidgetKind::Window).unwrap();
+            let third = other.clone();
+            let release = OnRelease(move || {
+                third.create(WidgetKind::Window).unwrap();
+            });
+            other
+                .set_handler(last, EventKind::Closed, move |_| {
+                    let _ = &release;
+                })
+                .unwrap();
+        });
+        app.set_handler(next, EventKind::Closed, move |_| {
+            let _ = &release;
+        })
+        .unwrap();
+    });
+    harness.app.quit();
+    harness.app.run_turn().unwrap();
+    let ops = harness.platform.take_ops();
+    assert!(
+        !ops.iter()
+            .any(|op| matches!(op, Op::Create { .. } | Op::Insert { .. })),
+        "{ops:?}"
+    );
+    assert!(ops.contains(&Op::Destroy { node: column }));
+    assert!(harness.app.roots().is_empty());
+
+    // Nor later, and what the platform never had is not taken from it.
+    let label = harness.app.children(detached).unwrap()[0];
+    harness.app.destroy(label).unwrap();
+    harness.app.create(WidgetKind::Label).unwrap();
+    harness.app.run_turn().unwrap();
+    assert_eq!(harness.platform.take_ops(), []);
+}
+
+#[test]
 fn quit_ends_an_application_whatever_its_handlers_do() {
     // From the handler of `closed`, after which the window goes only once.
     let harness = Harness::new();

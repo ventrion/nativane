@@ -10,11 +10,14 @@ impl Tree {
     /// The ops that make the mirror equal to the tree, and from now on counts
     /// them as sent. The properties in `held` are left for a later call.
     ///
+    /// Once the application has `finished`, the mirror gets no new node. Nodes
+    /// that it does not have are left out with all that concerns them.
+    ///
     /// The order makes every op valid. Moved nodes leave their old parent
     /// first, so that it can be destroyed, and the links that remain are part
     /// of the new tree too. So no insertion can form a cycle on the way, or
     /// give a Window a second child.
-    pub fn take_ops(&mut self, held: &[(NodeId, PropertyId)]) -> Vec<Op> {
+    pub fn take_ops(&mut self, held: &[(NodeId, PropertyId)], finished: bool) -> Vec<Op> {
         let unsent = mem::take(&mut self.unsent);
         let destroyed: Vec<_> = mem::take(&mut self.destroyed)
             .into_iter()
@@ -29,24 +32,40 @@ impl Tree {
         let mut ops = Vec::new();
         let mut inserts = Vec::new();
         for &parent in &unsent {
+            let Some(node) = self.nodes.get(parent) else {
+                continue;
+            };
+            if finished && !node.sent.created {
+                continue;
+            }
+            let is_left_out = |child: &NodeId| {
+                finished && self.nodes.get(*child).is_some_and(|c| !c.sent.created)
+            };
+            let mut children = node.children.clone();
+            children.retain(|child| !is_left_out(child));
+            let is_partial = children.len() < node.children.len();
             let Some(node) = self.nodes.get_mut(parent) else {
                 continue;
             };
             let Some(old) = node.sent.children.take() else {
                 continue;
             };
-            let kept = unmoved(&old, &node.children);
+            let kept = unmoved(&old, &children);
             let gone = old
                 .into_iter()
                 .filter(|child| !kept.contains(child) && !is_destroyed(child));
             ops.extend(gone.map(|child| Op::Remove { parent, child }));
-            let added = node.children.iter().enumerate();
+            let added = children.iter().enumerate();
             let added = added.filter(|(_, child)| !kept.contains(child));
             inserts.extend(added.map(|(index, &child)| Op::Insert {
                 parent,
                 child,
                 index,
             }));
+            if is_partial {
+                // What the mirror has, for the next time.
+                node.sent.children = Some(children);
+            }
         }
         for (parent, children) in &destroyed {
             let survivors = children.iter().filter(|child| !is_destroyed(child));
@@ -65,6 +84,10 @@ impl Tree {
                 continue;
             };
             node.sent.queued = false;
+            if finished && !node.sent.created {
+                node.sent.properties.clear();
+                continue;
+            }
             if !mem::replace(&mut node.sent.created, true) {
                 let kind = node.kind();
                 ops.push(Op::Create { node: id, kind });
