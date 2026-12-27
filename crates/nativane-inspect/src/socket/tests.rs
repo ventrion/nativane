@@ -25,7 +25,9 @@ use nativane_headless::Headless;
 use serde_json::Value as Json;
 use tempfile::TempDir;
 
-use super::{Connection, Reply, Sending, Server, Shared, StartError, Work, carry_out, lock};
+use super::{
+    Connection, Reply, Sending, Server, Shared, StartError, Work, carry_out, has_left, lock,
+};
 use crate::limits::{DRAWING_TIMEOUT, MAX_CONNECTIONS, MAX_REQUEST_BYTES, SETTLING_TIMEOUT};
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
 use crate::protocol::{Outcome, Request, Response};
@@ -749,6 +751,17 @@ impl Ui {
         client
     }
 
+    /// Whether the system tells that the client of a request in line has left.
+    fn has_somebody_left(&self) -> bool {
+        let shared = self.shared();
+        let in_line = lock(&shared.in_line);
+        in_line.iter().filter_map(Weak::upgrade).any(|slot| {
+            let request = lock(&slot);
+            let client = request.as_ref().and_then(|r| r.client.as_ref());
+            client.is_some_and(has_left)
+        })
+    }
+
     /// Far fewer turns than the application may take to settle for a request.
     fn run_some_turns(&self) {
         for _ in 0..20 {
@@ -767,8 +780,11 @@ fn a_request_whose_client_has_left_is_dropped_without_its_action() {
     ui.run_some_turns();
     assert_eq!(ui.in_line(), 7);
     drop(clients);
-    ui.run_some_turns();
-    assert_eq!(ui.in_line(), 0);
+    // On macOS a few milliseconds may pass before the system tells.
+    wait_until(|| {
+        ui.app.run_turn().unwrap();
+        ui.in_line() == 0
+    });
     assert_eq!(clicked.get(), 0);
 }
 
@@ -783,6 +799,7 @@ fn a_request_that_waited_behind_another_is_dropped_if_its_client_has_left() {
     let leaving = ui.send_click();
     ui.run_some_turns();
     drop(leaving);
+    wait_until(|| ui.has_somebody_left());
     stop.store(true, Ordering::SeqCst);
     wait_until(|| {
         ui.app.run_turn().unwrap();
