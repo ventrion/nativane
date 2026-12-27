@@ -710,6 +710,11 @@ impl Backend for HeadlessBackend {
     }
 
     fn request_drawing(&mut self, root: NodeId) {
+        // A platform settles the sizes of its windows with a picture. The core
+        // names a minimum size only when it changes, so this is where a window
+        // that was widened grows to the one it has had. Fails only for a size
+        // that is none, which the core does not give as a minimum.
+        let _ = self.0.keep_minimum_sizes();
         self.0.want(root);
     }
 
@@ -720,7 +725,7 @@ impl Backend for HeadlessBackend {
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let headless = &self.0;
-        let (kind, checked) = {
+        let (kind, checked, frame) = {
             let controls = headless.0.controls.borrow();
             let control = controls.get(&node).ok_or(ActionError::StaleNode(node))?;
             if !is_shown(&controls, node) {
@@ -730,7 +735,11 @@ impl Backend for HeadlessBackend {
                 return Err(ActionError::Disabled);
             }
             let checked = control.properties.get(&PropertyId::Checked);
-            (control.kind, checked == Some(&Value::Bool(true)))
+            (
+                control.kind,
+                checked == Some(&Value::Bool(true)),
+                control.frame,
+            )
         };
         headless.outdate(node);
         let push = |event| headless.0.sink.push(event);
@@ -763,6 +772,14 @@ impl Backend for HeadlessBackend {
                 return Err(ActionError::Failed(reason.into()));
             }
             (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
+            (&Action::Resize { width, height }, WidgetKind::Window) => {
+                let size = Size {
+                    width: width.unwrap_or(frame.width),
+                    height: height.unwrap_or(frame.height),
+                };
+                let resized = headless.resize(node, size);
+                resized.map_err(|error| ActionError::Failed(error.to_string()))?;
+            }
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())

@@ -436,6 +436,14 @@ impl Application {
     /// user could not perform is an error, and so is any action while changes
     /// wait for a turn, because the control does not show them yet.
     pub fn perform(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        if let Action::Resize { width, height } = *action {
+            let is_length = |length: f64| length.is_finite() && length > 0.0;
+            let given = [width, height];
+            if given == [None, None] || !given.into_iter().flatten().all(is_length) {
+                let reason = "a size needs a width or a height, finite and greater than 0";
+                return Err(ActionError::Failed(reason.into()));
+            }
+        }
         {
             let tree = self.inner.tree.borrow();
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;

@@ -220,6 +220,14 @@ fn the_schema_accepts_what_the_application_accepts() {
     for value in [None, Some(Json::Null), Some(json!([1])), Some(json!({}))] {
         case("action", action("set_value".into(), value), false);
     }
+    case(
+        "action",
+        action("resize".into(), Some(json!("400x300"))),
+        true,
+    );
+    for value in [None, Some(Json::Null)] {
+        case("action", action("resize".into(), value), false);
+    }
     case("action", action("fly".into(), None), false);
     case("action", action(json!({ "click": null }), None), false);
     case("screenshot", None, true);
@@ -294,7 +302,7 @@ fn a_message_says_what_to_send() {
         (
             "action",
             r#"{"target":"a","action":"fly"}"#,
-            r#""action" must be "click", "set_value", "toggle", "submit", "focus" or "close", not "fly""#,
+            r#""action" must be "click", "set_value", "toggle", "submit", "focus", "close" or "resize", not "fly""#,
         ),
         (
             "action",

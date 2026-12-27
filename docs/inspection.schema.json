@@ -43,6 +43,11 @@
           "description": "Ask to close a window, like its close button.",
           "type": "string",
           "const": "close"
+        },
+        {
+          "description": "Change the size of the content area of a window, like dragging its\nborder.",
+          "type": "string",
+          "const": "resize"
         }
       ]
     },
@@ -59,7 +64,7 @@
           "type": "string"
         },
         "value": {
-          "description": "The new value, for `set_value` only.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). No other action\ntakes one.",
           "anyOf": [
             {
               "$ref": "#/$defs/Scalar"
@@ -81,7 +86,10 @@
       "if": {
         "properties": {
           "action": {
-            "const": "set_value"
+            "enum": [
+              "set_value",
+              "resize"
+            ]
           }
         },
         "required": [

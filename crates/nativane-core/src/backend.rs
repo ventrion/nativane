@@ -167,9 +167,11 @@ pub trait Backend {
     fn content_type(&self, node: NodeId) -> Option<String>;
 
     /// Does to the platform control what the user would do, so that the real
-    /// signal path runs and ends in an [`InputEvent`](crate::InputEvent). That
-    /// event is the only effect; the backend must not push one of its own
-    /// where the control stays silent.
+    /// signal path runs and ends in an [`InputEvent`](crate::InputEvent), or
+    /// for [`Action::Resize`] in
+    /// [`InputSink::resize`](crate::InputSink::resize). That is the only
+    /// effect; the backend must not push an event of its own where the control
+    /// stays silent.
     ///
     /// The core has already checked that the node and its ancestors are
     /// visible and enabled, and that `apply` has received every change.
@@ -354,6 +356,20 @@ pub enum Action {
     Focus,
     /// Ask to close the window, like its close button.
     Close,
+    /// Change the size of the content area of a window, like dragging its
+    /// border: the platform decides what the window gets, and the backend
+    /// reports that with [`InputSink::resize`](crate::InputSink::resize). No
+    /// property changes. Only for a Window.
+    ///
+    /// The numbers are logical pixels, finite and greater than 0, and at least
+    /// one of them is given. [`Application::perform`](crate::Application::perform)
+    /// refuses any other without asking the backend.
+    Resize {
+        /// The new width; `None` keeps the one there is.
+        width: Option<f64>,
+        /// The new height; `None` keeps the one there is.
+        height: Option<f64>,
+    },
 }
 
 /// Why an action was not performed.
