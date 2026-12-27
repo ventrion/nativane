@@ -48,6 +48,15 @@ A Window that is `sized-by-platform` asks for another width or height than its
 frame has. In a web page the element with the application decides the size, so
 this is no defect.";
 
+const RESIZE_HELP: &str = "\
+It does what a user does: the platform decides, a window is never smaller than
+its content needs, and the line that is printed has the size it got. A part left
+out keeps what there is. In a web page the page decides, so it is refused there.
+
+Examples:
+  nativane resize main 400x600               narrow and tall
+  nativane resize main 1200x                 wider, as high as before";
+
 const SCREENSHOT_HELP: &str = "\
 Examples:
   nativane screenshot -o window.png          the only window
@@ -104,6 +113,14 @@ enum Command {
     Focus { target: String },
     /// Ask a window to close, like its close button
     Close { target: String },
+    /// Change the size of a window, like dragging its border
+    #[command(after_help = RESIZE_HELP)]
+    Resize {
+        target: String,
+        /// The content area in logical pixels: `400x300`, `400x` or `x300`
+        #[arg(value_name = "WIDTH>x<HEIGHT", value_parser = size)]
+        size: String,
+    },
     /// A PNG picture of a node, or of the only window
     #[command(after_help = SCREENSHOT_HELP)]
     Screenshot {
@@ -199,6 +216,13 @@ mod run {
             "applications cannot be inspected from this system yet: there is no transport for it",
         )
     }
+}
+
+/// A size as `resize` takes it, as it is sent to the application.
+fn size(value: &str) -> Result<String, &'static str> {
+    nativane_inspect::protocol::parse_size(value)
+        .map(|_| value.to_owned())
+        .ok_or("a size is `400x300`, `400x` or `x300`, in logical pixels above 0")
 }
 
 fn main() -> ExitCode {

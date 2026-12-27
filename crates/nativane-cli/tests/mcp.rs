@@ -358,6 +358,15 @@ fn an_agent_reads_and_operates_the_application() {
         let tree = agent.succeed("tree", json!({})).await;
         assert!(tree.contains("status  Label  \"Ada\""), "{tree}");
 
+        let resize = |value| json!({"target": "main", "action": "resize", "value": value});
+        let line = agent.succeed("action", resize("600x")).await;
+        assert!(
+            line.starts_with("main  Window") && line.contains("0,0 600x"),
+            "{line}"
+        );
+        let wrong = agent.fail("action", resize("wide")).await;
+        assert!(wrong.contains("\"400x300\""), "{wrong}");
+
         let missing = agent.fail("node", json!({"target": "nothing"})).await;
         assert!(missing.contains("no node has"), "{missing}");
         // The headless backend takes no pictures.
@@ -415,6 +424,7 @@ fn arguments_that_do_not_fit_are_told_as_the_sdk_does() {
             ("tree", json!({"target": "x"})),
             ("action", json!({"target": "x", "action": "dance"})),
             ("action", json!({"target": "x", "action": "set_value"})),
+            ("action", json!({"target": "x", "action": "resize"})),
             (
                 "action",
                 json!({"target": "x", "action": "click", "value": "y"}),

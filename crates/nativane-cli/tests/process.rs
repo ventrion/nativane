@@ -224,6 +224,37 @@ fn the_actions_operate_the_application() {
 }
 
 #[test]
+fn resize_prints_the_window_at_its_new_size() {
+    let place = Place::new();
+    let _app = App::start(&place);
+    let line = |arguments: &[&str]| {
+        let output = place.run(arguments);
+        assert_eq!(code(&output), 0, "{arguments:?}: {}", err(&output));
+        out(&output)
+    };
+    let wide = line(&["resize", "main", "600x400"]);
+    assert!(
+        wide.starts_with("main  Window") && wide.ends_with("0,0 600x400\n"),
+        "{wide}"
+    );
+    // One of the two may be left out.
+    let narrower = line(&["resize", "main", "500x"]);
+    assert!(narrower.ends_with("0,0 500x400\n"), "{narrower}");
+    let lower = line(&["resize", "main", "x300"]);
+    assert!(lower.ends_with("0,0 500x300\n"), "{lower}");
+    // Never smaller than its content needs, and the line says what it got.
+    let least = line(&["resize", "main", "1x1"]);
+    assert!(!least.ends_with("0,0 1x1\n"), "{least}");
+    let json = parsed(&place.run(&["resize", "main", "600x400", "--json"]));
+    assert_eq!(json["node"]["frame"], json!([0, 0, 600, 400]));
+
+    let refused = place.run(&["resize", "name", "600x400"]);
+    assert_eq!(code(&refused), 3, "{}", err(&refused));
+    let why = "name: only a Window can be resized, not a TextInput";
+    assert!(err(&refused).contains(why), "{}", err(&refused));
+}
+
+#[test]
 fn a_refusal_says_why_and_what_to_do() {
     let place = Place::new();
     let _app = App::start(&place);
@@ -299,6 +330,9 @@ fn wrong_usage_and_the_help_that_names_the_exit_codes() {
         &["dance"],
         &["click"],
         &["set-value", "name"],
+        &["resize", "main"],
+        &["resize", "main", "400"],
+        &["resize", "main", "0x300"],
         &["tree", "--pid", "me"],
         &["screenshot", "--force"],
         &["screenshot", "--json", "--output", "a.png"],

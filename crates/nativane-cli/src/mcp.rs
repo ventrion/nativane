@@ -256,8 +256,8 @@ fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Co
         Some(value @ (Value::Bool(_) | Value::Number(_))) => Some(value.to_string()),
         Some(_) => return Err("`value` is a string".into()),
     };
-    if action != ActionKind::SetValue && value.is_some() {
-        return Err("`value` is for set_value only".into());
+    if !matches!(action, ActionKind::SetValue | ActionKind::Resize) && value.is_some() {
+        return Err("`value` is for set_value and resize only".into());
     }
     Ok(match action {
         ActionKind::Click => Command::Click { target },
@@ -269,6 +269,10 @@ fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Co
         ActionKind::Submit => Command::Submit { target },
         ActionKind::Focus => Command::Focus { target },
         ActionKind::Close => Command::Close { target },
+        ActionKind::Resize => Command::Resize {
+            target,
+            size: value.ok_or("resize needs `value`")?,
+        },
     })
 }
 
@@ -358,12 +362,12 @@ fn tools() -> Vec<Tool> {
                 "target": target,
                 "action": {
                     "type": "string",
-                    "enum": ["click", "set_value", "toggle", "submit", "focus", "close"],
-                    "description": "submit is Enter in an input; close closes a window"
+                    "enum": ["click", "set_value", "toggle", "submit", "focus", "close", "resize"],
+                    "description": "submit is Enter in an input; close and resize are for a window"
                 },
                 "value": {
                     "type": "string",
-                    "description": "set_value only; \"true\" or \"false\" for a Checkbox"
+                    "description": "set_value: \"true\" or \"false\" for a Checkbox. resize: \"400x300\", \"400x\" or \"x300\""
                 },
                 "pid": pid
             }),

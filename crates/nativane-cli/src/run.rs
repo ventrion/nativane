@@ -29,6 +29,7 @@ pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
         Command::Submit { target } => act(cli, target, ActionKind::Submit),
         Command::Focus { target } => act(cli, target, ActionKind::Focus),
         Command::Close { target } => act(cli, target, ActionKind::Close),
+        Command::Resize { target, size } => resize(cli, target, size),
         Command::Screenshot {
             target,
             output,
@@ -174,6 +175,12 @@ fn issues(cli: &Cli) -> Result<Done, Failure> {
 
 fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
     let (done, _) = perform(cli, &mut connect(cli)?, target, action, None)?;
+    Ok(done)
+}
+
+fn resize(cli: &Cli, target: &str, size: &str) -> Result<Done, Failure> {
+    let value = Some(Scalar::String(size.into()));
+    let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::Resize, value)?;
     Ok(done)
 }
 
