@@ -404,7 +404,10 @@ pub fn win32_section() -> Section<'static> {
                  the program, and this size in logical pixels, which is its natural size in a \
                  host. What it tells its parent, such as WM_NOTIFY and WM_COMMAND, comes back to \
                  it with OCM__BASE added to the number of the message, where a procedure of \
-                 SetWindowSubclass gets it. It is a child of HWND_MESSAGE and belongs to the \
+                 SetWindowSubclass gets it. The class is one of Windows or of comctl32, or one that \
+                 the program has registered with its own module, GetModuleHandle(NULL); one that \
+                 another DLL registers has to be CS_GLOBALCLASS. It is a child of HWND_MESSAGE \
+                 and belongs to the \
                  program, which destroys it with DestroyWindow. Returns NULL if that fails.",
             ),
             function(

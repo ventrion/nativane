@@ -165,6 +165,92 @@ static void what_cannot_be_hosted_is_refused(void)
     CHECK(make("Static", 10, 10) == NULL && nva_last_error() == NVA_ERROR_ENDED);
 }
 
+/* ---- Another thread ---- */
+
+struct foreign {
+    HANDLE made, done;
+    HWND window;
+};
+
+/* A window as content has to be, but of a thread that stays until it is done. */
+static DWORD WINAPI keep_a_window(void *user_data)
+{
+    struct foreign *foreign = user_data;
+    foreign->window = CreateWindowExW(0, L"Static", L"", WS_CHILD, 0, 0, 10, 10, HWND_MESSAGE,
+                                      NULL, NULL, NULL);
+    SetEvent(foreign->made);
+    CHECK(WaitForSingleObject(foreign->done, 20000) == WAIT_OBJECT_0);
+    CHECK(DestroyWindow(foreign->window));
+    return 0;
+}
+
+static void a_window_of_another_thread_is_refused(void)
+{
+    start();
+    CHECK(nva_app_on_error(at.app, count_error, NULL, NULL) == NVA_OK);
+    struct foreign foreign = {CreateEventW(NULL, TRUE, FALSE, NULL),
+                              CreateEventW(NULL, TRUE, FALSE, NULL), NULL};
+    CHECK(foreign.made != NULL && foreign.done != NULL);
+    HANDLE thread = CreateThread(NULL, 0, keep_a_window, &foreign, 0, NULL);
+    CHECK(thread != NULL && WaitForSingleObject(foreign.made, 20000) == WAIT_OBJECT_0);
+    CHECK(foreign.window != NULL);
+    CHECK_REFUSED(put(at.host, foreign.window), NVA_ERROR_VALUE);
+    CHECK(at.refused == 1 && is_free(foreign.window));
+    CHECK(SetEvent(foreign.done) && WaitForSingleObject(thread, 20000) == WAIT_OBJECT_0);
+    CHECK(CloseHandle(thread) && CloseHandle(foreign.made) && CloseHandle(foreign.done));
+    CHECK(nva_app_destroy(at.app) == NVA_OK);
+}
+
+/* Every function of nativane_win32.h, as misuse.c calls those of nativane.h. */
+static DWORD WINAPI call_every_function(void *user_data)
+{
+    HWND window = user_data;
+    CHECK(make("Static", 10, 10) == NULL && nva_last_error() == NVA_ERROR_THREAD);
+    CHECK_REFUSED(put(at.host, window), NVA_ERROR_THREAD);
+    CHECK_REFUSED(nva_win32_native_host_remove_content(at.host), NVA_ERROR_THREAD);
+    return 0;
+}
+
+static HWND hosted;
+
+/* While it runs, as the window is in the host only then. */
+static void another_thread_calls(void)
+{
+    HANDLE thread = CreateThread(NULL, 0, call_every_function, hosted, 0, NULL);
+    CHECK(thread != NULL && WaitForSingleObject(thread, 20000) == WAIT_OBJECT_0);
+    CHECK(CloseHandle(thread));
+    /* Nobody is told, and the host keeps its window. */
+    CHECK(at.refused == 0 && IsWindowVisible(hosted));
+    CHECK(nva_app_quit(at.app) == NVA_OK);
+}
+
+static void calls_from_another_thread_are_refused(void)
+{
+    start();
+    CHECK(nva_app_on_error(at.app, count_error, NULL, NULL) == NVA_OK);
+    hosted = control("Static", "");
+    CHECK(put(at.host, hosted) == NVA_OK);
+    RUN_STEPS(at.app, nothing, another_thread_calls);
+    CHECK(is_free(hosted) && DestroyWindow(hosted));
+}
+
+/* ---- Classes of the program ---- */
+
+static void a_class_of_the_program_is_found(void)
+{
+    /* With the module of the program, not that of the library, and not global. */
+    WNDCLASSEXW of = {.cbSize = sizeof of,
+                      .lpfnWndProc = DefWindowProcW,
+                      .hInstance = GetModuleHandleW(NULL),
+                      .lpszClassName = L"MyCanvas"};
+    CHECK(RegisterClassExW(&of) != 0);
+    start();
+    HWND window = control("MyCanvas", "");
+    CHECK(put(at.host, window) == NVA_OK);
+    CHECK(nva_app_destroy(at.app) == NVA_OK);
+    CHECK(DestroyWindow(window) && UnregisterClassW(of.lpszClassName, of.hInstance));
+}
+
 /* ---- What the procedure of a window may call ---- */
 
 static void pass_number(void *user_data, nva_value out)
@@ -259,6 +345,9 @@ int main(void)
     no_function_is_left_out();
     a_window_belongs_to_the_program();
     what_cannot_be_hosted_is_refused();
+    a_window_of_another_thread_is_refused();
+    calls_from_another_thread_are_refused();
+    a_class_of_the_program_is_found();
     a_procedure_changes_the_interface();
     the_library_stays_loaded();
     return 0;

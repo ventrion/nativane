@@ -41,8 +41,11 @@ typedef struct HWND__ *HWND;
    the program, and this size in logical pixels, which is its natural size in a
    host. What it tells its parent, such as WM_NOTIFY and WM_COMMAND, comes back
    to it with OCM__BASE added to the number of the message, where a procedure of
-   SetWindowSubclass gets it. It is a child of HWND_MESSAGE and belongs to the
-   program, which destroys it with DestroyWindow. Returns NULL if that fails. */
+   SetWindowSubclass gets it. The class is one of Windows or of comctl32, or one
+   that the program has registered with its own module, GetModuleHandle(NULL);
+   one that another DLL registers has to be CS_GLOBALCLASS. It is a child of
+   HWND_MESSAGE and belongs to the program, which destroys it with
+   DestroyWindow. Returns NULL if that fails. */
 HWND nva_win32_control(nva_app app, const char *class_name,
         size_t class_name_len, const char *text, size_t text_len,
         uint32_t style, double width, double height);

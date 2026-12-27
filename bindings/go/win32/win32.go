@@ -40,6 +40,10 @@ import (
 // of the class that are given here. With WS_TABSTOP, Tab stops at it. Its natural
 // size is this one, in logical pixels, or later one of SetWindowPos.
 //
+// The class is one of Windows or of comctl32, or one that the program has
+// registered with its own module, GetModuleHandle(NULL); a class that another DLL
+// registers has to be CS_GLOBALCLASS.
+//
 // It has the current look without a manifest of the application. What it tells its
 // parent, such as WM_NOTIFY and WM_COMMAND, comes back to it with OCM__BASE added to
 // the number of the message, for a procedure of SetWindowSubclass.
