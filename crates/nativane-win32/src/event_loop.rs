@@ -84,6 +84,8 @@ impl Shared {
             Ok(()) | Err(TurnError::Reentrant) => {}
             Err(error) => self.report(error),
         }
+        // What was destroyed before its first turn the core has not mentioned.
+        self.release_destroyed();
         self.keep_minimum_sizes();
         true
     }

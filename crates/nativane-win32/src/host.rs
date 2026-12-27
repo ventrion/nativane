@@ -107,7 +107,7 @@ impl Shared {
     /// Lets the content of the hosts go that are destroyed, also before the turn
     /// that tells of it. One that was destroyed before its first turn the core
     /// never mentions.
-    fn release_destroyed(&self) {
+    pub fn release_destroyed(&self) {
         let hosts: Vec<NodeId> = self.contents.borrow().keys().copied().collect();
         let destroyed = hosts
             .into_iter()

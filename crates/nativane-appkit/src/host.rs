@@ -6,13 +6,14 @@
 //! meanwhile. So the state is changed first, what is moved is looked at again
 //! afterwards, and nothing is borrowed.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use nativane_core::{
     ActionError, Application, Capability, MeasureRequest, NodeId, Size, UsageError,
 };
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::NSView;
+use objc2_app_kit::{NSClipView, NSScrollView, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::backend::{NAME, Shared, all_backends, retain};
@@ -34,8 +35,15 @@ pub(crate) struct Content {
     order: Vec<Link>,
 }
 
-/// A view, and the one that Tab went to from there.
-struct Link(Weak<NSView>, Option<Weak<NSView>>);
+/// A view of which the backend has changed where Tab goes from there.
+struct Link {
+    view: Weak<NSView>,
+    /// Where it went before.
+    had: Option<Weak<NSView>>,
+    /// Where the backend has it go. If that is no longer so, the application has made
+    /// another order.
+    given: Option<Weak<NSView>>,
+}
 
 /// See [`attach`](crate::attach).
 pub(crate) fn attach(app: &Application, node: NodeId, view: &NSView) -> Result<(), UsageError> {
@@ -96,7 +104,7 @@ impl Shared {
     /// Lets the content of the hosts go that are destroyed, also before the turn that
     /// tells of it. One that was destroyed before its first turn the core never
     /// mentions.
-    fn release_destroyed(&self) {
+    pub fn release_destroyed(&self) {
         let destroyed = self.hosts().into_iter();
         destroyed
             .filter(|host| self.sink.check_host(*host).is_err())
@@ -315,22 +323,64 @@ impl Shared {
         let before = self.change_content(node, |content| std::mem::take(&mut content.order));
         restore_order(before.unwrap_or_default());
         let views = in_order(&content);
-        let order = views.iter().map(|view| {
-            let next = sys::next_in_chain(view);
-            Link(Weak::new(view), next.as_deref().map(Weak::new))
+        let linked = views.iter().filter(|view| !leads_into_itself(view));
+        let order = linked.map(|view| Link {
+            view: Weak::new(view),
+            had: next_of(view),
+            given: None,
         });
         let order = order.collect();
         self.change_content(node, |content| content.order = order);
         views
     }
+
+    /// Notes where Tab goes from the views of [`order_in`](Self::order_in), once the
+    /// backend has chained them.
+    pub fn note_order(&self, node: NodeId) {
+        self.change_content(node, |content| {
+            for link in &mut content.order {
+                link.given = link.view.load().and_then(|view| next_of(&view));
+            }
+        });
+    }
 }
 
-/// Gives views back what the application had for the order of Tab.
+/// Says which view gets the focus after this one with Tab, unless this one is of
+/// `NSScrollView` and leads into itself.
+pub(crate) fn link(view: &NSView, next: &NSView) {
+    if !leads_into_itself(view) {
+        sys::chain(view, Some(next));
+    }
+}
+
+/// Whether this is a view that scrolls, or the one around what is scrolled, with its
+/// link to that. Such a link stays: given another one, AppKit makes a ring of these
+/// views, out of which Shift and Tab do not come.
+fn leads_into_itself(view: &NSView) -> bool {
+    let scrolls = view.downcast_ref::<NSScrollView>().is_some()
+        || view.downcast_ref::<NSClipView>().is_some();
+    scrolls && sys::next_in_chain(view).is_some_and(|next| next.isDescendantOf(view))
+}
+
+fn next_of(view: &NSView) -> Option<Weak<NSView>> {
+    sys::next_in_chain(view).as_deref().map(Weak::new)
+}
+
+/// Gives views back what the application had for the order of Tab, where it has not
+/// made another one meanwhile.
 fn restore_order(links: Vec<Link>) {
-    for Link(view, next) in links {
-        if let Some(view) = view.load() {
-            let next = next.and_then(|next| next.load());
-            sys::chain(&view, next.as_deref());
+    for Link { view, had, given } in links {
+        let Some(view) = view.load() else {
+            continue;
+        };
+        let now = sys::next_in_chain(&view);
+        let is_given = match (now, given.and_then(|given| given.load())) {
+            (Some(now), Some(given)) => is_same(&now, &given),
+            (now, given) => now.is_none() && given.is_none(),
+        };
+        if is_given {
+            let had = had.and_then(|had| had.load());
+            sys::chain(&view, had.as_deref());
         }
     }
 }
@@ -346,23 +396,43 @@ fn with_all_inside(view: &NSView) -> Vec<Retained<NSView>> {
     all
 }
 
-/// The order of Tab in a view of the application: the one that it has set itself, or
-/// that of the views.
+/// The order of Tab in a view of the application: that of the views, but what is
+/// linked with `nextKeyView` stays together, in that order. The application does that,
+/// and AppKit, as for a view that scrolls.
 fn in_order(content: &NSView) -> Vec<Retained<NSView>> {
     let all = with_all_inside(content);
     let next_inside = |view: &NSView| {
         let next = sys::next_in_chain(view);
         next.filter(|next| !is_same(next, content) && next.isDescendantOf(content))
     };
-    let Some(first) = all.iter().find(|view| next_inside(view).is_some()) else {
-        return all;
-    };
-    let mut order = vec![first.clone()];
-    while let Some(next) = order.last().and_then(|last| next_inside(last)) {
-        if order.iter().any(|view| is_same(view, &next)) {
-            break;
+    let led_to: HashSet<*const NSView> = all
+        .iter()
+        .filter_map(|view| next_inside(view))
+        .map(|next| Retained::as_ptr(&next))
+        .collect();
+    let beginnings = all
+        .iter()
+        .filter(|view| !led_to.contains(&Retained::as_ptr(view)));
+    let mut seen = HashSet::new();
+    let mut order = Vec::with_capacity(all.len());
+    // All again for the rings, which have no beginning.
+    for first in beginnings.chain(&all) {
+        let mut next = Some(first.clone());
+        while let Some(view) = next.filter(|view| seen.insert(Retained::as_ptr(view))) {
+            next = next_inside(&view);
+            order.push(view);
         }
-        order.push(next);
+    }
+    // A view that leads into itself cannot lead anywhere else, so it goes right before
+    // what it leads to, also if the application has linked that from elsewhere.
+    let (inward, mut order): (Vec<_>, Vec<_>) =
+        order.into_iter().partition(|view| leads_into_itself(view));
+    for view in inward.into_iter().rev() {
+        let next = sys::next_in_chain(&view);
+        let at = next.and_then(|next| order.iter().position(|other| is_same(other, &next)));
+        if let Some(at) = at {
+            order.insert(at, view);
+        }
     }
     order
 }
@@ -387,13 +457,19 @@ fn check(view: &NSView) -> Result<(), &'static str> {
     }
 }
 
+/// The part of a frame of a view that is seen. Up to macOS 15 that of a button is
+/// larger.
+fn seen(view: &NSView, frame: NSSize) -> NSSize {
+    let frame = NSRect::new(NSPoint::ZERO, frame);
+    view.alignmentRectForFrame(frame).size
+}
+
 /// What AppKit knows of the size that a view needs, and otherwise the size that it came
 /// with, in each direction.
 fn natural_size(view: &NSView, came_with: NSSize) -> Size {
     let own = view.intrinsicContentSize();
     // That is the frame of the view, with what lies around the part that is seen.
-    let fitting = NSRect::new(NSPoint::ZERO, view.fittingSize());
-    let fitting = view.alignmentRectForFrame(fitting).size;
+    let fitting = seen(view, view.fittingSize());
     let length = |fitting: f64, own: f64, came_with: f64| {
         let known = if fitting > 0.0 { fitting } else { own };
         let length = if known > 0.0 { known } else { came_with };
@@ -407,6 +483,7 @@ fn natural_size(view: &NSView, came_with: NSSize) -> Size {
 
 /// The height that the constraints of a view give it at a width.
 fn height_at(view: &NSView, width: f64) -> Option<f64> {
-    let height = sys::fitting_height(view, width);
+    let fitting = NSSize::new(width, sys::fitting_height(view, width));
+    let height = seen(view, fitting).height;
     (height > 0.0).then_some(height.ceil())
 }

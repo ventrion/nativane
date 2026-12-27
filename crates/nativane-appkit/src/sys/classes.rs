@@ -165,9 +165,13 @@ define_class!(
             self.tell(|shared| shared.signal_of(sender, Signal::Submit));
         }
 
-        /// Of any text view of the process.
+        /// Of any text view of the process. A notification comes on the thread of
+        /// whoever posts it, and those of the backend are all on the main thread.
         #[unsafe(method(selectionChanged:))]
         fn selection_changed(&self, notification: &NSNotification) {
+            if MainThreadMarker::new().is_none() {
+                return;
+            }
             guard(|| {
                 let editor = notification.object();
                 let editor = editor.and_then(|editor| editor.downcast::<NSTextView>().ok());
@@ -197,9 +201,12 @@ define_class!(
         }
 
         /// Something was taken back or done again, of which a text field does not tell.
+        /// Of any undo manager of the process, also of one of another thread.
         #[unsafe(method(undone:))]
         fn undone(&self, _: &NSNotification) {
-            self.tell(Shared::look_at_inputs);
+            if MainThreadMarker::new().is_some() {
+                self.tell(Shared::look_at_inputs);
+            }
         }
 
         /// A notification comes on the thread of whoever posts it.

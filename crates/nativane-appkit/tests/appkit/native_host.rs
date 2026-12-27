@@ -1,19 +1,24 @@
 //! Views of the application in a NativeHost: section 6 of the architecture document.
 
 use std::cell::{Cell, RefCell};
+use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSButton, NSColor, NSDatePicker, NSEventModifierFlags, NSEventType,
-    NSRectFill, NSScrollView, NSStackView, NSTextField, NSView,
+    NSPopUpButton, NSRectFill, NSScrollView, NSStackView, NSTextField, NSView,
 };
 use nativane_appkit::{attach, detach};
-use nativane_core::{Action, ActionError, Application, NodeId, PropertyId, UsageError, WidgetKind};
+use nativane_core::{
+    Action, ActionError, Application, Moment, NodeId, PropertyId, UsageError, WidgetKind,
+};
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_foundation::{NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSArray, NSEdgeInsets, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
 
 use crate::support::{BACK_TAB, TAB, Ui, counter, handled, main_thread};
 
@@ -32,6 +37,11 @@ crate::tests![
     the_focus_goes_to_the_first_that_takes_it,
     tab_enters_and_leaves_the_view_in_both_directions,
     an_order_of_tab_that_the_application_has_set_holds,
+    an_order_of_tab_that_is_set_in_a_shown_view_holds,
+    tab_goes_through_a_view_that_scrolls,
+    a_view_with_a_shadow_has_the_height_of_what_is_seen_at_any_width,
+    a_host_destroyed_before_its_first_turn_lets_its_view_go,
+    a_view_that_always_wants_another_size_is_drawn_when_somebody_asks,
     code_that_runs_as_a_view_moves_may_use_the_application,
     a_control_in_a_host_may_destroy_it,
     what_a_view_draws_beyond_its_frame_is_seen,
@@ -99,6 +109,8 @@ struct Own {
     told: RefCell<Option<Rc<dyn Fn()>>>,
     /// Drawn far beyond its frame.
     is_loud: Cell<bool>,
+    /// How much of its frame is not seen, at each side, as the shadow of a button.
+    shadow: Cell<f64>,
 }
 
 define_class!(
@@ -113,6 +125,12 @@ define_class!(
         fn intrinsic_content_size(&self) -> NSSize {
             let size = self.ivars().size.get();
             size.unwrap_or_else(|| NSSize::new(-1.0, -1.0))
+        }
+
+        #[unsafe(method(alignmentRectInsets))]
+        fn alignment_rect_insets(&self) -> NSEdgeInsets {
+            let side = self.ivars().shadow.get();
+            NSEdgeInsets { top: side, left: side, bottom: side, right: side }
         }
 
         #[unsafe(method(viewDidMoveToWindow))]
@@ -667,6 +685,196 @@ fn an_order_of_tab_that_the_application_has_set_holds() {
     for (from, to) in [(&c, &a), (&a, &b), (&b, &c)] {
         assert!(next(from).is_some_and(|next| next.isEqual(Some(to))));
     }
+}
+
+fn an_order_of_tab_that_is_set_in_a_shown_view_holds() {
+    let ui = Ui::new();
+    let inside = host(&ui);
+    let around = plain(120.0, 90.0);
+    let [a, b, c] = ["a", "b", "c"].map(|text| {
+        let field = field(text);
+        around.addSubview(&field);
+        field
+    });
+    let next = |view: &NSView| {
+        // SAFETY: the views live.
+        unsafe { view.nextKeyView() }
+    };
+    let chain = |from: &NSView, to: &NSView| {
+        // SAFETY: both live as long as the test.
+        unsafe { from.setNextKeyView(Some(to)) };
+    };
+    let before = next(&b);
+    attach(&ui.app, inside, &around).unwrap();
+    let after = ui.node(WidgetKind::TextInput, &[]);
+    let (window, _) = ui.window(&[inside, after]);
+    ui.settle();
+    chain(&a, &c);
+    chain(&c, &b);
+    ui.native(window).makeFirstResponder(Some(&a));
+    for expected in [Some(2), Some(1), None, Some(0), Some(2)] {
+        ui.press(window, NONE, TAB);
+        let at = [&a, &b, &c].iter().position(|field| is_edited(field));
+        assert_eq!(at, expected);
+    }
+    detach(&ui.app, inside).unwrap();
+    for (from, to) in [(&a, &c), (&c, &b)] {
+        assert!(next(from).is_some_and(|next| next.isEqual(Some(to))));
+    }
+    // What only the backend had put there is gone.
+    assert_eq!(next(&b).is_some(), before.is_some());
+}
+
+/// `NSScrollView` links itself to its views, which is not an order of the
+/// application, and must not be taken for the whole of it.
+fn tab_goes_through_a_view_that_scrolls() {
+    let ui = Ui::new();
+    let inside = host(&ui);
+    let around = plain(120.0, 120.0);
+    let place = |view: &NSView, y: f64| {
+        view.setFrame(NSRect::new(NSPoint::new(0.0, y), NSSize::new(100.0, 24.0)));
+        around.addSubview(view);
+    };
+    let [first, scrolled, second] = ["one", "scrolled", "two"].map(field);
+    scrolled.setFrame(rect(100.0, 24.0));
+    let scroll = NSScrollView::new(main_thread());
+    scroll.setDocumentView(Some(&scrolled));
+    place(&first, 0.0);
+    place(&scroll, 30.0);
+    place(&second, 60.0);
+    attach(&ui.app, inside, &around).unwrap();
+    let [before, after] = [(); 2].map(|()| ui.node(WidgetKind::TextInput, &[]));
+    let (window, _) = ui.window(&[before, inside, after]);
+    handled(ui.app.focus(inside));
+    ui.settle();
+    assert!(is_edited(&first));
+    // As AppKit links a view that scrolls, and as an application does: to what is in
+    // it, which Shift and Tab have to get out of again.
+    let fields = [&first, &scrolled, &second];
+    let at = || {
+        fields
+            .map(|field| is_edited(field))
+            .iter()
+            .position(|is| *is)
+    };
+    let clip = scroll.contentView();
+    let views: [&NSView; 5] = [&first, &scroll, &clip, &scrolled, &second];
+    // How these lead to each other, for a failure: the versions of macOS differ.
+    let links = || {
+        let name = |view: Option<Retained<NSView>>| {
+            let view = view.map(|view| Retained::as_ptr(&view));
+            let at = views
+                .iter()
+                .position(|other| Some(std::ptr::from_ref(*other)) == view);
+            at.map_or_else(|| format!("{view:?}"), |at| at.to_string())
+        };
+        views.map(|view| {
+            // SAFETY: the views live.
+            let (next, previous) = unsafe { (view.nextKeyView(), view.previousKeyView()) };
+            let takes = view.canBecomeKeyView();
+            format!("{takes} next {} previous {}", name(next), name(previous))
+        })
+    };
+    for expected in [Some(1), Some(2), None] {
+        ui.press(window, NONE, TAB);
+        assert_eq!(at(), expected, "{:?}", links());
+    }
+    assert!(ui.is_focused(after));
+    for expected in [Some(2), Some(1), Some(0), None] {
+        ui.press(window, NSEventModifierFlags::Shift, BACK_TAB);
+        assert_eq!(at(), expected, "{:?}", links());
+    }
+    assert!(ui.is_focused(before));
+}
+
+/// The frame of a button of macOS up to 15 is larger than what is seen of it, which
+/// is what the frame of the node is about.
+fn a_view_with_a_shadow_has_the_height_of_what_is_seen_at_any_width() {
+    let ui = Ui::new();
+    let [own, button, popup, natural_button, natural_popup] = [(); 5].map(|()| host(&ui));
+    let view = OwnView::new(Some((70.0, 20.0)));
+    view.ivars().shadow.set(5.0);
+    view.invalidateIntrinsicContentSize();
+    attach(&ui.app, own, &view).unwrap();
+    let new_button = || {
+        // SAFETY: a button without an action.
+        unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str("Go"),
+                None,
+                None,
+                main_thread(),
+            )
+        }
+    };
+    let new_popup = || {
+        let popup = NSPopUpButton::new(main_thread());
+        popup.addItemWithTitle(&NSString::from_str("One"));
+        popup
+    };
+    attach(&ui.app, button, &new_button()).unwrap();
+    attach(&ui.app, natural_button, &new_button()).unwrap();
+    attach(&ui.app, popup, &new_popup()).unwrap();
+    attach(&ui.app, natural_popup, &new_popup()).unwrap();
+    for wide in [own, button, popup] {
+        ui.length(wide, PropertyId::Width, 200.0);
+    }
+    ui.window(&[own, button, popup, natural_button, natural_popup]);
+    ui.settle();
+    assert_eq!(size(&ui, own), (200.0, 20.0));
+    assert_eq!(size(&ui, button).1, size(&ui, natural_button).1);
+    assert_eq!(size(&ui, popup).1, size(&ui, natural_popup).1);
+}
+
+fn a_host_destroyed_before_its_first_turn_lets_its_view_go() {
+    let ui = Ui::new();
+    let gone = host(&ui);
+    let watched = objc2::rc::autoreleasepool(|_| {
+        let own = plain(20.0, 20.0);
+        attach(&ui.app, gone, &own).unwrap();
+        Weak::from_retained(&own)
+    });
+    handled(ui.app.destroy(gone));
+    ui.window(&[]);
+    ui.wait_for("the view is gone", || watched.load().is_none());
+}
+
+/// The inspection waits until a window is drawn. Content that asks for another size
+/// whenever it gets one must not keep it from that.
+fn a_view_that_always_wants_another_size_is_drawn_when_somebody_asks() {
+    let ui = Ui::new();
+    let host = host(&ui);
+    let own = OwnView::new(Some((300.0, 40.0)));
+    let count = Rc::new(Cell::new(0));
+    let (counted, weak) = (Rc::clone(&count), Weak::new(&*own));
+    own.on_change(move || {
+        counted.set(counted.get() + 1);
+        if let Some(own) = weak.load() {
+            own.wants(Some((300.0, 40.0 + f64::from(counted.get() % 2))));
+        }
+    });
+    attach(&ui.app, host, &own).unwrap();
+    let (window, _) = ui.window(&[host]);
+    ui.wait_for("many sizes", || count.get() > 5);
+    // As the inspection does.
+    let drawn_at: Rc<Cell<Option<u32>>> = Rc::default();
+    let (tell, counted) = (Rc::clone(&drawn_at), Rc::clone(&count));
+    ui.app.request_drawing(window).unwrap();
+    let since = count.get();
+    ui.app.watch(move |app, moment| {
+        if app.is_current(window) != Ok(false) {
+            tell.set(Some(counted.get()));
+            return ControlFlow::Break(());
+        }
+        if moment == Moment::Turn {
+            app.request_drawing(window).unwrap();
+        }
+        ControlFlow::Continue(())
+    });
+    ui.wait_for("it is drawn", || drawn_at.get().is_some());
+    // By one more picture, not once the content happens to be calm.
+    let taken = drawn_at.get().unwrap() - since;
+    assert!(taken <= 3, "{taken}");
 }
 
 /// AppKit tells a view at once that it goes to another window, gets a size or is

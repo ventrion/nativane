@@ -103,7 +103,9 @@ impl TextField {
 
     /// Has the user take back nothing that was done before.
     pub fn forget_undo(&self) {
-        self.undo_manager().removeAllActions();
+        if let Some(undo) = self.ivars().undo.get() {
+            undo.removeAllActions();
+        }
     }
 
     pub fn is_caret_first(&self) -> bool {

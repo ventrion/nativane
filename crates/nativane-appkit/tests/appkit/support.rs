@@ -222,6 +222,16 @@ impl Ui {
         });
     }
 
+    /// Has the loop go round, also if nothing is left to do.
+    #[track_caller]
+    pub fn pass(&self) {
+        let mut calls = 0;
+        self.wait_for("the loop goes round", || {
+            calls += 1;
+            calls > 2
+        });
+    }
+
     #[track_caller]
     pub fn native(&self, window: NodeId) -> Retained<NSWindow> {
         self.appkit.window(window).expect("a window")

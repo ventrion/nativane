@@ -56,6 +56,8 @@ pub(crate) fn write(field: &TextField, new: &str) {
     let string = NSString::from_str(new);
     let Some(editor) = editor(field) else {
         field.setStringValue(&string);
+        // What the user has done before was with another text.
+        field.forget_undo();
         return;
     };
     let selected = sys::selected(&editor);

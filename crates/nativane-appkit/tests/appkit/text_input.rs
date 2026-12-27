@@ -6,12 +6,17 @@ use std::rc::Rc;
 
 use nativane_appkit::objc2_app_kit::{
     NSAccessibilityUnignoredDescendant, NSEventModifierFlags, NSEventType, NSPasteboard,
-    NSPasteboardTypeString, NSTextField, NSTextInputClient, NSTextView, NSWritingDirection,
+    NSPasteboardTypeString, NSTextField, NSTextInputClient, NSTextView,
+    NSTextViewDidChangeSelectionNotification, NSWritingDirection,
 };
 use nativane_core::{Action, ActionError, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2::sel;
-use objc2_foundation::{NSNotFound, NSRange, NSString};
+use objc2_foundation::{
+    NSDictionary, NSNotFound, NSNotificationCenter, NSRange, NSString,
+    NSUndoManagerDidUndoChangeNotification, NSValue,
+};
 
 use crate::support::{Key, RETURN, SPACE, Seen, TAB, Ui, handled, platform, press_in_menu};
 
@@ -26,6 +31,8 @@ crate::tests![
     a_composition_ends_when_the_application_writes_another_text,
     a_composition_ends_when_the_user_does_something_else,
     undo_takes_back_what_the_user_did_alone,
+    a_text_written_into_a_field_without_the_focus_cannot_be_taken_back,
+    notifications_of_other_threads_are_none_of_the_backend,
     pasted_line_breaks_become_spaces,
     a_text_from_assistive_software_is_reported,
     another_program_can_write_a_text,
@@ -460,6 +467,77 @@ fn a_composition_ends_when_the_user_does_something_else() {
 
 /// What the application has written is not taken back by Command and Z: the user has
 /// not done it, and the text before may be one that the application does not allow.
+fn a_text_written_into_a_field_without_the_focus_cannot_be_taken_back() {
+    let (ui, window, input) = focused("ab");
+    select(&ui, input, 2..2);
+    insert(&ui, input, "c");
+    assert_eq!(ui.events(1), [change(input, "abc")]);
+    ui.native(window).makeFirstResponder(None);
+    ui.settle();
+    ui.set(input, PropertyId::Value, "written");
+    ui.settle();
+    handled(ui.app.focus(input));
+    ui.settle();
+    // SAFETY: the action takes the sender. There may be nothing to take back.
+    unsafe { editor(&ui, input).tryToPerform_with(sel!(undo:), None) };
+    ui.settle();
+    assert_eq!(shown(&ui, input), "written");
+    assert_eq!(ui.take_events(), []);
+}
+
+fn notifications_of_other_threads_are_none_of_the_backend() {
+    let (ui, _, input) = focused("abcd");
+    select(&ui, input, 1..3);
+    let editor = editor(&ui, input);
+    // Somebody takes something back on a thread of their own.
+    let post_undone = || {
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: a constant of the system, and no object.
+        unsafe {
+            center.postNotificationName_object(NSUndoManagerDidUndoChangeNotification, None);
+        }
+    };
+    // The same for the selection, of the editor that has the focus here.
+    let number = std::ptr::from_ref::<NSTextView>(&editor).expose_provenance();
+    let post_selected = move || {
+        let center = NSNotificationCenter::defaultCenter();
+        let key = NSString::from_str("NSOldSelectedCharacterRange");
+        // SAFETY: a range is a plain value.
+        let value = unsafe { NSValue::valueWithRange(NSRange::new(3, 0)) };
+        let info = NSDictionary::from_slices(&[&*key], &[value.as_ref() as &AnyObject]);
+        // SAFETY: a constant of the system. The editor lives as long as the test,
+        // which waits for this thread.
+        unsafe {
+            let editor = &*std::ptr::with_exposed_provenance::<AnyObject>(number);
+            center.postNotificationName_object_userInfo(
+                NSTextViewDidChangeSelectionNotification,
+                Some(editor),
+                Some(info.cast_unchecked()),
+            );
+        }
+    };
+    // A change that the editor has not told of, which the backend finds if it looks.
+    editor.setString(&NSString::from_str("abcde"));
+    select(&ui, input, 1..3);
+    ui.pass();
+    assert_eq!(ui.take_events(), []);
+    std::thread::scope(|scope| {
+        scope.spawn(post_undone);
+    });
+    ui.pass();
+    assert_eq!(ui.take_events(), [], "the fields were looked at");
+    // On this thread it does look.
+    post_undone();
+    assert_eq!(ui.events(1), [change(input, "abcde")]);
+    // Which end of the selection the caret is at stays as it was.
+    std::thread::scope(|scope| {
+        scope.spawn(post_selected);
+    });
+    ui.set(input, PropertyId::Value, "abcdef");
+    ui.settle();
+    assert_eq!(selection(&ui, input), 3..3);
+}
+
 fn undo_takes_back_what_the_user_did_alone() {
     let (ui, _, input) = focused("ab");
     select(&ui, input, 2..2);

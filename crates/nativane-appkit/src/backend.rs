@@ -27,7 +27,7 @@ use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
 use crate::controls::{Control, Look, Native, Rulers, area, has_control};
 use crate::event_loop::{self, Requests};
-use crate::host::Content;
+use crate::host::{self, Content};
 use crate::scale::Scale;
 use crate::sys::{self, Group, Listener, Observer, TURNS};
 use crate::text;
@@ -517,21 +517,26 @@ impl Shared {
         // The content view does not take the focus. It stands for the place before
         // the first control and after the last, where Tab begins.
         let mut last = content.clone();
+        let mut entered = Vec::new();
         for (node, view) in views {
-            sys::chain(&last, Some(&view));
+            host::link(&last, &view);
             last = view;
             // Not into one that the user cannot reach. AppKit passes over what is
             // hidden, but knows nothing of the rest.
             let inside = match self.is_reachable(node) {
-                true => self.order_in(node),
+                true => {
+                    entered.push(node);
+                    self.order_in(node)
+                }
                 false => Vec::new(),
             };
             for view in inside {
-                sys::chain(&last, Some(&view));
+                host::link(&last, &view);
                 last = view;
             }
         }
-        sys::chain(&last, Some(&content));
+        host::link(&last, &content);
+        entered.into_iter().for_each(|node| self.note_order(node));
     }
 
     /// Takes the control or the window of a node that is gone off the screen.
