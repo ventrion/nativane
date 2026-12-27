@@ -219,7 +219,10 @@ try:
     built.wait()
     # Only here, where the exception is caught.
     say("ready")
-    ended.wait()
+    # With a limit, as Python 3.14 without the GIL can miss a signal that comes
+    # just before a wait begins, also in a program without Nativane.
+    while not ended.wait(0.1):
+        pass
 except KeyboardInterrupt:
     ui.quit()
 """,
