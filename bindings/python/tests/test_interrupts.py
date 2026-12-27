@@ -209,13 +209,16 @@ def build(new):
     global ui
     ui = new
     ui.window().on_closed(lambda: say("closed"))
-    ui.post(say, "ready")
-ended = threading.Event()
+    ui.post(built.set)
+built, ended = threading.Event(), threading.Event()
 def run():
     App("dev.nativane.Test").run(build)
     ended.set()
 threading.Thread(target=run).start()
 try:
+    built.wait()
+    # Only here, where the exception is caught.
+    say("ready")
     ended.wait()
 except KeyboardInterrupt:
     ui.quit()
