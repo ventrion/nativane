@@ -252,18 +252,22 @@ impl Hosts {
 
     /// `is_unused` gets what follows the prefix in the name of the slot.
     fn release_all_if(&self, is_unused: impl Fn(&str) -> bool) {
+        let is_in_unused = |element: &Element| {
+            let slot = element.get_attribute("slot").unwrap_or_default();
+            slot.strip_prefix(SLOT_PREFIX).is_some_and(&is_unused)
+        };
         let mut unused = Vec::new();
         let mut next = self.app.first_element_child();
         while let Some(element) = next {
             next = element.next_element_sibling();
-            let slot = element.get_attribute("slot").unwrap_or_default();
-            if slot.strip_prefix(SLOT_PREFIX).is_some_and(&is_unused) {
+            if is_in_unused(&element) {
                 unused.push(element);
             }
         }
         for element in unused {
-            // Unless the code of another one has put it elsewhere.
-            if element.parent_node().as_ref() == Some(&self.app) {
+            // Unless the code of another one has put it elsewhere, or into another
+            // NativeHost.
+            if element.parent_node().as_ref() == Some(&self.app) && is_in_unused(&element) {
                 self.release(&element);
             }
         }
