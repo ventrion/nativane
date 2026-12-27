@@ -882,6 +882,16 @@ fn a_widget_can_move_to_another_host_before_gtk_lets_it_go() {
         form.ui.settle();
         assert_eq!(first.parent(), None);
         assert!(is_empty(other));
+
+        // The one that it is in is destroyed, and no turn has told of it yet.
+        let last = form.ui.add(form.column, WidgetKind::NativeHost, &[]);
+        attach(last, &first);
+        form.ui.settle();
+        app.destroy(last).unwrap();
+        attach(other, &first);
+        form.ui.settle();
+        assert!(is_in(other, &first));
+        assert!(first.is_mapped());
     });
 }
 

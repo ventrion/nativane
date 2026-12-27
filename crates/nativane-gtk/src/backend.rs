@@ -414,6 +414,7 @@ impl Shared {
         if host.as_ref().and_then(Host::content).as_ref() == Some(widget) {
             return Ok(());
         }
+        self.give_up_destroyed();
         self.check_content(host.as_ref(), widget)?;
         let host = host.unwrap_or_else(|| {
             let host = Host::new(Rc::downgrade(self), node);
@@ -579,6 +580,17 @@ impl Shared {
             gone.map(|(_, host)| host).collect()
         };
         unused.iter().for_each(|host| self.release(host));
+    }
+
+    /// The content of a NativeHost that was destroyed is free, also before the turn
+    /// that tells of it. The widgets follow with that.
+    fn give_up_destroyed(&self) {
+        for host in self.hosts() {
+            let node = host.node();
+            if node.is_some_and(|node| self.sink.check_host(node).is_err()) {
+                host.set_content(None);
+            }
+        }
     }
 
     /// Takes the content out of a NativeHost whose node is destroyed.
