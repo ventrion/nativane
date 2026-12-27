@@ -1,0 +1,873 @@
+# The controls of the fourth milestone
+
+A proposal, not a contract: nothing of this is built. Once it is accepted, each slice moves its part into [architecture.md](../architecture.md) and `spec/nativane.toml`. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+
+## In short
+
+**What you get.** The controls for ordinary applications: a settings window, a form with pages, a file list with 100,000 rows, a dialog, a menu. Everything is written as today, with one method for each property and event, in Rust, C++, Python and Go.
+
+**The three decisions that matter most:**
+
+1. **A Table shows texts with the platform's own table; a List shows rows built of nodes.** Both make only the rows that are in view. A Table has selection, keyboard and column headers from the platform. A List can hold buttons and check boxes in its rows, which the table of Windows cannot.
+2. **Rows and choices are named by a text, never by a position.** A Select has the value `"A4"`, a Table the keys of the selected records. So the selection stays right when something is sorted, added or removed.
+3. **A question to the user is a node with handlers.** `ui.message()...on_confirm(delete).open(window)` returns at once, and the handler runs when the user has answered. It is the same in all four languages, and an agent can answer it.
+
+**Questions to you:**
+
+1. **Table and List, or only one of them?** I recommend both. With a Table alone, two tickets fall away, but no row can have a button. With a List alone, about three tickets fall away, but no platform's own table is used anywhere: selection, keyboard and headers would be ours to draw.
+2. **Menus on GNOME:** a menu bar in the window, as in GIMP, or a ≡ button in the title bar, as the GNOME guidelines want it? I recommend the bar now, because it works in every Linux desktop and shows what the application describes. The button costs one more ticket, and can come later without a change of any application.
+3. **The web without menus and file dialogs?** I recommend yes. A browser never tells a path, and keeps shortcuts such as Ctrl+N for itself. Everything else in this proposal works on the web. Menus drawn by us would be one more ticket; files need another API, with contents instead of paths.
+4. **Notifications after packaging?** I recommend to put them off. All three systems want an installed application. Without packaging, each developer would have to register theirs by hand, and on macOS a program without a bundle crashes.
+5. **A switch on Windows:** the controls that we use there have none. I recommend that we draw it like the one in the Windows settings. Besides the check box in dark mode, it would be the only control of Windows that we draw. The alternative costs nothing: Windows shows a check box, which is native but not what the other platforms show.
+
+**How much:** 25 tickets in 22 slices (section 11). After the first three slices, a settings window can be shown on all platforms; 100,000 rows on Linux need only one more after that.
+
+## What all groups share
+
+**New types of values.** Each works in the spec, the C ABI and the four bindings like those there are.
+
+| Type | For | Rust, C++, Python, Go |
+|---|---|---|
+| `strings` | options, keys, file endings | `["A4", "Letter"]`, `{"A4", "Letter"}`, `["A4", "Letter"]`, `"A4", "Letter"` |
+| `bytes` | the picture of an Image | `&[u8]`, `std::span<const std::byte>`, `bytes`, `[]byte` |
+| `shortcut` | a MenuItem | a text such as `"Ctrl+S"`, which the core checks |
+
+**`value` is a text in one kind and a number in another.** The spec defines a property once, with one type, and `value` is a string. I propose that a property may have a name of its own in the spec and be spelled `value` in the API: `name = "number", spelled = "value"`. The alternative is another word for a Slider, such as `position`. It saves a few lines in the generators, and everybody would have to learn it.
+
+**An event may have a payload without a property.** Today an event carries the new value of a property. The answer of a file dialog is no property, so the spec gets `payload = "strings"` for an event.
+
+**What the application sets, stays.** If a value does not fit, such as an option that is gone, the control shows nothing selected and the property keeps its value. No `change` is sent, as only the user causes one. When the option comes back, it is selected again.
+
+## 1. Simple controls
+
+```rust
+ui.column().gap(12).align(Align::Stretch)
+    .child(ui.image().data(include_bytes!("logo.png")).width(64))
+    .child(ui.toggle().text("Dark mode").checked(is_dark).on_change(move |on| is_dark.set(on)))
+    .child(ui.slider().accessible_label("Volume").step(5)
+        .value(volume).on_change(move |value| volume.set(value)))
+    .child(ui.separator())
+    .child(ui.progress_bar().accessible_label("Upload").value(percent))
+    .child(ui.text_area().accessible_label("Notes").grow(1)
+        .value(notes).on_change(move |text| notes.set(text)))
+```
+
+```cpp
+ui.column().gap(12).align(nativane::align::stretch)
+    .child(ui.image().data(logo).width(64))
+    .child(ui.toggle().text("Dark mode").checked(is_dark)
+               .on_change([=](bool on) { is_dark.set(on); }))
+    .child(ui.slider().accessible_label("Volume").step(5)
+               .value(volume).on_change([=](double value) { volume.set(value); }))
+    .child(ui.separator())
+    .child(ui.progress_bar().accessible_label("Upload").value(percent))
+    .child(ui.text_area().accessible_label("Notes").grow(1)
+               .value(notes).on_change([=](const std::string& text) { notes.set(text); }));
+```
+
+```python
+(
+    ui.column().gap(12).align(Align.STRETCH)
+    .child(ui.image().data(Path("logo.png").read_bytes()).width(64))
+    .child(ui.toggle().text("Dark mode").checked(is_dark).on_change(is_dark.set))
+    .child(ui.slider().accessible_label("Volume").step(5).value(volume).on_change(volume.set))
+    .child(ui.separator())
+    .child(ui.progress_bar().accessible_label("Upload").value(percent))
+    .child(ui.text_area().accessible_label("Notes").grow(1).value(notes).on_change(notes.set))
+)
+```
+
+```go
+ui.Column().Gap(12).Align(nativane.AlignStretch).Children(
+	ui.Image().Data(logo).Width(64),
+	ui.Toggle().Text("Dark mode").BindChecked(isDark).OnChange(isDark.Set),
+	ui.Slider().AccessibleLabel("Volume").Step(5).BindValue(volume).OnChange(volume.Set),
+	ui.Separator(),
+	ui.ProgressBar().AccessibleLabel("Upload").BindValue(percent),
+	ui.TextArea().AccessibleLabel("Notes").Grow(1).BindValue(notes).OnChange(notes.Set),
+)
+```
+
+All have the groups `common`, `control` and `item`, and no children.
+
+| Kind | Properties (default) | Events | Focus |
+|---|---|---|---|
+| Toggle | `text` (""), `checked` (false) | `change(checked)` | yes |
+| Slider | `value`: number (0), `minimum` (0), `maximum` (100), `step` (1, min 0) | `change(value)` | yes |
+| ProgressBar | `value`: number (0), `maximum` (100), `indeterminate`: bool (false) | | no |
+| Separator | | | no |
+| TextArea | `value`: string (""), `wrap` (true) | `change(value)` | yes |
+| Image | `data`: bytes (none), `fit`: ImageFit (contain; cover, fill) | | no |
+
+| Kind | GTK4 | Win32 | AppKit | Web |
+|---|---|---|---|---|
+| Toggle | `GtkSwitch`, `GtkLabel` | `BUTTON` as a check box, drawn by us | [`NSSwitch`](https://developer.apple.com/documentation/appkit/nsswitch), label | `<input type="checkbox" role="switch">` with CSS |
+| Slider | `GtkScale` | [trackbar](https://learn.microsoft.com/en-us/windows/win32/controls/tbm-setrange) | `NSSlider` | `<input type="range">` |
+| ProgressBar | `GtkProgressBar` | progress bar | `NSProgressIndicator` | `<progress>` |
+| Separator | `GtkSeparator` | etched `STATIC` | `NSBox` | an element with `role="separator"` |
+| TextArea | `GtkTextView` in a `GtkScrolledWindow` | `EDIT`, `ES_MULTILINE` | `NSTextView` in an `NSScrollView` | `<textarea>` |
+| Image | `GtkPicture` | drawn by us, decoded by WIC | `NSImage`, drawn by us | `<img>` |
+
+**Toggle**
+
+- **The name is Toggle, not Switch.** `switch` is a keyword in C++, and in C# and JavaScript, which come later. The spec refuses such a kind today.
+- **It has a `text`.** The text is at the left, the switch at the right end of the frame, as settings look everywhere. `GtkSwitch` and `NSSwitch` have no text, so the backend puts a label next to them. Without this, every setting would be a Row, a Label and a Toggle with the same text again as its `accessible_label`.
+- **Windows:** the [list of its controls](https://learn.microsoft.com/en-us/windows/win32/controls/individual-control-info) has no switch (question 5). Drawing goes the way of the Checkbox in dark mode, which we draw already. Keyboard and screen reader see a check box.
+
+**Slider**
+
+- **Keys:** an arrow is one step, Page Up and Page Down a tenth of the range, Home and End the limits, as [WAI-ARIA](https://www.w3.org/WAI/ARIA/apg/patterns/slider/) says. The backend sees to it where the control does otherwise.
+- **`step` 0** means no steps; an arrow then moves by a hundredth. The control of Windows knows only whole numbers, so the backend counts steps there, or 10,000 positions without steps.
+- **`minimum`, not `min`:** `windows.h` defines `min` as a macro, and `slider.min(0)` would not compile in C++.
+- **A value outside the limits** is no error, because `minimum` and `maximum` are set one after the other. The control shows the nearest one that is allowed.
+- **`change` comes for each move** while the user drags. There is no event for the end of it. A vertical slider is left out.
+
+**ProgressBar**
+
+- **From 0 to `maximum`, 100 by default.** With 0 to 1, as in GTK, each program divides, and dividing by zero is an invalid number. `maximum(total).value(done)` needs no division.
+- **Unknown progress** is `indeterminate(true)`. GTK moves its bar only when [told to](https://docs.gtk.org/gtk4/method.ProgressBar.pulse.html), so the backend has a timer while the bar is shown.
+
+**Separator:** a line across its container, so vertical in a Row and horizontal elsewhere. `align_self` `auto` means `stretch` here, or the line would have no length. It has no property for its direction. In a Menu, it separates items.
+
+**TextArea**
+
+- **Line breaks:** `value` has `\n` alone. The core turns CR LF and CR into it; Windows gets its CR LF from the backend. The rule that `value` is one line (section 3, rule 3) becomes one of the TextInput only.
+- **Size:** four lines high and as wide as a TextInput. It does not grow with its content but scrolls by itself. So it is usually given `grow` or a `height`.
+- **Tab leaves the field.** `GtkTextView` would [insert a tab](https://docs.gtk.org/gtk4/property.TextView.accepts-tab.html), and so would `NSTextView`. A form must be usable with the keyboard, and all platforms should do the same.
+- **No `placeholder`:** GTK and AppKit offer none for this control, and Windows [says no](https://learn.microsoft.com/en-us/windows/win32/controls/em-setcuebanner). The kind does not have the property, instead of ignoring it.
+- **Every edit sends the whole text.** That is right for notes and too slow for a file of many megabytes. A code editor goes into a NativeHost.
+- **Rule 5 holds** for caret and input methods, and the scroll position stays too. This is most of the work: for the TextInput and the Checkbox of Windows together, it took about 2,500 lines with tests.
+
+**Image**
+
+- **The application gives the bytes of a file, PNG or JPEG.** A path or an address was the alternative. Then the toolkit would read files or load from the network, report failures and do it differently in a browser. `include_bytes!`, `//go:embed` and `read_bytes()` are as short.
+- **The platform decodes.** All four know both formats ([GTK](https://docs.gtk.org/gdk4/ctor.Texture.new_from_bytes.html), [Windows](https://learn.microsoft.com/en-us/windows/win32/wic/native-wic-codecs), [macOS](https://developer.apple.com/documentation/appkit/nsimage)). A decoder in the core would make each program larger. More formats may work somewhere, but are not promised. SVG is not among them: the list of Windows does not have it.
+- **Size:** one pixel of the picture is one logical pixel. With a `width`, the height follows from the proportions. With only a `height`, the width stays as it is, because the layout knows no width that depends on the height (section 6).
+- **Sharp at scale 2:** give a picture with twice the pixels and the `width` that it shall have. No second file and no name with `@2x` is needed.
+- **Bytes that cannot be decoded** show nothing, and the inspection reports the new issue `broken_image`. The call itself cannot fail, as a browser decodes later.
+
+## 2. Choices
+
+```rust
+ui.select().accessible_label("Paper").options(["A4", "Letter"])
+    .value(paper).on_change(move |name| paper.set(name));
+ui.radio_group().accessible_label("Sides").options(["One", "Both"])
+    .value(sides).on_change(move |name| sides.set(name));
+```
+
+```cpp
+ui.select().accessible_label("Paper").options({"A4", "Letter"})
+    .value(paper).on_change([=](const std::string& name) { paper.set(name); });
+ui.radio_group().accessible_label("Sides").options({"One", "Both"})
+    .value(sides).on_change([=](const std::string& name) { sides.set(name); });
+```
+
+```python
+ui.select().accessible_label("Paper").options(["A4", "Letter"]).value(paper).on_change(paper.set)
+ui.radio_group().accessible_label("Sides").options(["One", "Both"]).value(sides).on_change(sides.set)
+```
+
+```go
+ui.Select().AccessibleLabel("Paper").Options("A4", "Letter").BindValue(paper).OnChange(paper.Set)
+ui.RadioGroup().AccessibleLabel("Sides").Options("One", "Both").BindValue(sides).OnChange(sides.Set)
+```
+
+| Kind | Properties (default) | Events | Focus |
+|---|---|---|---|
+| Select | `options`: strings (none), `value`: string ("") | `change(value)` | yes |
+| RadioGroup | the same | `change(value)` | yes |
+
+| Kind | GTK4 | Win32 | AppKit | Web |
+|---|---|---|---|---|
+| Select | `GtkDropDown` | `COMBOBOX`, `CBS_DROPDOWNLIST` | `NSPopUpButton` | `<select>` |
+| RadioGroup | `GtkCheckButton`s in a group | `BUTTON`, `BS_AUTORADIOBUTTON` | `NSButton`, radio | `<input type="radio">` in a `role="radiogroup"` |
+
+**The value is the text of the option.** The alternatives:
+
+| | For | Against |
+|---|---|---|
+| text | the same as a TextInput; an agent reads and sets `Letter`; options can move | two options cannot have the same text; a translated program maps text to meaning itself |
+| index | works with an array of values | another meaning as soon as an option is added in front; nothing for "none"; an agent sees `1` |
+| key and text | right in every case | each option is written twice, for a case that is rare |
+
+- Two equal options, or an empty one, are an error of `options`. `""` means that nothing is chosen.
+- If the options change, the value stays. If none has it, the control is empty.
+
+**Options are data, not child nodes.** `.child(ui.option().text("A4"))` for each would be longer, and a list from a signal would need a loop that adds and destroys nodes. What is lost is a control between two options, such as a field after "Other". A form then puts the field below the group.
+
+**RadioGroup** places its options below each other, with the distance of the platform. Tab goes to the chosen one, and the arrow keys choose. A Select is as wide as its longest option.
+
+## 3. Containers
+
+```rust
+ui.tabs().grow(1)
+    .child(ui.tab().text("Account").child(ui.scroll_view().child(
+        ui.grid().columns(2).gap(8).padding(16)
+            .child(ui.label().text("Name"))
+            .child(ui.text_input().accessible_label("Name").grow(1))
+            .child(ui.label().text("City"))
+            .child(ui.text_input().accessible_label("City").grow(1))
+            .child(ui.checkbox().text("Send me news").column_span(2)),
+    )))
+    .child(ui.tab().text("Advanced").child(advanced));
+```
+
+```cpp
+ui.tabs().grow(1)
+    .child(ui.tab().text("Account").child(ui.scroll_view().child(
+        ui.grid().columns(2).gap(8).padding(16)
+            .child(ui.label().text("Name"))
+            .child(ui.text_input().accessible_label("Name").grow(1))
+            .child(ui.label().text("City"))
+            .child(ui.text_input().accessible_label("City").grow(1))
+            .child(ui.checkbox().text("Send me news").column_span(2)))))
+    .child(ui.tab().text("Advanced").child(advanced));
+```
+
+```python
+form = (
+    ui.grid().columns(2).gap(8).padding(16)
+    .child(ui.label().text("Name"))
+    .child(ui.text_input().accessible_label("Name").grow(1))
+    .child(ui.label().text("City"))
+    .child(ui.text_input().accessible_label("City").grow(1))
+    .child(ui.checkbox().text("Send me news").column_span(2))
+)
+(
+    ui.tabs().grow(1)
+    .child(ui.tab().text("Account").child(ui.scroll_view().child(form)))
+    .child(ui.tab().text("Advanced").child(advanced))
+)
+```
+
+```go
+form := ui.Grid().Columns(2).Gap(8).Padding(16).Children(
+	ui.Label().Text("Name"), ui.TextInput().AccessibleLabel("Name").Grow(1),
+	ui.Label().Text("City"), ui.TextInput().AccessibleLabel("City").Grow(1),
+	ui.Checkbox().Text("Send me news").ColumnSpan(2),
+)
+ui.Tabs().Grow(1).Children(
+	ui.Tab().Text("Account").Child(ui.ScrollView().Child(form)),
+	ui.Tab().Text("Advanced").Child(advanced),
+)
+```
+
+| Kind | Children | Properties (default) | Events | Focus |
+|---|---|---|---|---|
+| ScrollView | one | `axis`: ScrollAxis (vertical; horizontal) | | no |
+| Tabs | Tab only | `value`: string ("") | `change(value)` | yes |
+| Tab | one | `text` (""), `key`: string (""), `enabled`; no `item` | | no |
+| Grid | any | `columns`: number (1, min 1), `gap`, `padding`, `align` | | no |
+
+`column_span` (1, min 1) becomes a property of the group `item`, like `grow`. It counts only in a Grid.
+
+| Kind | GTK4 | Win32 | AppKit | Web |
+|---|---|---|---|---|
+| ScrollView | `GtkScrolledWindow` | a window of ours with the scroll bars of Windows | `NSScrollView` | `overflow: auto` |
+| Tabs | `GtkNotebook` | tab control | `NSTabView` | ours, with `role="tablist"` |
+| Grid | layout only | layout only | layout only | `display: grid` |
+
+### ScrollView
+
+**Layout.** Across the scrolling axis, the child fills the view, like the child of a Window. Along it, the child has its natural size, but at least that of the view, so that `grow` inside works.
+
+- In CSS this is `overflow: auto` with `flex: 1 0 auto` on the child. Taffy knows a container that scrolls, too.
+- The smallest size along the axis is 0, [as in CSS](https://www.w3.org/TR/css-flexbox-1/#min-size-auto). So a ScrollView shrinks where a Column would push the window larger. Without a `height` or `grow` it is as high as its content.
+- **The room of the scroll bar** is always kept free where bars take room, as on Windows. Otherwise the bar changes the width, the width changes the height, and the height decides whether there is a bar. In CSS this is [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/scrollbar-gutter). Bars that lie over the content, as mostly on macOS and GTK, take none.
+- The core asks the backend for this room with a new method, `insets(node)`: what a control keeps for itself at each edge. Tabs need the same for their row of tabs.
+
+**Both axes at once** are left out. A large picture would want it, a form never. It can be added as a value of the enum.
+
+**Position.** The application neither reads nor sets it, but every node of the group `item` gets a method: `node.scroll_into_view()`. It works at the end of the turn, like `focus`. It covers what programs do: show the field with the mistake, or the last line of a log. The position as a property was the alternative. It would cause a turn for each step of the wheel, and what the application sets would fight with what the user does.
+
+**Focus.** Tab into something out of view scrolls it into view. The web and [GTK](https://docs.gtk.org/gtk4/property.Viewport.scroll-to-focus.html) do this by themselves; the backends do it on Windows and macOS.
+
+**A NativeHost inside** moves with the content and is cut off at the edge. The wheel over it goes to its widget first. A browser view keeps it, so the user scrolls the view only beside it.
+
+**Win32 and AppKit** keep all controls side by side in the window (ADRs 0017 and 0018). Those in a ScrollView become children of its window or view, because that cuts them off. This is the largest change to the two backends:
+
+- A node that moves into or out of a ScrollView would lose the focus, and the backend has to give it back.
+- Windows places nothing beyond 32,768 pixels. So the backend puts what is far away just outside the view, where Tab still finds it.
+- GTK gives no control more than 8,192 pixels today. The content of a ScrollView needs an exception.
+
+**Inspection.** `frame` of a node inside is relative to its parent and does not change by scrolling. `window_frame` is where the node really is, so it may lie outside the window. `visible` stays `true`. A node that is wholly out of view has the new member `out_of_view: true`. Actions scroll there first, as a user would. `overflow` is not reported along the axis.
+
+### Tabs
+
+- **`value` names the page shown:** the `key` of a Tab, or its `text` if it has none. A key is needed only where the text changes, as in "Inbox (3)". With `value` empty or without a match, the first page is shown. Most programs never touch `value`.
+- **Pages keep their nodes** and their state while another is shown. Nodes on a hidden page count as not shown: no frame, no issues, no actions.
+- **The size** is that of the largest page, so the window does not jump.
+- **Not included:** tabs with a button to close them, and tabs that the user can move.
+
+### Grid
+
+- **Children fill the cells row by row.** A cell is not addressed by number, so a new field moves the rest by itself. An invisible child takes no cell.
+- **A column is as wide as its widest child and grows by the largest `grow` in it.** So a form needs no description of columns. The alternative, a list such as `auto 1fr 100px`, would be a small language of its own, which you do not want, or one more type of value.
+- A child with `grow` fills its cell; any other keeps its natural width, at the start. `align` places the children in the height of the row.
+- The core decides which child is in which cell, for Taffy and for the browser alike, so the two cannot disagree about that. The random comparison of both engines gets grids too, because Taffy had three differences in flexbox alone.
+- Cells over several rows are left out.
+
+## 4. Many rows
+
+What a program writes for "show these 100,000 files, tell me what is selected, one has changed, sort by a column":
+
+```rust
+let files = ui.records(read_folder(), |file: &File| file.path.clone());
+let chosen = ui.state(Vec::new());
+
+ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+        .on_click(move || files.sort_by(|a, b| a.name.cmp(&b.name))))
+    .child(ui.table_column().text("Size").width(90).text_align(TextAlign::End)
+        .on_click(move || files.sort_by(|a, b| a.size.cmp(&b.size))))
+    .records(files, |file| [file.name.clone(), format!("{} kB", file.size)])
+    .on_change(move |keys| chosen.set(keys))
+    .on_submit(move || open(chosen.get()));
+
+files.update("src/main.rs", |file| file.size = 12);
+```
+
+```cpp
+auto files = ui.records(read_folder(), [](const file& f) { return f.path; });
+auto chosen = ui.state(std::vector<std::string>{});
+
+ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+               .on_click([=] { files.sort_by(&file::name); }))
+    .child(ui.table_column().text("Size").width(90).text_align(nativane::text_align::end)
+               .on_click([=] { files.sort_by(&file::size); }))
+    .records(files, [](const file& f) {
+        return std::vector{f.name, std::to_string(f.size) + " kB"};
+    })
+    .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+    .on_submit([=] { open(chosen.get()); });
+
+files.update("src/main.rs", [](file& f) { f.size = 12; });
+```
+
+```python
+files = ui.records(read_folder(), key=lambda file: file.path)
+chosen = ui.state([])
+
+(
+    ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+           .on_click(lambda: files.sort(key=lambda file: file.name)))
+    .child(ui.table_column().text("Size").width(90).text_align(TextAlign.END)
+           .on_click(lambda: files.sort(key=lambda file: file.size)))
+    .records(files, lambda file: [file.name, f"{file.size} kB"])
+    .on_change(chosen.set)
+    .on_submit(lambda: open_all(chosen.get()))
+)
+
+files.put(replace(files.get("src/main.rs"), size=12))
+```
+
+```go
+files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+chosen := nativane.NewState(ui, []string{})
+
+table := ui.Table().Grow(1).Children(
+	ui.TableColumn().Text("Name").Grow(1).OnClick(func() {
+		files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
+	}),
+	ui.TableColumn().Text("Size").Width(90).TextAlign(nativane.TextAlignEnd).OnClick(func() {
+		files.SortFunc(func(a, b File) int { return cmp.Compare(a.Size, b.Size) })
+	}),
+).OnChange(chosen.Set).OnSubmit(func() { open(chosen.Get()) })
+nativane.TableRecords(table, files, func(f File) []string {
+	return []string{f.Name, fmt.Sprint(f.Size, " kB")}
+})
+
+files.Update("src/main.rs", func(f *File) { f.Size = 12 })
+```
+
+A List takes the same records, and a function that builds one row. The row gets a signal, so it follows its record:
+
+```rust
+ui.list().grow(1).records(tasks, move |task| {
+    ui.checkbox()
+        .text(task.map(|task| task.title.clone()))
+        .checked(task.map(|task| task.is_done))
+        .on_change(move |on| tasks.update(&task.get().key, |task| task.is_done = on))
+});
+```
+
+```cpp
+ui.list().grow(1).records(tasks, [=](nativane::signal<task> item) {
+    return ui.checkbox()
+        .text(item.map([](const task& t) { return t.title; }))
+        .checked(item.map([](const task& t) { return t.is_done; }))
+        .on_change([=](bool on) {
+            tasks.update(item.get().key, [=](task& t) { t.is_done = on; });
+        });
+});
+```
+
+```python
+def row(task: Signal[Task]) -> Checkbox:
+    return (
+        ui.checkbox()
+        .text(task.map(lambda task: task.title))
+        .checked(task.map(lambda task: task.is_done))
+        .on_change(lambda on: tasks.put(replace(task.get(), is_done=on)))
+    )
+
+ui.list().grow(1).records(tasks, row)
+```
+
+```go
+nativane.ListRecords(ui.List().Grow(1), tasks, func(task *nativane.Signal[Task]) nativane.Child {
+	return ui.Checkbox().
+		BindText(nativane.Map(task, func(t Task) string { return t.Title })).
+		BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
+		OnChange(func(on bool) {
+			tasks.Update(task.Get().Key, func(t *Task) { t.IsDone = on })
+		})
+})
+```
+
+| Kind | Children | Properties (default) | Events | Focus |
+|---|---|---|---|---|
+| Table | TableColumn only | `selection`: strings (none), `multiple`: bool (false) | `change(selection)`, `submit` | yes |
+| TableColumn | none | `text`, `width` (auto), `grow`, `text_align`: TextAlign (start; center, end), `sort`: SortOrder (none; ascending, descending); no `item` | `click` | no |
+| List | none of its own | `row_height`: length (auto) | | no |
+
+| | GTK4 | Win32 | AppKit | Web |
+|---|---|---|---|---|
+| Table | [`GtkColumnView`](https://docs.gtk.org/gtk4/section-list-widget.html) | list view with [`LVS_OWNERDATA`](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview#virtual-list-view-style) | [`NSTableView`](https://developer.apple.com/documentation/appkit/nstableview) | ours, [`role="grid"`](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) |
+| List | a ScrollView | a ScrollView | a ScrollView | a ScrollView |
+
+### Table next to List
+
+| | Platform tables with texts | Rows of nodes, made by the core | Both |
+|---|---|---|---|
+| 100,000 rows | made for it on three platforms: Windows allows [100 million](https://learn.microsoft.com/en-us/windows/win32/controls/lvm-setitemcount), GTK "millions" | possible, but scrolling creates real controls | each where it is good |
+| looks and works like the platform | yes, with headers, selection, keyboard | no: we would draw the selection and handle the keys | the Table does |
+| a button or two lines in a row | no; on Windows not possible | yes | the List does |
+| web | ours in any case | ours | ours twice, but the Table is simple |
+| what a program learns | one kind | one kind | two kinds, the same records |
+
+I propose both, the Table first. **What stays impossible:** rows of nodes that can be selected, as in a mail program with two lines for each mail. A row of a List has buttons instead. If this is missed, `selection` can be added to the List.
+
+### Records
+
+`ui.records(items, key)` holds a list whose items have a key. It is a signal like a state, so `files.map(...)` works, for "100,000 files" in a Label.
+
+| Method | |
+|---|---|
+| `get(key)` | the record, or nothing |
+| `put(record)` | replaces the one with the same key, or adds it at the end |
+| `insert(index, record)`, `update(key, change)`, `remove(key)` | |
+| `sort_by(order)` | in Python `sort(key=...)`, in Go `SortFunc` |
+| `set(items)` | replaces all |
+
+**Why not a state with a list:** a state copies its value for `get` and `update` and compares old and new. With 100,000 records, this happens for one check mark. Records change in place, find a key without a search and need no comparison. There is one way to do it: Table and List take nothing else.
+
+A key is a text and must be unique; two equal ones are an error. In CONTEXT.md, **Record** and **Key** become terms.
+
+### How it behaves
+
+- **Selection** is a list of keys, also without `multiple`, where it has one or none. Sorting keeps it. A record that is removed is no longer shown as selected, but its key stays in the value until the user selects again; `get` then returns nothing for it. No `change` is sent for it, as the user did nothing.
+- **A click on a row** is `change`. A double click and Enter are `submit`, the event that TextInput has. Its handler reads the selection from the state.
+- **Sorting is done by the application,** because only it knows that 9 kB is less than 10 MB. The header gives `click`, and `sort` shows the arrow. A header without a handler does not react.
+- **The width of a column** is 120 pixels unless `width` or `grow` says otherwise. The user may drag it, and the application does not learn of that.
+- **The natural height of a Table** is ten rows.
+- **All rows of a List have the same height:** `row_height`, or that of the first row. So the scroll bar is exact, and no row has to be made to know where another one is. Different heights are left out; a chat with a few hundred entries is a Column in a ScrollView.
+- **`table.scroll_to(key)`** and the same on a List bring a row into view.
+- **The limit:** a List with rows of 40 pixels ends at about 800,000 rows, as layout knows no more than 33,554,432 pixels. In Firefox, elements can be [about half as high](https://meyerweb.com/eric/thoughts/2025/08/07/infinite-pixels/) or less.
+
+### Who makes a row, and when
+
+**In a Table, the platform asks for a text when it draws a row,** and the core passes the question to the function of the application at once. This breaks rule 2 of section 3, by which a platform callback never calls application code. The alternative keeps the rule: the backend reports which rows are in view, and the texts come with the next turn. But turns run after drawing, so dragging the scroll bar would show empty rows all the time.
+
+So the exception is narrow. The function may only compute: a call that changes a node, a state or records is refused while it runs. Its errors go to the error handler with the next turn. The core keeps the texts of the rows in view and asks again only for those when the records change.
+
+**In a List, the core makes the rows in a turn,** for the part in view and about as much above and below. Dragging the scroll bar far shows an empty area for one picture. A row belongs to one record: it is destroyed when it is far out of view, and built again later. The row with the focus stays.
+
+Using a row again for another record, as GTK does with its rows, was the alternative. It saves making controls, but whatever a row holds by itself, such as a text that is not bound, would then turn up at another record. If making controls is too slow, a backend can keep a store of unused ones without a change of the API. This has to be measured in the first slice of the List.
+
+Each row is laid out by itself. The core computes in `f32`, which has steps of a quarter of a pixel at 4 million pixels.
+
+## 5. Dialogs
+
+```rust
+let save_as = move || {
+    ui.save_dialog().file_name("notes.txt").extensions(["txt"])
+        .on_confirm(move |path| { save(&path); window.close(); })
+        .open(window);
+};
+window.on_close_requested(move || {
+    ui.message().title("Save the changes?").text("They are lost otherwise.")
+        .confirm("Save").on_confirm(save_as)
+        .reject("Don't save").on_reject(move || window.close())
+        .cancel("Cancel")
+        .open(window);
+});
+```
+
+```cpp
+auto save_as = [=] {
+    ui.save_dialog().file_name("notes.txt").extensions({"txt"})
+        .on_confirm([=](const std::string& path) { save(path); window.close(); })
+        .open(window);
+};
+window.on_close_requested([=] {
+    ui.message().title("Save the changes?").text("They are lost otherwise.")
+        .confirm("Save").on_confirm(save_as)
+        .reject("Don't save").on_reject([=] { window.close(); })
+        .cancel("Cancel")
+        .open(window);
+});
+```
+
+```python
+def save_to(path: str) -> None:
+    save(path)
+    window.close()
+
+def ask() -> None:
+    (
+        ui.message().title("Save the changes?").text("They are lost otherwise.")
+        .confirm("Save").on_confirm(
+            lambda: ui.save_dialog().file_name("notes.txt").extensions(["txt"])
+            .on_confirm(save_to).open(window)
+        )
+        .reject("Don't save").on_reject(window.close)
+        .cancel("Cancel")
+        .open(window)
+    )
+
+window.on_close_requested(ask)
+```
+
+```go
+saveAs := func() {
+	ui.SaveDialog().FileName("notes.txt").Extensions("txt").
+		OnConfirm(func(path string) { save(path); window.Close() }).
+		Open(window)
+}
+window.OnCloseRequested(func() {
+	ui.Message().Title("Save the changes?").Text("They are lost otherwise.").
+		Confirm("Save").OnConfirm(saveAs).
+		Reject("Don't save").OnReject(window.Close).
+		Cancel("Cancel").
+		Open(window)
+})
+```
+
+A Dialog has content of its own and is a small window over another one:
+
+```rust
+let dialog = ui.dialog().title("Rename");
+dialog.child(ui.column().padding(16).gap(12).child(input).child(
+    ui.button().text("Rename").primary(true).on_click(move || {
+        rename(name.get());
+        dialog.close();
+    }),
+)).open(window);
+```
+
+| Kind | Children | Properties (default) | Events |
+|---|---|---|---|
+| Message | none | `title` (""), `text` (""), `confirm` ("OK"), `reject` (""), `cancel` ("") | `confirm`, `reject`, `cancel` |
+| OpenDialog | none | `title`, `extensions`: strings (all), `multiple` (false), `folder`: bool (false) | `confirm(strings)`, `cancel` |
+| SaveDialog | none | `title`, `extensions`, `file_name` ("") | `confirm(string)`, `cancel` |
+| Dialog | one | as Window | as Window |
+| Button | | new: `primary`: bool (false) | |
+
+All four are of the group `common` and have the method `open(window)`.
+
+| Kind | GTK4 | Win32 | AppKit | Web |
+|---|---|---|---|---|
+| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | [`TaskDialogIndirect`](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect) | [`NSAlert`](https://developer.apple.com/documentation/appkit/nsalert/beginsheetmodal(for:completionhandler:)) as a sheet | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
+| OpenDialog, SaveDialog | [`GtkFileDialog`](https://docs.gtk.org/gtk4/class.FileDialog.html) | `IFileOpenDialog`, `IFileSaveDialog` | [`NSOpenPanel`](https://developer.apple.com/documentation/appkit/nsopenpanel), `NSSavePanel` | none |
+| Dialog | `GtkWindow`, modal | a window with an owner that is disabled | a [sheet](https://developer.apple.com/documentation/appkit/nswindow/beginsheet(_:completionhandler:)) | `<dialog>`, `showModal()` |
+
+**How the answer comes back: a handler,** as for everything else. The alternatives:
+
+- **A call that waits** reads best, but it stops the turn in which it is called, and with it the whole interface. In a browser it is not possible at all.
+- **`async` and `await`** exist in Python and Rust and need a loop of their own there, which would have to be joined with ours. Go has channels instead, and C++20 has the language part without a library. That would be four different ways.
+
+**Three named buttons, not a list of texts.** A handler for each button cannot be confused by a mistyped or translated text. And the platforms place their buttons differently: Windows wants [the confirming one first and Cancel last](https://learn.microsoft.com/en-us/windows/win32/uxguide/win-dialog-box), macOS has the confirming one at the right. With names, the backend can do that. Enter confirms. Escape cancels if there is a `cancel`. With `confirm` alone it does the same as that, and with `confirm` and `reject` alone nothing, as the user has to choose. Four or more buttons are a Dialog.
+
+**While it is open,** the user cannot operate the window below, and everything else goes on: turns, posted work, other windows. A node that has been answered is destroyed after its handler, like a window that was closed. If the window below is destroyed, the question goes without an answer. Opening one that is open already is an error.
+
+**On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
+
+**File dialogs** return paths as text. A path that is not valid UTF-8, which Linux allows, cannot be returned; the user gets a message. They are behind the new capability `file_dialogs`, which the web lacks: a browser gives [a name and contents, never a path](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
+
+**`primary`** marks the button that Enter presses in its window, unless a control with the focus takes the key. It has the colour that the platform gives such a button. macOS wants this for every dialog, and there is no way to say it today.
+
+## 6. Menus
+
+```rust
+ui.window().title("Notes")
+    .child(ui.menu().text("File")
+        .child(ui.menu_item().text("Save").shortcut("Ctrl+S").enabled(is_changed).on_click(save))
+        .child(ui.separator())
+        .child(ui.menu_item().role(MenuRole::Quit)))
+    .child(ui.menu().text("View")
+        .child(ui.menu_item().text("Wrap lines").checked(wraps)
+            .on_click(move || wraps.update(|on| *on = !*on))))
+    .child(content);
+table.context_menu(ui.menu().child(ui.menu_item().text("Delete").on_click(delete)));
+```
+
+```cpp
+ui.window().title("Notes")
+    .child(ui.menu().text("File")
+               .child(ui.menu_item().text("Save").shortcut("Ctrl+S").enabled(is_changed).on_click(save))
+               .child(ui.separator())
+               .child(ui.menu_item().role(nativane::menu_role::quit)))
+    .child(ui.menu().text("View")
+               .child(ui.menu_item().text("Wrap lines").checked(wraps)
+                          .on_click([=] { wraps.update([](bool& on) { on = !on; }); })))
+    .child(content);
+table.context_menu(ui.menu().child(ui.menu_item().text("Delete").on_click(remove)));
+```
+
+```python
+(
+    ui.window().title("Notes")
+    .child(
+        ui.menu().text("File")
+        .child(ui.menu_item().text("Save").shortcut("Ctrl+S").enabled(is_changed).on_click(save))
+        .child(ui.separator())
+        .child(ui.menu_item().role(MenuRole.QUIT))
+    )
+    .child(
+        ui.menu().text("View")
+        .child(ui.menu_item().text("Wrap lines").checked(wraps)
+               .on_click(lambda: wraps.update(lambda on: not on)))
+    )
+    .child(content)
+)
+table.context_menu(ui.menu().child(ui.menu_item().text("Delete").on_click(delete)))
+```
+
+```go
+window := ui.Window().Title("Notes")
+window.Child(ui.Menu().Text("File").Children(
+	ui.MenuItem().Text("Save").Shortcut("Ctrl+S").BindEnabled(isChanged).OnClick(save),
+	ui.Separator(),
+	ui.MenuItem().Role(nativane.MenuRoleQuit),
+))
+window.Child(ui.Menu().Text("View").Children(
+	ui.MenuItem().Text("Wrap lines").BindChecked(wraps).OnClick(func() { wraps.Set(!wraps.Get()) }),
+))
+window.Child(content)
+table.ContextMenu(ui.Menu().Children(ui.MenuItem().Text("Delete").OnClick(remove)))
+```
+
+| Kind | Children | Properties (default) | Events |
+|---|---|---|---|
+| Menu | MenuItem, Menu, Separator | `text` (""), `enabled` | |
+| MenuItem | none | `text` (""), `enabled`, `checked` (false), `shortcut`: shortcut (none), `role`: MenuRole (none; about, settings, quit, undo, redo, cut, copy, paste, select_all) | `click` |
+
+A Window takes any number of Menus besides its one child. Every node of the group `item` has the method `context_menu(menu)`, except TextInput and TextArea, which keep the menu of the platform.
+
+| | GTK4 | Win32 | AppKit | Web |
+|---|---|---|---|---|
+| bar | [`GtkPopoverMenuBar`](https://docs.gtk.org/gtk4/class.PopoverMenuBar.html) above the content | the menu of the window | [`mainMenu`](https://developer.apple.com/documentation/appkit/nsapplication/mainmenu) | none |
+| context menu | `GtkPopoverMenu` | `TrackPopupMenuEx` | `NSMenu` | none |
+
+- **The bar belongs to a Window,** because its items act on that window. macOS has one bar for the application, so the backend shows that of the window in front.
+- **`role` is for the usual entries.** An item with a role has the text and the shortcut of the platform, and macOS moves `about`, `settings` and `quit` into the menu of the application. `quit` asks each window to close, as "Quit" on macOS does already. The editing roles act on the control with the focus. `about` and `settings` need a handler.
+- **macOS keeps its menus** for the application, "Edit" and "Window" also if none is described, as today. A Menu with an item of the role `copy` replaces "Edit".
+- **Shortcuts are texts:** `Ctrl`, `Alt` and `Shift`, then a letter, a digit, F1 to F12 or a named key such as `Delete`. `Ctrl` is Command on macOS. The core checks the text, so a mistake is an error like any other. A type with methods, such as `Shortcut::ctrl('S').shift()`, was the alternative. It is longer, and has to be learned in each language.
+- Shortcuts of text fields, such as Ctrl+C, belong to the roles and are refused elsewhere. Two enabled items of a window with the same shortcut are a new issue, `duplicate_shortcut`.
+- **`checked` is set by the application.** There is no `change`: `click` is enough, and the state goes one way.
+- **In a Table,** a right click selects the row first, so the handler finds it in the selection.
+- **GNOME** puts the general entries [into a menu at the end of the title bar](https://developer.gnome.org/hig/patterns/controls/menus.html). Their page about menus does not mention a menu bar (question 2).
+- **Dark mode on Windows:** I found nothing in the documentation about a dark menu bar. It may stay light, or be drawn by us.
+- Menus are behind the new capability `menus`, which the web lacks (question 3).
+
+## 7. Clipboard and notifications
+
+```rust
+ui.copy_text("Hello");
+ui.paste_text(move |text| notes.set(text));
+```
+
+```cpp
+ui.copy_text("Hello");
+ui.paste_text([=](const std::string& text) { notes.set(text); });
+```
+
+```python
+ui.copy_text("Hello")
+ui.paste_text(notes.set)
+```
+
+```go
+ui.CopyText("Hello")
+ui.PasteText(notes.Set)
+```
+
+- **Text only.** Text fields have copy and paste already; this is for a button "Copy link".
+- **Reading needs a handler,** because GTK and browsers answer [later](https://docs.gtk.org/gdk4/method.Clipboard.read_text_async.html). If there is no text, or it is refused, the handler gets an empty one.
+- A browser allows it only on a [secure page and after the user has done something](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API). macOS is about to [ask the user](https://developer.apple.com/documentation/appkit/nspasteboard/accessbehavior-swift.enum/ask) when a program reads the clipboard without a paste.
+
+**Notifications are put off** (question 4). What each platform wants:
+
+| | Needs |
+|---|---|
+| Linux | a [desktop file with the name of the application id](https://developer.gnome.org/documentation/tutorials/notifications.html) |
+| Windows | a [shortcut in the Start menu with an AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/quickstart-sending-desktop-toast) |
+| macOS | a bundle; without one the call [ends the program](https://developer.apple.com/forums/thread/724249) |
+
+They belong to a milestone for packaging, which makes these three things.
+
+## 8. Inspection
+
+**Actions.** One is new: `scroll_to`. Everything else uses those there are.
+
+| Kind | Actions | `value` |
+|---|---|---|
+| Toggle | `click`, `toggle` | |
+| Slider | `set_value` | a number |
+| TextArea | `set_value` | a text, with line breaks |
+| Select, RadioGroup, Tabs | `set_value` | the option, or the page |
+| Table | `set_value`, `submit` | a key, or a list of keys |
+| TableColumn, MenuItem | `click` | |
+| Message | `click` | `confirm`, `reject` or `cancel` |
+| OpenDialog, SaveDialog | `set_value`, `close` | the path, or a list of them; `close` cancels |
+| Dialog | `close`, `resize` | |
+| every node in a ScrollView | `scroll_to` | |
+| Table, List | `scroll_to` | a key |
+
+`focus` works on every kind that takes it. `click` gets an optional `value`, for Message alone.
+
+**What `tree` shows:**
+
+```
+main Window "Files" 0,0 640x480
+  main/menu[0] Menu "File" (5 items)
+  files Table selection=["src/main.rs"] 100000 rows, 0-13 in view 0,24 640x400
+    files/table_column[0] TableColumn "Name" sort=ascending
+    row "src/lib.rs": "lib.rs", "4 kB"
+    row "src/main.rs": "main.rs", "12 kB"
+```
+
+- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-600` reads others without scrolling. Rows of a List are nodes, those that exist.
+- **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
+- **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused, and the message names what is in front of it.
+
+**File dialogs are answered beside the platform.** The dialog of macOS is drawn by [another process](https://developer.apple.com/documentation/appkit/nsopenpanel), so nothing in the application can operate it. The backend closes it and reports the path as if the user had chosen it. This is the one place where an action does not go through the control (section 7). A Message is operated through its real button where the platform allows it.
+
+**New issues:** `broken_image`, `duplicate_shortcut`. `missing_accessible_name` also holds for Slider, ProgressBar, TextArea, Select, RadioGroup, Table and List. An Image without a name is no issue: it is decoration, and hidden from screen readers.
+
+## 9. C ABI
+
+Everything follows the rules of section 8 of the architecture document. It is a minor version: functions, kinds, enum values, capabilities and types of values are added, and nothing changes its meaning. Before 1.0 a program is built anew for each version anyway.
+
+```c
+/* strings: pointers, lengths in bytes (NULL: each ends with a NUL), number */
+nva_status nva_select_set_options(nva_node node, const char *const *texts,
+                                  const size_t *lengths, size_t count);
+/* bytes */
+nva_status nva_image_set_data(nva_node node, const void *data, size_t size);
+
+/* Gives the row `index`: calls nva_row_set_key and nva_row_set_cells, nothing else. */
+typedef void (*nva_row_fn)(void *context, size_t index, nva_value out);
+/* The place of the record with this key, or -1. */
+typedef int64_t (*nva_find_fn)(void *context, const char *key, size_t length);
+/* Called again after each change of the records. */
+nva_status nva_table_set_records(nva_node table, size_t count, nva_row_fn row,
+                                 nva_find_fn find, void *context, nva_release_fn release);
+
+/* Builds the row `index` and appends it to `parent`. */
+typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
+```
+
+- **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
+- **The records stay in the program.** The library knows their number and asks for rows. After a change it asks for those in view and for the place of the selected keys. So 100,000 records cost no more calls than 40. The type for records is written by hand in each binding, like signals.
+- `find` may be NULL; the library then asks for row after row. This is for programs in C.
+- **`find` returns a number,** the second callback with a result after `recompute`. It cannot fail and passes no text, so the reasons of ADR 0011 against results do not apply.
+
+## 10. What changes in the contract
+
+These parts of the architecture document change on purpose. Each needs a decision record in its slice.
+
+| Section | Change | Slice |
+|---|---|---|
+| 2 | types `strings`, `bytes`, `shortcut`; `spelled`; `payload` | 2, 3, 6, 15, 18 |
+| 3 | `value` with several lines in a TextArea | 5 |
+| 3 | a function of the application called while the platform draws | 9 |
+| 3 | an input event for the rows in view of a List | 13 |
+| 3 | roots with an owner; opening one after the turn | 14, 15 |
+| 3 | a Window with Menus besides its child | 18 |
+| 5 | containers that scroll; `insets(node)`; Grid | 4, 7, 8 |
+| 5 | the largest sizes, for the content of a ScrollView | 4 |
+| 7 | `rows`, `out_of_view`, `owner`, `scroll_to`, answers beside the platform | 4, 9, 15, 16 |
+
+## 11. Slices
+
+One kind changes about 18 generated files before a line is written by hand. The sizes count what is written by hand, with tests, and no slice should touch more than about 30 such files: **S** below 1,000 lines, **M** up to 2,000, **L** up to 3,000. They are estimates from the TextInput and the Checkbox of Windows, about 2,500 lines for one platform.
+
+| # | Slice | After | Size | Kind |
+|---|---|---|---|---|
+| 1 | Toggle, Separator | | M | pattern |
+| 2 | Slider, ProgressBar; `spelled` | | M | pattern |
+| 3 | `strings` in spec, C ABI and bindings, Select; then RadioGroup | | L, S | two tickets; new type |
+| 4 | ScrollView: core, headless, GTK, web; `scroll_to` | | L | **risky**: contract, two layouts |
+| 5 | TextArea: core, headless, GTK, web | | M | input methods |
+| 6 | Image, `bytes` | 3 | M | pattern, except for decoding |
+| 7 | Tabs: all platforms | 4, 10 | L | `insets` |
+| 8 | Grid | | M | two layouts to compare |
+| 9 | Table, Records: core, headless, GTK, Rust, C ABI | 3 | L | **risky**: call while drawing |
+| 10 | ScrollView: Win32, AppKit | 4 | L | **risky**: controls get another parent |
+| 11 | Table: Win32, AppKit; then the web | 9 | L, M | two tickets |
+| 12 | Records and Table in C++, Python, Go | 9 | L | by hand in each language |
+| 13 | List: core, all platforms, Rust, C ABI; then the bindings | 10, 12 | L, M | two tickets; **risky**: speed |
+| 14 | Dialog, `primary` | | L | new: windows with an owner |
+| 15 | Message; `payload` | 14 | M | loops of Windows |
+| 16 | OpenDialog, SaveDialog | 3, 15 | M | follows 15 |
+| 17 | TextArea: Win32, AppKit | 5 | L | input methods, tested on real machines |
+| 18 | Menu bar, shortcuts: core, headless, GTK | | L | **risky**: contract |
+| 19 | Menu bar: Win32, AppKit | 18 | L | the bar of macOS |
+| 20 | Context menus: all platforms | 19 | M | pattern |
+| 21 | Clipboard | | S | pattern |
+| 22 | Example application, documentation, measurements, acceptance | all | M | |
+
+With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are not among them.
+
+**Half a kind.** Slices 4, 5, 9 and 18, and the first ticket of 11, end with a kind that some platforms do not have yet. The conformance suite would fail there. I propose a list of such kinds for each backend, on the branch of the milestone only: the backend shows an empty place, and the suite leaves the kind out. The list has to be empty before the milestone is merged.
+
+**At the same time.** Three people can work without waiting for each other: one on 1, 2, 3, 6, 9 and 12 (values and rows), one on 4, 10, 7, 8 and 13 (layout), one on 14, 15, 16, 18, 19 and 20 (windows and menus). 5, 17 and 21 fit in anywhere. All change `spec/nativane.toml` and the generated files, so they land one after the other, and each runs `cargo xtask gen` again after its rebase.
+
+**What can be shown early:**
+
+1. After 1 to 3: a settings window with switch, slider, progress and choices, on all platforms and in all languages.
+2. After 9: 100,000 files in a Table on Linux, in Rust. This also answers the question whether calling the application while drawing holds. If it does not, only the way of the texts changes, not the API.
+3. After 10 and 7: a form with pages that scrolls, on all platforms.
+4. After 16 and 19: a small editor with menu, "Save the changes?" and file dialogs.
+
+**To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting. In Rust and in Python, as Python is the slowest. The target: open in less than half a second, no step longer than one picture (16 ms).
+
+## 12. Left out
+
+| | Why |
+|---|---|
+| Notifications | need packaging (question 4) |
+| Menus, file dialogs on the web | question 3 |
+| Table with cells that can be edited, check boxes or pictures in cells, tree table | large on each platform; a List or a Dialog does it for now |
+| Drag and drop, also of rows and files | a topic of its own, with a contract for data |
+| Selection in a List, rows of different heights | can be added without a change of what is there |
+| ScrollView on both axes, vertical Slider, Tabs that close | rarely needed; each can be added |
+| Icons in Button, MenuItem and Tab | need an answer to where icons come from on each platform |
+| Tray icon, "Open recent", recent files | belong to an installed application |
+
+## 13. What is not verified
+
+Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal. Open are:
+
+- **GTK:** whether the content of a `GtkViewport` can be higher than 8,192 pixels without the X11 error that the limit prevents; whether `GtkColumnView` bears a call into the application in all its signals; which controls a user without a portal gets for file dialogs.
+- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether a TextInput keeps an input method while its ScrollView moves. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
+- **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
+- **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
+- **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
+- **Web:** the largest height of an element is from measurements of others. Which shortcuts a browser keeps for itself differs and was not looked up.
+- **Speed:** how long it takes to make the controls of a row. All numbers about it are for the slices to find.
+- **Screen readers** were not tried, as before.
