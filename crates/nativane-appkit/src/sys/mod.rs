@@ -3,15 +3,20 @@
 #![allow(unsafe_code)]
 
 mod classes;
+mod group;
+mod host;
 mod run_loop;
+mod screen;
+mod text;
 
 use std::ptr::NonNull;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSControl, NSMenuItem,
+    NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
+    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem, NSTextField,
     NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
@@ -20,8 +25,13 @@ use objc2_core_foundation::{
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
+use classes::TabWindow;
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, take_panic};
+pub(crate) use group::{Group, put_into_group, told, told_around};
+pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
+pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
+pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 
 /// A window with a title bar and a border to resize it with. Nobody sees it yet.
 pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retained<NSWindow> {
@@ -33,13 +43,14 @@ pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retaine
     // SAFETY: it is not released when it closes, which the next call sees to, so
     // that only the owner of the returned pointer releases it.
     let window = unsafe {
-        NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(main),
-            area,
-            styles,
-            NSBackingStoreType::Buffered,
-            true,
-        )
+        let window: Retained<TabWindow> = msg_send![
+            super(TabWindow::prepare(main, listener)),
+            initWithContentRect: area,
+            styleMask: styles,
+            backing: NSBackingStoreType::Buffered,
+            defer: true,
+        ];
+        window.into_super()
     };
     // SAFETY: as above.
     unsafe { window.setReleasedWhenClosed(false) };
@@ -59,10 +70,75 @@ pub(crate) fn new_button(
     unsafe { NSButton::buttonWithTitle_target_action(&NSString::new(), target, action, main) }
 }
 
+/// A check box that tells `listener` of each change of its mark.
+pub(crate) fn new_checkbox(
+    main: MainThreadMarker,
+    listener: Option<&Listener>,
+) -> Retained<NSButton> {
+    let target = listener.map(|listener| -> &AnyObject { listener });
+    let action = listener.map(|_| sel!(changed:));
+    // SAFETY: as for `new_button`.
+    unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), target, action, main) }
+}
+
 /// Has a control tell nobody any more.
 pub(crate) fn silence(control: &NSControl) {
     // SAFETY: there is no target that could be gone.
     unsafe { control.setTarget(None) };
+    if let Some(field) = control.downcast_ref::<NSTextField>() {
+        // SAFETY: as above.
+        unsafe { field.setDelegate(None) };
+    }
+}
+
+/// Whether a view takes the focus when it is offered it.
+pub(crate) fn takes_focus(view: &NSView) -> bool {
+    let is_label = view
+        .downcast_ref::<NSTextField>()
+        .is_some_and(|field| !field.isEditable() && !field.isSelectable());
+    view.acceptsFirstResponder() && !view.isHiddenOrHasHiddenAncestor() && !is_label
+}
+
+/// Makes a view a group for a screen reader, or nothing that it tells of. What is in
+/// the view it tells of in any case.
+pub(crate) fn make_group(view: &NSView, is_group: bool) {
+    view.setAccessibilityElement(is_group);
+    // SAFETY: a constant of the system.
+    let role = unsafe { NSAccessibilityGroupRole };
+    view.setAccessibilityRole(is_group.then_some(role));
+}
+
+/// Has a view that is laid out with constraints fill the one around it. AppKit does
+/// not leave it the frame that it is given.
+pub(crate) fn pin(view: &NSView, around: &NSView) {
+    let sides = [
+        view.leftAnchor()
+            .constraintEqualToAnchor(&around.leftAnchor()),
+        view.topAnchor()
+            .constraintEqualToAnchor(&around.topAnchor()),
+        view.rightAnchor()
+            .constraintEqualToAnchor(&around.rightAnchor()),
+        view.bottomAnchor()
+            .constraintEqualToAnchor(&around.bottomAnchor()),
+    ];
+    for (index, side) in sides.into_iter().enumerate() {
+        // Its own limits go before the last two, so that it sticks out if they need
+        // more, instead of a warning of AppKit.
+        if index > 1 {
+            side.setPriority(NSLayoutPriorityRequired - 1.0);
+        }
+        side.setActive(true);
+    }
+}
+
+/// The height that a view needs at a width, by its constraints.
+pub(crate) fn fitting_height(view: &NSView, width: f64) -> f64 {
+    let limit = view.widthAnchor().constraintEqualToConstant(width);
+    limit.setPriority(NSLayoutPriorityRequired - 1.0);
+    limit.setActive(true);
+    let height = view.fittingSize().height;
+    limit.setActive(false);
+    height
 }
 
 /// Has a control do what it does after a click.

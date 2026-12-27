@@ -11,8 +11,8 @@ use nativane_conformance::Log;
 
 use crate::scenarios::button;
 
-/// One widget that draws and one that takes text. Only with GTK and Win32, whose
-/// types the check of the scenario `content` names.
+/// One widget that draws and one that takes text. Not in a browser, whose types
+/// the check of the scenario `content` does not name.
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 mod widgets {
     pub(crate) use nativane::gtk::HostContent;
@@ -49,11 +49,33 @@ mod widgets {
     }
 }
 
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+mod widgets {
+    pub(crate) use nativane::appkit::HostContent;
+    use nativane::appkit::objc2::MainThreadMarker;
+    use nativane::appkit::objc2_app_kit::{NSTextField, NSView};
+
+    /// The interface is on the main thread. Elsewhere the host would stay as it is,
+    /// which the check finds.
+    pub(crate) fn put_drawing(host: nativane::NativeHost) {
+        if let Some(main) = MainThreadMarker::new() {
+            host.content(&NSView::new(main));
+        }
+    }
+
+    pub(crate) fn put_field(host: nativane::NativeHost) {
+        if let Some(main) = MainThreadMarker::new() {
+            host.content(&NSTextField::new(main));
+        }
+    }
+}
+
 /// A widget of the platform in a NativeHost, replaced, given the focus and taken
 /// out.
 #[cfg(any(
     all(target_os = "linux", feature = "gtk"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 ))]
 pub(crate) fn content(ui: Ui) {
     use widgets::HostContent;
@@ -75,7 +97,8 @@ pub(crate) fn content(ui: Ui) {
 
 #[cfg(not(any(
     all(target_os = "linux", feature = "gtk"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 )))]
 pub(crate) fn content(ui: Ui) {
     ui.window();

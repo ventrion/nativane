@@ -56,6 +56,7 @@ impl Shared {
         // nowhere promised.
         autoreleasepool(|_| {
             self.release_the_dead();
+            self.look_at_contents();
             self.flush();
             if self.requests.take() {
                 match self.sink.run_turn() {
@@ -64,6 +65,8 @@ impl Shared {
                     Ok(()) | Err(TurnError::Reentrant) => {}
                     Err(error) => self.report(error),
                 }
+                // What was destroyed before its first turn the core has not mentioned.
+                self.release_destroyed();
                 self.keep_minimum_sizes();
             }
             self.tell_drawn();

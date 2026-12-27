@@ -6,12 +6,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use nativane_appkit::RunError;
 use nativane_appkit::objc2_app_kit::{
     NSApplicationActivationPolicy, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
     NSWindowOcclusionState,
 };
-use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TurnError, WidgetKind};
+use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::NSObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -34,12 +33,12 @@ crate::tests![
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
     a_panic_in_a_handler_leaves_run,
-    a_kind_without_a_control_is_an_error,
     a_foreign_loop_runs_the_turns,
     a_loop_that_polls_runs_the_turns,
     a_loop_that_polls_for_events_runs_the_turns,
     quit_without_a_window_ends_run_and_not_the_process,
     an_application_of_a_user_comes_to_the_front,
+    the_edit_menu_has_the_keys_for_the_clipboard,
     a_closed_window_is_off_the_screen_when_run_returns,
     what_a_turn_autoreleases_goes_with_it,
 ];
@@ -48,6 +47,7 @@ crate::tests![
 pub const CHILDREN: &[crate::support::Test] = &[
     ("quit_without_a_window", quit_without_a_window),
     ("come_to_the_front", come_to_the_front),
+    ("use_the_edit_menu", crate::text_input::use_the_edit_menu),
 ];
 
 /// Closing the last window ends `run` and not the process, as often as one likes.
@@ -331,19 +331,6 @@ fn a_panic_in_a_handler_leaves_run() {
     ui.settle();
 }
 
-fn a_kind_without_a_control_is_an_error() {
-    let result = nativane_appkit::run(|app| {
-        let window = app.create(WidgetKind::Window)?;
-        let input = app.create(WidgetKind::TextInput)?;
-        app.append(window, input)?;
-        Ok(())
-    });
-    let Err(RunError::Turn(TurnError::Apply(error))) = result else {
-        panic!("{result:?}");
-    };
-    assert_eq!(error.to_string(), "the AppKit backend has no TextInput yet");
-}
-
 /// A program that runs the loop itself, such as another toolkit.
 fn a_foreign_loop_runs_the_turns() {
     let ui = Ui::new();
@@ -427,6 +414,11 @@ fn quit_without_a_window() {
 /// Without `NATIVANE_BACKGROUND`, as a user starts it from a terminal.
 fn an_application_of_a_user_comes_to_the_front() {
     in_its_own_process("come_to_the_front", false);
+}
+
+/// macOS sends such a key only to the application in front.
+fn the_edit_menu_has_the_keys_for_the_clipboard() {
+    in_its_own_process("use_the_edit_menu", false);
 }
 
 fn come_to_the_front() {

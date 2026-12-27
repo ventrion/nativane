@@ -589,6 +589,22 @@ fn a_window_outlives_a_host_that_is_destroyed_before_another_call() {
     assert_eq!(parent(other), ui.handle(third));
 }
 
+/// The core never mentions it, and no other call is made for a host.
+#[test]
+fn a_window_is_let_go_after_the_turn_if_its_host_was_destroyed_before_it() {
+    let ui = Ui::new();
+    let host = host(&ui);
+    let own = plain((20.0, 20.0));
+    ui.window(&[]);
+    ui.settle();
+    attach(&ui.app, host, own).unwrap();
+    handled(ui.app.destroy(host));
+    ui.settle();
+    // As long as the backend has it, the size is that of a node.
+    resize(own, (33, 22));
+    assert_eq!(client(own), (33, 22));
+}
+
 /// Draws again as soon as it has drawn, for longer than a test waits.
 unsafe extern "system" fn restless(
     window: HWND,

@@ -113,6 +113,19 @@ fn set_menu(main: MainThreadMarker, app: &NSApplication) {
     own.addItem(&NSMenuItem::separatorItem(main));
     item(&own, &format!("Quit {name}"), sel!(terminate:), "q");
 
+    // They go to whatever has the focus, and are the only way in which the keys for
+    // them work, also in a view of the application.
+    let (edit_place, edit) = submenu("Edit");
+    item(&edit, "Undo", sel!(undo:), "z");
+    // The capital letter stands for Shift.
+    item(&edit, "Redo", sel!(redo:), "Z");
+    edit.addItem(&NSMenuItem::separatorItem(main));
+    item(&edit, "Cut", sel!(cut:), "x");
+    item(&edit, "Copy", sel!(copy:), "c");
+    item(&edit, "Paste", sel!(paste:), "v");
+    item(&edit, "Delete", sel!(delete:), "");
+    item(&edit, "Select All", sel!(selectAll:), "a");
+
     let (windows_place, windows) = submenu("Window");
     item(&windows, "Close", sel!(performClose:), "w");
     item(&windows, "Minimize", sel!(performMiniaturize:), "m");
@@ -122,7 +135,7 @@ fn set_menu(main: MainThreadMarker, app: &NSApplication) {
 
     let bar = NSMenu::new(main);
     bar.addItem(&own_place);
-    // The menu "Edit" belongs here once there is a TextInput.
+    bar.addItem(&edit_place);
     bar.addItem(&windows_place);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&windows));

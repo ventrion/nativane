@@ -40,7 +40,8 @@ required-features = ["headless"]
 [[test]]
 name = "widget"
 harness = false
-required-features = ["gtk"]
+# Each has an effect on its own platform only.
+required-features = ["gtk", "win32", "appkit"]
 
 [[test]]
 name = "signals"

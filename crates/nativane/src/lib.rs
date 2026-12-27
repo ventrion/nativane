@@ -119,9 +119,11 @@
 //! use nativane::web::HostContent;
 //! #[cfg(windows)]
 //! use nativane::win32::HostContent;
+//! #[cfg(target_os = "macos")]
+//! use nativane::appkit::HostContent;
 //!
 //! // A `gtk4::Widget` on Linux, a `web_sys::Element` in a browser, an `HWND` on
-//! // Windows.
+//! // Windows, an `NSView` on macOS.
 //! let host = ui.native_host().grow(1).content(&my_chart());
 //! ```
 //!
@@ -186,6 +188,8 @@
 //! tests. An application does not need it.
 
 mod app;
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+pub mod appkit;
 mod error;
 mod generated;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
