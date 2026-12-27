@@ -33,6 +33,8 @@ const MOTION: u8 = 6;
 
 /// A window manager that refuses every new size, see [`User::refuse_sizes`].
 pub struct Refusing {
+    x: Rc<RustConnection>,
+    root: Window,
     manager: Option<glib::SourceId>,
     refused: Rc<Cell<bool>>,
 }
@@ -45,8 +47,17 @@ impl Refusing {
 }
 
 impl Drop for Refusing {
-    /// Its connection goes with the source, and the redirection with it.
+    /// The server has ended the redirection when this returns. It would notice only
+    /// some time later that the connection is gone, and hand a size that GTK asks for
+    /// in between to a manager that no longer answers.
     fn drop(&mut self) {
+        let nothing = ChangeWindowAttributesAux::new().event_mask(EventMask::NO_EVENT);
+        let ended = self.x.change_window_attributes(self.root, &nothing);
+        let ended = ended.map(|cookie| cookie.check());
+        // A test that has failed already says why.
+        if !std::thread::panicking() {
+            ended.unwrap().unwrap();
+        }
         if let Some(manager) = self.manager.take() {
             manager.remove();
         }
@@ -139,7 +150,10 @@ impl User {
             .unwrap();
         let refused = Rc::new(Cell::new(false));
         let has_refused = Rc::clone(&refused);
+        let x = Rc::new(x);
+        let connection = Rc::clone(&x);
         let manage = move || {
+            let x = &connection;
             while let Some(event) = x.poll_for_event().unwrap() {
                 let Event::ConfigureRequest(request) = event else {
                     continue;
@@ -166,6 +180,8 @@ impl User {
             glib::ControlFlow::Continue
         };
         Refusing {
+            x,
+            root,
             manager: Some(glib::timeout_add_local(Duration::from_millis(2), manage)),
             refused,
         }
