@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: The job to run
+        description: The job to run; windows is both of its jobs
         type: choice
-        options: [all, core, gtk, web, windows]
+        options: [all, core, gtk, web, windows, windows-backend, windows-bindings]
         default: all
   pull_request:
     types: [labeled]
@@ -104,7 +104,7 @@ jobs:
   # sockets, directories and processes of Windows, and what `gtk` does, with the
   # controls of Windows.
   windows:
-    if: contains(fromJSON('["all", "windows"]'), inputs.part) || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "windows", "windows-backend"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -176,3 +176,75 @@ jobs:
       - name: Test nativane-ffi
         if: "!cancelled()"
         run: cargo test --locked --no-fail-fast $FFI
+
+  # The C ABI and the bindings on Windows: what `core` does with them without a
+  # screen, and `gtk` with one. Next to the other job, as each builds its own.
+  windows-bindings:
+    if: contains(fromJSON('["all", "windows", "windows-bindings"]'), inputs.part) || github.event.label.name == 'run-ci'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
+          rustup default 1.98
+      # It installs the versions of Python. Visual Studio, CMake, Go and MinGW are there.
+      - run: pipx install uv==0.12.9
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-bindings-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: windows-bindings-${{ runner.os }}-
+      - name: Clippy
+        if: "!cancelled()"
+        run: cargo clippy --locked -p nativane-ffi --features test-support --all-targets -- -D warnings
+      - name: Test the C ABI
+        if: "!cancelled()"
+        run: |
+          scripts/c-tests.sh headless
+          scripts/c-tests.sh win32
+      - name: Test the C ABI with AddressSanitizer
+        if: "!cancelled()"
+        run: scripts/c-tests.sh win32 address
+      # The program in Rust, the reference for those of the bindings.
+      - name: Test the suite for bindings
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked -p nativane-conformance --test bindings
+      - name: Test the binding for C++
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh cpp headless
+          scripts/binding-tests.sh cpp win32
+      - name: Test the binding for C++ with AddressSanitizer
+        if: "!cancelled()"
+        run: scripts/binding-tests.sh cpp win32 address
+      - name: Test the binding for Python
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh python headless
+          scripts/binding-tests.sh python win32
+      - name: Test the binding for Go
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh go headless
+          scripts/binding-tests.sh go win32
+      # As scripts/reference-setup.sh does it on Linux.
+      - name: Follow the steps of the skill
+        if: "!cancelled()"
+        run: |
+          cargo build --locked -p nativane-cli
+          for language in cpp python go; do
+            pwsh scripts/windows/reference-setup.ps1 "$language"
+          done

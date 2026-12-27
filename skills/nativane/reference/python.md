@@ -1,18 +1,26 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Python
 
-The API of Nativane for applications in Python, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Python, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
-Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package, and GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian), and on Windows the build tools of Visual Studio, for Rust. With the checkout in `../nativane`:
 
 ```sh
 (cd ../nativane && cargo build -p nativane-ffi)
 export PYTHONPATH="$PWD/../nativane/bindings/python/src"
 export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
+```
+
+The same on Windows, in PowerShell:
+
+```powershell
+cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
+$env:PYTHONPATH = "$PWD\..\nativane\bindings\python\src"
+$env:NATIVANE_LIBRARY = "$PWD\..\nativane\target\debug\nativane_ffi.dll"
 ```
 
 Then start the application, here with the inspection switched on, which the library has by default:
@@ -21,7 +29,12 @@ Then start the application, here with the inspection switched on, which the libr
 NATIVANE_INSPECT=1 python3 notes.py
 ```
 
-A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`.
+```powershell
+$env:NATIVANE_INSPECT = 1
+python notes.py
+```
+
+A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On Windows the file is `nativane_ffi.dll`. There, `pythonw` runs an application without a console, where printed errors are lost.
 
 ## A whole application
 
@@ -260,9 +273,22 @@ quit_ = ui.button().text("Quit").on_click(ui.quit)
 
 `window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
 
-## Widgets of GTK
+## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+
+On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+
+On Windows it is a window, given by the number of its `HWND`, as ctypes and pywin32 have it. `nativane.win32.control` makes one of the controls that Windows has:
+
+```python
+# The class of the control, its text, its styles, and its natural size.
+ws_tabstop = 0x00010000
+calendar = control(ui, "SysMonthCal32", "", ws_tabstop, 230, 165)
+host = ui.native_host().accessible_label("Calendar").content(calendar)
+```
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 ## Node kinds
 

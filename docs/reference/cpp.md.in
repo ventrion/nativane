@@ -1,12 +1,12 @@
 # Nativane in C++
 
-The API of Nativane for applications in C++20, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in C++20, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
-Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20, CMake 3.20, and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian).
+Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++".
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 
@@ -16,11 +16,19 @@ With the checkout in `../nativane`, install the library once and build:
 
 {{snippet scripts/reference-setup.sh cpp-build}}
 
+The same on Windows, in PowerShell:
+
+{{snippet scripts/windows/reference-setup.ps1 cpp-build}}
+
 For a library that you give to others, build it with `cargo build --release -p nativane-ffi` and take it from `target/release`. Start the application, here with the inspection switched on, which the library has by default:
 
 {{snippet scripts/reference-setup.sh cpp-run}}
 
-pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
+{{snippet scripts/windows/reference-setup.ps1 cpp-run}}
+
+On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
+
+On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
 ## A whole application
 
@@ -76,9 +84,17 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 `window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [window](#window).
 
-## Widgets of GTK
+## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `native_host`. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
+What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `native_host`.
+
+On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
+
+On Windows it is a window, given by its `HWND`. Include `<nativane/win32.hpp>`, whose `nativane::win32::control` makes one of the controls that Windows has:
+
+{{snippet bindings/cpp/tests/reference.cpp win32}}
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 ## Node kinds
 
