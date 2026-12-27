@@ -123,6 +123,7 @@ class WithViews(unittest.TestCase):
             self.assertRegex(
                 message, r"^NativeHost\.content: takes an NSView of PyObjC"
             )
+            self.assertIn("as a ctypes.c_void_p, not ", message)
         self.assertEqual(messages[4], "NativeHost.content: the view is NULL")
         self.assertEqual(messages[5], "NativeHost.content: the object is not an NSView")
         self.assertRegex(messages[6], "it has a parent already")

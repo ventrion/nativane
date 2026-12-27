@@ -21,7 +21,7 @@ An interface is built once and then changes a little, so this is enough. An exte
 
 **Python 3.11 is the oldest.** 3.10 gets no more security fixes since October 2026. 3.11 also brought `ExceptionGroup`, `typing.Self` and typed variable arguments, all of which are used. The tests run with 3.11, 3.14 and 3.14 without the GIL, and in the container with 3.13. Another interpreter than the main one is refused: callbacks of ctypes run in the main one, and GTK belongs to one thread of the process.
 
-**The wheel has the library next to the package**, built by hatchling with a hook of twenty lines. The variable `NATIVANE_LIBRARY` comes first, for development, and the loader of the system last. The library is loaded by the first call and not by the import, so that code which only mentions an interface can be tested without GTK. GTK itself is not in the wheel: a second copy in a process that uses PyGObject would not work. So its tag is `linux_<machine>`, which PyPI does not take, since [manylinux](https://peps.python.org/pep-0600/) allows only a few libraries of the system. Whoever publishes it has to decide about that.
+**The wheel has the library next to the package**, built by hatchling with a hook of twenty lines. The variable `NATIVANE_LIBRARY` comes first, for development, and the loader of the system last, except on macOS (below). The library is loaded by the first call and not by the import, so that code which only mentions an interface can be tested without GTK. GTK itself is not in the wheel: a second copy in a process that uses PyGObject would not work. So its tag is `linux_<machine>`, which PyPI does not take, since [manylinux](https://peps.python.org/pep-0600/) allows only a few libraries of the system. Whoever publishes it has to decide about that.
 
 **One C function for each type of callback**, and the user data is the number of an entry in a dictionary, which the release function removes. A callback of ctypes for each handler would be code made at run time, which could be freed while it runs, by a handler that replaces itself.
 
@@ -72,7 +72,9 @@ An interface is built once and then changes a little, so this is enough. An exte
 
 ## On macOS
 
-**The library is loaded by its full path,** as elsewhere. So no variable of `dyld` is needed, which macOS takes away from a program of the system such as `/bin/sh` and what that starts.
+**The library is loaded by its full path,** as elsewhere. So no variable of `dyld` is needed, which macOS takes away from a program of the system such as `/bin/sh` and what that starts. A bare name does not go to `dlopen`, as `dyld` looks for it in the present directory too, where anybody may put a file whose code would then run. Without `NATIVANE_LIBRARY` and a library next to the package, the binding looks itself in `/usr/local/lib`, where `dyld` would, and in `/opt/homebrew/lib`, where Homebrew puts libraries on a Mac with Apple silicon. On Linux and Windows a bare name is not looked for there, unless the user says so in `LD_LIBRARY_PATH`.
+
+**The wheel is for the processor of its library,** which `lipo` tells the hook. A Python for two processors (`universal2`) says that the wheel is, too, and it would install where it cannot run.
 
 **`content` takes a view of PyObjC,** which hands out its address with a method for ctypes (`__c_void_p__`), so the binding need not import it. The library then asks the object whether it is an `NSView`. An address without PyObjC has to be in a `ctypes.c_void_p`. A plain number is refused, though Windows takes one: Windows can be asked whether it is a window, and here a wrong one ends the program. There is no module `nativane.appkit`: `import AppKit` has no version to choose, as GTK has, and a view needs no help, as a control of Windows does. PyObjC itself has not been tried, only an object with that method.
 

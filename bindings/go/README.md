@@ -40,12 +40,12 @@ It needs Go 1.24 or later with cgo, so a C compiler, and the shared library of N
 
 ```sh
 cargo build --release -p nativane-ffi
-export CGO_LDFLAGS="-L$PWD/target/release -Wl,-rpath,$PWD/target/release"
+export CGO_LDFLAGS="'-L$PWD/target/release' '-Wl,-rpath,$PWD/target/release'"
 cd bindings/go
 go run ./examples/counter
 ```
 
-`-L` is for the linker, and `-rpath` lets the program find the library when it runs. If the library is where the system looks, such as `/usr/lib`, neither is needed. A program for others has the library next to it, with `-Wl,-rpath,\$ORIGIN`, or in it: if the directory of `-L` has `libnativane_ffi.a` and not the shared library, that is linked, and `CGO_LDFLAGS` then also needs `$(pkg-config --libs gtk4)`.
+`-L` is for the linker, and `-rpath` lets the program find the library when it runs. **The quotes inside the value** keep a directory with a space together: Go splits the value at spaces. If the library is where the system looks, such as `/usr/lib`, neither is needed. A program for others has the library next to it, with `-Wl,-rpath,\$ORIGIN`, or in it: if the directory of `-L` has `libnativane_ffi.a` and not the shared library, that is linked, and `CGO_LDFLAGS` then also needs `$(pkg-config --libs gtk4)`.
 
 Another module names the checkout until there is a version:
 

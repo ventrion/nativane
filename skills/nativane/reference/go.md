@@ -14,7 +14,8 @@ No version of the module is published. It is in a checkout of the repository, on
 go mod init example.com/notes
 go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
     -replace github.com/ventrion/nativane/bindings/go=../nativane/bindings/go
-export CGO_LDFLAGS="-L$PWD/../nativane/target/debug -Wl,-rpath,$PWD/../nativane/target/debug"
+# Go splits it at spaces, but not what is in quotes of its own.
+export CGO_LDFLAGS="'-L$PWD/../nativane/target/debug' '-Wl,-rpath,$PWD/../nativane/target/debug'"
 ```
 
 This is the same on macOS, where the linker warns of duplicates that it ignores. On Windows, in PowerShell:
