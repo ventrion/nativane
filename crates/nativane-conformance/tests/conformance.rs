@@ -95,11 +95,16 @@ mod suite {
         let is_finished = SCENARIOS
             .iter()
             .all(|scenario| missing_kind(backend, scenario.name).is_none());
-        let coverage = move || match is_finished {
-            true => suite.compare_coverage(),
-            false => Ok(()),
+        let coverage = move || {
+            if !is_finished {
+                let reason = "the backend cannot run all scenarios yet (UNFINISHED)";
+                return Ok(Completion::ignored_with(reason));
+            }
+            suite.compare_coverage()?;
+            Ok(Completion::Completed)
         };
-        trials.push(Trial::test("the_scenarios_cover_the_spec", coverage));
+        let name = "the_scenarios_cover_the_spec";
+        trials.push(Trial::ignorable_test(name, coverage));
         let trials = trials.into_iter().map(|trial| trial.with_kind(backend));
         libtest_mimic::run(&arguments, trials.collect()).exit_code()
     }
