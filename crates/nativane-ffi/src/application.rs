@@ -188,6 +188,10 @@ impl App {
         APPS.with(|apps| {
             let mut apps = apps.borrow_mut();
             apps.retain(|app| app.number != self.number);
+            if apps.is_empty() {
+                // Nothing drops the list when the thread ends.
+                *apps = Vec::new();
+            }
         });
         drop(self);
     }
