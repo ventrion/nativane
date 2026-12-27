@@ -1,0 +1,15 @@
+# The baselines of scripts/measure/native.py: a program of the system alone that shows an empty
+# window, prints a line once it is painted, and stays.
+cmake_minimum_required(VERSION 3.21)
+project(baseline LANGUAGES C)
+if(WIN32)
+    add_executable(baseline win32.c)
+    target_link_libraries(baseline PRIVATE user32 gdi32)
+elseif(APPLE)
+    enable_language(OBJC)
+    add_executable(baseline appkit.m)
+    target_compile_options(baseline PRIVATE -fobjc-arc)
+    target_link_libraries(baseline PRIVATE "-framework AppKit")
+else()
+    message(FATAL_ERROR "for Windows and macOS; for Linux see scripts/measure/run.sh")
+endif()
