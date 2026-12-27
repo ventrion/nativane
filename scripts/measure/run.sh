@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Measures the example `counter` for docs/acceptance-m1.md: size of the build,
-# startup time and memory.
+# Measures the example `counter` for docs/acceptance-m1.md and
+# docs/acceptance-m2.md: size of the build, startup time and memory.
 #
 #   scripts/measure/run.sh gtk [<project of a baseline application>]
 #   scripts/measure/run.sh web
+#   scripts/measure/run.sh bindings [<project of a baseline application>]
+#
+# `bindings` compares the counter in Rust, C++, Python and Go with GTK4, all
+# release builds with inspection.
 #
 # The baseline is a cargo project outside the repository with a binary named
 # `baseline`: a GTK4 application that shows an empty window and prints a line
@@ -24,8 +28,25 @@ small=(CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=fat
     CARGO_PROFILE_RELEASE_OPT_LEVEL=z)
 
 usage() {
-    echo "usage: scripts/measure/run.sh gtk [<baseline project>] | web" >&2
+    echo "usage: scripts/measure/run.sh gtk [<baseline project>] | web |" \
+        "bindings [<baseline project>]" >&2
     exit 2
+}
+
+# Runs in the container: build_baseline <variant> <where to> [<variable=value>...].
+# Does nothing without a baseline project.
+build_baseline() {
+    local variant=$1 to=$2
+    shift 2
+    [[ -d /baseline ]] || return 0
+    rm -rf /measure/baseline-source
+    cp -r /baseline /measure/baseline-source
+    rm -rf /measure/baseline-source/target
+    cp Cargo.lock /measure/baseline-source/
+    env "$@" CARGO_TARGET_DIR="/measure/$variant-baseline" \
+        cargo build -q --release --offline \
+        --manifest-path /measure/baseline-source/Cargo.toml
+    cp "/measure/$variant-baseline/release/baseline" "$to"
 }
 
 # Runs in the container. Binaries go to target/measure/gtk/<variant>-<what>.
@@ -41,38 +62,67 @@ build_gtk_inside() {
             cp "/measure/$variant$inspect/release/examples/counter" \
                 "target/measure/gtk/$variant-counter${inspect:+-$inspect}"
         done
-        if [[ -d /baseline ]]; then
-            rm -rf /measure/baseline-source
-            cp -r /baseline /measure/baseline-source
-            rm -rf /measure/baseline-source/target
-            cp Cargo.lock /measure/baseline-source/
-            env "${environment[@]}" CARGO_TARGET_DIR="/measure/$variant-baseline" \
-                cargo build -q --release --offline \
-                --manifest-path /measure/baseline-source/Cargo.toml
-            cp "/measure/$variant-baseline/release/baseline" "target/measure/gtk/$variant-baseline"
-        fi
+        build_baseline "$variant" "target/measure/gtk/$variant-baseline" "${environment[@]}"
     done
 }
 
-gtk() {
-    local image home build baseline=${1:-} checkout
+# Runs in the container. The release build of the counter in each language, with
+# inspection, goes to target/measure/bindings.
+build_bindings_inside() {
+    local to=$root/target/measure/bindings
+    CARGO_TARGET_DIR=/measure/releaseinspect cargo build -q --locked --release -p nativane \
+        --features inspect --example counter
+    cp /measure/releaseinspect/release/examples/counter "$to/rust-counter"
+    build_baseline release "$to/baseline"
+
+    # The library of the C ABI, with its default features: GTK4 and inspection.
+    CARGO_TARGET_DIR=/measure/ffi cargo build -q --locked --release -p nativane-ffi
+    cp /measure/ffi/release/libnativane_ffi.so "$to/"
+
+    rm -rf /measure/cpp
+    cmake -S bindings/cpp -B /measure/cpp -DCMAKE_BUILD_TYPE=Release -DNATIVANE_TESTS=ON \
+        "-DNATIVANE_LIBRARY=$to/libnativane_ffi.so" > /dev/null
+    cmake --build /measure/cpp --target counter > /dev/null
+    cp /measure/cpp/examples/counter "$to/cpp-counter"
+
+    CGO_LDFLAGS="-L$to -Wl,-rpath,$to" GOCACHE=/measure/go-cache GOTOOLCHAIN=local \
+        GOFLAGS=-mod=readonly GOPROXY=off \
+        go -C bindings/go build -o "$to/go-counter" ./examples/counter
+
+    mkdir -p "$to/python/nativane"
+    cp bindings/python/src/nativane/*.py bindings/python/src/nativane/py.typed "$to/python/nativane/"
+    cp bindings/python/examples/counter.py "$to/python-counter.py"
+}
+
+# Sets `image`, and `options` to run something in the container.
+measure_container() {
+    local home build checkout
     gtk_container
     checkout=${build##*-}
     podman image exists "$image" || build_gtk_image "$image"
-    local options=(--rm --init --security-opt label=disable
+    options=(--rm --init --security-opt label=disable
         --volume "$root:/work" --volume "$home:/cargo"
         --volume "nativane-measure-$checkout:/measure"
         --env CARGO_HOME=/cargo --workdir /work)
-    mkdir -p "$out/gtk"
+}
+
+# gtk_measure <gtk|bindings> [<baseline project>]
+gtk_measure() {
+    local kind=$1 baseline=${2:-} image options
+    measure_container
+    mkdir -p "$out/$kind"
     if [[ $what == *build* ]]; then
-        rm -f "${out:?}/gtk/"*
+        rm -rf "${out:?}/$kind/"*
+        # The program in a container finds its library by the path there.
         podman run "${options[@]}" ${baseline:+--volume "$(cd "$baseline" && pwd):/baseline:ro"} \
-            "$image" scripts/measure/run.sh __build
+            "$image" scripts/measure/run.sh "__build_$kind"
     fi
     [[ $what == *run* ]] || return 0
+    local flags=()
+    [[ $kind != bindings ]] || flags=(--bindings)
     podman run "${options[@]}" "$image" dbus-run-session -- \
         xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
-        python3 scripts/measure/gtk.py target/measure/gtk
+        python3 scripts/measure/gtk.py "${flags[@]}" "target/measure/$kind"
 }
 
 web() {
@@ -104,8 +154,9 @@ web() {
 }
 
 case ${1:-} in
-    __build) build_gtk_inside ;;
-    gtk) gtk "${2:-}" ;;
+    __build_gtk) build_gtk_inside ;;
+    __build_bindings) build_bindings_inside ;;
+    gtk | bindings) gtk_measure "$1" "${2:-}" ;;
     web) web ;;
     *) usage ;;
 esac

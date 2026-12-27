@@ -41,25 +41,25 @@ def memory(pid):
     return fields["Pss"], fields["Private_Clean"] + fields["Private_Dirty"]
 
 
-def run(binary, inspected):
+def run(command, inspected, variables={}):
     """One start: milliseconds to the first frame, PSS and private memory."""
     with tempfile.TemporaryDirectory() as directory:
-        environment = dict(os.environ, XDG_RUNTIME_DIR=directory)
+        environment = dict(os.environ, XDG_RUNTIME_DIR=directory, **variables)
         if inspected:
             environment["NATIVANE_INSPECT"] = "1"
         start = time.monotonic()
         process = subprocess.Popen(
-            [binary], env=environment, stdout=None if inspected else subprocess.PIPE
+            command, env=environment, stdout=None if inspected else subprocess.PIPE
         )
         try:
             if inspected:
                 path = f"{directory}/nativane/{process.pid}.sock"
                 while not answered(path):
-                    assert process.poll() is None, f"{binary} has ended"
-                    assert time.monotonic() - start < 30, f"{binary} does not answer"
+                    assert process.poll() is None, f"{command} has ended"
+                    assert time.monotonic() - start < 30, f"{command} does not answer"
                     time.sleep(0.0005)
             else:
-                assert process.stdout.readline(), f"{binary} has printed nothing"
+                assert process.stdout.readline(), f"{command} has printed nothing"
             took = (time.monotonic() - start) * 1000
             time.sleep(SETTLE)
             return (took, *memory(process.pid))
@@ -68,24 +68,66 @@ def run(binary, inspected):
             process.wait()
 
 
+def measure(name, command, inspected, variables={}):
+    run(command, inspected, variables)  # warms the caches of the disk
+    before = os.getloadavg()[0]
+    times, pss, private = zip(*(run(command, inspected, variables) for _ in range(RUNS)))
+    print(
+        f"{name}: startup median {statistics.median(times):.0f} ms "
+        f"(min {min(times):.0f}, max {max(times):.0f}); "
+        f"PSS median {statistics.median(pss) / 1024:.1f} MiB; "
+        f"private median {statistics.median(private) / 1024:.1f} MiB; "
+        f"load {before:.2f} before, {os.getloadavg()[0]:.2f} after"
+    )
+
+
+def stripped(binary):
+    """The size of a binary without its symbols."""
+    with tempfile.NamedTemporaryFile() as copy:
+        subprocess.run(["strip", "-o", copy.name, binary], check=True)
+        return os.stat(copy.name).st_size
+
+
+def bindings(builds):
+    """The counter in each language, and the empty window."""
+    print("sizes in bytes, as built and stripped")
+    binaries = ["rust-counter", "cpp-counter", "go-counter", "libnativane_ffi.so"]
+    if (builds / "baseline").exists():
+        binaries.append("baseline")
+    for name in binaries:
+        print(f"  {name:24} {(builds / name).stat().st_size} {stripped(builds / name)}")
+    package = sum(f.stat().st_size for f in (builds / "python/nativane").iterdir())
+    print(f"  {'python package':24} {package}")
+    print(f"  {'python-counter.py':24} {(builds / 'python-counter.py').stat().st_size}")
+    builds = builds.resolve()
+    python = {
+        "PYTHONPATH": str(builds / "python"),
+        "PYTHONPYCACHEPREFIX": "/tmp/pycache",
+        "NATIVANE_LIBRARY": str(builds / "libnativane_ffi.so"),
+    }
+    measure("rust", [str(builds / "rust-counter")], True)
+    measure("cpp", [str(builds / "cpp-counter")], True)
+    measure("python", ["python3", str(builds / "python-counter.py")], True, python)
+    measure("go", [str(builds / "go-counter")], True)
+    if (builds / "baseline").exists():
+        measure("baseline", [str(builds / "baseline")], False)
+    subprocess.run(["python3", "--version"], check=True)
+    subprocess.run(["go", "version"], check=True)
+    subprocess.run(["g++", "--version"], check=True)
+    subprocess.run(["rustc", "--version"], check=True)
+
+
 def main():
+    if sys.argv[1] == "--bindings":
+        bindings(pathlib.Path(sys.argv[2]))
+        return
     builds = pathlib.Path(sys.argv[1])
     print("sizes in bytes")
     for binary in sorted(builds.iterdir()):
         print(f"  {binary.name:24} {binary.stat().st_size}")
     measured = [b for b in sorted(builds.iterdir()) if b.name.endswith(("-inspect", "-baseline"))]
     for binary in measured:
-        inspected = binary.name.endswith("-inspect")
-        run(binary, inspected)  # warms the caches of the disk
-        before = os.getloadavg()[0]
-        times, pss, private = zip(*(run(binary, inspected) for _ in range(RUNS)))
-        print(
-            f"{binary.name}: startup median {statistics.median(times):.0f} ms "
-            f"(min {min(times):.0f}, max {max(times):.0f}); "
-            f"PSS median {statistics.median(pss) / 1024:.1f} MiB; "
-            f"private median {statistics.median(private) / 1024:.1f} MiB; "
-            f"load {before:.2f} before, {os.getloadavg()[0]:.2f} after"
-        )
+        measure(binary.name, [str(binary.resolve())], binary.name.endswith("-inspect"))
 
 
 main()
