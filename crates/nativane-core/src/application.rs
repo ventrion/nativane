@@ -57,7 +57,8 @@ pub(crate) struct Inner {
     pub layout: LayoutState,
     pub shared: Arc<Shared>,
     pub in_turn: Cell<bool>,
-    /// Whether the last round of a turn has left its changes to the next one.
+    /// Whether the changes of the last round wait for the next one, or for the next
+    /// turn if a panic comes before that.
     pub is_put_off: Cell<bool>,
     /// How many recomputations of derived signals are under way, nested.
     pub recomputing: Cell<usize>,

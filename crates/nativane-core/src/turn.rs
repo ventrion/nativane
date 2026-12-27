@@ -23,6 +23,11 @@ pub(crate) const MAX_ROUNDS: usize = 100;
 /// callback; measured with GTK and on macOS.
 const SHARED_BATCH: usize = 20;
 
+/// How many rounds in a row may only settle for that batch, while effects go on to
+/// create effects. It then goes out as it is, so that an endless chain does not keep
+/// away what would end it, such as `quit`.
+const MAX_SETTLING: usize = MAX_ROUNDS / 2;
+
 /// What a round begins with.
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
@@ -180,15 +185,17 @@ impl Application {
         // Decided at the end of the round before, together with whether that one
         // sends its changes.
         let mut step = match () {
-            // A panic has ended the last turn before its batch.
-            () if inner.is_put_off.get() => Step::Settle,
+            // A panic has ended the last turn before its batch. If this one ends so as
+            // well, the next goes on with the other work: a signal may always panic.
+            () if inner.is_put_off.take() => Step::Settle,
             () if first == 0 && inner.has_posted() => Step::Posted,
             () => Step::Work,
         };
         // Whether posted callbacks may have changed what is put off. Then nothing
         // but another one runs before the batch.
         let mut is_shared = step == Step::Settle;
-        // How many rounds have only settled since the last posted callback.
+        // How many rounds have only settled since the last posted callback, at most
+        // `MAX_SETTLING`.
         let mut settled = 0;
         loop {
             if inner.has_to_quit() && before_quit.is_none() {
@@ -204,6 +211,8 @@ impl Application {
                     // do those that the ones before it needed for their batch.
                     rounds_left += 1 + mem::take(&mut settled);
                     is_shared = true;
+                    // If it panics, or what depends on it.
+                    inner.is_put_off.set(true);
                     let callback = inner.posted.borrow_mut().pop_front();
                     if let Some(callback) = callback {
                         inner.posted_run.set(inner.posted_run.get() + 1);
@@ -237,7 +246,8 @@ impl Application {
             // settling runs in the next round, and its node should not be sent
             // without its value.
             let is_followed = step == Step::Posted && is_posted && !is_full;
-            let is_put_off = is_followed || inner.signals.borrow().has_new_effects();
+            let is_incomplete = settled < MAX_SETTLING && inner.signals.borrow().has_new_effects();
+            let is_put_off = is_followed || is_incomplete;
             inner.is_put_off.set(is_put_off && rounds_left > 1);
             if !inner.is_put_off.get() {
                 self.send_ops()?;

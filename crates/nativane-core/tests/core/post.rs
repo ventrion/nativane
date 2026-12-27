@@ -451,6 +451,89 @@ fn a_panic_loses_no_change_of_the_callbacks_before_it() {
     assert!(!app.is_turn_requested());
 }
 
+/// Nor its own changes, which the handlers after it find in the controls.
+#[test]
+fn a_callback_that_panics_loses_no_change() {
+    let flood = Flood::new();
+    let (app, button) = (&flood.harness.app, flood.button);
+    let platform = Rc::clone(&flood.harness.platform);
+    let sender = flood.sender.clone();
+    flood.harness.on(button, EventKind::Click, move |_| {
+        let shown = platform.control(button, |c| c.properties[&PropertyId::Text].clone());
+        assert_eq!(shown, "x".into());
+        sender.send("handled").unwrap();
+    });
+    let change = move |app: &Application| {
+        app.set(button, PropertyId::Text, "x").unwrap();
+        panic!("a callback panics");
+    };
+    flood.poster.post(change).unwrap();
+    let turn = std::panic::AssertUnwindSafe(|| app.run_turn());
+    std::panic::catch_unwind(turn).unwrap_err();
+    assert!(app.is_turn_requested());
+    flood.harness.platform.click(button);
+    assert_eq!(flood.turn(), ["handled"]);
+    assert!(!app.is_turn_requested());
+}
+
+/// It stays stale, so each turn that settles panics.
+#[test]
+fn a_signal_that_always_panics_keeps_nothing_else_from_running() {
+    let flood = Flood::new();
+    let app = &flood.harness.app;
+    let source = app.create_source().unwrap();
+    let is_first = std::cell::Cell::new(true);
+    app.create_derived(&[source], move |_| {
+        assert!(is_first.take(), "the signal panics");
+        true
+    })
+    .unwrap();
+    flood.turn();
+    let change = move |app: &Application| app.source_changed(source).unwrap();
+    flood.poster.post(|_| {}).unwrap();
+    flood.poster.post(change).unwrap();
+    // Until nothing asks for a turn any more.
+    let said = || {
+        for _ in 0..10 {
+            if !app.is_turn_requested() {
+                return flood.said();
+            }
+            let turn = std::panic::AssertUnwindSafe(|| app.run_turn());
+            std::panic::catch_unwind(turn).unwrap_err();
+        }
+        panic!("the turns do not end");
+    };
+    assert_eq!(said(), [""; 0]);
+    flood.post("posted", |_| {});
+    flood.post("posted too", |_| {});
+    flood.harness.platform.click(flood.button);
+    assert_eq!(said(), ["click", "posted", "posted too"]);
+}
+
+/// The effects end with the window, so the turn settles.
+#[test]
+fn an_endless_chain_of_new_effects_does_not_keep_a_window_open() {
+    fn again(app: &Application, node: NodeId) {
+        let next = move |app: &Application| again(app, node);
+        app.create_effect(node, &[], next).unwrap();
+    }
+    type End = fn(&Application, NodeId);
+    let ends: [End; 2] = [
+        |app, _| app.quit(),
+        |app, window| app.close(window).unwrap(),
+    ];
+    for end in ends {
+        let flood = Flood::new();
+        let window = flood.window;
+        flood.post("first", move |app| {
+            again(app, window);
+            end(app, window);
+        });
+        assert_eq!(flood.turn(), ["first", "closed"]);
+        assert!(flood.harness.app.is_finished());
+    }
+}
+
 #[test]
 fn an_error_does_not_keep_the_rest_from_running() {
     let flood = Flood::new();
