@@ -1,11 +1,13 @@
 """Operates a finished application as a user and compares it with task.md: `judge.py <language>`.
 
 A record of how the three applications were judged, not a test of this repository: it expects the
-folders and the script `tools/app.sh` of the trial, which started them in the container.
+folders and the script `tools/app.sh` of the trial, which started them in the container. The
+variable NATIVANE_JUDGE_APP, a command as a JSON list, takes the place of that script.
 """
-import json, subprocess, sys, time, pathlib
+import json, os, subprocess, sys, time, pathlib
 F = pathlib.Path(__file__).resolve().parent.parent; lang = sys.argv[1]
 N = "nativane"
+APP = json.loads(os.environ.get("NATIVANE_JUDGE_APP", "null")) or [F/"tools/app.sh"]
 results = []
 def cmd(*a):
     p = subprocess.run([N, "--pid", (F/lang/".pid").read_text().strip(), "--json", *a], capture_output=True, text=True)
@@ -32,7 +34,7 @@ def check(name, ok, got=""):
     results.append(bool(ok)); print(("ok    " if ok else "WRONG ") + name + ("" if ok else f"   got: {got!r}"))
 def eq(name, got, want): check(name, got == want, got)
 def start():
-    r = subprocess.run([F/"tools/app.sh", lang, "start"], capture_output=True, text=True)
+    r = subprocess.run([*APP, lang, "start"], capture_output=True, text=True)
     if r.returncode: print(r.stdout); sys.exit("it does not start")
 def add(what, amount, enter=False):
     cmd("set-value", "what", what); cmd("set-value", "amount", amount)
@@ -97,5 +99,5 @@ eq("it has printed nothing", (F/lang/"output.txt").read_text(), "")
 start(); add("One", "1"); cmd("close", "main"); eq("one expense", text("warning"), "Close again to discard 1 expense")
 cmd("click", "quit"); check("Quit ends at once", until(lambda: nodes() is None, 5))
 start(); cmd("close", "main"); check("without expenses it closes at once", until(lambda: nodes() is None, 5))
-subprocess.run([F/"tools/app.sh", lang, "stop"])
+subprocess.run([*APP, lang, "stop"])
 print(f"{lang}: {sum(results)} of {len(results)}")

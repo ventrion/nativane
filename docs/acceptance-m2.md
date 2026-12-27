@@ -18,7 +18,7 @@ Three new sessions of a small language model, one each for Python, C++ and Go. E
 | Lines written | [250](acceptance-m2/app.py) | [295](acceptance-m2/main.cpp) | [301](acceptance-m2/main.go) |
 | Everything they typed, and the answers | [log](acceptance-m2/python.log) | [log](acceptance-m2/cpp.log) | [log](acceptance-m2/go.log) |
 
-The [judge](acceptance-m2/judge.py) is one script for all three, written before the agents began. It operates the application through `nativane` as a user does. One check of it, for the focus after adding, could not fail at first, as six mistakes put into the Python application have shown; it was repaired, and the numbers above are with the repaired one, which notices all six. The width was not judged: the agents have tried it with another width of the window, and `issues` reported nothing.
+The [judge](acceptance-m2/judge.py) is one script for all three, written before the agents began. It operates the application through `nativane` as a user does. For [the third milestone](acceptance-m3.md) it got one variable, by which it is told how to start and stop an application on another system; its checks and expected values are unchanged. One check of it, for the focus after adding, could not fail at first, as six mistakes put into the Python application have shown; it was repaired, and the numbers above are with the repaired one, which notices all six. The width was not judged: the agents have tried it with another width of the window, and `issues` reported nothing.
 
 No program failed to build or to start, so the references were enough for the signatures. One run per language shows that it can be done, not how often it succeeds.
 
