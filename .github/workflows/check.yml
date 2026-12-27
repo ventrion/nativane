@@ -1,10 +1,17 @@
-# The three parts of scripts/check.sh as parallel jobs.
+# The three parts of scripts/check.sh as parallel jobs, and the portable crates
+# on Windows, which only this can run.
 name: check
 
 # Runs only on request, to save CI minutes: start it by hand, or put the label
 # "run-ci" on a pull request (remove and add it again for another run).
 on:
   workflow_dispatch:
+    inputs:
+      part:
+        description: The job to run
+        type: choice
+        options: [all, core, gtk, web, windows]
+        default: all
   pull_request:
     types: [labeled]
 
@@ -20,7 +27,7 @@ env:
 
 jobs:
   core:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "core"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -46,7 +53,7 @@ jobs:
       - run: scripts/check.sh core
 
   gtk:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "gtk"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -64,7 +71,7 @@ jobs:
           NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
 
   web:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -92,3 +99,63 @@ jobs:
           key: web-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'scripts/web/package-lock.json') }}
           restore-keys: web-${{ runner.os }}-
       - run: scripts/check.sh web
+
+  # What `core` does with the crates that need no other backend, with the real
+  # sockets, directories and processes of Windows.
+  windows:
+    if: contains(fromJSON('["all", "windows"]'), inputs.part) || github.event.label.name == 'run-ci'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      OTHERS: >-
+        --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
+        --exclude nativane-conformance --exclude nativane-ffi
+      BINDING: -p nativane --no-default-features --features headless,inspect
+      CONFORMANCE: -p nativane-conformance --no-default-features --features headless
+      FFI: -p nativane-ffi --no-default-features --features headless,inspect,test-support
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: windows-${{ runner.os }}-
+      # Each runs also if one before it has failed, as a run is expensive.
+      - name: Clippy
+        if: "!cancelled()"
+        run: |
+          cargo clippy --locked $OTHERS --all-targets -- -D warnings
+          # The command alone has only the client's side of the inspection.
+          cargo clippy --locked -p nativane-cli -- -D warnings
+          cargo clippy --locked $BINDING --all-targets -- -D warnings
+          cargo clippy --locked $CONFORMANCE --all-targets -- -D warnings
+          cargo clippy --locked $FFI --all-targets -- -D warnings
+      - name: Test the portable crates
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $OTHERS
+      - name: Test with another user
+        if: "!cancelled()"
+        shell: pwsh
+        run: scripts/windows/other-user.ps1
+      - name: Test nativane
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $BINDING
+      - name: Test the conformance
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $CONFORMANCE
+      - name: Test nativane-ffi
+        if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast $FFI

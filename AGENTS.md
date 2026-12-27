@@ -39,7 +39,9 @@ A binding of another language is in `bindings/<language>/`, and the generators o
 
 The conformance suite, `nativane-conformance`, runs in all three parts with the backend of each; section 9 of the architecture document says how to add a scenario. Without a screen, `cargo test -p nativane-conformance --no-default-features --features headless` runs it in a second, and `-- <name>` runs one scenario. A new entry of the API spec fails the suite until a scenario covers it.
 
-CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`.
+CI minutes are scarce. The local run of `scripts/check.sh` is the gate for every ticket; CI runs only on request, at milestones and for changes that behave differently on another platform. See `.github/workflows/check.yml`. Its input `part` runs one job alone.
+
+The job `windows` runs the tests of the portable crates on Windows, where nothing else does: `gh workflow run check.yml --ref <branch> -f part=windows`. `core` only type-checks them for it. A test that Windows cannot have is left out with a reason in the code. `scripts/windows/other-user.ps1` shows there that another user cannot reach an application. Some tests of `nativane-inspect` and `nativane-cli` need an administrator and pass at once without one.
 
 The format of the inspection protocol has snapshots and a published schema. After an intended change, run `INSTA_UPDATE=always UPDATE_SCHEMA=1 cargo test -p nativane-inspect` and read the difference.
 
