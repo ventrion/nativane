@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityStaticTextRole,
@@ -11,7 +12,7 @@ use nativane_core::{Action, NodeId, PropertyId, WidgetKind};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, msg_send};
-use objc2_foundation::{NSArray, NSPoint, NSString};
+use objc2_foundation::{NSArray, NSPoint, NSString, NSTimer};
 
 use crate::support::{
     BACK_TAB, Key, RETURN, SPACE, TAB, Ui, handled, is_tracking, main_thread, platform,
@@ -27,6 +28,7 @@ crate::tests![
     turns_run_while_the_mouse_is_held_on_a_button,
     a_button_can_go_while_the_mouse_is_held_on_it,
     turns_run_while_a_menu_is_open,
+    quit_closes_an_open_menu,
     actions_leave_the_focus_where_it_is,
     text_fields_get_the_focus_first_and_tab_goes_between_them,
     voice_over_has_the_names,
@@ -264,11 +266,9 @@ fn a_button_can_go_while_the_mouse_is_held_on_it() {
     assert_eq!(ui.observe(label).frame.y, 0.0);
 }
 
-fn turns_run_while_a_menu_is_open() {
-    let ui = Ui::new();
-    let label = ui.text(WidgetKind::Label, "Below the menu");
-    let (window, _) = ui.window(&[label]);
-    ui.settle();
+/// A menu that a timer opens on a window, out of the loop, as a click would. Returns
+/// the menu, whether it was closed again, and the timer.
+fn open_a_menu(ui: &Ui, window: NodeId) -> (Retained<NSMenu>, Rc<Cell<bool>>, Retained<NSTimer>) {
     let title = NSString::from_str("Menu");
     let menu = NSMenu::initWithTitle(NSMenu::alloc(main_thread()), &title);
     // SAFETY: an item without an action.
@@ -279,7 +279,6 @@ fn turns_run_while_a_menu_is_open() {
         menu.clone(),
         ui.native(window).contentView().unwrap(),
     );
-    // Opens it out of the loop, as a click would.
     let opener = Cell::new(Some(move || {
         open.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::ZERO, Some(&content));
         own.set(true);
@@ -289,6 +288,15 @@ fn turns_run_while_a_menu_is_open() {
             open();
         }
     });
+    (menu, has_run, timer)
+}
+
+fn turns_run_while_a_menu_is_open() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "Below the menu");
+    let (window, _) = ui.window(&[label]);
+    ui.settle();
+    let (menu, has_run, timer) = open_a_menu(&ui, window);
     let mut is_asked = false;
     ui.wait_for("the menu closes", || {
         if !is_asked && is_tracking() {
@@ -303,6 +311,33 @@ fn turns_run_while_a_menu_is_open() {
     });
     timer.invalidate();
     assert!(is_asked);
+}
+
+/// The loop of the menu would go on until the user closes it, and `run` with it.
+fn quit_closes_an_open_menu() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.settle();
+    let (menu, has_run, timer) = open_a_menu(&ui, window);
+    let (app, asked) = (ui.app.poster(), Cell::new(None));
+    let was_late = Rc::new(Cell::new(false));
+    let own = Rc::clone(&was_late);
+    let quitter = crate::support::repeat(move || match asked.get() {
+        None if is_tracking() => {
+            asked.set(Some(Instant::now()));
+            app.quit().unwrap();
+        }
+        // So that the test ends without what it tests.
+        Some(since) if since.elapsed() > Duration::from_secs(5) => {
+            own.set(true);
+            menu.cancelTracking();
+        }
+        _ => {}
+    });
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    quitter.invalidate();
+    timer.invalidate();
+    assert!(has_run.get() && !was_late.get());
 }
 
 /// Tab goes to text fields on every Mac, and AppKit gives a new window its first focus.
