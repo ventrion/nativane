@@ -141,9 +141,6 @@ pub(crate) fn children(ui: Ui) {
 
 /// A second window that is made later, `close`, `close_requested`, `closed` and
 /// `focus`.
-///
-/// When section 10 has a way to end an application from inside (`quit`), a
-/// button that uses it belongs here.
 pub(crate) fn windows(ui: Ui) {
     let log = Log::new(ui);
     let second = ui.state(None::<Window>);
@@ -175,4 +172,21 @@ pub(crate) fn windows(ui: Ui) {
                 .child(input)
                 .child(log.label()),
         );
+}
+
+/// `quit`, which ends the application although a second window is there that
+/// stays when the user asks to close it.
+pub(crate) fn quit(ui: Ui) {
+    let log = Log::new(ui);
+    let open = button(ui, log, "open", move || {
+        ui.window()
+            .id("second")
+            .title("Second")
+            .on_close_requested(move || log.event("second", "close_requested"));
+    });
+    let quit = button(ui, log, "quit", move || ui.quit());
+    ui.window()
+        .id("main")
+        .title("Main")
+        .child(ui.column().children([open, quit]).child(log.label()));
 }

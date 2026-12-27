@@ -59,6 +59,10 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
         needs: &[Capability::MultipleWindows],
         ..scenario("windows", windows)
     },
+    Scenario {
+        needs: &[Capability::MultipleWindows],
+        ..scenario("quit", quit)
+    },
     failure("errors", errors),
     failure("no_window", no_window),
     scenario("later_errors", later_errors),
@@ -144,6 +148,17 @@ fn children(ui: &mut Driver) {
     ui.expect_gone("d");
     ui.click("own", &["own.click"]);
     ui.expect_gone("own");
+}
+
+fn quit(ui: &mut Driver) {
+    ui.expect("main", PropertyId::Title, "Main");
+    ui.expect_gone("second");
+    ui.click("open", &["open.click"]);
+    ui.expect_shown("main", true);
+    ui.expect("second", PropertyId::Title, "Second");
+    ui.expect_shown("second", true);
+    // Nobody asks the second window, which would stay if the user asked.
+    ui.click_to_end("quit");
 }
 
 fn windows(ui: &mut Driver) {

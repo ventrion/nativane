@@ -593,7 +593,7 @@ A second test of the crate, `bindings`, tells whether a binding does what that o
 **Connecting a language** takes a program with these interfaces:
 
 - `every`, written by a generator of the binding from the spec: one node of each kind, each property set through its method, each event with a handler, each value of each enum. The nodes and the values come from `nativane_bindgen::samples`, from which the driver derives what it expects, so that both agree. `nativane_bindgen::rust_every` is the generator for Rust.
-- The others, written by hand like those in Rust: `signals`, `children`, `windows`, `errors`, `no_window`, `later_errors`, `content`, `post`, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
+- The others, written by hand like those in Rust: `signals`, `children`, `windows`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
 
 Then run the test with its command line, against the library with the backend that the test is built for:
 
