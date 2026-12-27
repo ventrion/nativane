@@ -158,3 +158,5 @@
 {"id":"01MATEXYKF87P7ZX0G5534JARS","ts":"2026-12-27T00:38:10.287Z","ticket":"he4x1k","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
 {"id":"01MATF4ZR95HES6XWWNDMQ1W05","ts":"2026-12-27T00:42:00.841Z","ticket":"fymw4a","op":"set","actor":"runner/claude@m2","set":{"status":"done"},"reason":"ui.sender(handler) gives a Sender<T> for other threads and futures; example progress; section 10"}
 {"id":"01MATF4ZRGVCKYR7E341GPKEV6","ts":"2026-12-27T00:42:00.848Z","ticket":"84ewzb","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
+{"id":"01MATFN9A95MT2PAJHCKHZV4QV","ts":"2026-12-27T00:50:54.921Z","ticket":"he4x1k","op":"set","actor":"runner/claude@m2","set":{"status":"done"},"reason":"All five findings of the review repaired with tests; scenario quit in the suite for bindings"}
+{"id":"01MATFN9AGW59WPRK7J8K2F788","ts":"2026-12-27T00:50:54.928Z","ticket":"2swfed","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
