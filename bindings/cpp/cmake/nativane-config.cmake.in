@@ -1,0 +1,15 @@
+# find_package(nativane) gives nativane::nativane, and with COMPONENTS gtk also
+# nativane::gtk, for the header <nativane/gtk.hpp>.
+@PACKAGE_INIT@
+
+set(nativane_library "@PACKAGE_library_dir@/@library_name@")
+set(nativane_include_dirs "@PACKAGE_include_dir@")
+set(nativane_gtk_FOUND @NATIVANE_GTK@)
+set(nativane_with_gtk FALSE)
+if("gtk" IN_LIST nativane_FIND_COMPONENTS)
+    set(nativane_with_gtk ${nativane_gtk_FOUND})
+endif()
+check_required_components(nativane)
+if(NOT DEFINED nativane_FOUND OR nativane_FOUND)
+    include("${CMAKE_CURRENT_LIST_DIR}/nativane-targets.cmake")
+endif()

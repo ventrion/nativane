@@ -1,0 +1,10 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/@library_dir@
+includedir=${prefix}/@include_dir@
+
+Name: nativane
+Description: Native user interfaces, for C++20
+URL: https://nativane.dev/
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lnativane_ffi
+Cflags: -I${includedir}
