@@ -1,0 +1,530 @@
+//! The calls of Windows, behind safe functions that decide nothing. All
+//! `unsafe` code of the crate is in this module.
+//!
+//! A window handle that is no longer valid does no harm: Windows refuses it. So
+//! the functions take any, and those that cannot fail in a way that matters
+//! return nothing.
+//!
+//! Most of them send messages, and so call [`window::handle`](crate::window::handle)
+//! before they return. Nothing may be borrowed then.
+#![allow(unsafe_code)]
+
+mod class;
+mod looks;
+mod names;
+mod picture;
+mod text;
+
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, GetUpdateRect, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MapWindowPoints, MonitorFromWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
+    RedrawWindow,
+};
+use windows::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetActiveWindow, GetFocus, IsWindowEnabled, SetFocus, VK_RETURN,
+};
+use windows::Win32::UI::WindowsAndMessaging as wm;
+use windows::core::{BOOL, PCWSTR};
+
+pub(crate) use class::{
+    Class, Message, create_control, create_window, draw_when_disabled, post, start_timer,
+    stop_timer, take_panic,
+};
+pub(crate) use looks::{
+    Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
+};
+pub(crate) use names::Names;
+pub(crate) use picture::{Pixels, print, print_minimized};
+pub(crate) use text::{
+    Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size,
+};
+
+/// A rectangle in physical pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl From<RECT> for Area {
+    fn from(rect: RECT) -> Area {
+        Area {
+            x: rect.left,
+            y: rect.top,
+            width: rect.right - rect.left,
+            height: rect.bottom - rect.top,
+        }
+    }
+}
+
+/// A text for Windows, which ends it at the first zero.
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+// -------------------------------------------------------------- windows -----
+
+pub(crate) fn destroy(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { wm::DestroyWindow(window) };
+}
+
+pub(crate) fn set_text(window: HWND, text: &str) {
+    let text = wide(text);
+    // SAFETY: the text ends with a zero and lives until the call returns.
+    let _ = unsafe { wm::SetWindowTextW(window, PCWSTR(text.as_ptr())) };
+}
+
+pub(crate) fn dpi(window: HWND) -> u32 {
+    // SAFETY: takes a handle, valid or not.
+    let dpi = unsafe { GetDpiForWindow(window) };
+    if dpi == 0 { 96 } else { dpi }
+}
+
+pub(crate) fn client_size(window: HWND) -> (i32, i32) {
+    let mut area = RECT::default();
+    // SAFETY: `area` is there for the call to write into.
+    let _ = unsafe { wm::GetClientRect(window, &mut area) };
+    (area.right, area.bottom)
+}
+
+/// Where a window is on the screen.
+pub(crate) fn place_on_screen(window: HWND) -> Area {
+    let mut area = RECT::default();
+    // SAFETY: `area` is there for the call to write into.
+    let _ = unsafe { wm::GetWindowRect(window, &mut area) };
+    area.into()
+}
+
+/// Where a control is in the content area of its window.
+pub(crate) fn place_in(window: HWND, control: HWND) -> Area {
+    let area = place_on_screen(control);
+    let mut corner = [POINT {
+        x: area.x,
+        y: area.y,
+    }];
+    // SAFETY: the slice is there for the call to write into.
+    unsafe { MapWindowPoints(None, Some(window), &mut corner) };
+    Area {
+        x: corner[0].x,
+        y: corner[0].y,
+        ..area
+    }
+}
+
+/// The part of the screen of a window that no task bar covers.
+pub(crate) fn work_area(window: HWND) -> Option<Area> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` says how large it is, and is there for the call to write
+    // into.
+    let is_known = unsafe {
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info)
+    };
+    is_known.as_bool().then(|| info.rcWork.into())
+}
+
+/// What the frame of a window adds to the size of its content area.
+pub(crate) fn decoration(dpi: u32) -> (i32, i32) {
+    let mut area = RECT::default();
+    let (style, extended) = class::WINDOW_STYLES;
+    // SAFETY: `area` is there for the call to write into.
+    let _ = unsafe { AdjustWindowRectExForDpi(&mut area, style, false, extended, dpi) };
+    (area.right - area.left, area.bottom - area.top)
+}
+
+/// The smallest window, with its frame, that Windows lets a user make.
+pub(crate) fn least_window(dpi: u32) -> (i32, i32) {
+    // SAFETY: takes numbers only.
+    unsafe {
+        (
+            GetSystemMetricsForDpi(wm::SM_CXMINTRACK, dpi),
+            GetSystemMetricsForDpi(wm::SM_CYMINTRACK, dpi),
+        )
+    }
+}
+
+/// Gives a window with its frame a size, and a place if there is one.
+pub(crate) fn size_window(window: HWND, place: Option<(i32, i32)>, (width, height): (i32, i32)) {
+    let (x, y) = place.unwrap_or_default();
+    let mut flags = wm::SWP_NOZORDER | wm::SWP_NOACTIVATE;
+    if place.is_none() {
+        flags |= wm::SWP_NOMOVE;
+    }
+    // SAFETY: takes a handle, valid or not, and numbers.
+    let _ = unsafe { wm::SetWindowPos(window, None, x, y, width, height, flags) };
+}
+
+/// The size with its frame that a maximized or minimized window has once it is
+/// restored.
+pub(crate) fn size_when_restored(window: HWND, (width, height): (i32, i32)) {
+    let mut placement = wm::WINDOWPLACEMENT {
+        length: size_of::<wm::WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `placement` says how large it is, and is there for the calls.
+    unsafe {
+        if wm::GetWindowPlacement(window, &mut placement).is_ok() {
+            let normal = &mut placement.rcNormalPosition;
+            normal.right = normal.left + width;
+            normal.bottom = normal.top + height;
+            let _ = wm::SetWindowPlacement(window, &placement);
+        }
+    }
+}
+
+/// Shows a window and activates it, or hides it.
+pub(crate) fn show(window: HWND, is_shown: bool, is_first: bool) {
+    let how = match (is_shown, is_first) {
+        (true, true) => wm::SW_SHOWNORMAL,
+        (true, false) => wm::SW_SHOW,
+        (false, _) => wm::SW_HIDE,
+    };
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { wm::ShowWindow(window, how) };
+}
+
+pub(crate) fn is_visible(window: HWND) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::IsWindowVisible(window) }.as_bool()
+}
+
+pub(crate) fn is_minimized(window: HWND) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::IsIconic(window) }.as_bool()
+}
+
+pub(crate) fn is_maximized(window: HWND) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::IsZoomed(window) }.as_bool()
+}
+
+/// The user asks to close a window, as its button and Alt+F4 do.
+pub(crate) fn ask_to_close(window: HWND) {
+    let how = WPARAM(wm::SC_CLOSE as usize);
+    // SAFETY: the message has no pointers.
+    unsafe { wm::SendMessageW(window, wm::WM_SYSCOMMAND, Some(how), None) };
+}
+
+// ------------------------------------------------------------- controls -----
+
+/// Whether two handles are the same, or the second is inside the first.
+pub(crate) fn contains(window: HWND, inner: HWND) -> bool {
+    // SAFETY: takes handles, valid or not.
+    window == inner || unsafe { wm::IsChild(window, inner) }.as_bool()
+}
+
+/// The window that a control is in, however deep.
+pub(crate) fn top(control: HWND) -> HWND {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::GetAncestor(control, wm::GA_ROOT) }
+}
+
+/// The first of a handle, its parent and so on for which there is an answer.
+pub(crate) fn find_above<T>(control: HWND, find: impl Fn(HWND) -> Option<T>) -> Option<T> {
+    let mut next = Some(control);
+    while let Some(window) = next.filter(|window| !window.is_invalid()) {
+        if let Some(found) = find(window) {
+            return Some(found);
+        }
+        // SAFETY: takes a handle, valid or not.
+        next = unsafe { wm::GetParent(window) }.ok();
+    }
+    None
+}
+
+/// Moves a control into another window, where it is above all others.
+pub(crate) fn move_into(control: HWND, window: HWND) {
+    // SAFETY: takes handles, valid or not.
+    let _ = unsafe { wm::SetParent(control, Some(window)) };
+    copy_cues(control, window);
+}
+
+/// Whether a control shows the focus follows its window: Windows does not show it
+/// before the user has touched the keyboard.
+pub(crate) fn copy_cues(control: HWND, window: HWND) {
+    const ALL: usize = (wm::UISF_HIDEFOCUS | wm::UISF_HIDEACCEL) as usize;
+    let change = |what: u32, flags: usize| {
+        let change = WPARAM(what as usize | flags << 16);
+        // SAFETY: the message has no pointers.
+        unsafe { wm::SendMessageW(control, wm::WM_UPDATEUISTATE, Some(change), None) };
+    };
+    // SAFETY: the message has no pointers.
+    let hidden = unsafe { wm::SendMessageW(window, wm::WM_QUERYUISTATE, None, None) }.0 as usize;
+    change(wm::UIS_SET, hidden & ALL);
+    change(wm::UIS_CLEAR, !hidden & ALL);
+}
+
+pub(crate) fn enable(control: HWND, is_enabled: bool) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { EnableWindow(control, is_enabled) };
+}
+
+/// Where a control goes in its window, and whether it is shown.
+#[derive(Clone, Copy)]
+pub(crate) struct Move {
+    pub control: HWND,
+    pub place: Area,
+    pub is_resized: bool,
+    pub is_visible: bool,
+}
+
+/// Moves controls of one window in one step, so that nothing in between is seen.
+pub(crate) fn place(moves: &[Move]) {
+    let flags_of = |one: &Move| {
+        let mut flags = wm::SWP_NOZORDER | wm::SWP_NOACTIVATE;
+        if one.is_resized {
+            // A Label breaks its lines anew.
+            flags |= wm::SWP_NOCOPYBITS;
+        }
+        flags
+            | if one.is_visible {
+                wm::SWP_SHOWWINDOW
+            } else {
+                wm::SWP_HIDEWINDOW
+            }
+    };
+    let together = || {
+        // SAFETY: the handle goes from one call to the next, and is not used
+        // again after one has failed, which has freed it.
+        unsafe {
+            let mut all = wm::BeginDeferWindowPos(moves.len() as i32).ok()?;
+            for one in moves {
+                let Area {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = one.place;
+                let flags = flags_of(one);
+                let next = wm::DeferWindowPos(all, one.control, None, x, y, width, height, flags);
+                all = next.ok()?;
+            }
+            wm::EndDeferWindowPos(all).ok()
+        }
+    };
+    if moves.is_empty() || together().is_some() {
+        return;
+    }
+    for one in moves {
+        let Area {
+            x,
+            y,
+            width,
+            height,
+        } = one.place;
+        // SAFETY: takes a handle, valid or not, and numbers.
+        let _ = unsafe { wm::SetWindowPos(one.control, None, x, y, width, height, flags_of(one)) };
+    }
+}
+
+/// Puts the controls of a window into this order, which is that of Tab.
+pub(crate) fn order(window: HWND, controls: &[HWND]) {
+    let mut before = None;
+    for &control in controls {
+        // SAFETY: take handles, valid or not, and numbers.
+        unsafe {
+            let next = match before {
+                Some(before) => wm::GetWindow(before, wm::GW_HWNDNEXT),
+                None => wm::GetWindow(window, wm::GW_CHILD),
+            };
+            if next != Ok(control) {
+                let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOACTIVATE;
+                let after = before.unwrap_or(wm::HWND_TOP);
+                let _ = wm::SetWindowPos(control, Some(after), 0, 0, 0, 0, flags);
+            }
+        }
+        before = Some(control);
+    }
+}
+
+/// Gives a push button the mark of the one that Enter presses, or takes it away.
+pub(crate) fn mark_as_default(button: HWND, is_default: bool) {
+    let kind = if is_default {
+        wm::BS_DEFPUSHBUTTON
+    } else {
+        wm::BS_PUSHBUTTON
+    };
+    let (kind, is_drawn) = (WPARAM(kind as usize), LPARAM(1));
+    // SAFETY: the message has no pointers. It changes nothing else of the style.
+    unsafe { wm::SendMessageW(button, wm::BM_SETSTYLE, Some(kind), Some(is_drawn)) };
+}
+
+/// Changes these bits of the style of a control, which looks at them whenever it
+/// draws.
+fn restyle(control: HWND, bits: u32, to: u32) {
+    // SAFETY: the calls take a handle, valid or not, and numbers.
+    unsafe {
+        let now = wm::GetWindowLongPtrW(control, wm::GWL_STYLE);
+        let new = now & !(bits as isize) | to as isize;
+        wm::SetWindowLongPtrW(control, wm::GWL_STYLE, new);
+    }
+    repaint(control);
+}
+
+/// Whether a button shows the line breaks in its text.
+pub(crate) fn show_lines(button: HWND, has_lines: bool) {
+    let bit = wm::BS_MULTILINE as u32;
+    restyle(button, bit, if has_lines { bit } else { 0 });
+}
+
+/// Whether a Label breaks its lines.
+pub(crate) fn style_label(label: HWND, wraps: bool) {
+    restyle(label, class::LABEL_KIND, class::label_kind(wraps));
+}
+
+/// Clicks a button that has the focus. Any other takes it, and brings its window to
+/// the front.
+pub(crate) fn click(button: HWND) {
+    // SAFETY: the message has no pointers.
+    unsafe { wm::SendMessageW(button, wm::BM_CLICK, None, None) };
+}
+
+/// Has a button tell its window that it was clicked, as it does after a click.
+/// Returns whether it can be clicked at all.
+pub(crate) fn notify_click(button: HWND) -> bool {
+    // SAFETY: take handles, valid or not. The message carries that of the button,
+    // as its documentation says.
+    unsafe {
+        let Ok(window) = wm::GetParent(button) else {
+            return false;
+        };
+        let is_enabled = IsWindowEnabled(button).as_bool();
+        if is_enabled {
+            let what = WPARAM((wm::BN_CLICKED << 16) as usize);
+            let button = LPARAM(button.0 as isize);
+            wm::SendMessageW(window, wm::WM_COMMAND, Some(what), Some(button));
+        }
+        is_enabled
+    }
+}
+
+// ---------------------------------------------------------------- focus -----
+
+/// The window of this thread that has the keyboard, or gets it once the user
+/// comes back to the application.
+pub(crate) fn active_window() -> HWND {
+    // SAFETY: takes nothing.
+    unsafe { GetActiveWindow() }
+}
+
+pub(crate) fn focus() -> HWND {
+    // SAFETY: takes nothing.
+    unsafe { GetFocus() }
+}
+
+pub(crate) fn set_focus(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { SetFocus(Some(window)) };
+}
+
+// -------------------------------------------------------------- drawing -----
+
+/// Has a window or a control draw itself again when its turn comes.
+pub(crate) fn repaint(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { InvalidateRect(Some(window), None, true) };
+}
+
+/// The same with all that is in it.
+pub(crate) fn repaint_all(window: HWND) {
+    let flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN;
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { RedrawWindow(Some(window), None, None, flags) };
+}
+
+/// Draws at once what a window and all that is in it have still to draw.
+pub(crate) fn draw_now(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { RedrawWindow(Some(window), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN) };
+}
+
+/// Whether a window and all that is in it have nothing left to draw.
+pub(crate) fn is_drawn(window: HWND) -> bool {
+    unsafe extern "system" fn look(window: HWND, is_drawn: LPARAM) -> BOOL {
+        // SAFETY: takes a handle and no rectangle.
+        let has_part = unsafe { GetUpdateRect(window, None, false) }.as_bool();
+        if has_part {
+            // SAFETY: the pointer to the variable below, which outlives the
+            // enumeration.
+            unsafe { *(is_drawn.0 as *mut bool) = false };
+        }
+        BOOL::from(!has_part)
+    }
+    let mut is_drawn = true;
+    let place = LPARAM(&raw mut is_drawn as isize);
+    // SAFETY: the pointer is valid until both calls have returned.
+    unsafe {
+        if look(window, place).as_bool() {
+            let _ = wm::EnumChildWindows(Some(window), Some(look), place);
+        }
+    }
+    is_drawn
+}
+
+// ------------------------------------------------------------- messages -----
+
+/// What a loop has taken out of the queue of the thread.
+pub(crate) struct Taken(wm::MSG);
+
+/// The next message that waits, if any.
+pub(crate) fn next_message() -> Option<Taken> {
+    let mut message = wm::MSG::default();
+    // SAFETY: `message` is there for the call to write into.
+    let is_there = unsafe { wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE) };
+    is_there.as_bool().then_some(Taken(message))
+}
+
+/// Returns once there is a message that [`next_message`] has not seen yet.
+pub(crate) fn wait() {
+    // SAFETY: takes nothing.
+    let _ = unsafe { wm::WaitMessage() };
+}
+
+impl Taken {
+    /// Somebody has called `PostQuitMessage`.
+    pub fn is_quit(&self) -> bool {
+        self.0.message == wm::WM_QUIT
+    }
+
+    /// Whether [`post`] has put it there for this window.
+    pub fn was_posted_to(&self, window: HWND, message: u32) -> bool {
+        self.0.hwnd == window && self.0.message == class::POSTED + message
+    }
+
+    /// The control that a key was pressed or released in.
+    pub fn key_target(&self) -> Option<HWND> {
+        let keys = wm::WM_KEYFIRST..=wm::WM_KEYLAST;
+        (keys.contains(&self.0.message) && !self.0.hwnd.is_invalid()).then_some(self.0.hwnd)
+    }
+
+    /// Whether Enter was pressed, and not only held.
+    pub fn is_enter(&self) -> Option<bool> {
+        let is_enter = self.0.message == wm::WM_KEYDOWN && self.0.wParam.0 == VK_RETURN.0.into();
+        is_enter.then_some(self.0.lParam.0 & (1 << 30) == 0)
+    }
+
+    /// Lets Windows do with a key what it does in a dialog: Tab moves the focus.
+    /// Returns whether that was all.
+    pub fn is_for_dialog(&self, window: HWND) -> bool {
+        // SAFETY: takes a handle, valid or not, and a message.
+        unsafe { wm::IsDialogMessageW(window, &self.0) }.as_bool()
+    }
+
+    pub fn dispatch(&self) {
+        // SAFETY: the message comes from the queue of this thread, unchanged.
+        unsafe {
+            let _ = wm::TranslateMessage(&self.0);
+            wm::DispatchMessageW(&self.0);
+        }
+    }
+}

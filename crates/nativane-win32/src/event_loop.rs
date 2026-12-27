@@ -1,0 +1,161 @@
+//! The message loop, and how a turn finds its place in it.
+//!
+//! Windows gives a thread the messages that were posted first, then the input,
+//! then what is to be drawn, and timers last. A turn that came as a posted
+//! message would so go before input and drawing, and turns that follow each other
+//! without end would let nothing else happen. So the message only wakes the loop:
+//! it handles everything that waits, and then runs the turn.
+//!
+//! While the user moves or resizes a window, or has a menu open, Windows runs a
+//! loop of its own, as a message box of the application does. There the message
+//! arrives in the [`hub`](Shared::hub), which starts a timer, and the turn runs
+//! when that comes.
+
+use std::panic::resume_unwind;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use nativane_core::{Application, TurnError};
+use windows::Win32::Foundation::HWND;
+
+use crate::backend::{Shared, all_backends};
+use crate::sys;
+
+/// Wakes the loop for a turn.
+pub(crate) const TURN: u32 = 0;
+/// Input that was held can be pushed.
+pub(crate) const FLUSH: u32 = 1;
+/// Somebody waits for a window to be drawn.
+pub(crate) const LOOK: u32 = 2;
+
+/// How long messages may hold up a turn, if there is no end of them: a control
+/// that draws itself whenever it has done so, for example. Input alone comes no
+/// faster than a user makes it.
+const PATIENCE: Duration = Duration::from_millis(16);
+
+/// The requests for turns of one backend, from all threads.
+pub(crate) struct Requests {
+    /// The handle of the hub, as a number, which other threads can have. `None`
+    /// once the backend is gone, as Windows may use the number again.
+    hub: Mutex<Option<isize>>,
+    is_requested: AtomicBool,
+}
+
+impl Requests {
+    pub fn new(hub: HWND) -> Requests {
+        Requests {
+            hub: Mutex::new(Some(hub.0 as isize)),
+            is_requested: AtomicBool::new(false),
+        }
+    }
+
+    pub fn ask(&self) {
+        self.is_requested.store(true, Ordering::SeqCst);
+        let hub = self.hub.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hub) = *hub {
+            // It fails if the queue is full, 10,000 messages by default. Then the
+            // loop is not asleep, and looks at the variable before it is.
+            sys::post(HWND(hub as *mut _), TURN);
+        }
+    }
+
+    fn is_requested(&self) -> bool {
+        self.is_requested.load(Ordering::SeqCst)
+    }
+
+    pub fn end(&self) {
+        *self.hub.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+impl Shared {
+    /// Runs the turn that was requested, if any. Returns whether there was one.
+    pub fn run_requested_turn(&self) -> bool {
+        if !self.requests.is_requested.swap(false, Ordering::SeqCst) {
+            return false;
+        }
+        self.flush();
+        match self.sink.run_turn() {
+            // A handler runs a loop of its own. The core asks again afterwards.
+            Ok(()) | Err(TurnError::Reentrant) => {}
+            Err(error) => self.report(error),
+        }
+        self.keep_minimum_sizes();
+        true
+    }
+}
+
+/// Handles the messages of the thread and runs the turns of its applications
+/// until `is_done`.
+pub(crate) fn run(app: &Application, mut is_done: impl FnMut() -> bool) {
+    while !is_done() {
+        let since = Instant::now();
+        let mut is_empty = true;
+        while let Some(message) = sys::next_message() {
+            if message.is_quit() {
+                app.quit();
+            } else {
+                handle(&message);
+                go_on_panicking();
+            }
+            if since.elapsed() > PATIENCE {
+                is_empty = false;
+                break;
+            }
+        }
+        let mut has_run = false;
+        for shared in all_backends() {
+            has_run |= shared.run_requested_turn();
+            go_on_panicking();
+        }
+        if !has_run && is_empty && !is_done() && !is_any_requested() {
+            sys::wait();
+        }
+    }
+}
+
+fn is_any_requested() -> bool {
+    all_backends()
+        .iter()
+        .any(|shared| shared.requests.is_requested())
+}
+
+/// A panic that Windows was in the way of.
+fn go_on_panicking() {
+    if let Some(panic) = sys::take_panic() {
+        resume_unwind(panic);
+    }
+}
+
+fn handle(message: &sys::Taken) {
+    let backends = all_backends();
+    let mut hubs = backends.iter().map(|shared| shared.hub);
+    if hubs.any(|hub| message.was_posted_to(hub, TURN)) || is_key_handled(message, &backends) {
+        return;
+    }
+    message.dispatch();
+    backends.iter().for_each(|shared| shared.tell_drawn());
+}
+
+/// The keys that operate a window rather than the control that has the focus.
+fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> bool {
+    let Some(target) = message.key_target() else {
+        return false;
+    };
+    let window = sys::top(target);
+    let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
+        return false;
+    };
+    // In a dialog Enter presses the button that has the focus. This window is
+    // none, for which Windows would do something else.
+    if let Some(is_first) = message.is_enter()
+        && shared.is_button(target)
+    {
+        if is_first {
+            sys::click(target);
+        }
+        return true;
+    }
+    message.is_for_dialog(window)
+}

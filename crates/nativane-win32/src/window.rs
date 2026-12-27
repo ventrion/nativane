@@ -1,0 +1,533 @@
+//! The windows: their sizes, what Windows tells them, and their pictures.
+
+use std::rc::Rc;
+
+use nativane_core::{CaptureError, Image, NodeId, Size};
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, MINMAXINFO, SWP_NOSIZE, WINDOWPOS,
+};
+
+use crate::backend::{Shared, Signal, all_backends};
+use crate::event_loop::{FLUSH, LOOK, TURN};
+use crate::scale::{MAX_SIZE, Scale};
+use crate::sys::{self, Area, Message, Pixels};
+
+/// What only a Window has. Sizes are of the content area, in physical pixels,
+/// unless something else is said.
+pub(crate) struct Window {
+    pub handle: HWND,
+    pub dpi: u32,
+    /// In logical pixels.
+    pub min_size: Size,
+    /// Whether the window may be smaller than that.
+    pub may_be_small: bool,
+    /// What the core was told last. A minimized window has no size to ask for.
+    reported: Option<(i32, i32)>,
+    /// The size asked for last.
+    asked: (i32, i32),
+    /// Whether somebody waits for the window to be drawn.
+    is_awaited: bool,
+    /// What gets the focus when the window gets the keyboard again. While it has
+    /// it, this means nothing.
+    pub focus: Option<HWND>,
+}
+
+impl Window {
+    pub fn new(handle: HWND) -> Window {
+        Window {
+            handle,
+            dpi: sys::dpi(handle),
+            min_size: Size::default(),
+            may_be_small: false,
+            reported: None,
+            asked: (0, 0),
+            is_awaited: false,
+            focus: None,
+        }
+    }
+
+    pub fn size(&self) -> (i32, i32) {
+        self.reported.unwrap_or(self.asked)
+    }
+
+    /// The size of the window with its frame.
+    fn outer(&self, (width, height): (i32, i32)) -> (i32, i32) {
+        let around = sys::decoration(self.dpi);
+        (width + around.0, height + around.1)
+    }
+
+    /// The least width and the least height that the window may have when it gets
+    /// this width, all with its frame. The core has computed the minimum height
+    /// for a width up to `holds_to`; at a greater one the content may need less,
+    /// and the core tells afterwards.
+    fn least(&self, width: i32, holds_to: i32) -> (i32, i32) {
+        let scale = Scale::of(self.dpi);
+        let min = (
+            scale.up(self.min_size.width),
+            scale.up(self.min_size.height),
+        );
+        let platform = sys::least_window(self.dpi);
+        let least_width = self.outer(min).0.max(platform.0);
+        let is_free = width.max(least_width) > self.outer((holds_to, 0)).0;
+        let least_height = if is_free { 0 } else { min.1 };
+        (least_width, self.outer((0, least_height)).1.max(platform.1))
+    }
+}
+
+/// What a window of the backend is told by Windows. `None` leaves the message to
+/// Windows.
+pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
+    let backends = all_backends();
+    if let Some(shared) = backends.iter().find(|shared| shared.hub == window) {
+        return shared.handle_in_hub(message);
+    }
+    let find = |shared: &Rc<Shared>| Some((Rc::clone(shared), shared.node_of(window)?));
+    let (shared, node) = backends.iter().find_map(find)?;
+    shared.handle_in_window(node, window, message)
+}
+
+impl Shared {
+    fn handle_in_hub(&self, message: Message) -> Option<isize> {
+        match message {
+            // The loop of the backend does not let it come here, so this is one of
+            // Windows or of the application. There a timer comes after everything
+            // else that waits.
+            Message::Posted(TURN) => sys::start_timer(self.hub),
+            Message::Timer => {
+                sys::stop_timer(self.hub);
+                self.run_requested_turn();
+            }
+            Message::Posted(FLUSH) => self.flush(),
+            Message::Posted(LOOK) => self.tell_drawn(),
+            Message::Settings => self.settings_changed(false),
+            Message::Theme => self.settings_changed(true),
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
+        match message {
+            Message::Sized => self.sized(node),
+            Message::Placing(place) => return self.limit(node, place),
+            Message::Dragging(moves, frame) => {
+                self.limit_drag(node, moves, frame);
+                return Some(1);
+            }
+            Message::Limits(limits) => self.limit_user(node, limits)?,
+            Message::Rescaling(dpi, size) => {
+                (size.cx, size.cy) = self.size_at(node, dpi)?;
+                return Some(1);
+            }
+            Message::Rescaled(dpi, place) => {
+                self.rescale(node, dpi);
+                let size = (place.width, place.height);
+                sys::size_window(handle, Some((place.x, place.y)), size);
+                // Also if the size is the one it had.
+                self.sized(node);
+                self.sink.invalidate_measurements();
+            }
+            Message::CloseRequested => self.signal(node, Signal::Close),
+            Message::Deactivating => {
+                let focus = sys::focus();
+                let is_inside = focus != handle && sys::contains(handle, focus);
+                self.save_focus(node, is_inside.then_some(focus));
+                return None;
+            }
+            Message::Focused => {
+                let focus = self
+                    .nodes
+                    .borrow_mut()
+                    .get_mut(&node)?
+                    .window
+                    .as_mut()?
+                    .focus
+                    .take();
+                if let Some(focus) = focus {
+                    sys::set_focus(focus);
+                }
+            }
+            Message::Notified(control, what) => {
+                let control_node = self.node_of(control)?;
+                match what {
+                    BN_CLICKED => self.signal(control_node, Signal::Click),
+                    // As in a dialog: Enter presses the button with the focus, and
+                    // the mark of the default button says so.
+                    BN_SETFOCUS => sys::mark_as_default(control, true),
+                    BN_KILLFOCUS => sys::mark_as_default(control, false),
+                    _ => return None,
+                }
+            }
+            Message::Erase(context) => {
+                let (width, height) = sys::client_size(handle);
+                let all = Area {
+                    width,
+                    height,
+                    ..Area::default()
+                };
+                self.theme().erase(context, all);
+                return Some(1);
+            }
+            Message::Draw(context, area) => {
+                let label = self.control(node)?;
+                self.theme().prepare_disabled(context, area);
+                let (font, look) = (self.fonts(label.dpi), label.look);
+                sys::draw_text(context, &font.font, &look.text, look.wraps, area);
+                return Some(1);
+            }
+            Message::Colors(context) => return Some(self.theme().color(context)),
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    // ----------------------------------------------------- the sizes -----
+
+    fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
+        let mut nodes = self.nodes.borrow_mut();
+        nodes.get_mut(&node)?.window.as_mut().map(work)
+    }
+
+    /// The width of the content area up to which the minimum height of a window
+    /// holds. `None` before the window has its first frame.
+    fn holds_to(&self, node: NodeId) -> Option<i32> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node).filter(|entry| entry.has_frame)?;
+        let window = entry.window.as_ref()?;
+        let width = entry.frame.width.max(window.min_size.width);
+        Some(Scale::of(window.dpi).up(width))
+    }
+
+    /// Shows or hides a window as its property says. It is shown with its first
+    /// frame, not before.
+    pub fn toggle(&self, node: NodeId) {
+        let found = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node).filter(|entry| entry.has_frame);
+            entry.and_then(|entry| Some((entry.window.as_ref()?.handle, entry.visible)))
+        };
+        if let Some((handle, is_visible)) = found {
+            sys::show(handle, is_visible, false);
+        }
+    }
+
+    /// Gives a window the size of its frame.
+    pub fn size_window(&self, node: NodeId, is_first: bool) {
+        let found = {
+            let mut nodes = self.nodes.borrow_mut();
+            nodes.get_mut(&node).and_then(|entry| {
+                let window = entry.window.as_mut()?;
+                let scale = Scale::of(window.dpi);
+                let size = (
+                    scale.edge(entry.frame.width),
+                    scale.edge(entry.frame.height),
+                );
+                window.asked = (size.0.min(MAX_SIZE), size.1.min(MAX_SIZE));
+                // Whatever Windows makes of it is reported, even if it is the size
+                // that it had.
+                window.reported = None;
+                Some((window.handle, window.outer(window.asked), entry.visible))
+            })
+        };
+        let Some((handle, size, is_visible)) = found else {
+            return;
+        };
+        if is_first {
+            sys::size_window(handle, Some(place_for(handle, size)), size);
+            if is_visible {
+                sys::show(handle, true, true);
+            }
+        } else if sys::is_minimized(handle) || sys::is_maximized(handle) {
+            sys::size_when_restored(handle, size);
+        } else {
+            sys::size_window(handle, None, size);
+        }
+        self.sized(node);
+    }
+
+    /// Tells the core the size that a window has, if it is another one.
+    fn sized(&self, node: NodeId) {
+        let Some(handle) = self.with_window(node, |window| window.handle) else {
+            return;
+        };
+        // Its content is as large as before, and nobody sees it.
+        if sys::is_minimized(handle) {
+            return;
+        }
+        let size = sys::client_size(handle);
+        let Some(holds_to) = self.holds_to(node) else {
+            return;
+        };
+        let logical = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            let Some(window) = &mut entry.window else {
+                return;
+            };
+            if window.reported.replace(size) == Some(size) {
+                return;
+            }
+            window.may_be_small |= size.0 > holds_to;
+            let scale = Scale::of(window.dpi);
+            let logical = Size {
+                width: scale.logical(size.0),
+                height: scale.logical(size.1),
+            };
+            // The core does not send this size back.
+            (entry.frame.width, entry.frame.height) = (logical.width, logical.height);
+            logical
+        };
+        // Computes the layout and applies the new frames before it returns, unless
+        // a turn or a method of the backend is under way.
+        self.resizing.set(self.resizing.get() + 1);
+        let result = self.sink.resize(node, logical);
+        self.resizing.set(self.resizing.get() - 1);
+        if let Err(error) = result {
+            self.report(error);
+        }
+        if self.busy.get() == 0 && !self.is_acting.get() && self.resizing.get() == 0 {
+            self.keep_minimum_sizes();
+        }
+    }
+
+    /// Has the windows grow that are smaller than their minimum, because what is in
+    /// them needs more than before, or because Windows was told no minimum height
+    /// for a greater width. It is asked once.
+    pub fn keep_minimum_sizes(&self) {
+        for (node, handle) in self.windows() {
+            let is_small =
+                self.with_window(node, |window| std::mem::take(&mut window.may_be_small));
+            if is_small != Some(true)
+                || !self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame)
+            {
+                continue;
+            }
+            if sys::is_minimized(handle) || sys::is_maximized(handle) {
+                continue;
+            }
+            let size = sys::client_size(handle);
+            let needed = self.with_window(node, |window| {
+                let scale = Scale::of(window.dpi);
+                let needed = (
+                    size.0.max(scale.up(window.min_size.width)),
+                    size.1.max(scale.up(window.min_size.height)),
+                );
+                (needed != size).then(|| window.outer(needed))
+            });
+            if let Some(size) = needed.flatten() {
+                sys::size_window(handle, None, size);
+            }
+        }
+    }
+
+    /// Keeps a window from getting smaller than it may be, whoever asks for the
+    /// size. Windows itself would do so with one minimum height for all widths.
+    fn limit(&self, node: NodeId, place: &mut WINDOWPOS) -> Option<isize> {
+        let holds_to = self.holds_to(node)?;
+        let handle = self.with_window(node, |window| window.handle)?;
+        if sys::is_minimized(handle) || sys::is_maximized(handle) {
+            return None;
+        }
+        if !place.flags.contains(SWP_NOSIZE) {
+            let least = self.with_window(node, |window| window.least(place.cx, holds_to))?;
+            place.cx = place.cx.max(least.0);
+            place.cy = place.cy.max(least.1);
+        }
+        Some(0)
+    }
+
+    /// The same while the user drags a border: the other one stays where it is.
+    fn limit_drag(&self, node: NodeId, [left, top]: [bool; 2], frame: &mut RECT) {
+        let Some(holds_to) = self.holds_to(node) else {
+            return;
+        };
+        let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+        let least = self.with_window(node, |window| window.least(width, holds_to));
+        let Some(least) = least else {
+            return;
+        };
+        let (width, height) = (width.max(least.0), height.max(least.1));
+        if left {
+            frame.left = frame.right - width;
+        } else {
+            frame.right = frame.left + width;
+        }
+        if top {
+            frame.top = frame.bottom - height;
+        } else {
+            frame.bottom = frame.top + height;
+        }
+    }
+
+    /// What Windows wants to know before the user drags a border: only the width,
+    /// as the height depends on it.
+    fn limit_user(&self, node: NodeId, limits: &mut MINMAXINFO) -> Option<()> {
+        self.holds_to(node)?;
+        let least = self.with_window(node, |window| window.least(0, 0))?;
+        limits.ptMinTrackSize.x = limits.ptMinTrackSize.x.max(least.0);
+        Some(())
+    }
+
+    /// Does what a user does who drags the border of a window: asks Windows for
+    /// another size of the content area. What it gives is reported like any size;
+    /// the core is asked for nothing, and the properties stay as they are.
+    pub fn drag_border(&self, node: NodeId, width: Option<f64>, height: Option<f64>) {
+        let found = self.with_window(node, |window| {
+            let scale = Scale::of(window.dpi);
+            let wanted = |length: Option<f64>, current| {
+                length.map_or(current, |length| scale.edge(length).clamp(1, MAX_SIZE))
+            };
+            let current = window.size();
+            let size = (wanted(width, current.0), wanted(height, current.1));
+            (window.handle, window.outer(size))
+        });
+        let Some((handle, size)) = found else {
+            return;
+        };
+        // Such a window has no border to drag.
+        if !sys::is_maximized(handle) && !sys::is_minimized(handle) {
+            sys::size_window(handle, None, size);
+        }
+    }
+
+    /// The size with its frame at another scale, for the content area to keep its
+    /// logical size.
+    fn size_at(&self, node: NodeId, dpi: u32) -> Option<(i32, i32)> {
+        self.with_window(node, |window| {
+            let (width, height) = window.size();
+            let (from, to) = (Scale::of(window.dpi), Scale::of(dpi));
+            let around = sys::decoration(dpi);
+            (
+                to.edge(from.logical(width)) + around.0,
+                to.edge(from.logical(height)) + around.1,
+            )
+        })
+    }
+
+    /// Windows shows a window at another scale from now on.
+    fn rescale(&self, node: NodeId, dpi: u32) {
+        self.with_window(node, |window| {
+            window.dpi = dpi;
+            window.reported = None;
+        });
+        // The frames are the same in logical pixels until the texts are measured
+        // again, so the core need not send any.
+        if let Err(error) = self.busy(|| self.sync(node)) {
+            self.report(nativane_core::TurnError::Apply(error));
+        }
+    }
+
+    // --------------------------------------------------- the drawing -----
+
+    /// See [`Backend::is_current`](nativane_core::Backend::is_current). Windows
+    /// has moved every control when a call returns, and remembers itself what is
+    /// still to be drawn. A minimized window draws nothing, but knows how it
+    /// would: see [`picture`](Self::picture).
+    pub fn is_drawn(&self, root: NodeId) -> bool {
+        let state = self.with_window(root, |window| (window.handle, window.may_be_small));
+        let Some((handle, may_be_small)) = state else {
+            return true;
+        };
+        let is_seen = sys::is_visible(handle) && !sys::is_minimized(handle);
+        !is_seen || (!may_be_small && sys::is_drawn(handle))
+    }
+
+    /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).
+    pub fn draw(&self, root: NodeId) {
+        self.keep_minimum_sizes();
+        let Some(handle) = self.with_window(root, |window| window.handle) else {
+            return;
+        };
+        // Else it would come after the turns that others ask for meanwhile.
+        if sys::is_visible(handle) {
+            sys::draw_now(handle);
+        }
+        self.with_window(root, |window| window.is_awaited = true);
+        sys::post(self.hub, LOOK);
+    }
+
+    /// Tells those who wait that a window is drawn, if one is.
+    pub fn tell_drawn(&self) {
+        if self.busy.get() > 0 {
+            return;
+        }
+        let is_awaited = |node| self.with_window(node, |window| window.is_awaited) == Some(true);
+        let mut is_new = false;
+        for (node, _) in self.windows() {
+            if is_awaited(node) && self.is_drawn(node) {
+                self.with_window(node, |window| window.is_awaited = false);
+                is_new = true;
+            }
+        }
+        if is_new {
+            self.sink.drawn();
+        }
+    }
+
+    pub fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
+        let failed = |reason: &str| CaptureError::Failed(reason.into());
+        let window = Self::top(&self.nodes.borrow(), node).ok_or(CaptureError::StaleNode(node))?;
+        let state = self.with_window(window, |window| (window.handle, window.size()));
+        let (handle, size) = state.ok_or_else(|| failed("the node is in no window"))?;
+        if !sys::is_visible(handle) {
+            return Err(CaptureError::NotReady);
+        }
+        let (area, _) = self.places(node).ok_or(CaptureError::StaleNode(node))?;
+        let pixels = if sys::is_minimized(handle) {
+            sys::print_minimized(handle, size)
+        } else {
+            sys::print(handle, size)
+        };
+        let pixels = pixels.ok_or_else(|| failed("Windows gives no picture of the window"))?;
+        let span =
+            |start: i32, length: i32, end: i32| start.clamp(0, end)..(start + length).clamp(0, end);
+        let columns = span(area.x, area.width, size.0);
+        let lines = span(area.y, area.height, size.1);
+        if columns.is_empty() || lines.is_empty() {
+            return Err(failed("the node has no size, or is outside its window"));
+        }
+        let png = encode(&pixels, columns, lines).map_err(|error| failed(&error.to_string()))?;
+        Ok(Image { png })
+    }
+}
+
+/// Where a new window goes: where Windows has put it, but not beyond the part of
+/// the screen that is free, if it has room there.
+fn place_for(window: HWND, (width, height): (i32, i32)) -> (i32, i32) {
+    let place = sys::place_on_screen(window);
+    let Some(free) = sys::work_area(window) else {
+        return (place.x, place.y);
+    };
+    (
+        place.x.min(free.x + free.width - width).max(free.x),
+        place.y.min(free.y + free.height - height).max(free.y),
+    )
+}
+
+/// A part of a picture as a PNG file.
+fn encode(
+    pixels: &Pixels,
+    columns: std::ops::Range<i32>,
+    lines: std::ops::Range<i32>,
+) -> Result<Vec<u8>, png::EncodingError> {
+    let mut colors = Vec::with_capacity(columns.len() * lines.len() * 3);
+    let stride = pixels.width as usize * 4;
+    let rows = pixels.bytes.chunks_exact(stride.max(4));
+    for line in rows.skip(lines.start as usize).take(lines.len()) {
+        let part = &line[columns.start as usize * 4..columns.end as usize * 4];
+        for [blue, green, red, _] in part.as_chunks().0 {
+            colors.extend([*red, *green, *blue]);
+        }
+    }
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, columns.len() as u32, lines.len() as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&colors)?;
+    writer.finish()?;
+    Ok(file)
+}

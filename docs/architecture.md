@@ -23,7 +23,7 @@ The objective is the same behaviour on every platform, not the same pixels.
 | `nativane-bindgen` | API spec model, validation, code generators | nothing of ours |
 | `nativane-core` | everything portable, and the `Backend` trait | no OS, GUI or browser crate |
 | `nativane-headless` | deterministic reference backend | core |
-| `nativane-gtk`, `nativane-web` | one platform each | core, that platform's crates |
+| `nativane-gtk`, `nativane-web`, `nativane-win32` | one platform each | core, that platform's crates |
 | `nativane-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
 | `nativane` | the Rust binding, picks the backend for the target | core, backends, inspect |
 | `nativane-ffi` | the C ABI for all other languages (section 8), picks the backend for the target | core, backends |
@@ -113,7 +113,7 @@ pub enum InputEvent {
 It must:
 
 - own the platform's loop, or connect to it: run one turn for each request, handle the error the turn returns, and leave the loop when `is_finished()` is true after a turn, even if another one is requested. Requests may follow each other without end, for example while clients of the inspection keep asking or other threads keep posting; that is no error. The core never owns a loop;
-- give the platform a chance between two turns, however fast they follow each other: it handles its events and draws. With GTK, turns therefore come after input and drawing in the order of the loop (as idle sources), and in a browser a turn that a turn has asked for is a task of its own;
+- give the platform a chance between two turns, however fast they follow each other: it handles its events and draws. With GTK, turns therefore come after input and drawing in the order of the loop (as idle sources), and in a browser a turn that a turn has asked for is a task of its own. Windows would hand out a posted message before both, so there the message only wakes the loop, which runs the turn once nothing else waits; while Windows runs a loop of its own, as when the user drags a border, the turn comes with a timer;
 - return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
 - write every spec default explicitly at `Create` where the platform's own differs;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
@@ -235,6 +235,8 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 
 **The largest size of GTK4.** The GTK4 backend gives GTK no width or height above 8,192 logical pixels, neither as the size or the minimum size of a window nor to a control. The frames of the core stay as they are: a control with a larger frame keeps its left and top edge and is cut off where the limit ends, and a window asked to be larger reports the size it gets. GTK does not check what X11 can take, and an X11 error ends the process: a window addresses at most 65,535 device pixels, cairo 32,767, and the pixels of a window that is large in both directions need more memory than the server gives. 8,192 is wider than an 8K screen, and a window of that size in both directions can still be drawn at scale 2.
 
+**The largest size of Win32.** The Win32 backend gives Windows no width or height above 16,384 physical pixels, the largest picture that most graphics cards take, and Windows places no control further than 32,768 physical pixels from the corner of its window. As with GTK4, the frames of the core stay as they are, and a window reports the size it gets.
+
 ### As CSS
 
 | Nativane | CSS |
@@ -250,7 +252,7 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | `visible` false | `display: none` |
 | `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
 
-**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
+**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
 
 The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
 
@@ -265,6 +267,8 @@ The minimum size `auto` is that of CSS: in the direction of the main axis a node
 - With `wrap`, a line may also end where the Unicode line breaking rules allow it, for example after a space; the headless backend knows only spaces. Spaces that do not fit at the end of a line take no space there and do not move to the next.
 - A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
 - An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
+
+**Clipping.** `overflow: visible` holds for the containers of every backend: what sticks out of a Row or Column is shown. A control of Win32 is cut off at its own frame, also a Label, whose text the other backends show beyond it; the inspection reports `text_clipped` in all of them.
 
 **Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px, so their frames agree to within a tenth of a pixel, not to the bit. Only where a size lies within a few such steps of a threshold may the two come down on different sides of it and differ by more:
 

@@ -143,7 +143,9 @@ pub trait Backend {
     /// invisible, or that is no window and embedded nowhere. `false` for a
     /// window that the platform has not drawn yet, or does not draw because it
     /// is minimized, covered or on another workspace, once something in it has
-    /// changed. A widget of the application that is still on its way into a
+    /// changed. That does not hold for a backend that knows the frames without
+    /// drawing and draws for [`capture`](Self::capture), as Win32 does with a
+    /// minimized window. A widget of the application that is still on its way into a
     /// NativeHost makes its root `false` as well.
     fn is_current(&self, root: NodeId) -> bool;
 
