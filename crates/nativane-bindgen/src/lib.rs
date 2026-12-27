@@ -9,6 +9,8 @@ pub mod c_tests;
 pub mod cpp;
 pub mod cpp_every;
 mod error;
+pub mod go;
+pub mod go_every;
 mod model;
 mod parse;
 mod rust;

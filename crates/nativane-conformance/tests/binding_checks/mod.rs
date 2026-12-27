@@ -275,9 +275,12 @@ struct Reported {
     place: Option<(String, u32)>,
 }
 
-/// Without regard to how a language spells it: `on_click` is `onClick`.
+/// Without regard to how a language spells it: `on_click` is `onClick`. The
+/// method for signals of a language without overloading is that of its property:
+/// `Row.BindGap` is `Row.gap`.
 fn normal(name: &str) -> String {
-    name.replace('_', "").to_lowercase()
+    let name = name.replace('_', "").to_lowercase();
+    name.replace(".bind", ".")
 }
 
 fn names(reported: &[Reported]) -> Vec<String> {

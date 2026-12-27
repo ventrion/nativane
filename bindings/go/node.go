@@ -1,0 +1,257 @@
+package nativane
+
+/*
+#include "bridge.h"
+*/
+import "C"
+
+import (
+	"fmt"
+	"unsafe"
+
+	"github.com/ventrion/nativane/bindings/go/internal/platform"
+)
+
+// node is what the handles of all kinds have in common. It is a small value and
+// can be compared: two handles are equal if they stand for the same node.
+type node struct {
+	app *application
+	id  C.nva_node
+}
+
+// Handle is the node in the library, for tools and tests that work below this
+// API. It is 0 if the node could not be made, which is an error of its own.
+func (n node) Handle() uint64 { return uint64(n.id) }
+
+// isUsable is false for a node that could not be made. That was reported, so
+// whatever is done with it is not. The zero value of a handle is reported here.
+func (n node) isUsable(of, method string) bool {
+	if n.app == nil {
+		n.app.complain(&call{of, method, here()},
+			fmt.Sprintf("there is no node: make one with UI.%s", of))
+	}
+	return n.id != 0
+}
+
+// change does something with the node that needs nothing else.
+func (n node) change(function C.nativane_go_node_fn, of, method string) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_node(function, n.id), of, method)
+	}
+}
+
+func (n node) setBool(function C.nativane_go_bool_fn, of, method string, value bool) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_bool(function, n.id, boolOf(value)), of, method)
+	}
+}
+
+// setNumber sets a number or a length.
+func (n node) setNumber(function C.nativane_go_number_fn, of, method string, value float64) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_number(function, n.id, C.double(value)), of, method)
+	}
+}
+
+func (n node) setInsets(function C.nativane_go_insets_fn, of, method string, value Insets) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_insets(function, n.id, C.double(value.Top),
+			C.double(value.Right), C.double(value.Bottom), C.double(value.Left)), of, method)
+	}
+}
+
+func (n node) setEnum(function C.nativane_go_enum_fn, of, method string, value int32) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_enum(function, n.id, C.int32_t(value)), of, method)
+	}
+}
+
+func (n node) setString(function C.nativane_go_string_fn, of, method string, value string) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_string(function, n.id, stringData(value),
+			C.size_t(len(value))), of, method)
+	}
+}
+
+const nilHandler = "the handler is nil"
+
+// handler is the callback for a handler, and false if there is none to be given.
+func (n node) handler(of, method string, run any, isNil bool) (*callback, bool) {
+	if !n.isUsable(of, method) {
+		return nil, false
+	}
+	from := call{of, method, here()}
+	if isNil {
+		n.app.complain(&from, nilHandler)
+		return nil, false
+	}
+	return &callback{call: from, app: n.app, run: run}, true
+}
+
+func (n node) onEvent(function C.nativane_go_event_fn, of, method string, run func()) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
+func (n node) onBoolEvent(function C.nativane_go_bool_event_fn, of, method string, run func(bool)) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_bool_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
+func (n node) onStringEvent(function C.nativane_go_string_event_fn, of, method string,
+	run func(string),
+) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_string_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
+// A Child is a node that can be in another one, of whatever kind: every kind but
+// a [Window]. A function that makes a part of an interface can return it.
+type Child interface {
+	// Handle is the node in the library, for tools and tests.
+	Handle() uint64
+
+	asChild() node
+}
+
+// item is what the kinds embed whose nodes can be a [Child].
+type item struct{ node }
+
+func (i item) asChild() node { return i.node }
+
+func (n node) append(of, method string, children ...Child) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	for _, child := range children {
+		if child, isGiven := n.child(of, method, child); isGiven {
+			n.app.check(C.nativane_go_append(n.id, child), of, method)
+		}
+	}
+}
+
+func (n node) insert(of, method string, index int, child Child) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	if index < 0 {
+		n.app.complain(&call{of, method, here()}, fmt.Sprintf("there is no position %d", index))
+		return
+	}
+	if child, isGiven := n.child(of, method, child); isGiven {
+		n.app.check(C.nativane_go_insert(n.id, child, C.size_t(index)), of, method)
+	}
+}
+
+// child is the number of a node that is to become a child, and false if there is
+// none.
+func (n node) child(of, method string, child Child) (C.nva_node, bool) {
+	if child == nil || child.asChild().app == nil {
+		n.app.complain(&call{of, method, here()}, "the child is nil")
+		return 0, false
+	}
+	id := child.asChild().id
+	return id, id != 0
+}
+
+// A UI makes the nodes and the states of an application.
+//
+// The function given to [App.Run] gets it. It is a small value, so a handler that
+// makes nodes later just uses it. Besides one method for each kind of node it has
+// [UI.Post] and [UI.Quit]; [NewState] makes a state.
+type UI struct {
+	app *application
+}
+
+func (ui UI) isUsable(of, method string) bool {
+	if ui.app == nil {
+		ui.app.complain(&call{of, method, here()},
+			"the UI is empty: the function given to App.Run gets one")
+		return false
+	}
+	return ui.app != nowhere
+}
+
+// make makes a node with the function for its kind.
+func (ui UI) make(function C.nativane_go_make_fn, method string) node {
+	if !ui.isUsable("UI", method) {
+		return node{app: nowhere}
+	}
+	result := C.nativane_go_make(function, ui.app.id)
+	ui.app.check(result, "UI", method)
+	return node{ui.app, C.nva_node(result.handle)}
+}
+
+// Post runs a function on the goroutine of the application, in its next turn.
+// This is how another goroutine, one that downloads something for example, brings
+// its result into the interface. It may be called on any goroutine:
+//
+//	go func() {
+//		text := download()
+//		ui.Post(func() { result.Set(text) })
+//	}()
+//
+// States and nodes may travel through the other goroutine like this, but only the
+// function uses them. Functions run in the order of the calls, and never inside
+// Post. If the application ends first, the function does not run.
+//
+// Post returns whether the function is on the way. It returns false once the
+// application has ended, so that a goroutine can stop.
+func (ui UI) Post(function func()) bool {
+	if !ui.isUsable("UI", "Post") {
+		return false
+	}
+	from := call{"UI", "Post", here()}
+	if function == nil {
+		// No goroutine is wrong here, but the application is told on its own only.
+		if result := C.nativane_go_app_check(ui.app.id); result.status < 0 {
+			message(result)
+			printError(from.error(nilFunction))
+		} else {
+			ui.app.report(from.error(nilFunction))
+		}
+		return false
+	}
+	return ui.app.post(&callback{call: from, app: ui.app, run: function})
+}
+
+// Quit ends the application, for a "Quit" in a menu: it closes all windows
+// without asking their OnCloseRequested, and runs their OnClosed. A window that
+// one of these handlers opens is not shown. [App.Run] then returns.
+//
+// It takes effect in the next turn, so the handler that calls it runs to its end.
+// It may be called on any goroutine, for example when a signal of the system
+// arrives, and does nothing after the end.
+func (ui UI) Quit() {
+	if ui.isUsable("UI", "Quit") {
+		C.nva_app_quit(ui.app.id)
+	}
+}
+
+// Handle is the application in the library, for tools and tests that work below
+// this API.
+func (ui UI) Handle() uint64 {
+	if ui.app == nil {
+		return 0
+	}
+	return uint64(ui.app.id)
+}
+
+func init() {
+	platform.Call = func(host any, method string, function unsafe.Pointer) {
+		n := host.(NativeHost).node
+		if n.isUsable("NativeHost", method) {
+			n.app.check(C.nativane_go_node(C.nativane_go_node_fn(function), n.id), "gtk", method)
+		}
+	}
+	platform.CallWith = func(host any, method string, function unsafe.Pointer, argument uintptr) {
+		n := host.(NativeHost).node
+		if n.isUsable("NativeHost", method) {
+			n.app.check(C.nativane_go_pointer(C.nativane_go_pointer_fn(function), n.id,
+				C.uintptr_t(argument)), "gtk", method)
+		}
+	}
+}

@@ -1,0 +1,313 @@
+// The Go program of the suite for bindings. What it does and prints is said in
+// crates/nativane-conformance/src/bin/nativane-binding/main.rs, the same program
+// in Rust, whose interfaces these are.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+)
+
+func main() {
+	scenario := os.Args[len(os.Args)-1]
+	if err := run(scenario); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(scenario string) error {
+	app := nativane.NewApp("dev.nativane.Binding")
+	switch scenario {
+	case "every":
+		return app.Run(every)
+	case "signals":
+		return app.Run(signals)
+	case "children":
+		return app.Run(children)
+	case "windows":
+		return app.Run(windows)
+	case "quit":
+		return app.Run(quit)
+	case "errors":
+		return app.Run(mistakes)
+	case "no_window":
+		return app.Run(noWindow)
+	case "later_errors":
+		return laterErrors(app)
+	case "failing_handler":
+		return failingHandler(app)
+	case "content":
+		return app.Run(content)
+	case "post":
+		return app.Run(post)
+	}
+	return fmt.Errorf("there is no scenario %q", scenario)
+}
+
+// button makes a button with its id as text. It writes its click to the log and
+// then does action.
+func button(ui nativane.UI, log eventLog, id string, action func()) nativane.Button {
+	return ui.Button().ID(id).Text(id).OnClick(func() {
+		log.event(id, "click")
+		action()
+	})
+}
+
+func signals(ui nativane.UI) error {
+	log := newEventLog(ui)
+	count := nativane.NewState(ui, 0)
+	name := nativane.NewState(ui, "Ada")
+	code := nativane.NewState(ui, "AB")
+	isOn := nativane.NewState(ui, false)
+
+	counted := nativane.Map(count, func(n int) string { return fmt.Sprint(n, " clicks") })
+	summary := nativane.Combine(name, count, func(name string, n int) string {
+		return fmt.Sprintf("%s: %d", name, n)
+	})
+	// Its text follows the signal, until the button `fix` sets one.
+	shown := ui.Label().ID("counted").BindText(counted)
+	copied := ui.Label().ID("copy")
+	ui.Window().ID("main").Child(ui.Column().Children(
+		shown,
+		ui.Label().ID("summary").BindText(summary),
+		// A number, insets, a length and an enum that follow.
+		ui.Column().ID("bound").
+			BindGap(nativane.Map(count, func(n int) float64 { return float64(n) })).
+			BindPadding(nativane.Map(count, func(n int) nativane.Insets {
+				return nativane.UniformInsets(float64(n))
+			})).
+			BindWidth(nativane.Map(count, func(n int) nativane.Length {
+				return nativane.Length(200 + n)
+			})).
+			BindAlign(nativane.Map(isOn, func(isOn bool) nativane.Align {
+				if isOn {
+					return nativane.AlignCenter
+				}
+				return nativane.AlignStart
+			})),
+		// The handler of this one takes what was entered over into the state.
+		ui.TextInput().ID("name").BindValue(name).OnChange(func(text string) {
+			log.eventWith("name", "change", text)
+			name.Set(text)
+		}),
+		// And the handler of this one corrects it.
+		ui.TextInput().ID("code").BindValue(code).OnChange(func(text string) {
+			log.eventWith("code", "change", text)
+			code.Set(strings.ToUpper(text))
+		}),
+		ui.Checkbox().ID("on").Text("On").BindChecked(isOn).OnChange(func(value bool) {
+			log.eventWith("on", "change", value)
+			isOn.Set(value)
+		}),
+		// A truth value that follows.
+		ui.Label().ID("hint").Text("On").BindVisible(isOn),
+		ui.Button().ID("off").Text("Off").
+			BindEnabled(nativane.Map(isOn, func(isOn bool) bool { return !isOn })),
+		button(ui, log, "more", func() { count.Update(func(n int) int { return n + 1 }) }),
+		button(ui, log, "reset", func() { count.Set(0) }),
+		// A value ends the binding.
+		button(ui, log, "fix", func() { shown.Text("fixed") }),
+		button(ui, log, "take", func() { copied.Text(name.Get()) }),
+		copied,
+		log.label(),
+	))
+	return nil
+}
+
+func children(ui nativane.UI) error {
+	log := newEventLog(ui)
+	item := func(id string) nativane.Label { return ui.Label().ID(id).Text(id) }
+	a, b, c, d, e := item("a"), item("b"), item("c"), item("d"), item("e")
+	list := ui.Column().ID("list").Children(a, b).Child(c)
+	other := ui.Row().ID("other").Children(e)
+	own := ui.Button().ID("own").Text("own")
+	own.OnClick(func() {
+		log.event("own", "click")
+		own.Destroy()
+	})
+	ui.Window().ID("main").Child(ui.Column().Children(
+		list,
+		other,
+		button(ui, log, "insert", func() { list.Insert(1, d) }),
+		// To another parent, and to the end of the same one.
+		button(ui, log, "move", func() { other.Child(a) }),
+		button(ui, log, "last", func() { list.Child(d) }),
+		// What is taken out keeps its state, and can be a child again.
+		button(ui, log, "detach", c.Detach),
+		button(ui, log, "attach", func() { other.Insert(0, c) }),
+		button(ui, log, "destroy", b.Destroy),
+		button(ui, log, "clear", func() { list.Clear() }),
+		own,
+		log.label(),
+	))
+	return nil
+}
+
+func windows(ui nativane.UI) error {
+	log := newEventLog(ui)
+	second := nativane.NewState[*nativane.Window](ui, nil)
+	input := ui.TextInput().ID("input").AccessibleLabel("Input")
+	main := ui.Window().ID("main").Title("Main")
+	main.OnCloseRequested(func() { log.event("main", "close_requested") }).
+		Child(ui.Column().Children(
+			button(ui, log, "open", func() {
+				// With the first handler it stays when the user asks to close it.
+				window := ui.Window().ID("second").Title("Second").
+					OnCloseRequested(func() { log.event("second", "close_requested") }).
+					OnClosed(func() { log.event("second", "closed") }).
+					Child(ui.Label().ID("inside").Text("Inside"))
+				second.Set(&window)
+			}),
+			button(ui, log, "shut", func() {
+				if window := second.Get(); window != nil {
+					window.Close()
+				}
+			}),
+			button(ui, log, "focus", func() { input.Focus() }),
+			// Closing the last window ends the application, without asking.
+			button(ui, log, "end", main.Close),
+			input,
+			log.label(),
+		))
+	return nil
+}
+
+// quit ends the application from inside, with a window whose handler would keep it.
+func quit(ui nativane.UI) error {
+	log := newEventLog(ui)
+	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(
+		button(ui, log, "open", func() {
+			ui.Window().ID("second").Title("Second").
+				OnCloseRequested(func() { log.event("second", "close_requested") })
+		}),
+		button(ui, log, "quit", ui.Quit),
+		log.label(),
+	))
+	return nil
+}
+
+// mistakes has each in a line of its own and in this order.
+func mistakes(ui nativane.UI) error {
+	window := ui.Window()
+	column := ui.Column()
+	window.Child(column)
+	gone := ui.Button()
+	gone.Destroy()
+	count := nativane.NewState(ui, 0)
+	other := nativane.NewState(ui, 0)
+
+	ui.Checkbox().Width(-4)
+	ui.TextInput().Height(-3)
+	ui.Label().MinWidth(-2)
+	ui.Row().Gap(-8)
+	column.Padding(-1)
+	gone.Text("too late")
+	window.Child(ui.Label())
+	// A function that computes must not set a state.
+	nativane.Map(count, func(n int) int {
+		other.Set(1)
+		return n
+	})
+	return errors.New("the application's own error")
+}
+
+// noWindow is an interface that would never end.
+func noWindow(ui nativane.UI) error {
+	ui.Label().Text("Alone")
+	return nil
+}
+
+// laterErrors has mistakes that are made while the application runs. The handler
+// for errors adds each as a line to the text of the label `errors`.
+func laterErrors(app *nativane.App) error {
+	var text *nativane.State[string]
+	var column nativane.Column
+	app.OnError(func(err *nativane.Error) {
+		text.Update(func(all string) string { return all + err.Error() + "\n" })
+		// A mistake of the handler itself is printed, and not given to it.
+		if err.Method == "Width" {
+			column.Padding(-1)
+		}
+	})
+	return app.Run(func(ui nativane.UI) error {
+		log := newEventLog(ui)
+		text = nativane.NewState(ui, "")
+		column = ui.Column()
+		isWrong := nativane.NewState(ui, false)
+		gone := ui.Button()
+		gone.Destroy()
+		// The mistake of a later value of a signal.
+		row := ui.Row().BindGap(nativane.Map(isWrong, func(isWrong bool) float64 {
+			if isWrong {
+				return -1
+			}
+			return 2
+		}))
+		status := ui.Label().ID("status").Text("started")
+		ui.Window().ID("main").Child(column.Children(
+			button(ui, log, "wrong", func() { column.Gap(-1) }),
+			button(ui, log, "gone", func() { gone.Text("x") }),
+			button(ui, log, "signal", func() { isWrong.Set(true) }),
+			// The handler for errors makes a mistake when it gets this one.
+			button(ui, log, "inner", func() { status.Width(-1) }),
+			button(ui, log, "more", func() { status.Text("still here") }),
+			row,
+			status,
+			ui.Label().ID("errors").BindText(text),
+			log.label(),
+		))
+		return nil
+	})
+}
+
+// failingHandler has a handler that panics.
+func failingHandler(app *nativane.App) error {
+	var text *nativane.State[string]
+	app.OnError(func(err *nativane.Error) {
+		text.Update(func(all string) string { return all + err.Error() + "\n" })
+	})
+	return app.Run(func(ui nativane.UI) error {
+		log := newEventLog(ui)
+		text = nativane.NewState(ui, "")
+		did := ui.Label().ID("did")
+		status := ui.Label().ID("status").Text("started")
+		ui.Window().ID("main").Child(ui.Column().Children(
+			button(ui, log, "fail", func() {
+				did.Text("before")
+				panic("the handler fails")
+			}),
+			button(ui, log, "more", func() { status.Text("still here") }),
+			did,
+			status,
+			ui.Label().ID("errors").BindText(text),
+			log.label(),
+		))
+		return nil
+	})
+}
+
+// post has another goroutine hand two texts to that of the application, which
+// appends each to the state that `done` shows.
+func post(ui nativane.UI) error {
+	log := newEventLog(ui)
+	done := nativane.NewState(ui, "")
+	ui.Window().ID("main").Child(ui.Column().Children(
+		button(ui, log, "start", func() {
+			go func() {
+				for _, part := range []string{"one ", "two"} {
+					ui.Post(func() {
+						done.Update(func(all string) string { return all + part })
+					})
+				}
+			}()
+		}),
+		ui.Label().ID("done").BindText(done),
+		log.label(),
+	))
+	return nil
+}

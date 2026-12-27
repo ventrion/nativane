@@ -1,0 +1,352 @@
+package nativane
+
+/*
+#cgo LDFLAGS: -lnativane_ffi
+#include <stdlib.h>
+#include "bridge.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"os"
+	"runtime"
+	"runtime/cgo"
+	"runtime/debug"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+)
+
+// The platforms want their user interface on the first thread of the process.
+// A goroutine that is locked while the packages are initialized is that of
+// main, and stays on that thread.
+func init() {
+	runtime.LockOSThread()
+	C.nativane_go_note_main_thread()
+}
+
+// An App is an application: its id, and what it does with errors.
+type App struct {
+	id      string
+	onError func(*Error)
+}
+
+// NewApp returns an application with an id such as "org.example.Notes", by which
+// the platform knows it. The id has at least two parts with a "." between them.
+// Each consists of ASCII letters, digits, "_" and "-", and does not begin with a
+// digit.
+func NewApp(id string) *App { return &App{id: id} }
+
+// OnError has handler called for each error that arises after the interface was
+// built, for example to write it to a log: wrong calls, panics in handlers, and
+// failures of the platform. It runs on the goroutine of the application, and may
+// use nodes and states.
+//
+// Without a handler these errors go to stderr. So do those that the handler
+// itself makes, those of calls on another goroutine, and those after the end.
+func (a *App) OnError(handler func(err *Error)) *App {
+	a.onError = handler
+	return a
+}
+
+// Run builds the interface with build, shows it, and returns when the last
+// window has closed.
+//
+// Nothing is shown if build returns an error or has made wrong calls. The error
+// is then a [*BuildError], which has all of them. Another error says that the
+// application could not start, for lack of a display for example, that it has no
+// window, or that the platform has failed while it was running.
+//
+// Call it from the function main, or a function that this calls: it blocks, and
+// macOS shows windows only from the first thread of a process, where main runs
+// in a program that imports this package. Linux takes any goroutine, but with
+// GTK all applications of a process have to run on the same thread. The goroutine
+// stays on its thread until Run returns.
+//
+// Code after Run is not portable: where the platform owns the loop, as a browser
+// does, Run returns at once and the application goes on. What belongs to the end
+// belongs in [Window.OnClosed].
+//
+// It is an error to call it in a handler, in a posted function, or in another
+// function that the application has given to the binding and that runs from the
+// loop or from a call, such as that of [Map]. Then build does not run. A panic in
+// build is not recovered: it goes on through Run, which releases the application.
+func (a *App) Run(build func(ui UI) error) error {
+	if build == nil {
+		return errors.New("nativane: the function that builds the interface is nil")
+	}
+	// The library would refuse to run it there, and then to release it.
+	if C.nativane_go_is_in_callback() != 0 {
+		return errors.New("nativane: the application cannot start: Run was called in a " +
+			"callback, such as a handler or a posted function")
+	}
+	runtime.LockOSThread()
+	app, err := newApplication(a)
+	if err != nil {
+		runtime.UnlockOSThread()
+		return err
+	}
+	defer func() {
+		// Frames of C are left on a thread whose goroutine was ended in a
+		// callback, so nothing else may run there. Without this call the thread
+		// ends with the goroutine.
+		if C.nativane_go_is_in_callback() == 0 {
+			runtime.UnlockOSThread()
+		}
+	}()
+	if err := app.build(build); err != nil {
+		return err
+	}
+	return app.run()
+}
+
+// application is one that is being built or runs. Only its own goroutine uses
+// it, except where it says something else.
+type application struct {
+	// Never changed, so every goroutine may read it.
+	id C.nva_app
+	// Whether nothing works any more. A goroutine that sees it may read the
+	// values of signals, as nobody changes them then.
+	hasEnded atomic.Bool
+
+	onError    func(*Error)
+	isBuilding bool
+	isHandling bool
+	collected  []*Error
+	// The last panic. The library tells of it when the callback has returned.
+	failed *Error
+
+	unused unusedSignals
+}
+
+// nowhere is the application of what could not be made without one. That was
+// reported, so whatever is done with it is not.
+var nowhere = &application{}
+
+func newApplication(from *App) (*application, error) {
+	result := C.nativane_go_app_new(stringData(from.id), C.size_t(len(from.id)))
+	if result.status < 0 {
+		return nil, startError(result)
+	}
+	app := &application{id: C.nva_app(result.handle), onError: from.onError, isBuilding: true}
+	result = C.nativane_go_app_on_error(app.id, newHandle(app))
+	if result.status < 0 {
+		return nil, startError(result)
+	}
+	return app, nil
+}
+
+func startError(result C.nativane_go_result) error {
+	return errors.New("nativane: the application cannot start: " + message(result))
+}
+
+// message takes the message out of the result of a call that has failed.
+func message(result C.nativane_go_result) string {
+	defer C.free(unsafe.Pointer(result.message))
+	return C.GoString(result.message)
+}
+
+func (app *application) build(build func(UI) error) error {
+	hasReturned := false
+	var own error
+	defer func() {
+		if hasReturned && own == nil && len(app.collected) == 0 {
+			return
+		}
+		C.nativane_go_node(C.nativane_go_node_fn(C.nva_app_destroy), C.nva_node(app.id))
+		app.hasEnded.Store(true)
+		if !hasReturned {
+			// Perhaps the reason for the panic, and nobody else will tell.
+			for _, err := range app.collected {
+				printError(err)
+			}
+		}
+	}()
+	own = build(UI{app})
+	hasReturned = true
+	app.isBuilding = false
+	if own != nil || len(app.collected) > 0 {
+		return &BuildError{Errors: app.collected, Err: own}
+	}
+	return nil
+}
+
+func (app *application) run() error {
+	defer app.hasEnded.Store(true)
+	result := C.nativane_go_app_run(app.id)
+	switch {
+	case result.status >= 0:
+		return nil
+	case result.status == C.NVA_ERROR_INTERFACE:
+		message(result)
+		return errors.New("nativane: the interface has no window: make one with ui.Window()")
+	case result.status == C.NVA_ERROR_TURN:
+		return errors.New("nativane: the application has failed: " + message(result))
+	default:
+		return startError(result)
+	}
+}
+
+// report collects an error, tells the handler of the application, or prints it.
+func (app *application) report(err *Error) {
+	if app.isBuilding {
+		app.collected = append(app.collected, err)
+		return
+	}
+	// Those that the handler itself makes are printed.
+	if app.onError == nil || app.isHandling {
+		printError(err)
+		return
+	}
+	app.isHandling = true
+	defer func() { app.isHandling = false }()
+	from := call{of: "App", method: "OnError"}
+	if failed := from.try(func() { app.onError(err) }); failed != nil {
+		printError(failed)
+	}
+}
+
+// check reports the error of a call, if it is one. Whether it is none.
+func (app *application) check(result C.nativane_go_result, of, method string) bool {
+	if result.status >= 0 {
+		return true
+	}
+	app.reportResult(result, &call{of, method, here()})
+	return false
+}
+
+func (app *application) reportResult(result C.nativane_go_result, from *call) {
+	text := message(result)
+	if result.status == C.NVA_ERROR_CALLBACK && result.is_told != 0 && app.failed != nil {
+		app.report(app.failed)
+		return
+	}
+	if result.status == C.NVA_ERROR_THREAD {
+		text = "this belongs to the goroutine that has called App.Run: bring the work there with UI.Post"
+	}
+	err := from.error(text)
+	if result.is_told != 0 {
+		app.report(err)
+		return
+	}
+	// On another thread or after the end the handler must not run.
+	printError(err)
+}
+
+// complain reports an error that the binding itself has found, before a call of
+// the library.
+func (app *application) complain(from *call, message string) {
+	if app == nil || app == nowhere {
+		printError(from.error(message))
+		return
+	}
+	// Another goroutine gets the error for that, and the present one another way.
+	if result := C.nativane_go_app_check(app.id); result.status < 0 {
+		app.reportResult(result, from)
+		return
+	}
+	app.report(from.error(message))
+}
+
+// callback is a function of the application that the library calls, and where it
+// was given to the binding. It is a [cgo.Handle] for the library, which releases
+// it exactly once.
+type callback struct {
+	call
+	app *application
+	run any
+}
+
+func newHandle(value any) C.uintptr_t { return C.uintptr_t(cgo.NewHandle(value)) }
+
+// try runs a function of the application and returns its panic, if there is one.
+func (c *call) try(function func()) (failed *Error) {
+	hasReturned := false
+	defer func() {
+		if hasReturned {
+			return
+		}
+		if value := recover(); value != nil {
+			failed = c.panicked(value, debug.Stack())
+			return
+		}
+		c.exited()
+	}()
+	function()
+	hasReturned = true
+	return nil
+}
+
+// exited is called while runtime.Goexit ends the goroutine. Nothing can stop
+// that, and the frames of C below are never returned to.
+func (c *call) exited() {
+	printError(c.error("runtime.Goexit was called, which ends the application: it has to return"))
+	// Without its goroutine main, a program would hang. Any other one may end,
+	// so that FailNow in a handler ends a test as it should.
+	if C.nativane_go_is_main_thread() != 0 {
+		os.Exit(2)
+	}
+}
+
+// guard runs a function inside a callback of the library, which no panic may
+// leave.
+func (c *callback) guard(function func()) {
+	failed := c.try(function)
+	if failed == nil {
+		return
+	}
+	c.app.failed = failed
+	C.nva_callback_fail(stringData(failed.Message), C.size_t(len(failed.Message)))
+}
+
+// stringData is the start of a text for the library, which copies it.
+func stringData(text string) *C.char {
+	if text == "" {
+		return nil
+	}
+	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
+}
+
+// post runs a function on the goroutine of the application. Every goroutine may
+// call it. It returns whether the function is on the way.
+func (app *application) post(function *callback) bool {
+	result := C.nativane_go_app_post(app.id, newHandle(function))
+	if result.status < 0 {
+		message(result)
+		return false
+	}
+	return true
+}
+
+// unusedSignals are those that the application cannot reach any more. The
+// garbage collector says so on a goroutine of its own, and only the application
+// may release them. They wait for each other, since each task is a turn.
+type unusedSignals struct {
+	mutex sync.Mutex
+	ids   []C.nva_signal
+}
+
+// release gives a signal back. Every goroutine may call it.
+func (app *application) release(id C.nva_signal) {
+	if app.hasEnded.Load() {
+		return
+	}
+	app.unused.mutex.Lock()
+	app.unused.ids = append(app.unused.ids, id)
+	isFirst := len(app.unused.ids) == 1
+	app.unused.mutex.Unlock()
+	if isFirst {
+		app.post(&callback{app: app, run: app.releaseUnused})
+	}
+}
+
+func (app *application) releaseUnused() {
+	app.unused.mutex.Lock()
+	ids := app.unused.ids
+	app.unused.ids = nil
+	app.unused.mutex.Unlock()
+	for _, id := range ids {
+		C.nva_signal_release(id)
+	}
+}

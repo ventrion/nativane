@@ -6,6 +6,7 @@ use serde::Deserialize;
 use toml::Value;
 
 use crate::cpp;
+use crate::go;
 use crate::rust_binding::{self, NOT_USED};
 use crate::{
     AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
@@ -202,7 +203,8 @@ impl Spec {
             .map(|p| {
                 let entry = names.add(&p.name, &p.doc)?;
                 let expected = rust_binding::expected_property(&p.name);
-                check_name(&entry, expected.or_else(|| cpp::expected_property(&p.name)))?;
+                let expected = expected.or_else(|| cpp::expected_property(&p.name));
+                check_name(&entry, expected.or_else(|| go::expected_property(&p.name)))?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
@@ -284,7 +286,8 @@ fn enums(raw: Vec<RawEnum>, codes: &mut HashSet<i32>) -> Result<Vec<Enum>, SpecE
             let of_core = RESERVED.contains(&e.name.as_str()).then_some(NOT_USED);
             let expected = of_core
                 .or_else(|| rust_binding::expected_type(&e.name))
-                .or_else(|| cpp::expected_type(&e.name));
+                .or_else(|| cpp::expected_type(&e.name))
+                .or_else(|| go::expected_type(&e.name));
             check_name(&entry, expected)?;
             if e.values.is_empty() {
                 return Err(SpecError::EmptyEnum { entry });
@@ -345,7 +348,8 @@ fn kind(
             });
         }
     }
-    check_name(entry, cpp::expected_kind(&raw.name, own.iter().copied()))?;
+    let expected = cpp::expected_kind(&raw.name, own.iter().copied());
+    check_name(entry, expected.or_else(|| go::expected_kind(&raw.name)))?;
 
     let mut seen = HashSet::new();
     let kind_events = raw

@@ -1,0 +1,75 @@
+package nativane
+
+/*
+#include "bridge.h"
+*/
+import "C"
+
+import (
+	"runtime/cgo"
+	"unsafe"
+)
+
+// What bridge.c calls. No panic leaves these functions.
+
+func callbackOf(handle C.uintptr_t) *callback {
+	return cgo.Handle(handle).Value().(*callback)
+}
+
+// textOf copies a text of the library, of any size.
+func textOf(start *C.char, size C.size_t) string {
+	return string(unsafe.Slice((*byte)(unsafe.Pointer(start)), size))
+}
+
+//export nativaneGoRelease
+func nativaneGoRelease(handle C.uintptr_t) { cgo.Handle(handle).Delete() }
+
+//export nativaneGoRun
+func nativaneGoRun(handle C.uintptr_t) {
+	c := callbackOf(handle)
+	c.guard(c.run.(func()))
+}
+
+//export nativaneGoBoolEvent
+func nativaneGoBoolEvent(handle C.uintptr_t, value C.nva_bool) {
+	c := callbackOf(handle)
+	c.guard(func() { c.run.(func(bool))(value != 0) })
+}
+
+//export nativaneGoStringEvent
+func nativaneGoStringEvent(handle C.uintptr_t, value *C.char, size C.size_t) {
+	c := callbackOf(handle)
+	c.guard(func() { c.run.(func(string))(textOf(value, size)) })
+}
+
+//export nativaneGoValue
+func nativaneGoValue(handle C.uintptr_t, out C.nva_value) {
+	c := callbackOf(handle)
+	result, isThere := c.run.(func(C.nva_value) (C.nativane_go_result, bool))(out)
+	// Without a value the property stays as it is.
+	if isThere && result.status < 0 {
+		c.app.reportResult(result, &c.call)
+	}
+}
+
+//export nativaneGoRecompute
+func nativaneGoRecompute(handle C.uintptr_t) (hasChanged C.nva_bool) {
+	c := callbackOf(handle)
+	c.guard(func() {
+		if c.run.(func() bool)() {
+			hasChanged = 1
+		}
+	})
+	return hasChanged
+}
+
+//export nativaneGoError
+func nativaneGoError(handle C.uintptr_t, status C.nva_status, message *C.char) {
+	app := cgo.Handle(handle).Value().(*application)
+	if status == C.NVA_ERROR_CALLBACK && app.failed != nil {
+		app.report(app.failed)
+		return
+	}
+	// That of a turn, which belongs to no call.
+	app.report(&Error{Message: C.GoString(message)})
+}
