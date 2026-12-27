@@ -9,8 +9,13 @@ use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use nativane_win32::windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW,
+};
 use nativane_win32::windows::Win32::UI::Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+use nativane_win32::windows::core::{PCWSTR, w};
 use nativane_win32::{Win32, run_until};
 
 /// How long anything may take, on a busy machine.
@@ -28,6 +33,7 @@ pub struct Ui {
     events: Rc<RefCell<Vec<Seen>>>,
     /// Wakes the loop for the conditions that a test waits for.
     timer: usize,
+    _dark: Option<Dark>,
     _serial: MutexGuard<'static, ()>,
 }
 
@@ -35,9 +41,78 @@ pub fn alone() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Has the user choose dark applications, while it lives.
+struct Dark {
+    before: Option<u32>,
+}
+
+const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+const LIGHT: PCWSTR = w!("AppsUseLightTheme");
+
+impl Dark {
+    fn new() -> Dark {
+        let (mut value, mut size) = (0_u32, size_of::<u32>() as u32);
+        // SAFETY: the names are static, and the number and its size are there for
+        // the call to write into.
+        let found = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                PERSONALIZE,
+                LIGHT,
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut value).cast()),
+                Some(&mut size),
+            )
+        };
+        write_light(0);
+        Dark {
+            before: found.is_ok().then_some(value),
+        }
+    }
+}
+
+impl Drop for Dark {
+    fn drop(&mut self) {
+        match self.before {
+            Some(value) => write_light(value),
+            // SAFETY: the names are static.
+            None => {
+                let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, PERSONALIZE, LIGHT) };
+            }
+        }
+    }
+}
+
+fn write_light(value: u32) {
+    let size = size_of::<u32>() as u32;
+    let data = Some((&raw const value).cast());
+    // SAFETY: the names are static, and the number lives until the call returns.
+    let written = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            PERSONALIZE,
+            LIGHT,
+            REG_DWORD.0,
+            data,
+            size,
+        )
+    };
+    written.ok().unwrap();
+}
+
 impl Ui {
     pub fn new() -> Ui {
+        Ui::start(alone(), None)
+    }
+
+    /// One whose windows are dark.
+    pub fn dark() -> Ui {
         let serial = alone();
+        Ui::start(serial, Some(Dark::new()))
+    }
+
+    fn start(serial: MutexGuard<'static, ()>, dark: Option<Dark>) -> Ui {
         let (app, win32) = nativane_win32::application().unwrap();
         // SAFETY: the timer belongs to this thread.
         let timer = unsafe { wm::SetTimer(None, 0, 15, None) };
@@ -46,6 +121,7 @@ impl Ui {
             win32,
             events: Rc::default(),
             timer,
+            _dark: dark,
             _serial: serial,
         }
     }

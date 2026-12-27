@@ -493,8 +493,13 @@ impl Shared {
                         font: &fonts.font,
                         dpi,
                     };
-                    let made = controls::create(kind, sort, &look, value.as_ref(), inside, &common);
+                    // A text control tells the window that it was made in, also
+                    // when it is in another since. So all are made in the hub,
+                    // which lasts.
+                    let hub = self.hub;
+                    let made = controls::create(kind, sort, &look, value.as_ref(), hub, &common);
                     let handle = made?;
+                    sys::move_into(handle, inside);
                     self.handles.borrow_mut().insert(handle.0 as isize, node);
                     handle
                 }

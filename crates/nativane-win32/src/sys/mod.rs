@@ -273,7 +273,7 @@ pub(crate) fn move_into(control: HWND, window: HWND) {
 
 /// Whether a control shows the focus follows its window: Windows does not show it
 /// before the user has touched the keyboard.
-pub(crate) fn copy_cues(control: HWND, window: HWND) {
+fn copy_cues(control: HWND, window: HWND) {
     const ALL: usize = (wm::UISF_HIDEFOCUS | wm::UISF_HIDEACCEL) as usize;
     let change = |what: u32, flags: usize| {
         let change = WPARAM(what as usize | flags << 16);

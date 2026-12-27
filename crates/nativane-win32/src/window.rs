@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use nativane_core::{CaptureError, Image, NodeId, Size, WidgetKind};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS};
 
 use crate::backend::{Shared, Signal, all_backends};
@@ -105,8 +106,10 @@ impl Shared {
             Message::Posted(LOOK) => self.tell_drawn(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
-            // An input method ends its work as its control leaves a window.
+            // What a text control tells the window that it was made in. An input
+            // method also ends its work as its control leaves a window.
             Message::Notified(control, what) if self.notified(control, what) => {}
+            Message::Colors(context, control) => return self.colors(context, control),
             // A tool may ask every window to close. Without this one, no other
             // thread could wake the loop.
             Message::CloseRequested => {}
@@ -191,13 +194,7 @@ impl Shared {
                     sys::draw_dark(handle, context, text, &self.fonts(input.dpi).font);
                 }
             }
-            Message::Colors(context, control) => {
-                let theme = self.theme();
-                if self.kind_of(control) == Some(WidgetKind::TextInput) {
-                    return theme.color_input(context, sys::is_enabled(control));
-                }
-                return Some(theme.color(context));
-            }
+            Message::Colors(context, control) => return self.colors(context, control),
             Message::DrawCheck(control, context, area, state) => {
                 let theme = self.theme();
                 // In the other looks Windows has the right colours.
@@ -218,6 +215,15 @@ impl Shared {
             _ => return None,
         }
         Some(0)
+    }
+
+    /// The answer to a control that asks for its colours.
+    fn colors(&self, context: HDC, control: HWND) -> Option<isize> {
+        let theme = self.theme();
+        if self.kind_of(control) == Some(WidgetKind::TextInput) {
+            return theme.color_input(context, sys::is_enabled(control));
+        }
+        Some(theme.color(context))
     }
 
     // ----------------------------------------------------- the sizes -----

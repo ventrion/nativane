@@ -477,6 +477,41 @@ fn input_that_a_change_to_the_control_itself_causes_is_pushed_afterwards() {
     }
 }
 
+/// A text control tells the window that it was made in, also when it is in
+/// another since, and that one can be gone.
+#[test]
+fn a_control_that_has_left_a_window_that_is_closed_is_still_heard() {
+    let ui = Ui::new();
+    let input = input(&ui, "");
+    let checkbox = ui.text(WidgetKind::Checkbox, "Check");
+    let button = ui.text(WidgetKind::Button, "Button");
+    ui.listen(input, EventKind::Change);
+    ui.listen(checkbox, EventKind::Change);
+    ui.listen(button, EventKind::Click);
+    let (first, _) = ui.window(&[input, checkbox, button]);
+    ui.settle();
+    let label = ui.text(WidgetKind::Label, "Another window");
+    let (_, second) = ui.window(&[label]);
+    ui.settle();
+    for node in [input, checkbox, button] {
+        handled(ui.app.append(second, node));
+    }
+    ui.settle();
+    handled(ui.app.close(first));
+    ui.settle();
+    insert(ui.handle(input), "x");
+    send(ui.handle(checkbox), wm::BM_CLICK, 0, 0);
+    send(ui.handle(button), wm::BM_CLICK, 0, 0);
+    ui.settle();
+    let expected = [
+        change(input, "x"),
+        (checkbox, EventKind::Change, Some(true.into())),
+        (button, EventKind::Click, None),
+    ];
+    assert_eq!(ui.take_events(), expected);
+    assert_eq!(ui.value(input, PropertyId::Value), "x".into());
+}
+
 #[test]
 fn a_caret_can_be_moved_with_the_keys() {
     let ui = Ui::new();

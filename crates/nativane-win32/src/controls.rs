@@ -174,7 +174,6 @@ pub(crate) fn create(
         sys::add_styles(handle, kind == WidgetKind::TextInput, true);
     }
     rescale(kind, handle, common.font, common.dpi);
-    sys::copy_cues(handle, inside);
     if kind == WidgetKind::Label && !look.is_enabled {
         sys::draw_when_disabled(handle);
     }

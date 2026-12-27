@@ -7,6 +7,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 **All controls are children of the window itself. A Column or Row has no window of its own.** The core computes every frame anyway, so a container has nothing to do but to add its place, and to pass on whether it is visible and enabled.
 
 - **Clipping:** Windows cuts a child window off at its parent, always. With a window for each container, `overflow: visible` of section 5 would not hold.
+- **Where they are made:** in the window that is never shown, from where they move into theirs. An `EDIT` tells the window that it was made in what the user does, not the one that it is in, so one that was made in a Window would be silent once it had left it and that Window was closed.
 - **The order of Tab** is that of siblings in Windows, so with one level it is the order of the tree. The backend puts a new control after the one before it, and leaves alone those that are in their place already.
 - **Invisible and disabled containers:** the backend computes both for each control and gives them to it alone. With nested windows, a control in a disabled container would look enabled, as Windows only keeps the input from it.
 - **Moving a node** within its window does nothing to its control but place it, so it keeps the focus. Between windows, and out of all, the control goes with `SetParent`. Windows has no control without a window, so those of detached nodes wait in one that is never shown.
