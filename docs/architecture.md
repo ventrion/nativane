@@ -164,13 +164,17 @@ A turn runs these steps until nothing is pending:
 
 Then it gives the focus, if `focus` was called. Input that this causes is handled in the same turn.
 
+Posted callbacks that run one after the other share steps 3 and 4. Signals settle after each of them, but the ops are sent and the layout is computed only after the last one, before anything else: before other work and its handlers, before the focus is given and before the turn ends. So a text that many of them change is measured once, and the backend learns only the last one.
+
 A batch holds the difference between the tree and what was sent before, not the history of calls. A node that came and went, or a value that was changed back, does not show up in it, and a batch is never empty.
 
 No internal borrow is held while application code runs, so a handler may call any API, including destroying its own node. An event for a node destroyed earlier in the turn is dropped. A turn inside a turn, a recomputation (section 4) or a method of the backend is refused with an error; if the platform's loop asked for it, the core requests it again afterwards.
 
 **Requests.** Every change outside a turn, every input event and every posted callback requests a turn. A callback posted during a turn runs in the next one at the earliest.
 
-**Posted work.** Threads can post faster than the application works that off. So that it still reacts and is drawn, the posted callbacks of one turn have 8 ms, about half the time of a picture (`POST_BUDGET` in `nativane-core`). The core looks at the clock between two callbacks and never interrupts one, and at least one runs in every turn. What is left has the next turn, before what was posted later: the order of the calls to `post` always stays. There is no limit for how much is posted, and nothing tells a thread that the application is behind; section 10 says what a program does that reports much. A page has no other threads that could post, so there is no budget on the web.
+**Posted work.** Threads can post faster than the application works that off. So that it still reacts and is drawn, the posted callbacks of one turn have 8 ms, about half the time of a picture (`POST_BUDGET` in `nativane-core`). The core looks at the clock between two callbacks and never interrupts one, and at least one runs in every turn. The batch and the layout for all of them come on top. What is left has the next turn, before what was posted later: the order of the calls to `post` always stays. There is no limit for how much is posted, and nothing tells a thread that the application is behind; section 10 says what a program does that reports much. A page has no other threads that could post, so there is no budget on the web.
+
+A posted callback finds the tree and the signals as the one before it has left them, but the controls possibly not yet, as the two may share a batch; whether they do is a matter of time. `observe`, `computed_frame` and `capture` then tell of what was sent, `perform` is refused as after a change by the callback itself, and a loop of the platform that the callback runs, as for a dialog, does not show what the one before has changed. A tool that needs the controls up to date uses `post_after_turn`. If a callback panics, what was not sent has another turn.
 
 **Order.** The budget is for posted callbacks alone. Input events and windows to close are always handled in the turn, those of one kind in their order. What waits when the turn begins goes before the posted callbacks. What arises in the turn, as when a callback closes a window, comes after those that still have time in it, and before those that are left for the next. So a callback that was posted after one that closes a window may find the window closed or not.
 

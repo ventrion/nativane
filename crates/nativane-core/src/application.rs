@@ -57,6 +57,8 @@ pub(crate) struct Inner {
     pub layout: LayoutState,
     pub shared: Arc<Shared>,
     pub in_turn: Cell<bool>,
+    /// Whether the last round of a turn has left its changes to the next one.
+    pub is_put_off: Cell<bool>,
     /// How many recomputations of derived signals are under way, nested.
     pub recomputing: Cell<usize>,
     in_backend: Cell<Option<Caller>>,
@@ -116,6 +118,7 @@ impl Application {
             layout: LayoutState::default(),
             shared: Arc::new(Shared::new(requester)),
             in_turn: Cell::new(false),
+            is_put_off: Cell::new(false),
             recomputing: Cell::new(0),
             in_backend: Cell::new(None),
             focus: Cell::new(None),

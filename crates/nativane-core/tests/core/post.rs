@@ -1,12 +1,13 @@
 //! Posted work, when there is more of it than a turn has time for, and `quit`.
 
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
 use nativane_core::{
-    Application, ApplicationGone, EventKind, InputEvent, NodeId, POST_BUDGET, Poster, PropertyId,
-    TurnError, WidgetKind,
+    Action, Application, ApplicationGone, EventKind, InputEvent, NodeId, Op, POST_BUDGET, Poster,
+    PropertyId, TurnError, Value, WidgetKind,
 };
 
 use crate::recording::Harness;
@@ -69,6 +70,12 @@ impl Flood {
     fn turn(&self) -> Vec<&'static str> {
         self.harness.turn();
         self.said()
+    }
+
+    /// What the control of the button has.
+    fn shown(&self, property: PropertyId) -> Value {
+        let platform = &self.harness.platform;
+        platform.control(self.button, |c| c.properties[&property].clone())
     }
 
     fn said(&self) -> Vec<&'static str> {
@@ -166,6 +173,157 @@ fn a_change_by_a_posted_callback_is_shown_although_others_wait() {
     let title = platform.control(window, |c| c.properties[&PropertyId::Title].clone());
     assert_eq!(title, "changed".into());
     assert_eq!(platform.focus.get(), Some(flood.button));
+}
+
+/// Only the last text of a turn is ever drawn.
+#[test]
+fn posted_callbacks_that_follow_each_other_share_a_batch() {
+    const CALLBACKS: usize = 500;
+    let flood = Flood::new();
+    let button = flood.button;
+    let (ran, runs) = channel();
+    for number in 0..CALLBACKS {
+        let ran = ran.clone();
+        let change = move |app: &Application| {
+            app.set(button, PropertyId::Text, number.to_string())
+                .unwrap();
+            ran.send(number.to_string()).unwrap();
+        };
+        flood.poster.post(change).unwrap();
+    }
+    let platform = &flood.harness.platform;
+    platform.take_batches();
+    let mut count = 0;
+    while count < CALLBACKS {
+        flood.harness.app.run_turn().unwrap();
+        // How many there are is a matter of time.
+        let texts: Vec<_> = runs.try_iter().collect();
+        count += texts.len();
+        let op = Op::Set {
+            node: button,
+            property: PropertyId::Text,
+            value: texts.last().unwrap().as_str().into(),
+        };
+        assert_eq!(platform.take_batches(), [[op]]);
+    }
+}
+
+/// Effects may count on seeing every change, unlike the backend.
+#[test]
+fn signals_settle_after_each_posted_callback() {
+    let flood = Flood::new();
+    let app = &flood.harness.app;
+    let source = app.create_source().unwrap();
+    let (sender, button) = (flood.sender.clone(), flood.button);
+    let own = app.clone();
+    app.create_effect(button, &[source], move |_| {
+        sender.send("effect").unwrap();
+        let text = own.property(button, PropertyId::Text).unwrap();
+        own.set(button, PropertyId::AccessibleLabel, text).unwrap();
+    })
+    .unwrap();
+    flood.turn();
+    for word in ["one", "two"] {
+        let sender = flood.sender.clone();
+        let change = move |app: &Application| {
+            sender.send(word).unwrap();
+            app.set(button, PropertyId::Text, word).unwrap();
+            app.source_changed(source).unwrap();
+        };
+        flood.poster.post(change).unwrap();
+    }
+    let mut said = flood.turn();
+    while app.is_behind() {
+        said.extend(flood.turn());
+    }
+    assert_eq!(said, ["one", "effect", "two", "effect"]);
+    assert_eq!(flood.shown(PropertyId::AccessibleLabel), "two".into());
+}
+
+/// Whatever comes after posted callbacks finds their changes in the controls.
+#[test]
+fn handlers_find_what_posted_callbacks_have_changed() {
+    type Cause = fn(&Application, NodeId, NodeId);
+    let causes: [(EventKind, Cause); 3] = [
+        (EventKind::Closed, |app, window, _| {
+            app.close(window).unwrap();
+        }),
+        (EventKind::Closed, |app, _, _| app.quit()),
+        (EventKind::Click, |app, _, button| {
+            app.perform(button, &Action::Click).unwrap();
+        }),
+    ];
+    for (event, cause) in causes {
+        let flood = Flood::new();
+        let (window, button) = (flood.window, flood.button);
+        let node = match event {
+            EventKind::Click => button,
+            _ => window,
+        };
+        let (app, platform) = (&flood.harness.app, &flood.harness.platform);
+        let (app, platform) = (app.clone(), Rc::clone(platform));
+        let sender = flood.sender.clone();
+        flood.harness.on(node, event, move |_| {
+            let text = app.property(button, PropertyId::Text).unwrap();
+            assert_ne!(text, "".into());
+            let shown = platform.control(button, |c| c.properties[&PropertyId::Text].clone());
+            assert_eq!(shown, text);
+            sender.send("handled").unwrap();
+        });
+        let first = move |app: &Application| {
+            cause(app, window, button);
+            app.set(button, PropertyId::Text, "first").unwrap();
+        };
+        flood.poster.post(first).unwrap();
+        // Does not run after `quit`.
+        let second = move |app: &Application| app.set(button, PropertyId::Text, "second").unwrap();
+        flood.poster.post(second).unwrap();
+        assert_eq!(flood.turn(), ["handled"]);
+    }
+}
+
+/// `focus` comes last, whatever the callbacks after it change.
+#[test]
+fn a_posted_callback_gives_the_focus_to_what_it_creates() {
+    let flood = Flood::new();
+    let (window, button) = (flood.window, flood.button);
+    let create = move |app: &Application| {
+        let new = app.create(WidgetKind::TextInput).unwrap();
+        let column = app.children(window).unwrap()[0];
+        app.append(column, new).unwrap();
+        app.focus(new).unwrap();
+    };
+    flood.poster.post(create).unwrap();
+    let change = move |app: &Application| app.set(button, PropertyId::Text, "x").unwrap();
+    flood.poster.post(change).unwrap();
+    let app = &flood.harness.app;
+    flood.turn();
+    while app.is_behind() {
+        flood.turn();
+    }
+    let column = app.children(window).unwrap()[0];
+    let new = app.children(column).unwrap()[1];
+    assert_eq!(flood.harness.platform.focus.get(), Some(new));
+}
+
+/// What was put off for the callback that panics has the next turn.
+#[test]
+fn a_panic_loses_no_change_of_the_callbacks_before_it() {
+    let flood = Flood::new();
+    let (app, button) = (&flood.harness.app, flood.button);
+    let change = move |app: &Application| app.set(button, PropertyId::Text, "x").unwrap();
+    flood.poster.post(change).unwrap();
+    flood.poster.post(|_| panic!("a callback panics")).unwrap();
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        while app.run_turn().is_ok() {}
+    }))
+    .unwrap_err();
+    if flood.shown(PropertyId::Text) != "x".into() {
+        assert!(app.is_turn_requested());
+        flood.turn();
+    }
+    assert_eq!(flood.shown(PropertyId::Text), "x".into());
+    assert!(!app.is_turn_requested());
 }
 
 #[test]
@@ -314,7 +472,7 @@ fn the_handler_of_closed_finds_what_was_typed_before_quit() {
 fn quit_does_not_wait_for_input_that_comes_later() {
     let flood = Flood::new();
     let (app, sender) = (flood.harness.app.clone(), flood.sender.clone());
-    let platform = std::rc::Rc::clone(&flood.harness.platform);
+    let platform = Rc::clone(&flood.harness.platform);
     let button = flood.button;
     flood.harness.on(button, EventKind::Click, move |_| {
         sender.send("click").unwrap();

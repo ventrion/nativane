@@ -120,7 +120,8 @@ impl Application {
             // Also when a panic unwinds that a binding catches.
             let _end = OnDrop(|| {
                 inner.in_turn.set(false);
-                let is_cut_short = thread::panicking() && inner.has_waiting();
+                let is_cut_short =
+                    thread::panicking() && (inner.has_waiting() || inner.is_put_off.get());
                 if is_cut_short || inner.has_posted() || inner.has_to_quit() {
                     inner.shared.request_turn();
                 }
@@ -159,6 +160,9 @@ impl Application {
         // waited then. An application may save in its handlers for `closed`, so
         // these find what the user has typed.
         let mut before_quit = None;
+        // Whether this round runs a posted callback. That is decided at the end of
+        // the one before, which sends nothing if both do.
+        let mut is_posted = first == 0 && inner.has_posted();
         loop {
             if inner.has_to_quit() && before_quit.is_none() {
                 let waiting = inner.queue.borrow().len();
@@ -166,9 +170,7 @@ impl Application {
                 // What has arisen in this turn has waited by now as well.
                 rounds_left += waiting.saturating_sub(first);
             }
-            if before_quit == Some(0) && inner.has_to_quit() {
-                self.close_windows();
-            } else if first == 0 && inner.has_posted() && budget.is_left() {
+            if is_posted {
                 budget.begin();
                 // It has waited before the turn, so its round does not count.
                 rounds_left += 1;
@@ -177,6 +179,8 @@ impl Application {
                     inner.posted_run.set(inner.posted_run.get() + 1);
                     callback(self);
                 }
+            } else if before_quit == Some(0) && inner.has_to_quit() {
+                self.close_windows();
             } else {
                 first = first.saturating_sub(1);
                 before_quit = before_quit.map(|left: usize| left.saturating_sub(1));
@@ -190,15 +194,20 @@ impl Application {
                 // Opened by the handlers, or by an effect just now.
                 self.destroy_roots();
             }
-            // An effect created while settling runs in the next round, and
-            // its node should not be sent without its value.
-            if rounds_left == 1 || !inner.signals.borrow().has_new_effects() {
+            let was_posted = is_posted;
+            is_posted = first == 0 && inner.has_posted() && budget.is_left();
+            // Between two posted callbacks the platform draws nothing, and nothing
+            // else runs that could tell. An effect created while settling runs in
+            // the next round, and its node should not be sent without its value.
+            let is_followed = (was_posted && is_posted) || inner.signals.borrow().has_new_effects();
+            inner.is_put_off.set(is_followed && rounds_left > 1);
+            if !inner.is_put_off.get() {
                 self.send_ops()?;
                 inner.update_layout()?;
             }
 
             rounds_left -= 1;
-            if !inner.has_work() && !(inner.has_posted() && budget.is_left()) {
+            if !inner.has_work() && !is_posted {
                 inner.give_focus(self);
                 // The control that lost the focus may have reported an edit.
                 if !inner.has_work() {
