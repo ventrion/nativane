@@ -1,6 +1,9 @@
 /* Signals, effects, bound properties, and callbacks that fail: what runs when,
    which value counts, who learns of an error, and when a callback is released. */
 
+#include <pthread.h>
+#include <unistd.h>
+
 #include "support.h"
 
 /* A callback that counts, and does something more if it is told to. */
@@ -283,6 +286,22 @@ static void binds_another(struct callback *callback, nva_value out)
     CHECK(nva_value_set_string(out, "outer", NVA_STRLEN) == NVA_OK);
 }
 
+/* Sets the value of the one that it was called inside of. */
+static void sets_the_outer_value(struct callback *callback, nva_value out)
+{
+    (void)callback;
+    CHECK(nva_value_set_string(last_out, "from inside", NVA_STRLEN) == NVA_OK);
+    CHECK(nva_value_set_string(out, "the title", NVA_STRLEN) == NVA_OK);
+}
+
+static void binds_one_that_sets_its_value(struct callback *callback, nva_value out)
+{
+    (void)callback;
+    last_out = out;
+    at.b.when_called = sets_the_outer_value;
+    CHECK(nva_window_bind_title(at.window, &at.source, 1, on_value, &at.b, release) == NVA_OK);
+}
+
 static void check_text(const char *expected)
 {
     char text[64];
@@ -418,6 +437,17 @@ static void a_callback_may_call_what_the_contract_says(void)
     CHECK(at.a.releases == 1 && at.b.releases == 1 && at.c.releases == 1);
 }
 
+static void an_inner_callback_may_set_the_outer_value(void)
+{
+    start();
+    at.a.when_called = binds_one_that_sets_its_value;
+    CHECK(bind_text(&at.a) == NVA_OK);
+    check_text("from inside");
+    CHECK_TEXT(nva_test_property(at.window, "title"), "String(\"the title\")");
+    CHECK(at.errors == 0);
+    CHECK(nva_app_destroy(at.app) == NVA_OK);
+}
+
 /* ---- Callbacks that fail ---- */
 
 static void says_so(struct callback *callback, nva_value out)
@@ -539,6 +569,113 @@ static void a_failure_prevents_the_start(void)
     CHECK(nva_app_on_error(at.app, fails_itself, &calls, NULL) == NVA_OK);
     CHECK_REFUSED(nva_label_set_width(at.label, -2), NVA_ERROR_VALUE);
     CHECK(calls == 1);
+    CHECK(nva_app_destroy(at.app) == NVA_OK);
+}
+
+static void fails_then_binds(struct callback *callback, nva_value out)
+{
+    (void)callback;
+    CHECK(nva_callback_fail("outer", NVA_STRLEN) == NVA_OK);
+    at.b.when_called = passes_two;
+    CHECK(nva_window_bind_title(at.window, &at.source, 1, on_value, &at.b, release) == NVA_OK);
+    CHECK(nva_value_set_string(out, "not this", NVA_STRLEN) == NVA_OK);
+}
+
+static void a_failure_survives_a_callback_inside(void)
+{
+    start();
+    at.a.when_called = fails_then_binds;
+    CHECK(bind_text(&at.a) == NVA_OK);
+    CHECK_TEXT(at.message, "outer");
+    CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_label_bind_text");
+    check_text("");
+    CHECK_TEXT(nva_test_property(at.window, "title"), "String(\"second\")");
+    CHECK(nva_app_destroy(at.app) == NVA_OK);
+}
+
+/* What the second application of a test was told. */
+static struct {
+    nva_app app;
+    int errors;
+    char message[64];
+} other;
+
+static void on_other_error(void *user_data, nva_status status, nva_bool is_returned)
+{
+    (void)user_data;
+    (void)is_returned;
+    CHECK(status == NVA_ERROR_CALLBACK);
+    other.errors++;
+    snprintf(other.message, sizeof other.message, "%s", nva_last_error_message());
+}
+
+static void fails_as_the_second(struct callback *callback, nva_value out)
+{
+    (void)callback;
+    (void)out;
+    CHECK(nva_callback_fail("of the second", NVA_STRLEN) == NVA_OK);
+}
+
+static void fails_around_the_second(struct callback *callback, nva_value out)
+{
+    (void)callback;
+    (void)out;
+    CHECK(nva_callback_fail("of the first", NVA_STRLEN) == NVA_OK);
+    nva_node label = nva_label_new(other.app);
+    nva_signal source = nva_source_new(other.app);
+    at.b.when_called = fails_as_the_second;
+    CHECK(nva_label_bind_text(label, &source, 1, on_value, &at.b, release) == NVA_OK);
+}
+
+static void each_application_is_told_of_its_own_callbacks(void)
+{
+    start();
+    memset(&other, 0, sizeof other);
+    other.app = test_app();
+    CHECK(nva_app_on_error(other.app, on_other_error, NULL, NULL) == NVA_OK);
+    at.a.when_called = fails_around_the_second;
+    CHECK(bind_text(&at.a) == NVA_OK);
+    CHECK_TEXT(at.message, "of the first");
+    CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_label_bind_text");
+    CHECK(other.errors == 1);
+    CHECK_TEXT(other.message, "of the second");
+    CHECK(nva_app_destroy(other.app) == NVA_OK);
+    CHECK(nva_app_destroy(at.app) == NVA_OK);
+}
+
+static void fails_in_release(void *user_data)
+{
+    *(nva_status *)user_data = nva_callback_fail("on the other thread", NVA_STRLEN);
+}
+
+static void *posts_nothing(void *user_data)
+{
+    CHECK_REFUSED(nva_app_post(at.app, NULL, user_data, fails_in_release), NVA_ERROR_VALUE);
+    return NULL;
+}
+
+static void a_release_on_another_thread_that_fails_is_printed(void)
+{
+    start();
+    FILE *printed = tmpfile();
+    CHECK(printed != NULL);
+    int stderr_before = dup(STDERR_FILENO);
+    CHECK(stderr_before >= 0 && dup2(fileno(printed), STDERR_FILENO) >= 0);
+    nva_status failed = -1;
+    pthread_t thread;
+    int started = pthread_create(&thread, NULL, posts_nothing, &failed);
+    if (started == 0)
+        pthread_join(thread, NULL);
+    CHECK(dup2(stderr_before, STDERR_FILENO) >= 0);
+    close(stderr_before);
+
+    char text[256] = {0};
+    rewind(printed);
+    CHECK(fread(text, 1, sizeof text - 1, printed) > 0);
+    fclose(printed);
+    CHECK(started == 0 && failed == NVA_OK);
+    CHECK(strstr(text, "nva_app_post") != NULL && strstr(text, "on the other thread") != NULL);
+    CHECK(at.errors == 0);
     CHECK(nva_app_destroy(at.app) == NVA_OK);
 }
 
@@ -712,9 +849,13 @@ int main(void)
 {
     each_value_is_computed_once_and_in_order();
     the_last_value_counts();
+    an_inner_callback_may_set_the_outer_value();
     a_callback_may_call_what_the_contract_says();
     every_callback_can_say_that_it_has_failed();
     a_failure_prevents_the_start();
+    a_failure_survives_a_callback_inside();
+    each_application_is_told_of_its_own_callbacks();
+    a_release_on_another_thread_that_fails_is_printed();
     a_release_runs_once_in_every_case();
     a_callback_ends_itself();
     a_release_changes_what_has_caused_it();
