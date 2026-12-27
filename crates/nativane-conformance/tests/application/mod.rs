@@ -61,6 +61,7 @@ impl Launcher {
             Launcher::Pages(_) => "web",
             Launcher::Programs(_) if cfg!(all(target_os = "linux", feature = "gtk")) => "gtk4",
             Launcher::Programs(_) if cfg!(all(windows, feature = "win32")) => "win32",
+            Launcher::Programs(_) if cfg!(all(target_os = "macos", feature = "appkit")) => "appkit",
             Launcher::Programs(_) => "headless",
         }
     }
@@ -128,6 +129,8 @@ fn program(command: &[String], scenario: &str, place: &Path) -> Result<Command, 
         .arg(scenario)
         .env("NATIVANE_INSPECT", "1")
         .env(PLACE, place)
+        // Whoever runs the tests goes on with their work meanwhile.
+        .env("NATIVANE_BACKGROUND", "1")
         .stdin(Stdio::null());
     Ok(command)
 }

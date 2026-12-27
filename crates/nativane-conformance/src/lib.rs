@@ -46,7 +46,22 @@ pub struct Scenario {
 ///
 /// The examples of `nativane` that need these kinds are left out in its test
 /// `examples`.
-pub static UNFINISHED: &[(&str, &str, &str)] = &[];
+pub static UNFINISHED: &[(&str, &str, &str)] = &[
+    ("appkit", "window_answers", "Checkbox"),
+    ("appkit", "checkbox", "Checkbox"),
+    ("appkit", "closing", "Checkbox"),
+    ("appkit", "text_input_items", "TextInput"),
+    ("appkit", "checkbox_items", "Checkbox"),
+    ("appkit", "native_host_items", "NativeHost"),
+    ("appkit", "empty_host", "NativeHost"),
+    ("appkit", "rows", "TextInput"),
+    ("appkit", "text_input", "TextInput"),
+    ("appkit", "destruction", "TextInput"),
+    ("appkit", "echo", "TextInput"),
+    ("appkit", "focus", "TextInput"),
+    ("appkit", "hidden_window", "Checkbox"),
+    ("appkit", "visibility", "TextInput"),
+];
 
 /// The kind for lack of which a backend cannot run a scenario yet.
 pub fn missing_kind(backend: &str, scenario: &str) -> Option<&'static str> {
