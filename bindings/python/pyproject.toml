@@ -10,10 +10,11 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 # Nothing but the library, which is in the package. `nativane.gtk` uses the
-# PyGObject of the application.
+# PyGObject of the application, and `NativeHost.content` its PyObjC.
 dependencies = []
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Operating System :: MacOS :: MacOS X",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
@@ -40,8 +41,8 @@ files = ["src", "tests", "conformance", "examples"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-# PyGObject has no types of its own.
-module = "gi.*"
+# PyGObject and PyObjC have no types of their own.
+module = ["gi.*", "AppKit.*"]
 ignore_missing_imports = true
 
 [tool.pyright]
@@ -50,7 +51,7 @@ typeCheckingMode = "standard"
 strict = ["conformance", "examples"]
 include = ["src", "conformance", "examples", "tests/types_rejected.py"]
 extraPaths = ["src", "conformance"]
-# PyGObject has no types of its own. Any other import is found by mypy.
+# PyGObject and PyObjC have no types of their own. Any other import is found by mypy.
 reportMissingImports = false
 # Its own comments only, so that each checker has to find every error.
 enableTypeIgnoreComments = false

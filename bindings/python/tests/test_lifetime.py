@@ -11,7 +11,7 @@ import weakref
 from collections.abc import Iterator
 from typing import Any
 
-from support import ID, output_of, perform, run, start
+from support import HAS_APPKIT, ID, output_of, perform, run, start
 
 from nativane import App, Child, Signal, Ui
 from nativane._abi import ERROR_HANDLE, OK
@@ -269,6 +269,7 @@ for _ in range(4):
 """
         )
 
+    @unittest.skipIf(HAS_APPKIT, "AppKit has only the main thread")
     def test_an_application_on_a_thread(self) -> None:
         self.check(
             """

@@ -70,6 +70,18 @@ An interface is built once and then changes a little, so this is enough. An exte
 
 **A window is a number,** as ctypes and pywin32 have it, so `content` cannot tell one from another number. The library asks Windows whether there is such a window.
 
+## On macOS
+
+**The library is loaded by its full path,** as elsewhere. So no variable of `dyld` is needed, which macOS takes away from a program of the system such as `/bin/sh` and what that starts.
+
+**`content` takes a view of PyObjC,** which hands out its address with a method for ctypes (`__c_void_p__`), so the binding need not import it. The library then asks the object whether it is an `NSView`. An address without PyObjC has to be in a `ctypes.c_void_p`. A plain number is refused, though Windows takes one: Windows can be asked whether it is a window, and here a wrong one ends the program. There is no module `nativane.appkit`: `import AppKit` has no version to choose, as GTK has, and a view needs no help, as a control of Windows does. PyObjC itself has not been tried, only an object with that method.
+
+**Ctrl-C** needs nothing of its own. The task that it posts runs in every loop of AppKit, also while a menu is open. The backend then closes the menu, as its loop would go on until the user does that.
+
+**The interpreter is the program for macOS.** That of Homebrew and python.org starts a copy of itself in a bundle, `Python.app`, and that of uv is none. The binding does the same for both, and in the menu bar and the Dock an application has the name of the interpreter, "Python" or "python3.14", until it is a bundle of its own.
+
+**The main thread** is the only one for an application, so `run` raises on another. `multiprocessing` starts new interpreters there and does not fork, for reasons of AppKit.
+
 ## Rejected
 
 - **Keyword arguments**, `ui.button(text="Save")`. A second way for every property, that cannot be used to change it later (ADR 0009).
