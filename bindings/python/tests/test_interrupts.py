@@ -416,11 +416,16 @@ def closed():
     if process == 0:
         os._exit(7)
     say("closed")
-def build(ui):
-    ui.window().on_closed(closed)
+def start():
     ui.post(work)
     ui.post(after)
     ui.quit()
+def build(new):
+    global ui
+    ui = new
+    ui.window().on_closed(closed)
+    # Once the window is there: the process has nothing to say to the display.
+    ui.post(start)
 App("dev.nativane.Test").run(build)
 """,
             ["7", "after", "closed"],
