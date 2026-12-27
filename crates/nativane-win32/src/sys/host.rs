@@ -1,15 +1,21 @@
 //! The control of a NativeHost, and the window of the application in it.
 
+use std::cell::{Cell, RefCell};
+
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetStockObject, SYSTEM_FONT};
 use windows::Win32::System::Ole::OCM__BASE;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Controls::{COMPAREITEMSTRUCT, DELETEITEMSTRUCT, DRAWITEMSTRUCT, NMHDR};
+use windows::Win32::UI::HiDpi::{
+    AreDpiAwarenessContextsEqual, GetThreadDpiAwarenessContext, GetWindowDpiAwarenessContext,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging as wm;
-use windows::core::{PCWSTR, w};
+use windows::core::{PCWSTR, Result, w};
 
 use super::Area;
-use super::class::{Message, module, tell};
+use super::class::{HOST_CLASS, Message, RELAY_CLASS, module, register, tell};
 
 /// The messages with which a control asks or tells the window that it is in.
 const FOR_THE_PARENT: [u32; 16] = [
@@ -56,6 +62,125 @@ pub(super) unsafe extern "system" fn procedure(
         }
         super::class::procedure(host, message, wparam, lparam)
     }
+}
+
+thread_local! {
+    static RELAY: Cell<Option<HWND>> = const { Cell::new(None) };
+    /// What the relay is passing on now, and to whom.
+    static PASSING: RefCell<Vec<(Told, HWND)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A message of a control for its parent: its number, its `wParam` and whom it is
+/// from. A control that passes it on keeps these.
+type Told = (u32, usize, HWND);
+
+/// The window in which controls for the application are made. Text fields and most
+/// of the common controls tell the window that they were made in, also when they
+/// are in another since. This one is never seen, lasts as long as the thread, and
+/// passes on what it is told.
+pub(super) fn relay() -> Result<HWND> {
+    // SAFETY: take a handle, valid or not, and nothing.
+    let is_usable = |relay: HWND| unsafe {
+        // One of before the thread was told of the scale cannot be a parent of
+        // controls that are made now.
+        let own = wm::IsWindow(Some(relay)).as_bool();
+        let scale = GetWindowDpiAwarenessContext(relay);
+        own && AreDpiAwarenessContextsEqual(scale, GetThreadDpiAwarenessContext()).as_bool()
+    };
+    if let Some(relay) = RELAY.get().filter(|relay| is_usable(*relay)) {
+        return Ok(relay);
+    }
+    register()?;
+    // SAFETY: the class is registered, and its name and the title are static.
+    let relay = unsafe {
+        wm::CreateWindowExW(
+            wm::WINDOW_EX_STYLE(0),
+            RELAY_CLASS,
+            w!(""),
+            wm::WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(wm::HWND_MESSAGE),
+            None,
+            Some(module()),
+            None,
+        )
+    }?;
+    RELAY.set(Some(relay));
+    Ok(relay)
+}
+
+/// Sends what a control tells to the window that the control is in now, as a
+/// control does that asks for its parent. A NativeHost gives it back to the
+/// content.
+///
+/// A combo box or a toolbar passes on what it gets from what is in it, to the
+/// window that it was made in, which is this one again. Then it goes to the window
+/// around it, or the two would send it to and fro without end.
+pub(super) unsafe extern "system" fn relay_procedure(
+    relay: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: with what this function was called with, so that what the message
+    // points to is there until this returns.
+    unsafe {
+        // A text field with more lines asks for this on Escape.
+        if message == wm::WM_CLOSE {
+            return LRESULT(0);
+        }
+        if let Some(control) = sender(message, lparam) {
+            let told = (message, wparam.0, control);
+            let mut parent = wm::GetAncestor(control, wm::GA_PARENT);
+            while has_passed_on(told, parent) {
+                parent = wm::GetAncestor(parent, wm::GA_PARENT);
+            }
+            // While it is in no window it is in one of Windows, of another thread.
+            if parent != relay && is_own_window(parent) {
+                PASSING.with_borrow_mut(|passing| passing.push((told, parent)));
+                let answer = wm::SendMessageW(parent, message, Some(wparam), Some(lparam));
+                PASSING.with_borrow_mut(Vec::pop);
+                return answer;
+            }
+        }
+        wm::DefWindowProcW(relay, message, wparam, lparam)
+    }
+}
+
+/// Whether a window that was sent this has sent it on to the relay. A NativeHost
+/// never does, so what comes again while one is told is new.
+fn has_passed_on(told: Told, window: HWND) -> bool {
+    let is_under_way = PASSING.with_borrow(|passing| passing.contains(&(told, window)));
+    // SAFETY: the name is static, and ends with a zero.
+    let host = unsafe { HOST_CLASS.as_wide() };
+    is_under_way && !class_name(window).encode_utf16().eq(host.iter().copied())
+}
+
+/// The control that a message for its parent is from.
+///
+/// # Safety
+///
+/// The arguments are those of a window procedure, so that what the message says
+/// is a pointer is one that is valid until the procedure returns.
+unsafe fn sender(message: u32, lparam: LPARAM) -> Option<HWND> {
+    let pointer = lparam.0 as *const std::ffi::c_void;
+    // SAFETY: by the contract of this function.
+    let control = unsafe {
+        match message {
+            wm::WM_NOTIFY => pointer.cast::<NMHDR>().as_ref()?.hwndFrom,
+            wm::WM_DRAWITEM => pointer.cast::<DRAWITEMSTRUCT>().as_ref()?.hwndItem,
+            wm::WM_COMPAREITEM => pointer.cast::<COMPAREITEMSTRUCT>().as_ref()?.hwndItem,
+            wm::WM_DELETEITEM => pointer.cast::<DELETEITEMSTRUCT>().as_ref()?.hwndItem,
+            // These have none.
+            wm::WM_MEASUREITEM | wm::WM_PARENTNOTIFY => return None,
+            _ if FOR_THE_PARENT.contains(&message) => HWND(lparam.0 as *mut _),
+            _ => return None,
+        }
+    };
+    (!control.is_invalid()).then_some(control)
 }
 
 /// Has the backend told of what happens to the content of a NativeHost, until

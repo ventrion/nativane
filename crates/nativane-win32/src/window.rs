@@ -470,13 +470,18 @@ impl Shared {
     /// has moved every control when a call returns, and remembers itself what is
     /// still to be drawn. A minimized window draws nothing, but knows how it
     /// would: see [`picture`](Self::picture).
+    ///
+    /// The widgets of the application are not asked: [`draw`](Self::draw) has
+    /// them draw once, and one that asks for this again in each drawing would
+    /// never be done.
     pub fn is_drawn(&self, root: NodeId) -> bool {
         let state = self.with_window(root, |window| (window.handle, window.may_be_small));
         let Some((handle, may_be_small)) = state else {
             return true;
         };
         let is_seen = sys::is_visible(handle) && !sys::is_minimized(handle);
-        !is_seen || (!may_be_small && sys::is_drawn(handle))
+        let is_host = |window| self.kind_of(window) == Some(WidgetKind::NativeHost);
+        !is_seen || (!may_be_small && sys::is_drawn(handle, &is_host))
     }
 
     /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).

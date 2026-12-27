@@ -80,9 +80,7 @@ fn find(app: &Application) -> Result<Rc<Shared>, UsageError> {
 impl Shared {
     fn attach(&self, node: NodeId, window: HWND) -> Result<(), UsageError> {
         self.sink.check_host(node)?;
-        // Those that were destroyed before a turn, which the core never mentions.
-        let is_used = |host: &NodeId| self.sink.check_host(*host).is_ok();
-        self.contents.borrow_mut().retain(|host, _| is_used(host));
+        self.release_destroyed();
         if self.content(node) == Some(window) {
             return Ok(());
         }
@@ -104,6 +102,17 @@ impl Shared {
         self.settle(node);
         self.content_changed(node);
         Ok(())
+    }
+
+    /// Lets the content of the hosts go that are destroyed, also before the turn
+    /// that tells of it. One that was destroyed before its first turn the core
+    /// never mentions.
+    fn release_destroyed(&self) {
+        let hosts: Vec<NodeId> = self.contents.borrow().keys().copied().collect();
+        let destroyed = hosts
+            .into_iter()
+            .filter(|host| self.sink.check_host(*host).is_err());
+        destroyed.for_each(|host| self.release(host));
     }
 
     fn detach(&self, node: NodeId) -> Result<Option<HWND>, UsageError> {
@@ -309,6 +318,9 @@ impl Shared {
                 sys::set_focus(sys::top(host));
                 Some(0)
             }
+            // Else Windows destroys it, and what is in it with it. A text field
+            // with more lines asks for this on Escape.
+            Message::CloseRequested => Some(0),
             _ => None,
         }
     }

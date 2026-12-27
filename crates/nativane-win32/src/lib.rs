@@ -124,7 +124,12 @@ pub fn application() -> Result<(Application, Win32), BackendError> {
 ///   controls in it if that has the extended style `WS_EX_CONTROLPARENT`.
 /// - What a control tells the window that it is in, such as `WM_NOTIFY` and
 ///   `WM_COMMAND`, comes back to the control itself, with `OCM__BASE` added to the
-///   number of the message. `SetWindowSubclass` gets hold of it there.
+///   number of the message. `SetWindowSubclass` gets hold of it there. Text fields
+///   and most of the common controls tell the window that they were made in,
+///   whichever they are in later. [`control`] makes them in one that passes this
+///   on. What one tells that the application has made with `HWND_MESSAGE` for its
+///   parent reaches nobody, and one made in a window of the application tells that
+///   window.
 /// - A control without a font of its own (`WM_SETFONT`) has that of the other
 ///   controls, at the scale of the monitor.
 ///

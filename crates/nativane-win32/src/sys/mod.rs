@@ -31,7 +31,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetActiveWindow, GetFocus, IsWindowEnabled, SetFocus, VK_RETURN,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
-use windows::core::{BOOL, PCWSTR};
+use windows::core::PCWSTR;
 
 pub(crate) use check::{CheckState, box_size, draw_check, is_checked, set_checked};
 pub(crate) use class::{
@@ -493,27 +493,26 @@ pub(crate) fn draw_now(window: HWND) {
     let _ = unsafe { RedrawWindow(Some(window), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN) };
 }
 
-/// Whether a window and all that is in it have nothing left to draw.
-pub(crate) fn is_drawn(window: HWND) -> bool {
-    unsafe extern "system" fn look(window: HWND, is_drawn: LPARAM) -> BOOL {
-        // SAFETY: takes a handle and no rectangle.
-        let has_part = unsafe { GetUpdateRect(window, None, false) }.as_bool();
-        if has_part {
-            // SAFETY: the pointer to the variable below, which outlives the
-            // enumeration.
-            unsafe { *(is_drawn.0 as *mut bool) = false };
-        }
-        BOOL::from(!has_part)
+/// Whether a window and all that is in it have nothing left to draw, not looking
+/// into what `is_host` says is the control of a NativeHost.
+pub(crate) fn is_drawn(window: HWND, is_host: &dyn Fn(HWND) -> bool) -> bool {
+    // SAFETY: takes a handle and no rectangle.
+    if unsafe { GetUpdateRect(window, None, false) }.as_bool() {
+        return false;
     }
-    let mut is_drawn = true;
-    let place = LPARAM(&raw mut is_drawn as isize);
-    // SAFETY: the pointer is valid until both calls have returned.
-    unsafe {
-        if look(window, place).as_bool() {
-            let _ = wm::EnumChildWindows(Some(window), Some(look), place);
-        }
+    if is_host(window) {
+        return true;
     }
-    is_drawn
+    // SAFETY: takes a handle, valid or not.
+    let mut next = unsafe { wm::GetWindow(window, wm::GW_CHILD) }.ok();
+    while let Some(child) = next {
+        if !is_drawn(child, is_host) {
+            return false;
+        }
+        // SAFETY: takes a handle, valid or not.
+        next = unsafe { wm::GetWindow(child, wm::GW_HWNDNEXT) }.ok();
+    }
+    true
 }
 
 // ------------------------------------------------------------- messages -----

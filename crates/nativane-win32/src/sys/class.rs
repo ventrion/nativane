@@ -360,10 +360,11 @@ pub(super) fn module() -> HINSTANCE {
 }
 
 const CLASS: PCWSTR = w!("Nativane.Window");
-const HOST_CLASS: PCWSTR = w!("Nativane.Host");
+pub(super) const HOST_CLASS: PCWSTR = w!("Nativane.Host");
+pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
 /// Registers the classes of the windows, once per process.
-fn register() -> Result<()> {
+pub(super) fn register() -> Result<()> {
     static RESULT: OnceLock<Result<()>> = OnceLock::new();
     let register = || {
         // SAFETY: `class` says how large it is, its name is static, and the
@@ -382,6 +383,11 @@ fn register() -> Result<()> {
             }
             class.lpfnWndProc = Some(super::host::procedure);
             class.lpszClassName = HOST_CLASS;
+            if wm::RegisterClassExW(&class) == 0 {
+                return Err(Error::from_thread());
+            }
+            class.lpfnWndProc = Some(super::host::relay_procedure);
+            class.lpszClassName = RELAY_CLASS;
             if wm::RegisterClassExW(&class) == 0 {
                 return Err(Error::from_thread());
             }
@@ -516,6 +522,7 @@ pub(crate) fn create_free_control(
     size: impl FnOnce(u32) -> (i32, i32),
 ) -> Result<HWND> {
     let styles = Styles::new()?;
+    let relay = super::host::relay()?;
     let (class, text) = (wide(class), wide(text));
     let _active = styles.activate();
     // SAFETY: the texts end with a zero and live until the call returns.
@@ -529,12 +536,13 @@ pub(crate) fn create_free_control(
             0,
             0,
             0,
-            Some(wm::HWND_MESSAGE),
+            Some(relay),
             None,
             Some(module()),
             None,
         )
     }?;
+    super::take_out(control);
     let (width, height) = size(super::dpi(control));
     super::size_window(control, None, (width, height));
     Ok(control)

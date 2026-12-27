@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use nativane_core::{Action, ActionError, NodeId, PropertyId, UsageError, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::HMODULE;
@@ -19,9 +20,13 @@ use nativane_win32::windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC1,
     DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIFactory2,
 };
+use nativane_win32::windows::Win32::Graphics::Gdi::InvalidateRect;
 use nativane_win32::windows::Win32::System::Ole::OCM__BASE;
+use nativane_win32::windows::Win32::UI::Controls::{
+    CCS_NOPARENTALIGN, CCS_NORESIZE, MCN_SELCHANGE, NMHDR,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, SetFocus, VK_SHIFT, VK_TAB,
+    GetFocus, SetFocus, VK_ESCAPE, VK_RIGHT, VK_SHIFT, VK_TAB,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
@@ -30,7 +35,7 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{
 };
 use nativane_win32::{attach, control, detach};
 
-use crate::support::{Ui, client, handled, send};
+use crate::support::{Ui, client, handled, insert, send};
 use crate::user::{bring_to_front, press};
 
 fn window(class: &str, style: WINDOW_STYLE, size: (f64, f64)) -> HWND {
@@ -419,6 +424,8 @@ fn tab_enters_and_leaves_the_window_in_both_directions() {
 }
 
 thread_local! {
+    /// What controls have been told: the message, and the `wParam` of a
+    /// `WM_COMMAND` or the code of a `WM_NOTIFY`.
     static TOLD: RefCell<Vec<(u32, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -430,8 +437,13 @@ unsafe extern "system" fn told(
     _: usize,
     _: usize,
 ) -> LRESULT {
-    if message == OCM__BASE + wm::WM_COMMAND {
+    if message == wm::WM_COMMAND || message == OCM__BASE + wm::WM_COMMAND {
         TOLD.with_borrow_mut(|told| told.push((message, wparam.0)));
+    }
+    if message == OCM__BASE + wm::WM_NOTIFY {
+        // SAFETY: the message points to this.
+        let code = unsafe { (*(lparam.0 as *const NMHDR)).code };
+        TOLD.with_borrow_mut(|told| told.push((message, code as usize)));
     }
     // SAFETY: with what this function was called with.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
@@ -455,6 +467,167 @@ fn what_a_control_tells_its_parent_comes_back_to_it() {
     let told = TOLD.take();
     assert!(told.contains(&clicked), "{told:?}");
     assert!(ui.app.property(host, PropertyId::Enabled).is_ok());
+}
+
+/// Text fields and most of the common controls do not ask which window they are
+/// in: they tell the one that they were made in.
+#[test]
+fn what_a_control_tells_the_window_it_was_made_in_comes_back_too() {
+    let ui = Ui::new();
+    let [with_field, with_calendar, with_box] = [(); 3].map(|()| host(&ui));
+    let [field, inner] = [(); 2].map(|()| window("Edit", WS_TABSTOP, (60.0, 24.0)));
+    let calendar = window("SysMonthCal32", WS_TABSTOP, (230.0, 165.0));
+    // One of the application with a text field in it, which is told as usual.
+    let around = plain((80.0, 30.0));
+    // SAFETY: takes handles.
+    unsafe { wm::SetParent(inner, Some(around)) }.unwrap();
+    for told_one in [field, calendar, around] {
+        // SAFETY: the procedure is a function of this module.
+        unsafe { SetWindowSubclass(told_one, Some(told), 1, 0) }.unwrap();
+    }
+    attach(&ui.app, with_field, field).unwrap();
+    attach(&ui.app, with_calendar, calendar).unwrap();
+    attach(&ui.app, with_box, around).unwrap();
+    ui.window(&[with_field, with_calendar, with_box]);
+    ui.settle();
+    let changed = (wm::EN_CHANGE as usize) << 16;
+    let told_of = |act: &dyn Fn(), message: u32, what: usize| {
+        TOLD.take();
+        act();
+        let told = TOLD.take();
+        assert!(told.contains(&(message, what)), "{what:x}: {told:x?}");
+    };
+    let returned = OCM__BASE + wm::WM_COMMAND;
+    told_of(&|| insert(field, "x"), returned, changed);
+    let next_day = || {
+        send(calendar, wm::WM_KEYDOWN, VK_RIGHT.0.into(), 0);
+    };
+    let returned = OCM__BASE + wm::WM_NOTIFY;
+    told_of(&next_day, returned, MCN_SELCHANGE as usize);
+    told_of(&|| insert(inner, "x"), wm::WM_COMMAND, changed);
+}
+
+/// A combo box and a toolbar pass on what they get from inside, to the window that
+/// they were made in. That must end somewhere.
+#[test]
+fn what_a_control_passes_on_from_inside_arrives() {
+    let ui = Ui::new();
+    let [with_box, with_bar] = [(); 2].map(|()| host(&ui));
+    let style = WS_TABSTOP | WINDOW_STYLE(wm::CBS_DROPDOWN as u32);
+    let combo = window("ComboBox", style, (120.0, 100.0));
+    // It would take a place of its own in its parent.
+    let stays = WINDOW_STYLE((CCS_NORESIZE | CCS_NOPARENTALIGN) as u32);
+    let bar = window("ToolbarWindow32", stays, (120.0, 30.0));
+    let field = window("Edit", WS_TABSTOP, (60.0, 24.0));
+    // SAFETY: takes handles.
+    unsafe { wm::SetParent(field, Some(bar)) }.unwrap();
+    for told_one in [combo, bar] {
+        // SAFETY: the procedure is a function of this module.
+        unsafe { SetWindowSubclass(told_one, Some(told), 1, 0) }.unwrap();
+    }
+    attach(&ui.app, with_box, combo).unwrap();
+    attach(&ui.app, with_bar, bar).unwrap();
+    ui.window(&[with_box, with_bar]);
+    // The text field of the combo box asks for its colours as it is drawn.
+    ui.settle();
+    ui.picture(with_box);
+    // SAFETY: takes a handle.
+    let inside = unsafe { wm::GetWindow(combo, wm::GW_CHILD) }.unwrap();
+    let returned = OCM__BASE + wm::WM_COMMAND;
+    TOLD.take();
+    insert(inside, "x");
+    let typed = (returned, (wm::CBN_EDITCHANGE as usize) << 16);
+    let told = TOLD.take();
+    assert!(told.contains(&typed), "{told:x?}");
+    insert(field, "x");
+    let changed = (returned, (wm::EN_CHANGE as usize) << 16);
+    let told = TOLD.take();
+    assert!(told.contains(&changed), "{told:x?}");
+}
+
+/// A text field with more lines asks its window to close on Escape, as if that
+/// were a dialog, and Windows destroys a window that does not answer.
+#[test]
+fn a_host_that_is_told_to_close_keeps_its_window() {
+    let ui = Ui::new();
+    let host = host(&ui);
+    let style = WS_TABSTOP | WINDOW_STYLE(wm::ES_MULTILINE as u32);
+    let own = window("Edit", style, (60.0, 48.0));
+    attach(&ui.app, host, own).unwrap();
+    ui.window(&[host]);
+    ui.settle();
+    let around = ui.handle(host);
+    send(own, wm::WM_KEYDOWN, VK_ESCAPE.0.into(), 0);
+    ui.settle();
+    assert!(is_alive(own) && parent(own) == around);
+    send(around, wm::WM_CLOSE, 0, 0);
+    ui.settle();
+    assert!(is_alive(around) && is_alive(own));
+    assert_eq!(parent(own), around);
+}
+
+/// The window belongs to the application also between the call that destroys its
+/// host and the turn that tells the backend.
+#[test]
+fn a_window_outlives_a_host_that_is_destroyed_before_another_call() {
+    let ui = Ui::new();
+    let [first, second, third] = [(); 3].map(|()| host(&ui));
+    let [own, other] = [(); 2].map(|()| plain((20.0, 20.0)));
+    let nowhere = parent(own);
+    attach(&ui.app, first, own).unwrap();
+    ui.window(&[first, second, third]);
+    ui.settle();
+    handled(ui.app.destroy(first));
+    attach(&ui.app, second, other).unwrap();
+    ui.settle();
+    assert!(is_alive(own) && parent(own) == nowhere);
+    // Into another host at once, too.
+    handled(ui.app.destroy(second));
+    attach(&ui.app, third, other).unwrap();
+    ui.settle();
+    assert!(is_alive(other));
+    assert_eq!(parent(other), ui.handle(third));
+}
+
+/// Draws again as soon as it has drawn, for longer than a test waits.
+unsafe extern "system" fn restless(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    drawings: usize,
+) -> LRESULT {
+    // SAFETY: with what this function was called with.
+    let answer = unsafe { DefSubclassProc(window, message, wparam, lparam) };
+    if message == wm::WM_PAINT {
+        // SAFETY: the test keeps it as long as the window.
+        let (count, since) = unsafe { &*(drawings as *const (Cell<usize>, Instant)) };
+        count.set(count.get() + 1);
+        if since.elapsed() < Duration::from_secs(40) {
+            // SAFETY: takes a handle and no rectangle.
+            let _ = unsafe { InvalidateRect(Some(window), None, false) };
+        }
+    }
+    answer
+}
+
+#[test]
+fn a_window_with_content_that_never_stops_drawing_is_current_after_one_drawing() {
+    let ui = Ui::new();
+    let host = host(&ui);
+    let own = plain((60.0, 40.0));
+    let drawings = (Cell::new(0), Instant::now());
+    let place = &raw const drawings as usize;
+    // SAFETY: the window is destroyed before the numbers go.
+    unsafe { SetWindowSubclass(own, Some(restless), 4, place) }.unwrap();
+    attach(&ui.app, host, own).unwrap();
+    let (main, _) = ui.window(&[host]);
+    ui.wait_for("many drawings", || drawings.0.get() > 20);
+    ui.app.request_drawing(main).unwrap();
+    ui.wait_for("current", || ui.app.is_current(main) == Ok(true));
+    assert!(ui.app.capture(host).is_ok());
+    destroy(own);
 }
 
 /// The window has the font of the other controls, unless it has one of its own.

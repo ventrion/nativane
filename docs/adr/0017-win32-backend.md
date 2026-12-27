@@ -74,6 +74,8 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 - **Whose it is:** Windows destroys a window with its parent. So the backend takes the content out before it destroys a host, and the application ends with its windows still there.
 - **Its size:** `WM_GETMINMAXINFO`, `BCM_GETIDEALSIZE` and the like know the size of a few classes or the limits of a user, and nothing holds for all. The size with which the application has made the window is something it had to say anyway. A later `SetWindowPos` is caught before it happens (`WM_WINDOWPOSCHANGING`, `SetWindowSubclass`), and the size is taken for the wish of the application.
 - **What it tells its parent** would be lost in the host. A function to register for it would be one more thing with a lifetime. Sent back as `OCM_` messages, it reaches the procedure that the application has put on its control for other reasons already.
+- **Controls that remember their first window:** an `EDIT` and most of the common controls send what they have to tell to the window that they were made in. `HWND_MESSAGE` as that window would lose it all, so `control` makes them in a window of its own that is never seen, takes them out, and passes on what it gets to the window that they are in. A combo box or a toolbar passes on what it gets from inside to that window too, so what comes back goes to the next window around. `CCM_SETNOTIFYWINDOW` would not do: only some of the common controls know it, and an `EDIT` is none of them. A control that the application makes itself tells the window that it has chosen.
+- **`WM_CLOSE`:** a text field with more lines posts it to such a window on Escape, and Windows destroys what does not answer. A NativeHost and that window answer it.
 - **The function `control`** makes a control of Windows with the parent that is needed, as that is five lines of `unsafe` code, with version 6 of the Common Controls, which an application without a manifest would not get, and with a size in logical pixels.
 - **A `WebView2`** is not a window, but wants one as its parent. The application gives the NativeHost a window of its own and that window to WebView2. This was not tried.
 
@@ -92,6 +94,8 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 **The minimum size** cannot be left to `WM_GETMINMAXINFO`, which knows one height for all widths. The backend limits each size that anybody asks for in `WM_WINDOWPOSCHANGING`, and in `WM_SIZING` while a border is dragged.
 
 ## Pictures
+
+What is in a NativeHost is not asked whether it is drawn. The backend has it draw when somebody asks for a picture, and a widget that asks for the next drawing in each one would never be current.
 
 `PrintWindow` has the window and its controls draw themselves into the picture, also when others cover it. A minimized one has no content area to ask it for, and gets the message `WM_PRINT` instead. So Windows never has an outdated window: a control is where it was put when the call returns, and what is still to be drawn is drawn when the inspection asks.
 
