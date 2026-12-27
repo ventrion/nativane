@@ -424,14 +424,14 @@ The transport has a thread for each connection, which hands requests to the UI t
 
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
-- A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back.
+- A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back. The quotes are those of a POSIX shell, also on Windows, where Git has one.
 - A Window whose frame is not as wide or high as it asks for has the state `sized-by-platform` if the backend is without `multiple_windows`: the platform decides that size (section 5), and it is no defect.
 - An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
 - `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
 - `set-value` on a Checkbox takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark otherwise; if it is not as asked afterwards, the command fails and does not try again.
 - `resize` prints the line of the window like the other actions; its frame is the size it got. A size that is not written as the protocol takes it is wrong usage.
-- `screenshot` writes the PNG to the file or to stdout, never to a terminal, overwrites a file only with `--force`, and writes it whole or not at all. A file that is overwritten keeps its mode; of a symbolic link, the file that it points to is overwritten and the link stays; what is no regular file, such as a pipe or a device, is written to as it is, and never if it is a terminal. If no node has the target and it looks like a file, the message says how to name the file.
+- `screenshot` writes the PNG to the file or to stdout, never to a terminal, overwrites a file only with `--force`, and writes it whole or not at all. A file that is overwritten keeps its mode, on Windows it gets the access list of a new file; of a symbolic link, the file that it points to is overwritten and the link stays; what is no regular file, such as a pipe or a device, is written to as it is, and never if it is a terminal. If no node has the target and it looks like a file, the message says how to name the file.
 
 | Exit code | Meaning |
 |---|---|
@@ -439,8 +439,6 @@ The transport has a thread for each connection, which hands requests to the UI t
 | 1 | `issues` has found issues |
 | 2 | wrong usage: the command line has to change, also to choose among several applications |
 | 3 | failed: no application, no such node, a refused action, a `turn_error` or any other error |
-
-On Windows there is no transport yet; the command says so.
 
 ### The tools
 
@@ -464,8 +462,7 @@ All but `action` are annotated as read-only. The actions are one tool with the n
 - `value` is a string; `true`, `false` and numbers are taken as their text.
 - `set-value` is taken for the action `set_value`, and a `pid` may be written as a float without a fraction.
 - Every call looks for the application anew, since an agent restarts it after each change. `pid` chooses among several, by the same rule as `--pid`.
-- The server has to find the sockets where the application puts them. Some agents give a server only a few environment variables; then `XDG_RUNTIME_DIR`, or `TMPDIR`, has to be in the server's configuration.
-- On Windows the server runs, and every tool says that there is no transport yet.
+- The server has to find the sockets where the application puts them. Some agents give a server only a few environment variables; then `XDG_RUNTIME_DIR`, or `TMPDIR`, has to be in the server's configuration, or `LOCALAPPDATA` on Windows if the application has another one than usual.
 
 ## 8. C ABI
 

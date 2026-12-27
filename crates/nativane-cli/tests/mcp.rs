@@ -1,6 +1,6 @@
 //! `nativane mcp` as an agent sees it: the real binary, spoken to with the
 //! client of the SDK, against the applications of `support`.
-#![cfg(all(unix, feature = "mcp"))]
+#![cfg(feature = "mcp")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 // The tests of the command use more of it.
@@ -389,7 +389,7 @@ fn each_call_finds_the_application_anew() {
             let none = agent.fail(tool, json!({})).await;
             assert!(none.contains("no application answers"), "{none}");
             assert!(none.contains("NATIVANE_INSPECT=1"), "{none}");
-            assert!(none.contains("XDG_RUNTIME_DIR"), "{none}");
+            assert!(none.contains(support::PLACE), "{none}");
         }
         let app = App::start(&place);
         agent.succeed("tree", json!({})).await;

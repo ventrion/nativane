@@ -1,9 +1,8 @@
 //! What each subcommand does.
 
 use std::error::Error as _;
-use std::fs::{File, Metadata, Permissions};
+use std::fs::{File, Metadata};
 use std::io::{ErrorKind, IsTerminal, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
@@ -347,8 +346,9 @@ fn screenshot(
 /// only if nothing has the name, not even a dangling link.
 ///
 /// With `force` a link stays and the file that it points to is replaced, which
-/// keeps its mode. What is no file is written to as it is. Says `false`, and
-/// writes nothing, if that is a terminal.
+/// keeps its mode; on Windows it gets the access list of a new file. What is no
+/// file is written to as it is. Says `false`, and writes nothing, if that is a
+/// terminal.
 fn save(file: &Path, content: &[u8], force: bool) -> std::io::Result<bool> {
     let existing = match force.then(|| file.metadata()) {
         Some(Ok(metadata)) => Some(metadata),
@@ -369,12 +369,18 @@ fn save(file: &Path, content: &[u8], force: bool) -> std::io::Result<bool> {
     } else {
         file.into()
     };
-    let mode = existing.map(|found| found.permissions());
     let directory = file.parent().filter(|path| !path.as_os_str().is_empty());
-    let mut temporary = tempfile::Builder::new()
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    let mode = existing.map(|found| found.permissions());
+    #[cfg(unix)]
+    builder.permissions(mode.clone().unwrap_or_else(|| {
         // Less the umask, as for any new file.
-        .permissions(mode.clone().unwrap_or(Permissions::from_mode(0o666)))
-        .tempfile_in(directory.unwrap_or(Path::new(".")))?;
+        std::os::unix::fs::PermissionsExt::from_mode(0o666)
+    }));
+    let mut temporary = builder.tempfile_in(directory.unwrap_or(Path::new(".")))?;
+    #[cfg(unix)]
     if let Some(mode) = mode {
         // All of it, also what the umask has taken, before there is content.
         temporary.as_file().set_permissions(mode)?;
@@ -468,9 +474,14 @@ fn failure(front: Front, error: ClientError) -> Failure {
             }
             if front == Front::Tools {
                 // Some agents give a server only a few of their variables.
-                message += " If one does, this server may look in another directory than it: \
-                            give the server the XDG_RUNTIME_DIR, or else the TMPDIR, of the \
-                            application.";
+                let variable = match cfg!(windows) {
+                    true => "the LOCALAPPDATA",
+                    false => "the XDG_RUNTIME_DIR, or else the TMPDIR,",
+                };
+                message += &format!(
+                    " If one does, this server may look in another directory than it: give the \
+                     server {variable} of the application."
+                );
             }
             Failure::failed(message)
         }
@@ -493,6 +504,14 @@ fn failure(front: Front, error: ClientError) -> Failure {
             Failure::failed(format!(
                 "the application did not answer in time: it may be stopped or busy. An action \
                  may still take effect. ({cause})"
+            ))
+        }
+        ClientError::Connection(cause)
+            if cfg!(windows) && cause.kind() == ErrorKind::PermissionDenied =>
+        {
+            Failure::failed(format!(
+                "the application runs as administrator, and only what does so too can inspect \
+                 it. ({cause})"
             ))
         }
         error => {

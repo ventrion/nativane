@@ -1,8 +1,6 @@
 //! A directory of the test's own, the applications in it, and the binary.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
@@ -10,11 +8,19 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use socket2::{Domain, SockAddr, Socket, Type};
 
 /// How long anything may take before the test fails.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-const BINARY: &str = env!("CARGO_BIN_EXE_nativane");
+pub const BINARY: &str = env!("CARGO_BIN_EXE_nativane");
+
+/// The variable that says where the directory of the sockets is.
+pub const PLACE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_RUNTIME_DIR"
+};
 
 /// Where the sockets of one test are, never those of the user.
 pub struct Place(tempfile::TempDir);
@@ -28,10 +34,10 @@ impl Place {
         self.0.path()
     }
 
-    fn prepare(&self, mut command: Command) -> Command {
+    pub fn prepare(&self, mut command: Command) -> Command {
         command
             .current_dir(self.path())
-            .env("XDG_RUNTIME_DIR", self.path())
+            .env(PLACE, self.path())
             .env_remove("NATIVANE_INSPECT")
             .stdin(Stdio::null());
         command
@@ -50,6 +56,7 @@ impl Place {
     }
 
     /// Runs a line of bash in this locale, in which `$NATIVANE` is the binary.
+    #[cfg(unix)]
     pub fn shell(&self, locale: &str, line: &str) -> Output {
         let mut command = self.prepare(Command::new("bash"));
         command
@@ -153,16 +160,19 @@ impl FakeApp {
         answer: impl Fn(&Value) -> Answer + Send + Sync + 'static,
     ) -> FakeApp {
         let directory = place.path().join("nativane");
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&directory)
-            .unwrap();
+        #[allow(unused_mut)]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&directory).unwrap();
         let socket = directory.join(format!("{}.sock", std::process::id()));
-        let listener = UnixListener::bind(socket).unwrap();
+        let listener = Socket::new(Domain::UNIX, Type::STREAM, None).unwrap();
+        listener.bind(&SockAddr::unix(socket).unwrap()).unwrap();
+        listener.listen(128).unwrap();
         let answer = Arc::new(answer);
         std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
+            loop {
+                let (mut stream, _) = listener.accept().unwrap();
                 let answer = Arc::clone(&answer);
                 std::thread::spawn(move || {
                     let requests = BufReader::new(stream.try_clone().unwrap());

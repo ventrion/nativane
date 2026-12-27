@@ -1,24 +1,24 @@
 //! The real binary against an application in a process of its own: the example
 //! `sign_up` of the inspection crate, which `cargo test` has built.
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support;
 
-use std::fs::{File, Permissions};
-use std::io::Read;
-use std::os::fd::OwnedFd;
-use std::os::unix::fs::{FileTypeExt, PermissionsExt, symlink};
+#[cfg(unix)]
+use std::fs::File;
+use std::path::{MAIN_SEPARATOR_STR, Path};
 use std::process::{Command, Output, Stdio};
 
-use rustix::fs::{Mode, OFlags};
+#[cfg(unix)]
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use serde_json::{Value, json};
 use support::{App, FakeApp, HANG_UP, Place, code, err, out};
 
 const ENABLING: &str = "NATIVANE_INSPECT=1";
 
-/// A shell may or may not read its arguments as UTF-8.
+/// A shell may or may not read its arguments as UTF-8. Only a shell of a Unix
+/// system is tried: that is what targets are quoted for.
+#[cfg(unix)]
 const LOCALES: [&str; 2] = ["C", "C.UTF-8"];
 
 /// Characters without a shape of their own, or that steer what is around them,
@@ -98,6 +98,7 @@ fn tree_prints_a_line_for_each_node() {
 }
 
 #[test]
+#[cfg(unix)]
 fn every_printed_target_can_be_pasted_back_into_a_shell() {
     let place = Place::new();
     let _app = App::start(&place);
@@ -462,6 +463,7 @@ fn hostile_names_paths_and_messages_are_written_out() {
             r"'it'\''s'",
         ]
     );
+    #[cfg(unix)]
     for locale in LOCALES {
         let echoed = place.shell(locale, &format!("printf %s {}", targets(&listing)[0]));
         assert_eq!(out(&echoed), "/-it's\u{1b}", "{locale}");
@@ -542,8 +544,13 @@ fn screenshot_writes_the_picture() {
     );
 }
 
+/// Windows has no modes.
 #[test]
+#[cfg(unix)]
 fn a_replaced_picture_keeps_the_mode_of_the_file() {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt;
+
     let place = Place::new();
     let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
     let file = place.path().join("picture.png");
@@ -559,6 +566,15 @@ fn a_replaced_picture_keeps_the_mode_of_the_file() {
     }
 }
 
+/// Creates a link to a file. On Windows only an administrator, or somebody who has
+/// switched on the developer mode, may do that.
+fn symlink(target: &str, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(target, link).unwrap();
+}
+
 #[test]
 fn a_forced_picture_replaces_what_a_link_points_to() {
     let place = Place::new();
@@ -571,9 +587,10 @@ fn a_forced_picture_replaces_what_a_link_points_to() {
         ("first.png", "elsewhere/second.png"),
         ("elsewhere/second.png", "there.png"),
         ("dangling.png", "elsewhere/new.png"),
-    ];
-    for (link, target) in links {
-        symlink(target, place.path().join(link)).unwrap();
+    ]
+    .map(|(link, target)| (link, target.replace('/', MAIN_SEPARATOR_STR)));
+    for (link, target) in &links {
+        symlink(target, &place.path().join(link));
     }
     for name in ["first.png", "dangling.png"] {
         let forced = place.run(&["screenshot", "-o", name, "--force"]);
@@ -581,7 +598,7 @@ fn a_forced_picture_replaces_what_a_link_points_to() {
     }
     for (link, target) in links {
         let kept = std::fs::read_link(place.path().join(link)).unwrap();
-        assert_eq!(kept.to_str(), Some(target));
+        assert_eq!(kept.to_str(), Some(target.as_str()));
     }
     for written in ["there.png", "new.png"] {
         let content = std::fs::read(elsewhere.join(written)).unwrap();
@@ -589,8 +606,14 @@ fn a_forced_picture_replaces_what_a_link_points_to() {
     }
 }
 
+/// Windows has no such files.
 #[test]
+#[cfg(unix)]
 fn a_picture_is_written_into_what_is_no_file() {
+    use rustix::fs::{Mode, OFlags};
+    use std::io::Read;
+    use std::os::unix::fs::FileTypeExt;
+
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\xff";
     let place = Place::new();
     let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
@@ -615,8 +638,10 @@ fn a_picture_is_written_into_what_is_no_file() {
 }
 
 /// A terminal and the name under which it can be opened. It lasts as long as
-/// the side that controls it.
-fn terminal() -> (OwnedFd, String) {
+/// the side that controls it. Windows has no terminal without a window that a test
+/// could look into.
+#[cfg(unix)]
+fn terminal() -> (std::os::fd::OwnedFd, String) {
     let controller = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
     grantpt(&controller).unwrap();
     unlockpt(&controller).unwrap();
@@ -625,6 +650,7 @@ fn terminal() -> (OwnedFd, String) {
 }
 
 #[test]
+#[cfg(unix)]
 fn screenshot_does_not_write_to_a_terminal() {
     let (_controller, name) = terminal();
     let terminal = File::options().read(true).write(true).open(&name).unwrap();
@@ -696,8 +722,9 @@ fn what_cannot_be_seen_in_a_target_is_written_out_and_can_be_pasted_back() {
     assert_eq!(code(&tree), 0, "{}", err(&tree));
     let listing = out(&tree);
     assert_harmless(&listing);
-    let target = targets(&listing)[0];
+    #[cfg(unix)]
     for locale in LOCALES {
+        let target = targets(&listing)[0];
         let echoed = place.shell(locale, &format!("printf %s {target}"));
         assert_eq!(out(&echoed), path, "{locale}: {target}");
     }
@@ -707,7 +734,9 @@ fn what_cannot_be_seen_in_a_target_is_written_out_and_can_be_pasted_back() {
     assert_eq!(parsed(&json)["roots"][0]["path"], path);
 }
 
+/// Windows cannot limit the size of a file.
 #[test]
+#[cfg(unix)]
 fn a_picture_that_cannot_be_written_leaves_the_old_one() {
     let place = Place::new();
     let _app = FakeApp::start(&place, |_| Ok(json!({ "png": "iVBORw0KGgoA/w==" })));
@@ -739,7 +768,7 @@ fn a_picture_does_not_replace_what_appeared_in_the_meantime() {
         // Somebody else creates the file while the picture is taken.
         match request["params"]["target"].as_str() {
             Some("file") => std::fs::write(&other, "keep").unwrap(),
-            _ => std::os::unix::fs::symlink("nowhere.png", &dangling).unwrap(),
+            _ => symlink("nowhere.png", &dangling),
         }
         Ok(json!({ "png": "iVBORw0KGgoA/w==" }))
     });
@@ -797,7 +826,8 @@ fn the_help_of_set_value_says_how_to_give_a_value_that_starts_with_a_dash() {
     assert_eq!(code(&help), 0);
     assert!(out(&help).contains(EXAMPLE), "{}", out(&help));
 
-    let set = place.shell("C", &EXAMPLE.replace("nativane", "\"$NATIVANE\""));
+    let words: Vec<_> = EXAMPLE.split(' ').skip(1).collect();
+    let set = place.run(&words);
     assert_eq!(code(&set), 0, "{}", err(&set));
     assert!(out(&set).contains("value=\"--help\""), "{}", out(&set));
 }
@@ -994,4 +1024,65 @@ fn a_window_that_does_not_decide_its_size_is_marked() {
             );
         }
     }
+}
+
+/// Both belong to the same user, but only what runs as administrator may do what
+/// administrators do.
+#[test]
+#[cfg(windows)]
+fn an_application_of_an_administrator_is_closed_to_the_users_other_programs() {
+    use std::time::{Duration, Instant};
+
+    let run = |program: &str, arguments: &[&str]| {
+        let output = Command::new(program).args(arguments).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    // The integrity level of this process.
+    if !run("whoami", &["/groups"]).contains("S-1-16-12288") {
+        return;
+    }
+    let place = Place::new();
+    let app = App::start(&place);
+    assert_eq!(code(&place.run(&["tree"])), 0);
+
+    // `runas` takes the privileges away, and the program gets the integrity
+    // level of its file. That is what the user's programs have normally.
+    let normal = place.path().join("normal.exe");
+    std::fs::copy(support::BINARY, &normal).unwrap();
+    run(
+        "icacls",
+        &[normal.to_str().unwrap(), "/setintegritylevel", "M"],
+    );
+    let script = place.path().join("normal.cmd");
+    let lines = [
+        "@echo off".to_string(),
+        format!("set {}={}", support::PLACE, place.path().display()),
+        "\"%~dp0normal.exe\" tree > \"%~1\" 2>&1".into(),
+        "echo exit code %errorlevel% >> \"%~1\"".into(),
+    ];
+    std::fs::write(&script, lines.join("\r\n")).unwrap();
+    let normal = |name: &str| {
+        let output = place.path().join(name);
+        let command = format!("cmd /c {} {}", script.display(), output.display());
+        run("runas", &["/trustlevel:0x20000", &command]);
+        // `runas` does not wait for it.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let says = std::fs::read_to_string(&output).unwrap_or_default();
+            if says.contains("exit code") {
+                assert!(says.contains("exit code 3"), "{says}");
+                break says;
+            }
+            assert!(Instant::now() < deadline, "{says}");
+            std::thread::yield_now();
+        }
+    };
+    let says = normal("running");
+    assert!(says.contains("as administrator"), "{says}");
+
+    // It leaves its socket, which a normal process cannot remove.
+    drop(app);
+    let says = normal("killed");
+    assert!(says.contains("no application"), "{says}");
 }
