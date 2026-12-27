@@ -235,3 +235,4 @@
 {"id":"01MAWY7AJR0JGJ1NC6T49Y826G","ts":"2026-12-27T23:43:54.968Z","ticket":"5s14pw","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
 {"id":"01MAWY7AK2WSM562GK5NZ5Y1SY","ts":"2026-12-27T23:43:54.978Z","ticket":"rjm49j","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
 {"id":"01MAWYS8GB9R6SWHHMBRAD2HHT","ts":"2026-12-27T23:53:42.667Z","ticket":"5s14pw","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"The backend notes the whole old text as one step"}
+{"id":"01MAWYY8F70MVPV4GMAC59W9BA","ts":"2026-12-27T23:56:26.471Z","ticket":"rjm49j","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"Xvfb reset itself when its last client left; it runs with -noreset now"}
