@@ -243,7 +243,7 @@ Button.OnClick: panic: panic called with nil argument
 
 // Such a call has no line of its own, so the error has that of the handler.
 func TestAMethodAsAHandler(t *testing.T) {
-	var place int
+	var place, posted int
 	told := run(t, func(ui nativane.UI) []func() {
 		gone, count := ui.Label(), nativane.NewState(ui, "")
 		gone.Destroy()
@@ -255,10 +255,17 @@ func TestAMethodAsAHandler(t *testing.T) {
 			func() { click(t, button) },
 			func() { perform(t, input, "type a") },
 			func() { equal(t, count.Get(), "a") },
+			func() {
+				posted = line() + 1
+				ui.Post(gone.Destroy)
+			},
+			func() {},
 		}
 	})
-	equal(t, messages(told), "Label.Detach: the node was destroyed\n")
+	equal(t, messages(told), "Label.Detach: the node was destroyed\n"+
+		"Label.Destroy: the node was destroyed\n")
 	equal(t, told[0].Line, place)
+	equal(t, told[1].Line, posted)
 	equal(t, filepath.Base(told[0].File), "behaviour_test.go")
 }
 
@@ -303,6 +310,63 @@ func TestAPanicWhileBuildingGoesOn(t *testing.T) {
 	contains(t, text, "Row.Gap: ")
 	equal(t, later.Post(func() {}), false)
 	run(t, func(ui nativane.UI) []func() { ui.Window(); return nil })
+}
+
+// FailNow of a test does this. No frame of C is in between, so nothing is left.
+func TestGoexitWhileBuilding(t *testing.T) {
+	text := printed(t, func() {
+		onMain(func() {
+			done := make(chan bool)
+			go func() {
+				defer close(done)
+				_ = nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
+					ui.Row().Gap(-1)
+					runtime.Goexit()
+					return nil
+				})
+			}()
+			<-done
+		})
+	})
+	contains(t, text, "Row.Gap: ")
+	equal(t, strings.Count(text, "\n"), 1)
+}
+
+// An application of another goroutine may be replacing the value.
+func TestSignalsOfAnotherGoroutine(t *testing.T) {
+	signals, done := make(chan *nativane.State[int]), make(chan bool)
+	onMain(func() {
+		err := nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
+			go func() {
+				defer close(signals)
+				_ = nativane.NewApp("org.example.Other").Run(func(ui nativane.UI) error {
+					other := nativane.NewState(ui, 1)
+					signals <- other
+					for n := range 100 {
+						other.Set(n)
+					}
+					<-done
+					return errors.New("not to be shown")
+				})
+			}()
+			other, isThere := <-signals
+			if !isThere {
+				return errors.New("the platform allows one goroutine only")
+			}
+			defer func() { close(done); <-signals }()
+			never := func(a, b int) int { t.Error("this must not run"); return a }
+			own := nativane.NewState(ui, 1)
+			text := printed(t, func() { equal(t, other.Get(), 0) })
+			contains(t, text, "State.Get: this belongs to the goroutine")
+			equal(t, nativane.Combine(own, other, never).Get(), 0)
+			equal(t, nativane.Combine(other, own, never).Get(), 0)
+			ui.TextInput().BindEnabled(nativane.Map(other, func(int) bool { t.Error("nor this"); return true }))
+			return nil
+		})
+		if err == nil {
+			t.Error("the wrong calls are lost")
+		}
+	})
 }
 
 // Each call is refused on another goroutine: it changes nothing, reads nothing and
@@ -626,6 +690,8 @@ var programs = map[string]func(){
 		done := make(chan bool)
 		go func() {
 			defer close(done)
+			// What is deferred still runs, and there is no application then.
+			defer new(nativane.State[int]).Set(1)
 			_ = nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
 				ui.Window()
 				ui.Post(runtime.Goexit)
@@ -678,8 +744,8 @@ func TestGoexitInAHandler(t *testing.T) {
 	// Of a test, for example, whose handler calls FailNow.
 	output, status = runProgram(t, "goexit elsewhere")
 	equal(t, status, 0)
-	contains(t, output, "UI.Post: runtime.Goexit was called", "\nthe program goes on\n")
-	equal(t, strings.Count(output, "\n"), 2)
+	contains(t, output, "UI.Post: runtime.Goexit was called", "State.Set: ", "\nthe program goes on\n")
+	equal(t, strings.Count(output, "\n"), 3)
 }
 
 func TestCtrlC(t *testing.T) {

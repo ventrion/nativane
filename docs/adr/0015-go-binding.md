@@ -26,6 +26,8 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **The error handler of the library is written in C and does not enter Go** for an error that the call returns. It notes for the thread that the application was told, so the method knows whether it may report there. Nodes and signals have a pointer to their application. What belongs to none, such as a nil signal, is reported to the one that runs on the thread.
 
+**An error has the line of the application's call**, found by walking up the stack past the functions of the binding. A method that is given as a handler, as in `OnClick(node.Detach)`, has no such call, so its error has the line of `OnClick`.
+
 **Handles for callbacks are `cgo.Handle`**, passed as `uintptr_t`: no pointer of Go gets into C. The release function deletes the handle. Its table also orders the memory accesses of a posting goroutine before those of the function, which the race detector could not see through the library.
 
 **A signal is released by `runtime.AddCleanup`**, which runs on a goroutine of its own and so posts a task. All signals that are waiting share one task, as each is a turn. A signal holds its place for the value, and callbacks hold only places (ADR 0012). A finalizer would not run for signals in a cycle; a cleanup does.

@@ -431,7 +431,10 @@ fn children(out: &mut String, methods: &Methods, children: Children) {
     }
     methods.chained(
         out,
-        &format!("Children adds several nodes of any kinds, as [{ty}.Child] does."),
+        &format!(
+            "Children adds several nodes of any kinds, as [{ty}.Child] does. Those of a slice are\n\
+                 added with nodes..., which has to be a []Child."
+        ),
         "Children(children ...Child)",
         &format!("n.append(\"{ty}\", \"Children\", children...)"),
     );

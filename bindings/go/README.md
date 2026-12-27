@@ -34,7 +34,7 @@ func main() {
 }
 ```
 
-[The documentation of the package](nativane.go) says how it works, and the methods in [generated.go](generated.go) what each kind of node has; `go doc -all github.com/ventrion/nativane/bindings/go` shows both. [examples/form](examples/form/main.go) has text fields and checks what the user enters. The reasons for its shape are in [ADR 0015](../../docs/adr/0015-go-binding.md).
+[The documentation of the package](nativane.go) says how it works, and the methods in [generated.go](generated.go) what each kind of node has; `go doc -all` in this directory shows both. [examples/form](examples/form/main.go) has text fields and checks what the user enters. The reasons for its shape are in [ADR 0015](../../docs/adr/0015-go-binding.md).
 
 It needs Go 1.24 or later with cgo, so a C compiler, and the shared library of Nativane. It uses no other module. Nothing is published yet. From a checkout, with Rust and the development files of GTK 4.14 or later:
 

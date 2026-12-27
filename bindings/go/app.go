@@ -90,14 +90,14 @@ func (a *App) Run(build func(ui UI) error) error {
 	handle := newHandle(app)
 	before := C.nativane_go_set_current(handle)
 	defer func() {
+		C.nativane_go_set_current(before)
+		cgo.Handle(handle).Delete()
 		// Frames of C are left on a thread whose goroutine was ended in a
 		// callback, so nothing else may run there. Without unlocking it, the
 		// thread ends with the goroutine.
 		if C.nativane_go_is_in_callback() == 0 {
-			C.nativane_go_set_current(before)
 			runtime.UnlockOSThread()
 		}
-		cgo.Handle(handle).Delete()
 	}()
 	if err := app.build(build); err != nil {
 		return err
@@ -328,6 +328,9 @@ func stringData(text string) *C.char {
 // post runs a function on the goroutine of the application. Every goroutine may
 // call it. It returns whether the function is on the way.
 func (app *application) post(function *callback) bool {
+	if app.hasEnded.Load() {
+		return false
+	}
 	result := C.nativane_go_app_post(app.id, newHandle(function))
 	if result.status < 0 {
 		message(result)

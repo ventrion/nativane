@@ -497,7 +497,8 @@ func (n Column) Child(child Child) Column {
 	return n
 }
 
-// Children adds several nodes of any kinds, as [Column.Child] does.
+// Children adds several nodes of any kinds, as [Column.Child] does. Those of a slice are
+// added with nodes..., which has to be a []Child.
 func (n Column) Children(children ...Child) Column {
 	n.append("Column", "Children", children...)
 	return n
@@ -828,7 +829,8 @@ func (n Row) Child(child Child) Row {
 	return n
 }
 
-// Children adds several nodes of any kinds, as [Row.Child] does.
+// Children adds several nodes of any kinds, as [Row.Child] does. Those of a slice are
+// added with nodes..., which has to be a []Child.
 func (n Row) Children(children ...Child) Row {
 	n.append("Row", "Children", children...)
 	return n

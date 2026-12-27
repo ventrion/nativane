@@ -6,8 +6,8 @@
 #   scripts/binding-tests.sh go headless|gtk [race]
 #
 # With `address` everything runs with AddressSanitizer, which also finds what is
-# not released, and with `race` with the race detector of Go. `gtk` needs GTK4 and a display, so it runs in the container of
-# scripts/check.sh.
+# not released, and with `race` with the race detector of Go. `gtk` needs GTK4 and
+# a display, so it runs in the container of scripts/check.sh.
 #
 # Every language has its files in bindings/<language>, and here a function
 # test_<language>. That builds what there is to build, runs the tests that only
@@ -160,8 +160,9 @@ test_go() {
         # What must not compile is the same here, and takes a build of its own.
         flags_of_tests=(-skip TestTypesAreCheckedByTheCompiler)
     fi
-    # -count=1, because Go does not see that the library has changed.
-    run go -C bindings/go test -count=1 "${flags[@]}" "${flags_of_tests[@]}" "${packages[@]}"
+    # -count=1, because Go does not see that the library has changed. The limit is
+    # for the tests alone, as the first build takes a while.
+    go -C bindings/go test -timeout 60s -count=1 "${flags[@]}" "${flags_of_tests[@]}" "${packages[@]}"
     go -C bindings/go build "${flags[@]}" -o "$programs/" ./examples/... ./conformance
     examples "$programs"
     suite "$programs/conformance"
