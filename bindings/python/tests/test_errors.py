@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
+import functools
 import io
+import operator
 import os
 import sys
 import threading
 import traceback
 import unittest
 from collections.abc import Callable, Iterator
+from typing import Any
 
 from support import ID, perform, run
 
@@ -36,7 +40,7 @@ class WhileTheInterfaceIsBuilt(unittest.TestCase):
             App(ID).run(build)
         errors = raised.exception.exceptions
         places = [
-            (e.receiver, e.method, e.lineno - line_of(build, 0))
+            (e.receiver, e.method, (e.lineno or 0) - line_of(build, 0))
             for e in errors
             if isinstance(e, Error)
         ]
@@ -79,9 +83,14 @@ class WhileTheInterfaceIsBuilt(unittest.TestCase):
             ui.row().gap(-1)
             sys.exit(3)
 
-        with self.assertRaises(SystemExit) as raised:
-            App(ID).run(build)
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            with self.assertRaises(SystemExit) as raised:
+                App(ID).run(build)
         self.assertEqual(raised.exception.code, 3)
+        # The wrong calls cannot be in it.
+        line = f"nativane: {__file__}:{line_of(build, 1)}: Row.gap: "
+        self.assertTrue(printed.getvalue().startswith(line), printed.getvalue())
+        self.assertEqual(printed.getvalue().count("\n"), 1)
 
     def test_other_reasons_not_to_start(self) -> None:
         with self.assertRaisesRegex(RunError, "make one with `ui.window"):
@@ -147,6 +156,96 @@ class WhileTheInterfaceIsBuilt(unittest.TestCase):
         self.assertEqual(
             [line.split(": ", 2)[2] for line in lines],
             [f"Ui.{name}: the application has ended" for name in ("label", "state")],
+        )
+
+
+class ThePlace(unittest.TestCase):
+    """The line of an error if the application has given a method of the binding to
+    the binding itself, or to something else."""
+
+    def lines(self, interface: Callable[[Ui], Iterator[None]]) -> list[int | None]:
+        """The lines of the errors, counted from the first one of the interface."""
+        errors: list[Error] = []
+        run(interface, errors.append)
+        for error in errors:
+            if error.lineno is None:
+                self.assertIsNone(error.filename)
+                self.assertTrue(str(error).startswith(error.receiver), str(error))
+            else:
+                self.assertEqual(error.filename, __file__)
+        return [e.lineno and e.lineno - line_of(interface, 0) for e in errors]
+
+    def test_a_method_given_to_the_binding(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            label, old = ui.label(), ui.label()
+            text: Callable[..., Any] = label.text
+            button = ui.button().on_click(functools.partial(text, 5))
+            ui.window().child(ui.column().children([label, button, old]))
+            yield
+            perform(button, "click")
+            yield
+            old.destroy()
+            ui.post(text, 5)
+            ui.post(old.destroy)
+            ui.post(ui.post, text, 5)
+            yield
+            yield
+            count = ui.state(5)
+            count.update(text)
+            count.map(text)
+            yield
+
+        self.assertEqual(self.lines(interface), [3, 9, 10, 11, 15, 16])
+
+    def test_a_method_given_to_a_thread_has_no_place(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            ui.window()
+            count = ui.state(0)
+            yield
+            thread = threading.Thread(target=count.set, args=[1])
+            thread.start()
+            thread.join()
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                pool.submit(count.set, 1)
+                pool.submit(lambda: count.set(1))
+            yield
+            yield
+
+        self.assertEqual(self.lines(interface), [None, None, 9])
+
+    def test_a_method_that_the_standard_library_calls(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            ui.window()
+            other = ui.window()
+            yield
+            with contextlib.closing(other):
+                other.close()
+                yield
+
+        self.assertEqual(self.lines(interface), [4])
+
+    def test_a_method_given_to_the_application(self) -> None:
+        def inner(ui: Ui) -> None:
+            ui.window()
+            ui.post(lambda: ui.row().gap(-1))
+            ui.post(ui.quit)
+
+        def outer(ui: Ui) -> None:
+            text: Callable[[object], object] = ui.label().text  # type: ignore[assignment]
+            App(ID).on_error(text).run(inner)
+
+        errors: list[object] = []
+        starts: list[Callable[[], None]] = [
+            lambda: App(ID).run(outer),
+            lambda: App(ID).run(operator.methodcaller("post", 5)),
+        ]
+        for start in starts:
+            with self.assertRaises(InterfaceError) as raised:
+                start()
+            errors.extend(raised.exception.exceptions)
+        self.assertEqual(
+            [(e.method, e.lineno) for e in errors if isinstance(e, Error)],
+            [("text", line_of(outer, 2)), ("post", line_of(outer, 7))],
         )
 
 

@@ -5,17 +5,25 @@ entry that its user data stands for: the library holds the number of the entry,
 and `_held` holds the entry, until the library calls the release function, which
 it does exactly once. So nothing of Python is freed while the library may still
 use it, and nothing stays afterwards.
+
+Tasks are the exception. The library gets no release function for them, as it
+would call that on whatever thread has posted one that it refuses. If this is a
+daemon thread and the program is ending, Python up to 3.12 ends the thread as soon
+as it runs code of Python, and that must not happen inside the library: it aborts
+the process. So `post` lets go of what was refused, `run_task` of what has run, and
+`drop_tasks` of the rest.
 """
 
 from __future__ import annotations
 
 import ctypes
 from collections.abc import Callable
-from types import CodeType, FrameType
+from types import FrameType
 from typing import Any, Final, Protocol
 
-from ._errors import is_ours
-from ._library import CALLBACK_TYPES
+from ._abi import OK
+from ._errors import edge, edges
+from ._library import CALLBACK_TYPES, library
 
 
 class Entry(Protocol):
@@ -28,8 +36,9 @@ class Entry(Protocol):
 
 # By the address of the entry, as no other object has it while this one is here.
 _held: Final[dict[int, Entry]] = {}
-
-_entry_points: Final[set[CodeType]] = set()
+# The tasks that wait, with their application.
+_tasks: Final[dict[int, tuple[int, Entry]]] = {}
+_NO_RELEASE: Final = CALLBACK_TYPES["nva_release_fn"]()
 
 
 def hold(entry: Entry) -> int:
@@ -41,13 +50,31 @@ def hold(entry: Entry) -> int:
 
 def held() -> int:
     """How many entries the library holds, for tests."""
-    return len(_held)
+    return len(_held) + len(_tasks)
+
+
+def post(app: int, task: Entry) -> int:
+    """Has the library run a task in the next turn. It may be called on every
+    thread. Returns the status."""
+    number = id(task)
+    _tasks[number] = app, task
+    status: int = library.nva_app_post(app, run_task, number, _NO_RELEASE)
+    if status != OK:
+        _tasks.pop(number, None)
+    return status
+
+
+def drop_tasks(app: int) -> None:
+    """Lets go of the tasks that an application has not run before it has ended."""
+    # All at once, as other threads may still post.
+    for number, (of, _task) in _tasks.copy().items():
+        if of == app:
+            _tasks.pop(number, None)
 
 
 def _callback(type_name: str) -> Callable[[Callable[..., object]], Any]:
     def make(function: Callable[..., object]) -> Any:
-        _entry_points.add(function.__code__)
-        return CALLBACK_TYPES[type_name](function)
+        return CALLBACK_TYPES[type_name](edge(function))
 
     return make
 
@@ -59,7 +86,11 @@ def release(number: int) -> None:
 
 @_callback("nva_task_fn")
 def run_task(number: int) -> None:
-    _held[number].run()
+    _app, task = _tasks[number]
+    try:
+        task.run()
+    finally:
+        _tasks.pop(number, None)
 
 
 @_callback("nva_event_fn")
@@ -102,11 +133,4 @@ def is_in_callback(frame: FrameType | None) -> bool:
     return False
 
 
-def is_in_application(frame: FrameType | None) -> bool:
-    """Whether an exception raised in this frame gets into code of the application.
-    An entry point has nobody above it who would catch one."""
-    while frame is not None and is_ours(frame):
-        if frame.f_code in _entry_points:
-            return False
-        frame = frame.f_back
-    return frame is not None
+_entry_points: Final = frozenset(edges)

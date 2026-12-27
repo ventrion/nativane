@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -81,7 +83,7 @@ class _Steps:
 
 
 def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
-    """Starts a program in Python in a process of its own."""
+    """Starts a program in Python in a process of its own, to be ended by `kill`."""
     environment = {**os.environ, "PYTHONPATH": PACKAGE, **more.pop("env", {})}
     return subprocess.Popen(
         [sys.executable, *options, "-c", program],
@@ -89,8 +91,19 @@ def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        start_new_session=True,
         **more,
     )
+
+
+def kill(process: subprocess.Popen[str]) -> None:
+    """Ends a program and the processes that it has forked, which would keep its
+    output open."""
+    if hasattr(os, "killpg"):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+    else:
+        process.kill()
 
 
 def output_of(process: subprocess.Popen[str]) -> tuple[int, str, str]:
@@ -98,7 +111,7 @@ def output_of(process: subprocess.Popen[str]) -> tuple[int, str, str]:
     try:
         out, err = process.communicate(timeout=30)
     except subprocess.TimeoutExpired:
-        process.kill()
+        kill(process)
         out, err = process.communicate()
         raise AssertionError(f"the program does not end:\n{out}\n{err}") from None
     return process.returncode, out, err

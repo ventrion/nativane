@@ -54,7 +54,11 @@ class PropertyType:
 
 def shown(value: object) -> str:
     """A value for a message."""
-    text = repr(value)
+    try:
+        text = repr(value)
+    except Exception:
+        # Its `__repr__` belongs to the application and may fail.
+        text = object.__repr__(value)
     return text if len(text) <= 60 else f"{text[:57]}..."
 
 

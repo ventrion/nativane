@@ -18,8 +18,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Generic, NoReturn, TypeVar
 
 from ._abi import ERROR_ENDED, OK
-from ._callbacks import hold, release, run_recompute, run_task
-from ._errors import Call, without_our_frames
+from ._callbacks import hold, post, release, run_recompute
+from ._errors import WRONG_THREAD, Call, Given, without_our_frames
 from ._library import library
 from ._values import shown
 
@@ -36,11 +36,15 @@ _CONSTANT = frozenset({bool, int, float, complex, str, bytes, type(None)})
 
 
 class Cell:
-    """The value of a signal."""
+    """The value of a signal. It has none if it could not be computed."""
 
     __slots__ = ("value",)
 
     value: Any
+
+    @property
+    def has_value(self) -> bool:
+        return hasattr(self, "value")
 
 
 def is_same(old: object, new: object) -> bool:
@@ -71,6 +75,10 @@ class Signal(Generic[T_co]):
     changed. An exception that it raises the first time leaves ``map``; later the
     signal keeps its value, and the error goes to the handler of ``App.on_error``.
 
+    On another thread than that of the application, ``map`` and ``combine`` are
+    errors that run no function. They and those that were given something else than a
+    function give a signal without a value, which leaves properties as they are.
+
     A value counts as changed unless it equals the old one and has the same type. A
     list or another object that can be changed in place always counts as changed
     when it is set again, as nobody knows whether it was.
@@ -95,7 +103,11 @@ class Signal(Generic[T_co]):
         self._cell = cell
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__} {shown(self._cell.value)}>"
+        name = type(self).__name__
+        # On another thread the value may be changing.
+        if self._ui._is_elsewhere or not self._cell.has_value:
+            return f"<{name}>"
+        return f"<{name} {shown(self._cell.value)}>"
 
     def __bool__(self) -> NoReturn:
         raise TypeError(
@@ -110,7 +122,7 @@ class Signal(Generic[T_co]):
     ) -> None:
         # Not there if `__init__` was not reached.
         signal = getattr(self, "_id", 0)
-        if signal and not is_finalizing() and not self._ui._is_ended:
+        if signal and not is_finalizing() and self._ui._ended is None:
             release_signal(self._ui, signal)
 
     @property
@@ -121,13 +133,30 @@ class Signal(Generic[T_co]):
         return self._id or None
 
     def get(self) -> T_co:
-        """The current value, also right after a state it depends on was set."""
-        if self._id:
-            status = library.nva_signal_refresh(self._id)
-            if status not in (OK, ERROR_ENDED):
-                self._ui._refused(Call(type(self).__name__, "get"))
+        """The current value, also right after a state it depends on was set.
+
+        On another thread than that of the application it is an error, and what
+        comes back may be out of date: post a function that reads the value. Raises
+        the ``Error`` if the signal has no value, as it could not be computed.
+        """
+        ui = self._ui
+        if self._id and ui._is_elsewhere:
+            ui._report(Call(type(self).__name__, "get").error(WRONG_THREAD))
+        elif self._refresh() not in (OK, ERROR_ENDED):
+            ui._refused(Call(type(self).__name__, "get"))
+        ui._leave_if_asked()
+        if not self._cell.has_value:
+            message = "there is no value, as the signal could not be computed"
+            raise Call(type(self).__name__, "get").error(message)
         value: T_co = self._cell.value
         return value
+
+    def _refresh(self) -> int:
+        """Brings the value up to date. Returns the status."""
+        if not self._id or self._ui._ended is not None:
+            return OK
+        status: int = library.nva_signal_refresh(self._id)
+        return status
 
     def map(self, function: Callable[[T_co], U]) -> Signal[U]:
         """A signal whose value is ``function`` of this one's."""
@@ -137,7 +166,10 @@ class Signal(Generic[T_co]):
         """A signal whose value is ``function`` of this one's and another's, which
         has to belong to the same application."""
         if not isinstance(other, Signal):
-            raise TypeError(f"`combine` takes a signal, not {shown(other)}")
+            if not self._ui._is_out_of_reach("Signal", "combine"):
+                message = f"takes a signal, not {shown(other)}"
+                self._ui._report(Call("Signal", "combine").error(message))
+            return Signal(self._ui, 0, Cell())
         return _derive(self._ui, "combine", function, self, other)
 
 
@@ -162,9 +194,9 @@ class State(Signal[T]):
 
     def get(self) -> T:
         """The current value."""
-        # The same as that of any signal, but only another thread has a reason to
-        # ask the library, which refuses it.
-        if self._ui._is_other_thread:
+        # The same as that of any signal, but there is no reason to ask the
+        # library.
+        if self._ui._is_elsewhere:
             return super().get()
         value: T = self._cell.value
         return value
@@ -174,23 +206,45 @@ class State(Signal[T]):
         nothing.
 
         An error, which changes nothing, inside a function given to ``map`` or
-        ``combine``, and once the application has ended.
+        ``combine``, on another thread than that of the application, and once that
+        has ended.
         """
-        self._replace("set", value)
+        if self._is_open("set"):
+            self._replace("set", value)
 
     def update(self, function: Callable[[T], T]) -> None:
         """Sets what ``function`` makes of the present value. It returns the new
         value, for example of a list::
 
             notes.update(lambda notes: [*notes, note])
+
+        An exception that the function raises leaves ``update``. The function does
+        not run where ``set`` is an error, except inside one given to ``map``.
         """
-        self._replace("update", function(self._cell.value))
+        if not self._is_open("update"):
+            return
+        if not callable(function):
+            message = f"takes a function, not {shown(function)}"
+            self._ui._report(Call("State", "update").error(message))
+            return
+        try:
+            value = function(self._cell.value)
+        except TypeError as error:
+            if _takes(function, 1, error):
+                raise
+            message = f"takes a function with one parameter: {error}"
+            wrong = Call("State", "update").error(message, error.with_traceback(None))
+            self._ui._report(wrong)
+            return
+        self._replace("update", value)
+
+    def _is_open(self, method: str) -> bool:
+        """Whether the value can be changed here. Reports the error if not, unless
+        the state could not be made, which was reported."""
+        return self._id != 0 and not self._ui._is_out_of_reach("State", method)
 
     def _replace(self, method: str, value: T) -> None:
-        if not self._id:
-            return
-        # On another thread the library refuses the call, also with the same value.
-        if is_same(self._cell.value, value) and not self._ui._is_other_thread:
+        if is_same(self._cell.value, value):
             return
         # The library runs nothing of the application inside this call, so the
         # value may be stored after it.
@@ -206,7 +260,7 @@ def release_signal(ui: UiBase, signal: int) -> None:
         library.nva_signal_release(signal)
         return
     # Fails only if the application has ended, and the signal with it.
-    library.nva_app_post(ui._app, run_task, hold(_Release(signal)), release)
+    post(ui._app, _Release(signal))
 
 
 class _Release:
@@ -222,43 +276,38 @@ class _Release:
 class _Recomputation:
     """Computes the value of a derived signal."""
 
-    __slots__ = ("_call", "_function", "_inputs", "_ui", "failure", "has_run", "output")
+    __slots__ = ("_given", "_inputs", "_ui", "failure", "has_run", "output")
 
-    def __init__(
-        self,
-        ui: UiBase,
-        call: Call,
-        function: Callable[..., object],
-        inputs: list[Cell],
-    ) -> None:
+    def __init__(self, ui: UiBase, given: Given, inputs: list[Cell]) -> None:
         self._ui = ui
-        self._call = call
-        self._function = function
+        self._given = given
         self._inputs = inputs
         self.output = Cell()
         self.has_run = False
+        """Whether it has come to an end once, with or without a value."""
         self.failure: BaseException | None = None
-
-    def compute(self) -> object:
-        return self._function(*[cell.value for cell in self._inputs])
+        """What the function has raised the first time."""
 
     def run(self) -> int:
-        is_first, self.has_run = not self.has_run, True
+        """Returns whether the value has changed."""
         self._ui._enter_recomputation()
         try:
-            value = self.compute()
-            if not is_first and is_same(self.output.value, value):
+            if not all(cell.has_value for cell in self._inputs):
+                return 0
+            value = self._given.run(*[cell.value for cell in self._inputs])
+            if self.has_run and is_same(self.output.value, value):
                 return 0
             self.output.value = value
             return 1
         except BaseException as error:
-            if is_first:
+            if self.has_run:
+                self._ui._failed(self._given.call, error)
+            else:
                 # For the caller of `map`, who is waiting for this.
                 self.failure = error
-            else:
-                self._ui._failed(self._call, error)
             return 0
         finally:
+            self.has_run = True
             self._ui._leave_recomputation()
 
 
@@ -266,31 +315,77 @@ def _derive(
     ui: UiBase, method: str, function: Callable[..., U], *inputs: Signal[Any]
 ) -> Signal[U]:
     call = Call("Signal", method)
-    recomputation = _Recomputation(ui, call, function, [s._cell for s in inputs])
-    # A signal that could not be made never changes.
+    # The error of an input that could not be made was reported already. Such a
+    # signal never changes.
     ids = [signal._id for signal in inputs if signal._id]
-    made = library.nva_derived_new(
-        ui._app,
-        (ctypes.c_uint64 * len(ids))(*ids),
-        len(ids),
-        run_recompute,
-        hold(recomputation),
-        release,
-    )
-    failure = recomputation.failure
-    if failure is not None:
-        recomputation.failure = None
-        if made:
-            library.nva_signal_release(made)
-        try:
-            raise without_our_frames(failure)
-        finally:
-            # Its traceback has this frame, which would keep both.
-            del failure
+    is_reported = len(ids) < len(inputs)
+    computation = _Recomputation(ui, Given(call, function), [s._cell for s in inputs])
+    none: Signal[U] = Signal(ui, 0, computation.output)
+    if any(signal._ui._is_elsewhere for signal in inputs):
+        # The values may be changing, and no function of the application runs here.
+        if not is_reported:
+            ui._report(call.error(WRONG_THREAD))
+        return none
+    if not callable(function):
+        ui._report(call.error(f"takes a function, not {shown(function)}"))
+        return none
+    made = 0
+    if ui._ended is None:
+        made = library.nva_derived_new(
+            ui._app,
+            (ctypes.c_uint64 * len(ids))(*ids),
+            len(ids),
+            run_recompute,
+            hold(computation),
+            release,
+        )
     if not made:
-        # The error of an input that could not be made was reported already.
-        if len(ids) == len(inputs):
+        if not is_reported:
             ui._refused(call)
-        if not recomputation.has_run:
-            recomputation.output.value = recomputation.compute()
-    return Signal(ui, made, recomputation.output)
+        if not computation.has_run:
+            # It gets the value that it would have now.
+            for signal in inputs:
+                signal._refresh()
+            computation.run()
+    failure, computation.failure = computation.failure, None
+    if failure is None:
+        ui._leave_if_asked()
+        if not computation.has_run:
+            # An exception of a handler for a signal of the operating system has
+            # come before the function, and `App.run` is going to raise it.
+            failure = ui._outcome
+    if failure is None and computation.has_run:
+        return Signal(ui, made, computation.output)
+    if made:
+        library.nva_signal_release(made)
+    if failure is None:
+        return none
+    try:
+        if not _takes(function, len(inputs), failure):
+            message = f"takes a function with a parameter for each value: {failure}"
+            ui._report(call.error(message, failure.with_traceback(None)))
+            return none
+        raise without_our_frames(failure)
+    finally:
+        # Its traceback has this frame, which would keep both.
+        del failure
+
+
+def _takes(function: Callable[..., object], count: int, error: BaseException) -> bool:
+    """Whether a function that has raised this can be called with so many
+    arguments. Otherwise it is the wrong one, which is an error of the call."""
+    if not isinstance(error, TypeError):
+        return True
+    # Imported here, as it takes longer than the rest of this package.
+    import inspect
+
+    try:
+        signature = inspect.signature(function)
+    except (TypeError, ValueError):
+        # Some functions written in C do not tell.
+        return True
+    try:
+        signature.bind(*[None] * count)
+    except TypeError:
+        return False
+    return True

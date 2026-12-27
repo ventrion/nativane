@@ -36,7 +36,7 @@ class HostContent(Node):
         a widget that the host is in, and to use it where the backend has no
         ``native_host``.
         """
-        if not self._id:
+        if not self._id or self._is_out_of_reach("content"):
             return self
         address = _address(widget)
         if address is None:
@@ -56,6 +56,8 @@ class HostContent(Node):
         self._change_content("remove_content", "nva_gtk_native_host_remove_content")
 
     def _change_content(self, method: str, name: str, *arguments: int) -> None:
+        if not self._id or self._is_out_of_reach(method):
+            return
         function: Any = getattr(library, name, None)
         if function is None:
             message = 'the backend does not have the capability "native_host"'

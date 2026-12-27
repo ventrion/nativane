@@ -32,12 +32,16 @@ written before the node, or right at it, since the methods return the node::
 In a loop, a ``lambda`` sees the last value of the loop's variable. Make the node in
 a function of its own, or use ``functools.partial(remove, item)``.
 
-Errors. Methods of nodes and signals raise nothing. ``App.run`` raises all wrong
-calls of the interface at once, and later ones go to the handler of
-``App.on_error``, as do the exceptions of handlers.
+Errors. A wrong call of a method of nodes and signals raises nothing, also if an
+argument has the wrong type. ``App.run`` raises all wrong calls of the interface at
+once, and later ones go to the handler of ``App.on_error``, as do the exceptions of
+handlers. What does raise: a function given to ``map``, ``combine`` or ``update``,
+when that call runs it; ``Signal.get`` if there is no value; and a signal that is
+used as a condition.
 
 Threads. Nodes and states belong to the thread that calls ``App.run``. Any other
-thread hands its results over with ``Ui.post``.
+thread hands its results over with ``Ui.post``, and ends when that returns
+``False``. A process that was forked has no application.
 """
 
 from . import _widgets

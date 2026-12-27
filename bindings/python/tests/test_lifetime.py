@@ -9,11 +9,14 @@ import threading
 import unittest
 import weakref
 from collections.abc import Iterator
+from typing import Any
 
 from support import ID, output_of, perform, run, start
 
 from nativane import App, Child, Signal, Ui
+from nativane._abi import ERROR_HANDLE, OK
 from nativane._callbacks import held
+from nativane._library import library
 
 
 class Thing:
@@ -119,6 +122,7 @@ class WithoutCollector(unittest.TestCase):
         rounds, rows = 60, 20
         blocks: list[int] = []
         held_after: list[int] = []
+        signals: list[int | None] = []
 
         def interface(ui: Ui) -> Iterator[None]:
             selected = ui.state(0)
@@ -129,6 +133,7 @@ class WithoutCollector(unittest.TestCase):
                 is_open = ui.state(False)
                 is_selected = selected.map(lambda n: n == number)
                 both = is_selected.combine(is_open, lambda a, b: a and b)
+                signals.extend(s.signal_id for s in (is_open, is_selected, both))
                 button = ui.button().text(both.map(str))
                 button.on_click(lambda: is_open.set(button.node_id is not None))
                 return (
@@ -145,6 +150,11 @@ class WithoutCollector(unittest.TestCase):
                 yield
                 blocks.append(sys.getallocatedblocks())
                 held_after.append(held())
+                # The library has none of them any more, states included.
+                self.assertEqual(len(signals), 3 * rows)
+                for signal in signals:
+                    self.assertEqual(library.nva_signal_refresh(signal), ERROR_HANDLE)
+                signals.clear()
 
         run(interface)
         self.assertEqual(set(held_after[1:]), {held_after[1]})
@@ -157,14 +167,19 @@ class WithoutCollector(unittest.TestCase):
             ui.window()
             thing = Thing()
             gone = weakref.ref(thing)
-            kept: list[Signal[str]] = [ui.state(0).map(thing.touch)]
+            kept: list[Signal[Any]] = [ui.state(0).map(thing.touch), ui.state(0)]
+            signals = [signal.signal_id for signal in kept]
             del thing
+            for signal in signals:
+                self.assertEqual(library.nva_signal_refresh(signal), OK)
             thread = threading.Thread(target=kept.clear)
             thread.start()
             thread.join()
             yield
             yield
             self.assertIsNone(gone())
+            for signal in signals:
+                self.assertEqual(library.nva_signal_refresh(signal), ERROR_HANDLE)
 
         run(interface)
 
@@ -223,6 +238,35 @@ def build(ui):
 App("dev.nativane.Test").run(build)
 """,
             3,
+        )
+
+    def test_a_thread_that_does_not_look_whether_it_has_ended(self) -> None:
+        # Python up to 3.12 ends such a thread as soon as it runs code of Python,
+        # and aborts if that is inside the library.
+        self.check(
+            """
+import sys, threading
+from nativane import App
+ended, at_work = threading.Event(), threading.Semaphore(0)
+def build(ui):
+    done, button = ui.state(0), ui.button()
+    ui.window().child(button)
+    ui.quit()
+    def download():
+        ended.wait()
+        at_work.release()
+        while True:
+            ui.post(done.set, 1)
+            done.map(str)
+            button.on_click(print).text(done)
+    for _ in range(4):
+        threading.Thread(target=download, daemon=True).start()
+App("dev.nativane.Test").run(build)
+sys.stderr = None  # For the errors, which are not what this is about.
+ended.set()
+for _ in range(4):
+    at_work.acquire()
+"""
         )
 
     def test_an_application_on_a_thread(self) -> None:

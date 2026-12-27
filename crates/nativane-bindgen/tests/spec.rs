@@ -669,7 +669,7 @@ fn a_name_that_the_binding_for_python_has_itself_is_refused() {
         include_str!("../../../bindings/python/src/nativane/_values.py"),
     ];
     // A class that is only in its file is not in the way of a generated one.
-    let of_the_file = ["Call", "Cell", "PropertyType", "Refused", "Task"];
+    let of_the_file = ["Call", "Cell", "Given", "PropertyType", "Refused", "Task"];
     let mut classes = Vec::new();
     let mut methods = Vec::new();
     let mut class = "";

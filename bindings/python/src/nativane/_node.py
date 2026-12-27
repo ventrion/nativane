@@ -17,7 +17,7 @@ from ._callbacks import (
     run_string_event,
     run_value,
 )
-from ._errors import Call, Error
+from ._errors import Call, Error, Given
 from ._library import library
 from ._signal import Cell, Signal
 from ._values import PropertyType, Refused, shown
@@ -57,9 +57,14 @@ class Node:
     def _call(self, method: str) -> Call:
         return Call(type(self).__name__, method)
 
+    def _is_out_of_reach(self, method: str) -> bool:
+        return self._ui._is_out_of_reach(type(self).__name__, method)
+
     def _change(self, method: str, function: Function, *arguments: object) -> None:
         """Does something with the node, and reports the error."""
-        if self._id and function(self._id, *arguments) != OK:
+        if not self._id or self._is_out_of_reach(method):
+            return
+        if function(self._id, *arguments) != OK:
             self._ui._refused(self._call(method))
 
 
@@ -110,16 +115,30 @@ class TakesChildren(Node):
 
     def children(self, children: Iterable[Child]) -> Self:
         """Adds several nodes, as ``child`` does."""
-        for child in children:
+        if not self._id or self._is_out_of_reach("children"):
+            return self
+        try:
+            # The characters of a text are no nodes either.
+            nodes = None if isinstance(children, str) else iter(children)
+        except TypeError:
+            nodes = None
+        if nodes is None:
+            message = (
+                f"takes several nodes, in a list for example, not {shown(children)}"
+            )
+            self._ui._report(self._call("children").error(message))
+            return self
+        for child in nodes:
             _append(self, "children", child)
         return self
 
     def insert(self, index: int, child: Child) -> Self:
         """The same as ``child``, but the node is at ``index`` afterwards, counted
         from 0."""
-        if not _is_node(self, "insert", child):
+        if not self._id or not _is_node(self, "insert", child):
             return self
-        if not isinstance(index, int) or index < 0:
+        # A bool is an int in Python, but True is no position.
+        if not isinstance(index, int) or isinstance(index, bool) or index < 0:
             message = f"takes a position counted from 0, not {shown(index)}"
             self._ui._report(self._call("insert").error(message))
         elif child._id:
@@ -160,11 +179,13 @@ class Closable(Node):
 
 
 def _append(parent: Node, method: str, child: Child) -> None:
-    if _is_node(parent, method, child) and child._id:
+    if parent._id and _is_node(parent, method, child) and child._id:
         parent._change(method, library.nva_node_append, child._id)
 
 
 def _is_node(parent: Node, method: str, child: object) -> bool:
+    if parent._is_out_of_reach(method):
+        return False
     if isinstance(child, Node):
         return True
     message = f"takes a node, not {shown(child)}"
@@ -174,6 +195,8 @@ def _is_node(parent: Node, method: str, child: object) -> bool:
 
 def create(ui: UiBase, method: str, new: Function) -> int:
     """Makes a node, for the methods of `Ui`."""
+    if ui._is_out_of_reach("Ui", method):
+        return 0
     node: int = new(ui._app)
     if not node:
         ui._refused(Call("Ui", method))
@@ -189,7 +212,7 @@ def set_property(
     value: object,
 ) -> None:
     """Sets a property, or has it follow a signal."""
-    if not node._id:
+    if not node._id or node._is_out_of_reach(method):
         return
     if isinstance(value, Signal):
         _bind(node, method, ty, bind, value)
@@ -213,6 +236,7 @@ def _bind(
     signals = byref(c_uint64(signal._id))
     if bind(node._id, signals, count, run_value, hold(value), release) != OK:
         node._ui._refused(call)
+    node._ui._leave_if_asked()
 
 
 class _BoundValue:
@@ -228,6 +252,9 @@ class _BoundValue:
         self._cell = cell
 
     def run(self, out: int) -> None:
+        if not self._cell.has_value:
+            # The property stays as it is.
+            return
         value = self._cell.value
         try:
             if self._pass_on(out, *self._type.arguments(value)) != OK:
@@ -246,18 +273,17 @@ def _wrong(call: Call, takes: Refused, value: object) -> Error:
 class _Handler:
     """A function for an event."""
 
-    __slots__ = ("_call", "_function", "_ui")
+    __slots__ = ("_given", "_ui")
 
     def __init__(self, ui: UiBase, call: Call, function: Function) -> None:
         self._ui = ui
-        self._call = call
-        self._function = function
+        self._given = Given(call, function)
 
     def run(self, *payload: object) -> None:
         try:
-            self._function(*payload)
+            self._given.run(*payload)
         except BaseException as error:
-            self._ui._failed(self._call, error)
+            self._ui._failed(self._given.call, error)
 
 
 EVENT = run_event
@@ -269,7 +295,7 @@ def set_handler(
     node: Node, method: str, run: object, set_function: Function, handler: Function
 ) -> None:
     """Sets the handler of an event. `run` is the C function for its payload."""
-    if not node._id:
+    if not node._id or node._is_out_of_reach(method):
         return
     call = node._call(method)
     if not callable(handler):

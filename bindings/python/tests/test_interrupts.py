@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import subprocess
 import threading
 import unittest
 
-from support import output_of, start
+from support import kill, output_of, start
 
 # Python ends itself with the signal after a KeyboardInterrupt that nobody
 # catches, so that a shell sees it.
@@ -37,13 +38,13 @@ class Interrupts(unittest.TestCase):
         process: subprocess.Popen[str] = start(START + program)
         assert process.stdout is not None
         # One that does not say anything ends here.
-        limit = threading.Timer(30, process.kill)
+        limit = threading.Timer(30, kill, [process])
         limit.start()
         self.addCleanup(limit.cancel)
         for number in signals:
             line = process.stdout.readline()
             if line != "ready\n":
-                process.kill()
+                kill(process)
                 self.fail(f"{line!r}{output_of(process)}")
             process.send_signal(number)
         status, out, err = output_of(process)
@@ -154,6 +155,70 @@ App("dev.nativane.Test").run(build)
         )
         self.assertEqual((status, out, err), (5, ["closed"], ""))
 
+    def test_it_is_never_lost_while_the_interface_is_built(self) -> None:
+        # Many of these come as the library calls a function of Python, before the
+        # first statement of that.
+        for handler, exception in [
+            ("signal.default_int_handler", "KeyboardInterrupt"),
+            ("lambda *_: sys.exit(5)", "SystemExit"),
+        ]:
+            with self.subTest(exception):
+                program = f"""
+signal.signal(signal.SIGINT, {handler})
+def build(ui):
+    ui.window().on_closed(lambda: say("closed"))
+    count = ui.state(0)
+    is_at_it, sent = threading.Event(), threading.Event()
+    def send():
+        is_at_it.wait()
+        os.kill(os.getpid(), signal.SIGINT)
+        sent.set()
+    threading.Thread(target=send).start()
+    while not sent.is_set():
+        ui.label().text(count.map(str))
+        is_at_it.set()
+    # It has arrived at the latest with the next call of the system.
+    os.getppid()
+    for _ in range(10):
+        ui.label().text(count.map(str))
+    say("goes on")
+    ui.quit()
+for _ in range(40):
+    try:
+        App("dev.nativane.Test").run(build)
+        say("lost")
+    except {exception}:
+        pass
+"""
+                status, out, err = output_of(start(START + program))
+                self.assertEqual((status, out, err), (0, "", ""))
+
+    def test_it_ends_the_program_from_the_release_of_what_was_held(self) -> None:
+        # Nobody can catch what leaves a `__del__`.
+        for wrong, printed in [("", ""), ("ui.row().gap(-1)", "Row.gap: ")]:
+            status, out, err = output_of(
+                start(
+                    START
+                    + f"""
+class Held:
+    def __call__(self):
+        pass
+    def __del__(self):
+        signal.raise_signal(signal.SIGTERM)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(5))
+def build(ui):
+    ui.window().child(ui.button().on_click(Held()))
+    {wrong}
+    ui.quit()
+App("dev.nativane.Test").run(build)
+"""
+                )
+            )
+            with self.subTest(wrong):
+                self.assertEqual((status, out), (5, ""))
+                self.assertIn(printed, err)
+                self.assertNotIn("ignored", err)
+
     def test_everything_is_as_before_afterwards(self) -> None:
         status, _out, err = output_of(
             start(
@@ -229,6 +294,106 @@ except KeyboardInterrupt:
             signal.SIGINT,
         )
         self.assertEqual((status, out, err), (0, ["closed"], ""))
+
+
+@unittest.skipIf(not hasattr(os, "fork"), "forks")
+class Forks(unittest.TestCase):
+    """The application starts a process that is a copy of its own, as
+    `multiprocessing` does on Linux up to Python 3.13."""
+
+    def check(self, program: str, out: list[str], err: str = "") -> None:
+        # Python 3.12 and later warn of every fork next to a thread.
+        found = output_of(start(START + program, "-W", "ignore"))
+        self.assertEqual((found[0], found[1].splitlines()), (0, out), found[2])
+        self.assertRegex(found[2], f"^{err}$")
+
+    def test_the_application_ends_before_the_process(self) -> None:
+        self.check(
+            """
+mine, theirs = os.pipe()
+def work():
+    if os.fork() == 0:
+        os.close(theirs)
+        os.read(mine, 1)
+        os._exit(0)
+    ui.quit()
+def build(new):
+    global ui
+    ui = new
+    ui.window()
+    ui.post(work)
+App("dev.nativane.Test").run(build)
+say("returned")
+os.close(theirs)
+os.wait()
+""",
+            ["returned"],
+        )
+
+    def test_the_process_leaves_the_application_alone(self) -> None:
+        self.check(
+            """
+mine, wakeup = os.pipe()
+os.set_blocking(mine, False)
+os.set_blocking(wakeup, False)
+signal.set_wakeup_fd(wakeup)
+signal.signal(signal.SIGUSR1, lambda *_: say("signal"))
+def work():
+    process = os.fork()
+    if process == 0:
+        signal.raise_signal(signal.SIGUSR1)
+        assert signal.set_wakeup_fd(-1) == -1
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+        assert sys.unraisablehook is sys.__unraisablehook__
+        say(f"{ui.application} {ui.post(say, 'never')} {count.get()}")
+        ui.quit()
+        button.text("Done")
+        count.set(1)
+        sys.exit(7)
+    say(os.waitstatus_to_exitcode(os.waitpid(process, 0)[1]))
+    ui.quit()
+def build(new):
+    global ui, button, count
+    ui = new
+    button, count = ui.button().text("Go"), ui.state(0)
+    ui.window().child(button).on_closed(lambda: say("closed"))
+    ui.post(work)
+App("dev.nativane.Test").run(build)
+try:
+    say(os.read(mine, 9))
+except BlockingIOError:
+    say("nothing")
+""",
+            ["signal", "None False 0", "7", "closed", "nothing"],
+            r"nativane: <string>:\d+: Button.text: the application belongs to the "
+            r"process that this one was forked from\n"
+            r"nativane: <string>:\d+: State.set: the application belongs .*\n",
+        )
+
+    def test_the_process_ends_while_the_interface_is_built(self) -> None:
+        self.check(
+            """
+def build(ui):
+    ui.window().child(ui.button().on_click(Held()))
+    process = os.fork()
+    if process == 0:
+        sys.exit(7)
+    say(os.waitstatus_to_exitcode(os.waitpid(process, 0)[1]))
+    ui.quit()
+parent = os.getpid()
+class Held:
+    def __call__(self):
+        pass
+    def __del__(self):
+        # Released by the library, which the process does not touch.
+        if os.getpid() == parent:
+            say("released")
+        elif not sys.is_finalizing():
+            say("released in the process")
+App("dev.nativane.Test").run(build)
+""",
+            ["7", "released"],
+        )
 
 
 if __name__ == "__main__":

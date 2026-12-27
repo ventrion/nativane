@@ -9,9 +9,21 @@ from typing import Self
 
 from ._abi import ABI_VERSION, ERROR_INTERFACE, OK
 from ._callbacks import hold, is_in_callback, release, run_error
-from ._errors import Error, InterfaceError, RunError, tell, without_our_frames
+from ._errors import (
+    Call,
+    Error,
+    Given,
+    InterfaceError,
+    RunError,
+    describe,
+    edge,
+    show,
+    tell,
+    without_our_frames,
+)
 from ._interrupts import Interrupts
 from ._library import last_error, library
+from ._values import shown
 from ._widgets import Ui
 
 
@@ -30,11 +42,13 @@ class App:
     """
 
     __module__ = "nativane"
-    __slots__ = ("_id", "_on_error")
+    __slots__ = ("_id", "_on_error", "_wrong")
 
     def __init__(self, id: str) -> None:
         self._id = id
-        self._on_error: Callable[[Error], object] | None = None
+        self._on_error: Given | None = None
+        # The wrong calls that were made before the interface is built.
+        self._wrong: list[Error] = []
 
     def on_error(self, handler: Callable[[Error], object]) -> Self:
         """Calls ``handler`` for each error after the interface was built: a wrong
@@ -44,9 +58,14 @@ class App:
 
         The handler runs on the thread of the application and may set states.
         """
-        self._on_error = handler
+        call = Call("App", "on_error")
+        if callable(handler):
+            self._on_error = Given(call, handler)
+        else:
+            self._wrong.append(call.error(f"takes a function, not {shown(handler)}"))
         return self
 
+    @edge
     def run(self, build: Callable[[Ui], object]) -> None:
         """Builds the interface with ``build``, shows it, and returns when the last
         window has closed.
@@ -57,8 +76,10 @@ class App:
 
         If the interface is wrong, nothing is shown. An exception of ``build``
         leaves ``run`` as it is. Wrong calls are raised together as an
-        ``InterfaceError``, with that exception as the last if there is one. Any
-        other reason not to start is a ``RunError``, as is a failure of the platform.
+        ``InterfaceError``, with that exception as the last if there is one. If
+        ``build`` ends the program, with ``sys.exit()`` for example, that is raised,
+        and the wrong calls are printed. Any other reason not to start is a
+        ``RunError``, as is a failure of the platform.
 
         An exception in a handler is reported and does not end the application, but
         ``SystemExit`` does, for example of ``sys.exit()``: the windows close, their
@@ -67,6 +88,10 @@ class App:
         the application waits, if ``run`` is called on the main thread. On another
         thread, no signal reaches the application, so the main thread has to call
         ``Ui.quit``. That thread cannot be a daemon.
+
+        A process that the application forks, as ``multiprocessing`` may, has no
+        application: what it does with its copy is an error. An exception that
+        leaves the handler that has forked ends that process.
         """
         if is_in_callback(sys._getframe()):
             raise RunError(
@@ -81,45 +106,78 @@ class App:
                 "wherever it is when the program ends: make the thread without "
                 "`daemon=True`"
             )
-        ui = Ui(_new(self._id), self._on_error)
+        call = Call("App", "run")
+        if not callable(build):
+            raise RunError(
+                "`run` takes the function that builds the interface, not "
+                f"{shown(build)}"
+            )
+        ui = Ui(self._on_error)
+        ui._collected = self._wrong.copy()
+        status, message = OK, ""
         try:
-            errors = _Errors()
-            library.nva_app_on_error(ui._app, run_error, hold(errors), release)
-            _build(ui, build)
-            with Interrupts(ui):
-                status = library.nva_app_run(ui._app)
-                message = last_error()
+            # Around everything that can run code of the application, also what goes
+            # with the interface at the end.
+            with Interrupts(ui, call):
+                try:
+                    ui._app = _new(self._id)
+                    library.nva_app_on_error(
+                        ui._app, run_error, hold(_Errors()), release
+                    )
+                    _build(ui, Given(call, build))
+                    if ui._outcome is None:
+                        status = library.nva_app_run(ui._app)
+                        message = last_error()
+                finally:
+                    ui._end()
+        except Exception as error:
+            if ui._outcome is None:
+                raise
+            tell("the program ends instead of telling of this:", describe(error))
         finally:
-            # Refused if it has run, as it has ended then.
-            library.nva_app_destroy(ui._app)
+            # Again, if the block has not begun.
             ui._end()
         outcome, ui._outcome = ui._outcome, None
+        if status == ERROR_INTERFACE:
+            message = message.replace("nva_window_new", "`ui.window()`")
         if outcome is not None:
+            if status != OK:
+                tell(message)
             try:
                 raise outcome
             finally:
                 # Its traceback has this frame, which would keep both.
                 del outcome
-        if status == ERROR_INTERFACE:
-            message = message.replace("nva_window_new", "`ui.window()`")
         if status != OK:
             raise RunError(message)
 
 
 def _new(id: str) -> int:
-    data = id.encode()
-    app: int = library.nva_app_new(ABI_VERSION, data, len(data))
+    app = 0
+    try:
+        data = id.encode()
+    except (AttributeError, UnicodeEncodeError):
+        message = f"the id is a text such as 'org.example.Notes', not {shown(id)}"
+    else:
+        app = library.nva_app_new(ABI_VERSION, data, len(data))
+        message = "" if app else last_error()
     if not app:
-        raise RunError(f"the application cannot start: {last_error()}")
+        raise RunError(f"the application cannot start: {message}")
     return app
 
 
-def _build(ui: Ui, build: Callable[[Ui], object]) -> None:
+def _build(ui: Ui, build: Given) -> None:
     raised: Exception | None = None
     try:
-        build(ui)
+        if ui._outcome is None:
+            build.run(ui)
     except Exception as error:
         raised = error
+    except BaseException:
+        # The end of the program. A group of errors cannot contain it.
+        for wrong in ui._finish():
+            show(wrong)
+        raise
     errors: list[Exception] = list(ui._finish())
     try:
         if raised is not None:
@@ -130,6 +188,8 @@ def _build(ui: Ui, build: Callable[[Ui], object]) -> None:
                 raise raised
         if errors:
             raise InterfaceError("the interface cannot be built", errors)
+        if ui._ended is not None:
+            raise RunError(ui._ended)
     finally:
         # Its traceback has this frame, which would keep both.
         del raised, errors
