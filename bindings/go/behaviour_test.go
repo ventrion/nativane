@@ -314,22 +314,10 @@ func TestAPanicWhileBuildingGoesOn(t *testing.T) {
 
 // FailNow of a test does this. No frame of C is in between, so nothing is left.
 func TestGoexitWhileBuilding(t *testing.T) {
-	text := printed(t, func() {
-		onMain(func() {
-			done := make(chan bool)
-			go func() {
-				defer close(done)
-				_ = nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
-					ui.Row().Gap(-1)
-					runtime.Goexit()
-					return nil
-				})
-			}()
-			<-done
-		})
-	})
-	contains(t, text, "Row.Gap: ")
-	equal(t, strings.Count(text, "\n"), 1)
+	output, status := runProgram(t, "goexit while building")
+	equal(t, status, 0)
+	equal(t, strings.Count(output, "\n"), 1)
+	contains(t, output, "Row.Gap: ")
 }
 
 // An application of another goroutine may be replacing the value.
@@ -519,7 +507,10 @@ func TestSignalsOfTwoApplications(t *testing.T) {
 	contains(t, fmt.Sprint(err), "nativane.Combine: ")
 	equal(t, strings.Count(err.Error(), "_test.go"), 1)
 	equal(t, sum.Get(), "3")
-	equal(t, nativane.Map(sum, func(s string) int { return len(s) }).Get(), 1)
+	text := printed(t, func() {
+		equal(t, nativane.Map(sum, func(s string) int { return len(s) }).Get(), 1)
+	})
+	contains(t, text, "nativane.Map: the application has ended")
 }
 
 func TestWhatCountsAsAChange(t *testing.T) {
@@ -701,6 +692,18 @@ var programs = map[string]func(){
 		}()
 		<-done
 		fmt.Println("the program goes on")
+	},
+	"goexit while building": func() {
+		done := make(chan bool)
+		go func() {
+			defer close(done)
+			_ = nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
+				ui.Row().Gap(-1)
+				runtime.Goexit()
+				return nil
+			})
+		}()
+		<-done
 	},
 	"interrupt": func() {
 		err := nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
