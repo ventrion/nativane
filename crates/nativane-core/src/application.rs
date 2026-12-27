@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::event::Handler;
 use crate::layout::LayoutState;
-use crate::post::Shared;
+use crate::post::{Callback, Shared};
 use crate::signals::Graph;
 use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
@@ -48,6 +48,8 @@ pub(crate) struct Inner {
     pub tree: RefCell<Tree>,
     pub signals: RefCell<Graph>,
     pub queue: RefCell<VecDeque<Work>>,
+    /// The posted callbacks that a turn has taken from `shared` and not run yet.
+    pub posted: RefCell<VecDeque<Callback>>,
     backend: RefCell<Box<dyn Backend>>,
     pub info: BackendInfo,
     pub layout: LayoutState,
@@ -60,19 +62,11 @@ pub(crate) struct Inner {
     pub focus: Cell<Option<NodeId>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
-    pub quit: Cell<Quit>,
+    /// Whether [`Application::quit`] has closed the windows, so that nothing may
+    /// be shown any more. That it was called is in `shared`.
+    pub has_quit: Cell<bool>,
     /// From [`Application::watch`].
     watchers: RefCell<Vec<Watcher>>,
-}
-
-/// How far [`Application::quit`] has got.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Quit {
-    No,
-    /// The work for it is in the queue.
-    Asked,
-    /// The windows have closed, so nothing may be shown any more.
-    Done,
 }
 
 type Watcher = Box<dyn FnMut(&Application, Moment) -> ControlFlow<()>>;
@@ -113,6 +107,7 @@ impl Application {
             tree: RefCell::new(Tree::new()),
             signals: RefCell::new(Graph::new()),
             queue: RefCell::default(),
+            posted: RefCell::default(),
             backend: RefCell::new(Box::new(backend)),
             info,
             layout: LayoutState::default(),
@@ -122,7 +117,7 @@ impl Application {
             in_backend: Cell::new(None),
             focus: Cell::new(None),
             refused: Cell::new(false),
-            quit: Cell::new(Quit::No),
+            has_quit: Cell::new(false),
             watchers: RefCell::default(),
         });
         sink.connect(&inner);
@@ -230,18 +225,22 @@ impl Application {
     /// handlers, but not those for `close_requested`. Then the application is
     /// finished. Calling it again does nothing.
     ///
+    /// It takes effect right after the handler or callback that is running, before
+    /// all input and all posted callbacks that wait. Callbacks that have not run by
+    /// then do not run any more, and are dropped with the application. Who wants
+    /// something done before the end [posts](Poster::post) a callback that does it
+    /// and then quits.
+    ///
     /// A handler finds its own window and those whose turn is still to come.
     /// What it opens is not shown and does not keep the application: it is
     /// destroyed with the other roots, without a `closed`, in the same turn. So
     /// a handler that opens the next window when the user has closed one need
     /// not know why its window closes.
     ///
-    /// Another thread posts a callback that calls this, see
-    /// [`poster`](Self::poster).
+    /// Another thread calls [`Poster::quit`].
     pub fn quit(&self) {
-        if self.inner.quit.get() == Quit::No {
-            self.inner.quit.set(Quit::Asked);
-            self.inner.enqueue(Work::Quit);
+        if self.inner.shared.start_quitting() {
+            self.inner.request_turn();
         }
     }
 
@@ -326,7 +325,7 @@ impl Application {
     /// Whether the last root is gone, or [`quit`](Self::quit) has closed the
     /// windows. An application that never had a root is not finished.
     pub fn is_finished(&self) -> bool {
-        self.inner.quit.get() == Quit::Done || self.inner.tree.borrow().is_finished()
+        self.inner.has_quit.get() || self.inner.tree.borrow().is_finished()
     }
 
     /// Whether a turn is under way.
@@ -339,6 +338,13 @@ impl Application {
     /// with [`TurnError::Unsettled`](crate::TurnError::Unsettled).
     pub fn is_turn_requested(&self) -> bool {
         self.inner.shared.is_turn_requested()
+    }
+
+    /// Whether the last turn has left posted callbacks to the next one, for lack of
+    /// time (see [`POST_BUDGET`](crate::POST_BUDGET)). A tool that runs turns until
+    /// the application has settled can tell by it that there is just much to do.
+    pub fn is_behind(&self) -> bool {
+        !self.inner.has_quit.get() && !self.inner.posted.borrow().is_empty()
     }
 
     /// The way for other threads to run something on the UI thread.
@@ -560,7 +566,11 @@ impl Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        self.shared.close();
+        // First, so that nothing can be posted while the callbacks are dropped.
+        let waiting = self.shared.close();
+        // In the order in which they were posted.
+        drop(self.posted.take());
+        drop(waiting);
     }
 }
 

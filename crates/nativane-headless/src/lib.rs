@@ -208,15 +208,21 @@ impl Headless {
     /// Runs turns until none is requested. An error ends it, as it would be
     /// handled by a platform's loop. After 100 turns that each asked for
     /// another, the error is [`TurnError::Unsettled`], so that a test ends.
+    /// Turns that had no time for all that was posted do not count, as they
+    /// come to an end.
     /// That may also be the work of other threads, such as clients of the
     /// inspection; [`run_until_finished`](Self::run_until_finished) is the
     /// loop for an application that has them.
     pub fn run(&self) -> Result<(), TurnError> {
-        for _ in 0..MAX_TURNS {
+        let mut turns = 0;
+        while turns < MAX_TURNS {
             if !self.0.requested.swap(false, Ordering::SeqCst) {
                 return self.ask_for_minimum_sizes();
             }
             self.0.sink.run_turn()?;
+            if !self.0.sink.is_behind() {
+                turns += 1;
+            }
         }
         Err(TurnError::Unsettled)
     }
@@ -233,8 +239,9 @@ impl Headless {
             if self.0.sink.is_finished() {
                 return Ok(());
             }
+            // After every turn, as the next may be requested already each time.
+            self.ask_for_minimum_sizes()?;
             if !is_requested {
-                self.ask_for_minimum_sizes()?;
                 // Returns at once if a request has come in since.
                 thread::park();
             }

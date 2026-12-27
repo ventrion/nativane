@@ -5,6 +5,7 @@
 mod bind;
 mod drops;
 mod mirror;
+mod post;
 mod recording;
 mod rules;
 mod signals;

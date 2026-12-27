@@ -2,10 +2,13 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use nativane_core::{
-    Action, ActionError, Application, EventKind, InputError, Length, PropertyId, TurnError, Value,
-    WidgetKind,
+    Action, ActionError, Application, EventKind, InputError, Length, POST_BUDGET, PropertyId,
+    TurnError, Value, WidgetKind,
 };
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Error, Id, MethodResult, Outcome, PropertyValue,
@@ -256,6 +259,52 @@ fn an_application_that_never_rests_still_answers() {
     ui.app.poster().post(again).unwrap();
     let result = act(&ui, "button", "click").unwrap();
     assert!(result.turn_error.unwrap().contains("not settled"));
+}
+
+/// The loop of the platform stands still during a request.
+#[test]
+fn a_flood_of_posted_work_does_not_hold_up_an_answer() {
+    const WAITING: usize = 100;
+    let ui = controls();
+    let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
+    let button = ui.app.children(column).unwrap()[0];
+    ui.headless.run().unwrap();
+    let (app, ran) = (ui.app.clone(), Arc::new(AtomicUsize::new(0)));
+    ui.app
+        .set_handler(button, EventKind::Click, move |_| {
+            app.set(button, PropertyId::Text, "clicked").unwrap();
+        })
+        .unwrap();
+    let post = |callbacks: usize| {
+        for _ in 0..callbacks {
+            let ran = Arc::clone(&ran);
+            let slow = move |_: &Application| {
+                let start = Instant::now();
+                while start.elapsed() < POST_BUDGET {
+                    std::hint::spin_loop();
+                }
+                ran.fetch_add(1, Ordering::Relaxed);
+            };
+            ui.app.poster().post(slow).unwrap();
+        }
+    };
+    // An application that gets everything done is waited for.
+    post(4);
+    let result = act(&ui, "button", "click").unwrap();
+    assert_eq!(result.turn_error, None);
+    assert_eq!(ran.swap(0, Ordering::Relaxed), 4);
+
+    ui.set(button, PropertyId::Text, "not yet");
+    post(WAITING);
+    let result = act(&ui, "button", "click").unwrap();
+    let ran = ran.load(Ordering::Relaxed);
+    assert!((1..=WAITING / 5).contains(&ran), "{ran}");
+    // The action is complete nevertheless, and the answer says why it may not be
+    // the last word.
+    let text = result.node.unwrap().properties["text"].clone();
+    assert_eq!(text, PropertyValue::String("clicked".into()));
+    let message = result.turn_error.unwrap();
+    assert!(message.contains("not settled"), "{message}");
 }
 
 #[test]

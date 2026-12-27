@@ -546,6 +546,27 @@ fn the_loop_waits_for_requests_and_ends_with_the_last_window() {
     assert!(app.is_finished());
 }
 
+/// There may be more of it than turns that a test waits for.
+#[test]
+fn everything_that_was_posted_runs_however_long_it_takes() {
+    const CALLBACKS: usize = 120;
+    let (app, headless) = nativane_headless::application().unwrap();
+    let (sender, runs) = std::sync::mpsc::channel();
+    for number in 0..CALLBACKS {
+        let sender = sender.clone();
+        let slow = move |_: &Application| {
+            let start = std::time::Instant::now();
+            while start.elapsed() < nativane_core::POST_BUDGET {
+                std::hint::spin_loop();
+            }
+            sender.send(number).unwrap();
+        };
+        app.poster().post(slow).unwrap();
+    }
+    headless.run().unwrap();
+    assert!(runs.try_iter().eq(0..CALLBACKS));
+}
+
 /// Whoever asks for a turn in every turn is no reason to stop, nor to miss the
 /// end.
 #[test]

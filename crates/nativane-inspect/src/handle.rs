@@ -3,10 +3,11 @@
 use std::error::Error as _;
 use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
 
 use nativane_core::{
-    Action, ActionError, Application, Capability, CaptureError, Moment, NodeId, TurnError, Value,
-    WidgetKind,
+    Action, ActionError, Application, Capability, CaptureError, Moment, NodeId, POST_BUDGET,
+    TurnError, Value, WidgetKind,
 };
 
 use crate::protocol::{
@@ -21,6 +22,20 @@ use crate::snapshot::Snapshot;
 /// other clients do not count, as they ask for no turn while this one is
 /// carried out.
 const MAX_TURNS: usize = 100;
+
+/// How many turns of one request may take [`POST_BUDGET`] or longer and still ask
+/// for another. Threads that post faster than the application works that off would
+/// otherwise have the request run turns for most of a second, in which the platform
+/// neither handles events nor draws. With this it is a tenth of a second, and an
+/// application that has just a little more to do still settles.
+///
+/// It goes by the time and not by what is left, because a binding may hold back
+/// what was posted to it, as that of Python does.
+const MAX_LONG_TURNS: usize = 10;
+
+/// Whether there is a clock: in a page, the one of the standard library panics.
+/// Nor are there threads that post.
+const HAS_CLOCK: bool = !cfg!(all(target_family = "wasm", target_os = "unknown"));
 
 /// How often a request that waits for the platform puts its answer off because
 /// the application has asked for one more turn. An application that changes
@@ -64,7 +79,8 @@ pub fn handle(
 ) -> Handled {
     let id = request.id;
     let reply = move |result| reply(Response::new(Some(id), result));
-    let before = settle(app);
+    let mut patience = MAX_LONG_TURNS;
+    let before = settle(app, &mut patience);
     if before.error == Some(TurnError::Reentrant) {
         let message = "the inspection cannot be used inside a turn";
         reply(Err(Error::new(codes::INTERNAL_ERROR, message)));
@@ -79,12 +95,14 @@ pub fn handle(
         Call::Tree => Ok(Question::Tree),
         Call::Issues => Ok(Question::Issues),
         Call::Node(params) => Ok(Question::Node(params.target)),
-        Call::Action(params) => act(app, params, &before, &mut after).map_err(|mut error| {
-            if let Some(pending) = before.pending_failure() {
-                error.message = format!("{}; {pending}", error.message);
-            }
-            error
-        }),
+        Call::Action(params) => {
+            act(app, params, &mut patience, &before, &mut after).map_err(|mut error| {
+                if let Some(pending) = before.pending_failure() {
+                    error.message = format!("{}; {pending}", error.message);
+                }
+                error
+            })
+        }
         Call::Screenshot(params) => Ok(Question::Screenshot(params)),
     };
     let waiting = match question {
@@ -281,12 +299,16 @@ impl Pending {
 #[derive(Default)]
 struct Settled {
     error: Option<TurnError>,
-    gave_up: bool,
+    /// Why it was not waited any longer, if it has not settled.
+    gave_up: Option<String>,
 }
 
-fn settle(app: &Application) -> Settled {
+/// Runs at least one turn, which handles all input. `patience` is what is left of
+/// [`MAX_LONG_TURNS`].
+fn settle(app: &Application, patience: &mut usize) -> Settled {
     let mut settled = Settled::default();
     for _ in 0..MAX_TURNS {
+        let start = HAS_CLOCK.then(Instant::now);
         if let Err(error) = app.run_turn() {
             let is_final = error == TurnError::Reentrant;
             settled.error.get_or_insert(error);
@@ -294,11 +316,23 @@ fn settle(app: &Application) -> Settled {
                 return settled;
             }
         }
-        if !app.is_turn_requested() {
+        // Other threads may still ask for turns when it is over.
+        if !app.is_turn_requested() || app.is_finished() {
             return settled;
         }
+        if start.is_some_and(|start| start.elapsed() >= POST_BUDGET) {
+            *patience = patience.saturating_sub(1);
+            if *patience == 0 {
+                let reason = "the application has not settled, as more is posted to it than it \
+                              gets done";
+                settled.gave_up = Some(reason.into());
+                return settled;
+            }
+        }
     }
-    settled.gave_up = true;
+    settled.gave_up = Some(format!(
+        "the application has not settled after {MAX_TURNS} turns and keeps going"
+    ));
     settled
 }
 
@@ -306,16 +340,14 @@ impl Settled {
     /// Adds what came of the turns that have run since.
     fn add(&mut self, later: Settled) {
         self.error = self.error.take().or(later.error);
-        self.gave_up |= later.gave_up;
+        self.gave_up = self.gave_up.take().or(later.gave_up);
     }
 
     fn message(&self) -> Option<String> {
         if let Some(error) = &self.error {
             return Some(with_causes(error));
         }
-        self.gave_up.then(|| {
-            format!("the application has not settled after {MAX_TURNS} turns and keeps going")
-        })
+        self.gave_up.clone()
     }
 
     /// What to tell the client about the turns that were pending.
@@ -350,6 +382,7 @@ fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
 fn act(
     app: &Application,
     params: ActionParams,
+    patience: &mut usize,
     before: &Settled,
     after: &mut Settled,
 ) -> Result<Question, Error> {
@@ -424,13 +457,13 @@ fn act(
         };
         refused(reason, message)
     })?;
-    *after = settle(app);
+    *after = settle(app, patience);
     if matches!(action, Action::Resize { .. }) {
         // The height that a window needs at its new width is known only after
         // the layout, and a platform may give it that with its next picture.
         // Fails only for a node that is gone.
         let _ = app.request_drawing(node);
-        after.add(settle(app));
+        after.add(settle(app, patience));
     }
     let failures: Vec<_> = before
         .pending_failure()

@@ -206,6 +206,12 @@ impl InputSink {
         is_connected && self.application().is_none_or(|app| app.is_finished())
     }
 
+    /// The same as [`Application::is_behind`], and `false` once the application no
+    /// longer exists.
+    pub fn is_behind(&self) -> bool {
+        self.application().is_some_and(|app| app.is_behind())
+    }
+
     fn application(&self) -> Option<Application> {
         let inner = self.0.get()?.upgrade()?;
         Some(Application { inner })
