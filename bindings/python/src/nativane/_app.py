@@ -120,7 +120,7 @@ class App:
             # with the interface at the end.
             with Interrupts(ui, call):
                 try:
-                    ui._app = _new(self._id)
+                    ui._open(_new(self._id))
                     library.nva_app_on_error(
                         ui._app, run_error, hold(_Errors()), release
                     )

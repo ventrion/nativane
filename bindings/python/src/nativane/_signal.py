@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Generic, NoReturn, TypeVar
 
 from ._abi import ERROR_ENDED, OK
-from ._callbacks import hold, post, release, run_recompute
+from ._callbacks import hold, release, run_recompute
 from ._errors import WRONG_THREAD, Call, Given, without_our_frames
 from ._library import library
 from ._values import shown
@@ -260,7 +260,7 @@ def release_signal(ui: UiBase, signal: int) -> None:
         library.nva_signal_release(signal)
         return
     # Fails only if the application has ended, and the signal with it.
-    post(ui._app, _Release(signal))
+    ui._posted.post(_Release(signal))
 
 
 class _Release:

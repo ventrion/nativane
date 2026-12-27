@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from threading import RLock, get_ident
 from typing import Final, TypeVar, TypeVarTuple
 
 from ._abi import ERROR_ENDED, ERROR_THREAD, OK
-from ._callbacks import drop_tasks, post
+from ._callbacks import Queue, leave_queues_to_parent
 from ._errors import (
     ENDED,
     FORKED,
@@ -42,6 +43,7 @@ def leave_to_parent() -> None:
         ui._collected = None
         ui._lock = RLock()
     _alive.clear()
+    leave_queues_to_parent()
 
 
 class UiBase:
@@ -56,6 +58,7 @@ class UiBase:
         "_lock",
         "_on_error",
         "_outcome",
+        "_posted",
         "_recomputing",
         "_thread",
     )
@@ -63,6 +66,8 @@ class UiBase:
     def __init__(self, on_error: Given | None) -> None:
         # 0 until the library has made it.
         self._app = 0
+        # What other threads hand over to this one.
+        self._posted = Queue()
         self._thread = get_ident()
         self._on_error = on_error
         self._is_telling = False
@@ -123,6 +128,10 @@ class UiBase:
         inside this call. Returns ``False`` if the application has ended, so that a
         thread can stop, as above. ``True`` means that the function is on its way;
         if the application ends first, it does not run.
+
+        The functions that wait run one after the other, and the window changes
+        after all of them. A thread that posts while much is waiting gives way to
+        the application for a moment.
         """
         call = Call("Ui", "post")
         if not callable(function):
@@ -130,9 +139,14 @@ class UiBase:
             return self._ended is None
         if self._ended is not None:
             return False
-        status = post(self._app, Task(self, call, function, arguments))
+        status = self._posted.post(Task(self, call, function, arguments))
         if status not in (OK, ERROR_ENDED):
             self._refused(call)
+        if self._posted.is_behind() and self._is_other_thread:
+            # Gives up the global interpreter lock, which the threads that post
+            # would otherwise have most of the time: the application would fall
+            # further and further behind, with its events and `quit` waiting.
+            time.sleep(0)
         return bool(status == OK)
 
     def quit(self) -> None:
@@ -148,6 +162,10 @@ class UiBase:
             library.nva_app_quit(self._app)
 
     # For the other modules of the package.
+
+    def _open(self, app: int) -> None:
+        """Takes the application that the library has made."""
+        self._app = self._posted.app = app
 
     @property
     def _is_other_thread(self) -> bool:
@@ -221,7 +239,7 @@ class UiBase:
         if self._is_other_thread or self._recomputing:
             # The handler may use states, but not on that thread, nor while a
             # signal is computed. The next turn is soon enough.
-            post(self._app, _Report(self, error))
+            self._posted.post(_Report(self, error))
         else:
             self._tell(error)
 
@@ -263,7 +281,7 @@ class UiBase:
             # Refused if it has run, as it has ended then.
             library.nva_app_destroy(self._app)
         finally:
-            drop_tasks(self._app)
+            self._posted.drop()
 
     def _enter_recomputation(self) -> None:
         self._recomputing += 1

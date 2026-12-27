@@ -9,7 +9,7 @@ import weakref
 from collections.abc import Callable, Iterator
 from types import FrameType
 
-from support import ID, described, run
+from support import ID, described, output_of, run, start
 
 from nativane import App, Child, Error, InterfaceError, RunError, Signal, State, Ui
 from nativane._callbacks import is_in_callback
@@ -63,6 +63,140 @@ class Post(unittest.TestCase):
             threading.Thread(target=work, daemon=True).start()
 
         App(ID).run(build)
+
+    def test_quit_takes_effect_while_threads_post_without_a_pause(self) -> None:
+        # In a program of its own, which is ended if it does not end by itself.
+        # That takes a fraction of a second, so the limit of `output_of` is for a
+        # machine of any speed.
+        program = """
+import threading
+from nativane import App
+
+def build(ui):
+    ui.window().on_closed(lambda: print("closed"))
+    is_flooded, ran = threading.Event(), []
+    def part():
+        ran.append(None)
+        if len(ran) == 10_000:
+            is_flooded.set()
+    def work():
+        while ui.post(part):
+            pass
+    def stop():
+        is_flooded.wait()
+        ui.quit()
+    for target in (work, work, work, work, stop):
+        threading.Thread(target=target).start()
+
+App("dev.nativane.Test").run(build)
+"""
+        status, out, err = output_of(start(program, "-W", "error"))
+        self.assertEqual((status, out, err), (0, "closed\n", ""))
+
+    def test_what_is_posted_meanwhile_has_a_turn_of_its_own(self) -> None:
+        # So `quit` and events get theirs, however much there is to run.
+        runs: list[None] = []
+
+        def build(ui: Ui) -> None:
+            ui.window()
+
+            def again() -> None:
+                if not runs:
+                    ui.quit()
+                runs.append(None)
+                if len(runs) < 1000:
+                    ui.post(again)
+
+            ui.post(again)
+
+        App(ID).run(build)
+        # The second was posted before `quit` had taken effect.
+        self.assertEqual(len(runs), 2)
+
+    def test_what_was_posted_before_quit_runs_before_it(self) -> None:
+        ran: list[str] = []
+
+        def build(ui: Ui) -> None:
+            ui.window().on_closed(lambda: ran.append("closed"))
+
+            def first() -> None:
+                # While the posted functions run, on this thread and on another.
+                ui.post(ran.append, "second")
+                on_another_thread(lambda: ui.post(ran.append, "third"))
+                on_another_thread(ui.quit)
+
+            ui.post(first)
+
+        App(ID).run(build)
+        self.assertEqual(ran, ["second", "third", "closed"])
+
+    def test_what_waits_at_the_end_is_dropped_and_released(self) -> None:
+        ran: list[None] = []
+        kept: list[weakref.ref[object]] = []
+
+        class Late:
+            def __call__(self) -> None:
+                ran.append(None)
+
+        def build(ui: Ui) -> None:
+            def closed() -> None:
+                # The next turn, for which this is, does not come.
+                late = Late()
+                kept.append(weakref.ref(late))
+                self.assertTrue(ui.post(late))
+
+            ui.window().on_closed(closed)
+            ui.quit()
+
+        App(ID).run(build)
+        self.assertEqual(ran, [])
+        self.assertIsNone(kept[0]())
+
+    def test_a_run_that_is_kept_from_its_start_is_asked_for_again(self) -> None:
+        # As a handler for a signal does that raises just as the library calls the
+        # task, which no signal can be made to do at will: a trace function does.
+        program = """
+import sys
+from nativane import App
+
+def interrupt(frame, event, argument):
+    if frame.f_code.co_name.endswith("run_task"):
+        raise ValueError("as from a handler for a signal")
+
+def build(ui):
+    ui.window().on_closed(lambda: print("closed"))
+    def first():
+        sys.settrace(interrupt)
+        ui.post(second)
+    def second():
+        print("second")
+        ui.quit()
+    ui.post(first)
+
+App("dev.nativane.Test").run(build)
+"""
+        status, out, err = output_of(start(program))
+        self.assertEqual((status, out), (0, "second\nclosed\n"), err)
+        self.assertIn("as from a handler for a signal", err)
+
+    def test_an_exception_in_one_function_does_not_lose_the_others(self) -> None:
+        errors: list[Error] = []
+        ran: list[int] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            ui.window()
+
+            def fail() -> None:
+                raise ValueError("no")
+
+            for number in (1, 2):
+                ui.post(fail)
+                ui.post(ran.append, number)
+            yield
+            yield
+
+        run(interface, errors.append)
+        self.assertEqual((ran, len(errors)), ([1, 2], 2))
 
     def test_after_the_end_it_says_so(self) -> None:
         kept: list[Ui] = []

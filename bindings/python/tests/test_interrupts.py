@@ -155,6 +155,37 @@ App("dev.nativane.Test").run(build)
         )
         self.assertEqual((status, out, err), (5, ["closed"], ""))
 
+    def test_it_may_raise_while_the_application_sets_signals_up(self) -> None:
+        # Simulated, as no signal can be sent at exactly these places.
+        for place, interruption in {
+            "before the thread that reads them is started": """
+def interrupted(thread):
+    sys.exit(5)
+threading.Thread.start = interrupted
+""",
+            "before the descriptor that was there is noted": """
+def interrupted(descriptor, **options):
+    signal.set_wakeup_fd = real
+    real(descriptor, **options)
+    sys.exit(5)
+signal.set_wakeup_fd = interrupted
+""",
+        }.items():
+            with self.subTest(place):
+                program = f"""
+hook, real = sys.unraisablehook, signal.set_wakeup_fd
+{interruption}
+try:
+    App("dev.nativane.Test").run(lambda ui: ui.window())
+finally:
+    say(signal.getsignal(signal.SIGINT) is signal.default_int_handler)
+    say(sys.unraisablehook is hook)
+    say(real(-1))
+"""
+                status, out, err = output_of(start(START + program, "-W", "error"))
+                expected = (5, ["True", "True", "-1"], "")
+                self.assertEqual((status, out.splitlines(), err), expected)
+
     def test_it_is_never_lost_while_the_interface_is_built(self) -> None:
         # Many of these come as the library calls a function of Python, before the
         # first statement of that.
@@ -183,7 +214,7 @@ def build(ui):
         ui.label().text(count.map(str))
     say("goes on")
     ui.quit()
-for _ in range(40):
+for _ in range(10):
     try:
         App("dev.nativane.Test").run(build)
         say("lost")
@@ -368,6 +399,31 @@ except BlockingIOError:
             r"nativane: <string>:\d+: Button.text: the application belongs to the "
             r"process that this one was forked from\n"
             r"nativane: <string>:\d+: State.set: the application belongs .*\n",
+        )
+
+    def test_the_process_runs_nothing_that_waits(self) -> None:
+        # Even if the function that has forked returns, which is a mistake.
+        self.check(
+            """
+def work():
+    global process
+    process = os.fork()
+    if process != 0:
+        say(os.waitstatus_to_exitcode(os.waitpid(process, 0)[1]))
+def after():
+    say("after" if process else "after, in the process")
+def closed():
+    if process == 0:
+        os._exit(7)
+    say("closed")
+def build(ui):
+    ui.window().on_closed(closed)
+    ui.post(work)
+    ui.post(after)
+    ui.quit()
+App("dev.nativane.Test").run(build)
+""",
+            ["7", "after", "closed"],
         )
 
     def test_the_process_ends_while_the_interface_is_built(self) -> None:

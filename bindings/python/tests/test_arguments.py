@@ -83,47 +83,64 @@ class Bad:
         raise ValueError
 
 
+# A method, which of its parameters gets what is wrong, and the annotations of all.
+Attempt = tuple[str, int, str, list[str]]
+
+
 class EveryMethod(unittest.TestCase):
     def test_a_wrong_argument_is_collected_and_nothing_is_raised(self) -> None:
         seen: set[str] = set()
-
-        def attempt(
-            receiver: str, method: str, wrong: str, at: int, annotations: list[str]
-        ) -> list[Exception]:
-            def build(ui: Ui) -> None:
-                arguments = [good(annotation, ui) for annotation in annotations]
-                arguments[at] = WRONG[wrong]
-                getattr(receivers(ui)[receiver], method)(*arguments)
-
-            return errors_of(build)
-
         classes: dict[str, type] = {}
         errors_of(
             lambda ui: classes.update({n: type(r) for n, r in receivers(ui).items()})
         )
         for receiver, of in classes.items():
+            attempts: list[Attempt] = []
             for method, parameters in methods(of):
                 annotations = list(parameters.values())
-                for at, (parameter, annotation) in enumerate(parameters.items()):
-                    if annotation in ("T", "*Ts"):
-                        # Any value.
+                for at, annotation in enumerate(annotations):
+                    # The others take any value.
+                    if annotation not in ("T", "*Ts"):
+                        attempts += [(method, at, w, annotations) for w in WRONG]
+            # One application for all of a class: each takes a while, on Python
+            # without the GIL and a busy machine a good part of a second.
+            made = self.make(receiver, attempts)
+            for (method, at, wrong, annotations), errors in zip(
+                attempts, made, strict=True
+            ):
+                with self.subTest(f"{receiver}.{method}({at}={wrong})"):
+                    if self.is_right(method, annotations[at], wrong):
+                        self.assertEqual(errors, [])
                         continue
-                    for wrong in WRONG:
-                        name = f"{receiver}.{method}({parameter}={wrong})"
-                        with self.subTest(name):
-                            errors = attempt(receiver, method, wrong, at, annotations)
-                            if self.is_right(method, annotation, wrong):
-                                self.assertEqual(errors, [])
-                                continue
-                            self.assertEqual(len(errors), 1, errors)
-                            assert isinstance(errors[0], Error)
-                            self.assertEqual(errors[0].method, method)
-                            self.assertEqual(errors[0].filename, __file__)
-                            self.assertRegex(errors[0].message, "takes|past the end")
-                            seen.add(f"{receiver}.{method}")
+                    self.assertEqual(len(errors), 1, errors)
+                    assert isinstance(errors[0], Error)
+                    self.assertEqual(errors[0].method, method)
+                    self.assertEqual(errors[0].filename, __file__)
+                    self.assertRegex(errors[0].message, "takes|past the end")
+                    seen.add(f"{receiver}.{method}")
         # It has found those written by hand and those that are generated.
         for method in ("Column.children", "State.update", "Ui.post", "Button.text"):
             self.assertIn(method, seen)
+
+    def make(self, receiver: str, attempts: list[Attempt]) -> list[list[Exception]]:
+        """Makes these calls while one interface is built, each on an object of its
+        own, and returns the errors of each."""
+        made: list[list[Exception]] = []
+
+        def build(ui: Ui) -> None:
+            for method, at, wrong, signature in attempts:
+                arguments = [good(annotation, ui) for annotation in signature]
+                arguments[at] = WRONG[wrong]
+                collected = ui._collected
+                assert collected is not None
+                before = len(collected)
+                with self.subTest(f"{receiver}.{method}({at}={wrong}) raises"):
+                    getattr(receivers(ui)[receiver], method)(*arguments)
+                made.append(list(collected[before:]))
+
+        # `run` raises what was collected, all of it.
+        self.assertEqual(errors_of(build), [error for one in made for error in one])
+        return made
 
     @staticmethod
     def is_right(method: str, annotation: str, wrong: str) -> bool:

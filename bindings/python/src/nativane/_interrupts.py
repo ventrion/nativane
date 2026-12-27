@@ -25,7 +25,6 @@ import threading
 from types import FrameType, TracebackType
 from typing import TYPE_CHECKING, Final
 
-from ._callbacks import post
 from ._errors import Call, is_in_application, is_ours
 from ._ui import leave_to_parent
 
@@ -65,7 +64,8 @@ class Interrupts:
         self._is_default = False
         self._output = self._input = -1
         self._watcher: threading.Thread | None = None
-        self._outer: int | None = None
+        # The descriptor that signals were written to before.
+        self._outer = -1
         self._hook = sys.unraisablehook
 
     def end(self) -> None:
@@ -116,7 +116,9 @@ class Interrupts:
     def _stop(self) -> None:
         """Takes back what was done of `_start`. What the application has set
         meanwhile stays. It can be called again if it did not get to its end."""
-        if self._outer is not None:
+        # Also if a handler has raised before `_start` could note the one before:
+        # the pipe, which is closed below, must not stay in its place.
+        if self._input != -1:
             present = signal.set_wakeup_fd(self._outer)
             if present != self._input:
                 signal.set_wakeup_fd(present)
@@ -124,9 +126,11 @@ class Interrupts:
             # It waits if the pipe is full, for the thread to read.
             os.set_blocking(self._input, True)
             os.write(self._input, _STOP)
-            self._watcher.join()
+            # Not if a handler has raised before the thread was started.
+            if self._watcher.is_alive():
+                self._watcher.join()
             self._watcher = None
-        self._outer = None
+        self._outer = -1
         self._close()
         if sys.unraisablehook == self._catch:
             sys.unraisablehook = self._hook
@@ -147,16 +151,20 @@ class Interrupts:
         present = signal.set_wakeup_fd(-1)
         if present != self._input:
             signal.set_wakeup_fd(present)
-        self._outer = self._watcher = None
+        self._outer, self._watcher = -1, None
         self._stop()
 
     def _watch(self) -> None:
         while True:
-            read = os.read(self._output, 64)
+            try:
+                read = os.read(self._output, 64)
+            except OSError:
+                # Closed: `_start` was interrupted as this thread came up.
+                return
             signals = read.replace(_STOP, b"")
             if signals:
-                post(self.ui._app, _Nothing())
-                if self._outer is not None and self._outer != -1:
+                self.ui._posted.post(_Nothing())
+                if self._outer != -1:
                     # Such as asyncio, whose loop has started this one.
                     try:
                         os.write(self._outer, signals)
@@ -176,6 +184,8 @@ class Interrupts:
         )
         is_from_here = traceback is not None and is_ours(traceback.tb_frame)
         if error is not None and (is_to_end or is_from_here):
+            # First, so that what was posted runs before a `quit` of this.
+            self.ui._posted.recover()
             self.ui._failed(self._call, error)
         else:
             self._hook(unraisable)
