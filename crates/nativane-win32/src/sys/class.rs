@@ -145,6 +145,30 @@ unsafe extern "system" fn label_procedure(
     }
 }
 
+/// Windows takes the second of two fast clicks for a double click. A button with
+/// `BS_NOTIFY`, which it needs to tell of the focus, only reports that one, and no
+/// click follows. So it is a click like any other.
+unsafe extern "system" fn button_procedure(
+    button: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    let message = match message {
+        wm::WM_LBUTTONDBLCLK => wm::WM_LBUTTONDOWN,
+        _ => message,
+    };
+    // SAFETY: the calls get what this function was called with.
+    unsafe {
+        if message == wm::WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(button, Some(button_procedure), id);
+        }
+        DefSubclassProc(button, message, wparam, lparam)
+    }
+}
+
 unsafe extern "system" fn procedure(
     window: HWND,
     message: u32,
@@ -311,7 +335,7 @@ pub(crate) fn create_control(
     let _active = styles.activate();
     // SAFETY: the class is one of Windows, and the text ends with a zero and
     // lives until the call returns.
-    unsafe {
+    let control = unsafe {
         wm::CreateWindowExW(
             wm::WS_EX_NOPARENTNOTIFY,
             class,
@@ -326,7 +350,13 @@ pub(crate) fn create_control(
             Some(module()),
             None,
         )
+    }?;
+    if label.is_none() {
+        // SAFETY: the procedure is a function of this module. It takes itself
+        // out when the button goes.
+        let _ = unsafe { SetWindowSubclass(control, Some(button_procedure), 1, 0) };
     }
+    Ok(control)
 }
 
 /// Puts a message into the queue of a window's thread, from any thread. `false`

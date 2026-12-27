@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TurnError, WidgetKind};
 use nativane_win32::RunError;
-use nativane_win32::windows::Win32::Foundation::HWND;
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+use nativane_win32::windows::core::BOOL;
 
 use crate::input::{bring_to_front, press};
-use crate::support::{Ui, alone, handled, post};
+use crate::support::{Ui, alone, client, handled, post, send, thread};
 
 /// Closing the last window ends `run` and not the process, as often as one likes
 /// and on any thread.
@@ -66,6 +67,110 @@ fn the_user_asks_to_close() {
     ui.app.perform(window, &Action::Close).unwrap();
     nativane_win32::run_application(&ui.app, &ui.win32).unwrap();
     assert!(ui.app.is_finished() && !is_there(handle));
+}
+
+/// A tool may ask every window of a process to close, also the one that nobody
+/// sees, which is how other threads wake the loop.
+#[test]
+fn the_window_that_nobody_sees_does_not_close() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    let asked = Rc::new(Cell::new(0));
+    let count = Rc::clone(&asked);
+    let handler = move |_: &_| count.set(count.get() + 1);
+    handled(
+        ui.app
+            .set_handler(window, EventKind::CloseRequested, handler),
+    );
+    ui.settle();
+    let all = own_windows();
+    assert_eq!(all.len(), 2, "the Window and the hidden one");
+    // SAFETY: takes a handle.
+    let is_there = |handle: HWND| unsafe { wm::IsWindow(Some(handle)) }.as_bool();
+    for &handle in &all {
+        send(handle, wm::WM_CLOSE, 0, 0);
+        assert!(is_there(handle), "WM_CLOSE has destroyed a window");
+        send(handle, wm::WM_SYSCOMMAND, wm::SC_CLOSE as usize, 0);
+        assert!(is_there(handle), "SC_CLOSE has destroyed a window");
+    }
+    // The Window asks the application, as ever.
+    ui.wait_for("the question", || asked.get() > 0);
+}
+
+/// The top-level windows of this thread that are the backend's.
+fn own_windows() -> Vec<HWND> {
+    unsafe extern "system" fn look(window: HWND, all: LPARAM) -> BOOL {
+        let mut name = [0; 64];
+        // SAFETY: the slice is there for the call to write into.
+        let length = unsafe { wm::GetClassNameW(window, &mut name) };
+        if String::from_utf16_lossy(&name[..length as usize]) == "Nativane.Window" {
+            // SAFETY: the pointer to the variable below, which outlives the
+            // enumeration.
+            unsafe { (*(all.0 as *mut Vec<HWND>)).push(window) };
+        }
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    let place = LPARAM(&raw mut all as isize);
+    // SAFETY: the pointer is valid until the call returns.
+    let _ = unsafe { wm::EnumThreadWindows(thread(), Some(look), place) };
+    all
+}
+
+#[test]
+fn a_window_is_shown_and_hidden() {
+    let ui = Ui::new();
+    let [one, two] = ["One", "Two"].map(|text| ui.text(WidgetKind::Button, text));
+    let (window, _) = ui.window(&[one, two]);
+    ui.length(window, PropertyId::Width, 300.0);
+    ui.set(window, PropertyId::Visible, false);
+    ui.settle();
+    let handle = ui.handle(window);
+    let is_hidden = || {
+        // SAFETY: takes a handle.
+        assert!(!unsafe { wm::IsWindowVisible(handle) }.as_bool());
+        for node in [window, one, two] {
+            assert_eq!(ui.app.observe(node).unwrap(), None);
+        }
+        // Nothing is shown that could be out of date.
+        assert_eq!(ui.app.is_current(window), Ok(true));
+    };
+    is_hidden();
+    // What cannot be seen cannot have the focus, and does not get it later.
+    handled(ui.app.focus(two));
+    ui.settle();
+
+    ui.set(window, PropertyId::Visible, true);
+    ui.settle();
+    // SAFETY: takes a handle.
+    assert!(unsafe { wm::IsWindowVisible(handle) }.as_bool());
+    assert_eq!(ui.app.is_current(window), Ok(true));
+    let [outer, first, second] = [window, one, two].map(|node| ui.observe(node).frame);
+    assert_eq!(outer.width, 300.0);
+    assert_eq!(f64::from(client(handle).0), 300.0);
+    assert!(first.width > 0.0 && first.height > 0.0, "{first:?}");
+    assert_eq!(second.y, first.y + first.height);
+    assert!(!ui.is_focused(one) && !ui.is_focused(two));
+    handled(ui.app.focus(two));
+    ui.settle();
+    assert!(ui.is_focused(two));
+
+    ui.set(window, PropertyId::Visible, false);
+    ui.settle();
+    is_hidden();
+    // What changes meanwhile is there when the window is back.
+    ui.set(one, PropertyId::Text, "A much longer text than before");
+    ui.settle();
+    is_hidden();
+
+    ui.set(window, PropertyId::Visible, true);
+    ui.settle();
+    assert_eq!(ui.app.is_current(window), Ok(true));
+    assert!(ui.observe(one).frame.width > first.width);
+    assert_eq!(ui.observe(two).frame, second);
+    // Windows remembers the focus of a window that is hidden as a whole.
+    assert!(ui.is_focused(two) && !ui.is_focused(one));
 }
 
 /// The windows of an application that is dropped are gone, without a loop.

@@ -9,7 +9,9 @@
 //! While the user moves or resizes a window, or has a menu open, Windows runs a
 //! loop of its own, as a message box of the application does. There the message
 //! arrives in the [`hub`](Shared::hub), which starts a timer, and the turn runs
-//! when that comes.
+//! when that comes. Such a loop can also begin after our loop has taken the
+//! message and before it has run the turn, with whatever it does meanwhile. So
+//! the timer is started then too, and stopped by the turn.
 
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -75,6 +77,7 @@ impl Shared {
         if !self.requests.is_requested.swap(false, Ordering::SeqCst) {
             return false;
         }
+        sys::stop_timer(self.hub);
         self.flush();
         match self.sink.run_turn() {
             // A handler runs a loop of its own. The core asks again afterwards.
@@ -130,8 +133,16 @@ fn go_on_panicking() {
 
 fn handle(message: &sys::Taken) {
     let backends = all_backends();
-    let mut hubs = backends.iter().map(|shared| shared.hub);
-    if hubs.any(|hub| message.was_posted_to(hub, TURN)) || is_key_handled(message, &backends) {
+    let mut all = backends.iter();
+    if let Some(shared) = all.find(|shared| message.was_posted_to(shared.hub, TURN)) {
+        // The core does not ask again before the turn has started. If a loop
+        // that is not ours begins first, the timer stands in for the message.
+        if shared.requests.is_requested() {
+            sys::start_timer(shared.hub);
+        }
+        return;
+    }
+    if is_key_handled(message, &backends) {
         return;
     }
     message.dispatch();

@@ -178,6 +178,17 @@ pub fn is_dragging(thread: u32) -> bool {
     known.is_ok() && !info.hwndMoveSize.is_invalid()
 }
 
+/// The same with a menu, such as that of a window.
+pub fn is_in_menu(thread: u32) -> bool {
+    let mut info = wm::GUITHREADINFO {
+        cbSize: size_of::<wm::GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` says how large it is, and is there for the call to write into.
+    let known = unsafe { wm::GetGUIThreadInfo(thread, &mut info) };
+    known.is_ok() && (info.flags & wm::GUI_INMENUMODE).0 != 0
+}
+
 pub fn thread() -> u32 {
     // SAFETY: takes nothing.
     unsafe { nativane_win32::windows::Win32::System::Threading::GetCurrentThreadId() }

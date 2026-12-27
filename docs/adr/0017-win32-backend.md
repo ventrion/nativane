@@ -29,6 +29,8 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **Enter and the focus:** the Button with the focus is the default button, as in a dialog, so its border shows the focus also while Windows hides the dotted line, before the first key. Tab and the arrow keys are left to `IsDialogMessage`.
 
+**Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
+
 **A click by the inspection** has the Button send its window `BN_CLICKED`, as it does after a click. `BM_CLICK`, and the space bar as well, first take the focus and bring the window to the front, so an agent could not operate an application without disturbing what the user does. Real clicks and keys are in the tests of the crate.
 
 **A disabled Label is drawn by the backend.** Windows gives the text a white edge, which cannot be read on a dark background. `SS_OWNERDRAW` would be the way for that, but UI Automation takes such a control for an image, so the backend draws in place of the control (`SetWindowSubclass`).
@@ -41,7 +43,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **A turn runs when nothing else waits.** Windows gives a thread its messages in an order: those that were posted, then input, then drawing, then timers. A turn as a posted message would go before the user, and one that always asks for the next would let nothing else happen. So the message only wakes the loop. It handles what waits, for 16 ms at most, and then runs the turn.
 
-**In a loop of Windows itself** (a border is dragged, a menu or a message box is open) the message arrives in a window that is never shown. This starts a timer, and the turn comes with that, after everything else. The shortest is about 10 to 16 ms, so turns are slower there. The layout does not wait for them: Windows tells the size of the window in this loop, and the core computes the frames at once.
+**In a loop of Windows itself** (a border is dragged, a menu or a message box is open) the message arrives in a window that is never shown. This starts a timer, and the turn comes with that, after everything else. Our loop takes the message before it runs the turn, and such a loop can begin in between, as with a click on the title bar while turns follow each other. So the timer is started when the message is taken, too, and stopped by the turn. That covers every loop, also one of which Windows tells nobody. The shortest is about 10 to 16 ms, so turns are slower there. The layout does not wait for them: Windows tells the size of the window in this loop, and the core computes the frames at once.
 
 **A panic does not cross Windows.** It is caught in the window procedure, ends the loop of Windows if there is one, and goes on in our loop.
 

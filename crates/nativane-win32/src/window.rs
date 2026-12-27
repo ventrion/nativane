@@ -102,6 +102,9 @@ impl Shared {
             Message::Posted(LOOK) => self.tell_drawn(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
+            // A tool may ask every window to close. Without this one, no other
+            // thread could wake the loop.
+            Message::CloseRequested => {}
             _ => return None,
         }
         Some(0)

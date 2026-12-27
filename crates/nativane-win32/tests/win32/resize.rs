@@ -5,12 +5,14 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use nativane_core::{Align, Application, NodeId, PropertyId, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::HWND;
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_RIGHT};
+use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::BOOL;
 
-use crate::support::{Ui, client, is_dragging, outer, post, thread};
+use crate::input::bring_to_front;
+use crate::support::{Ui, client, is_dragging, is_in_menu, outer, post, thread};
 
 const WORDS: &str = "words that fit in one line only if the window is wide enough for them";
 
@@ -101,15 +103,21 @@ fn a_maximized_window_keeps_its_size_and_tells_it() {
 #[test]
 fn a_minimized_window_keeps_its_content_and_can_be_looked_at() {
     let ui = Ui::new();
+    // A button below the pointer looks different.
+    // SAFETY: takes numbers.
+    unsafe { wm::SetCursorPos(0, 0) }.unwrap();
     let (window, label, _) = wrapping(&ui);
     let handle = ui.handle(window);
     let before = (ui.observe(window), ui.observe(label));
     let picture = ui.picture(label);
+    let whole = ui.picture(window);
     // SAFETY: takes a handle.
     let _ = unsafe { wm::ShowWindow(handle, wm::SW_MINIMIZE) };
     ui.settle();
     assert_eq!((ui.observe(window), ui.observe(label)), before);
     assert!(picture == ui.picture(label), "the picture has changed");
+    // Also where no control is, and in the corners of the button.
+    assert!(whole == ui.picture(window), "the window looks different");
     ui.length(window, PropertyId::Width, 320.0);
     ui.settle();
     // SAFETY: takes a handle.
@@ -217,6 +225,125 @@ fn the_interface_goes_on_while_the_user_drags_the_border() {
     let after = outer(ui.handle(window));
     assert!(after.right - after.left > before.right - before.left);
     assert_eq!(after.left, before.left);
+}
+
+/// Work that waits for the next turn, and what `look` has said when it has run:
+/// whether it has, and whether the loop that the test means was under way.
+fn waiting_work(
+    ui: &Ui,
+    look: impl Fn() -> bool + Send + 'static,
+) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+    let (has_run, was_inside) = (Arc::default(), Arc::default());
+    let (ran, inside) = (Arc::clone(&has_run), Arc::clone(&was_inside));
+    let work = move |_: &Application| {
+        AtomicBool::store(&inside, look(), Ordering::SeqCst);
+        AtomicBool::store(&ran, true, Ordering::SeqCst);
+    };
+    ui.app.poster().post(work).unwrap();
+    (has_run, was_inside)
+}
+
+/// The loop of the backend has taken the message that asked for the turn when
+/// the loop of Windows begins, and the core does not ask again. Posted messages
+/// come before input, so this is what a click on the title bar meets while turns
+/// follow each other.
+#[test]
+fn a_waiting_turn_runs_while_the_user_drags_the_border() {
+    let ui = Ui::new();
+    let (window, _, _) = wrapping(&ui);
+    let own = thread();
+    let (has_run, was_inside) = waiting_work(&ui, move || is_dragging(own));
+    let ran = Arc::clone(&has_run);
+    drag(&ui, window, move |_| until(|| ran.load(Ordering::SeqCst)));
+    ui.wait_for("the work", || {
+        has_run.load(Ordering::SeqCst) && !is_dragging(own)
+    });
+    assert!(
+        was_inside.load(Ordering::SeqCst),
+        "it has waited for the user"
+    );
+}
+
+#[test]
+fn a_waiting_turn_runs_while_a_menu_is_open() {
+    let ui = Ui::new();
+    let (window, _, _) = wrapping(&ui);
+    bring_to_front(&ui, window);
+    let (own, handle) = (thread(), ui.handle(window));
+    let (has_run, was_inside) = waiting_work(&ui, move || is_in_menu(own));
+    // The menu of the window, as Alt and Space open it.
+    post(handle, wm::WM_SYSCOMMAND, wm::SC_KEYMENU as usize, 32);
+    let (ran, handle) = (Arc::clone(&has_run), handle.0 as isize);
+    std::thread::spawn(move || {
+        until(|| is_in_menu(own));
+        // Else the test would not end.
+        let result = std::panic::catch_unwind(|| until(|| ran.load(Ordering::SeqCst)));
+        post(HWND(handle as *mut _), wm::WM_CANCELMODE, 0, 0);
+        result.unwrap();
+    });
+    ui.wait_for("the work", || {
+        has_run.load(Ordering::SeqCst) && !is_in_menu(own)
+    });
+    assert!(
+        was_inside.load(Ordering::SeqCst),
+        "it has waited for the user"
+    );
+}
+
+/// Whether the loop of [`run_a_loop`] is under way, and whether it may end.
+static IS_IN_LOOP: AtomicBool = AtomicBool::new(false);
+static IS_LOOP_OVER: AtomicBool = AtomicBool::new(false);
+
+const RUN_A_LOOP: u32 = wm::WM_APP + 100;
+
+/// A loop of which Windows tells nobody, as that of a dialog that a widget opens,
+/// or of a program with a loop of its own.
+unsafe extern "system" fn run_a_loop(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    if message != RUN_A_LOOP {
+        // SAFETY: with what this function was called with.
+        return unsafe { DefSubclassProc(window, message, wparam, lparam) };
+    }
+    IS_IN_LOOP.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut taken = wm::MSG::default();
+    // The timer of the test wakes it.
+    while !IS_LOOP_OVER.load(Ordering::SeqCst) && Instant::now() < deadline {
+        // SAFETY: `taken` is there for the call to write into.
+        unsafe {
+            let _ = wm::GetMessageW(&mut taken, None, 0, 0);
+            wm::DispatchMessageW(&taken);
+        }
+    }
+    IS_IN_LOOP.store(false, Ordering::SeqCst);
+    LRESULT(0)
+}
+
+#[test]
+fn a_waiting_turn_runs_in_a_loop_of_somebody_else() {
+    let ui = Ui::new();
+    let (_, _, button) = wrapping(&ui);
+    let button = ui.handle(button);
+    // SAFETY: the procedure is a function of this module, and the button goes
+    // with the test.
+    unsafe { SetWindowSubclass(button, Some(run_a_loop), 7, 0) }.unwrap();
+    let (has_run, was_inside) = waiting_work(&ui, || {
+        IS_LOOP_OVER.store(true, Ordering::SeqCst);
+        IS_IN_LOOP.load(Ordering::SeqCst)
+    });
+    post(button, RUN_A_LOOP, 0, 0);
+    ui.wait_for("the work", || has_run.load(Ordering::SeqCst));
+    assert!(
+        was_inside.load(Ordering::SeqCst),
+        "it has waited for the loop"
+    );
+    ui.settle();
 }
 
 /// A panic must not go through Windows, but it is not lost either.

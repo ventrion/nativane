@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nativane_core::{Action, EventKind, NodeId, PropertyId, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::HWND;
+use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationElement6, UIA_ButtonControlTypeId,
@@ -54,8 +54,8 @@ pub fn press(held: &[VIRTUAL_KEY], key: VIRTUAL_KEY) {
     inject(&down.chain(own).chain(up).collect::<Vec<_>>());
 }
 
-/// Clicks in the middle of a control.
-fn click(control: HWND) {
+/// Clicks in the middle of a control, so many times, as fast as can be.
+fn click(control: HWND, times: usize) {
     let place = outer(control);
     let (x, y) = (
         (place.left + place.right) / 2,
@@ -63,6 +63,9 @@ fn click(control: HWND) {
     );
     // SAFETY: takes numbers.
     unsafe { wm::SetCursorPos(x, y) }.unwrap();
+    // SAFETY: takes a point.
+    let under = unsafe { wm::WindowFromPoint(POINT { x, y }) };
+    assert_eq!(under, control, "something covers the control");
     let mouse = |flags| INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -72,11 +75,18 @@ fn click(control: HWND) {
             },
         },
     };
-    inject(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
+    let one = [mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)];
+    inject(
+        &std::iter::repeat_n(one, times)
+            .flatten()
+            .collect::<Vec<_>>(),
+    );
 }
 
 /// Real input goes to the window in front. Windows lets only a process come there
-/// that has had the last input, so this one makes some.
+/// that has had the last input, so this one makes some. The window stays above
+/// those of others, as a terminal of the CI runner comes to the front when it
+/// likes, and would get the clicks.
 pub fn bring_to_front(ui: &Ui, window: NodeId) {
     let handle = ui.handle(window);
     // Out of the way: a button below the pointer looks different.
@@ -85,6 +95,9 @@ pub fn bring_to_front(ui: &Ui, window: NodeId) {
     press(&[], VK_F24);
     // SAFETY: takes a handle.
     let _ = unsafe { wm::SetForegroundWindow(handle) };
+    let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE;
+    // SAFETY: takes a handle and numbers.
+    unsafe { wm::SetWindowPos(handle, Some(wm::HWND_TOPMOST), 0, 0, 0, 0, flags) }.unwrap();
     // SAFETY: takes nothing.
     ui.wait_for(
         "the window is in front",
@@ -131,7 +144,7 @@ fn keys_move_the_focus_and_press_buttons() {
     ui.wait_for("a click with Space", || *clicks.borrow() == [0]);
     press(&[], VK_RETURN);
     ui.wait_for("a click with Enter", || *clicks.borrow() == [0, 0]);
-    click(ui.handle(two));
+    click(ui.handle(two), 1);
     ui.wait_for("a click with the mouse", || *clicks.borrow() == [0, 0, 1]);
     assert!(ui.is_focused(two));
 
@@ -151,6 +164,28 @@ fn keys_move_the_focus_and_press_buttons() {
     assert!(!buttons.iter().any(|button| ui.is_focused(*button)));
     press(&[], VK_TAB);
     ui.wait_for("the first one left", || ui.is_focused(one));
+}
+
+/// Windows takes the second of two fast clicks for a double click, which is a
+/// click like any other for a button.
+#[test]
+fn every_fast_click_counts() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Increment");
+    let (window, _) = ui.window(&[button]);
+    let clicks = clicks(&ui, &[button]);
+    ui.settle();
+    bring_to_front(&ui, window);
+    click(ui.handle(button), 2);
+    ui.wait_for("two clicks", || clicks.borrow().len() == 2);
+    click(ui.handle(button), 5);
+    ui.wait_for("five more", || clicks.borrow().len() == 7);
+    ui.settle();
+    assert_eq!(clicks.borrow().len(), 7);
+    // The button with the focus is still marked as the one that Enter presses.
+    assert!(ui.is_focused(button));
+    let style = send(ui.handle(button), wm::WM_GETDLGCODE, 0, 0);
+    assert_ne!(style & wm::DLGC_DEFPUSHBUTTON as isize, 0);
 }
 
 /// The picture of a button tells whether it has the focus.
