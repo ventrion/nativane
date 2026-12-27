@@ -17,6 +17,8 @@ The contract is section 10 of the architecture document; the documentation for a
 
 `std::format` instead of `std::to_string` in the counter makes 3.8 s and 135 kB of it, so the binding and its examples do without. It also does without `<functional>`.
 
+**The callbacks that are passed to C have C++ linkage.** Most are templates, which cannot have C linkage, and the rest do the same. By the standard a pointer to a function with C linkage is another type, which GCC, Clang and MSVC do not tell apart; the compiler of Oracle Developer Studio warns about it, and is not supported.
+
 **A node and `ui` are a number, and nothing else.** So a copy costs nothing and can keep nothing alive. The place for the errors is found the other way round: the library calls its handler for errors with the application of the call that has failed, before that call returns. The handler notes the application for the thread, and the method, which knows its place, reports the error. An alternative was a counted reference to the application in every handle.
 
 **A state is counted**, unlike in Rust (ADR 0010), as copying a value into `[=]` needs no extra line in C++. It has the three objects of ADR 0012. If another thread drops the last copy, the signal is released by a task.
@@ -25,7 +27,9 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **An exception may leave every function of the application.** With Qt, one that leaves a slot is [undefined behaviour](https://doc.qt.io/qt-6/exceptionsafety.html). wxWidgets hands it to [`OnExceptionInMainLoop`](https://docs.wxwidgets.org/3.2/overview_exceptions.html), and glibmm to the functions of [`add_exception_handler`](https://github.com/GNOME/glibmm/blob/master/glib/glibmm/exceptionhandler.cc). Here it is one more error for the one handler, which has the place where the function was given to the binding, and the application goes on. An exception from the function that builds the interface ends the start.
 
-**`signal::get` throws if there is no value**, which is only so if the function of a `map` or `combine` has thrown the first time. There is no other answer for a type without a default, and a program without exceptions cannot get there.
+**`signal::get` throws if there is no value**: on another thread than that of the application, where the thread of the application may be replacing it at any moment, and if the signal could not be computed, because the function of a `map` or `combine` has thrown the first time, for example. There is no other answer for a type without a default, so without exceptions the program ends. For the same reason `map` and `combine` run no function of the application on another thread, and give a signal without a value.
+
+**`run` refuses to be called in a callback**, before it makes the application. The library would make it, and then refuse both `nva_app_run` and `nva_app_destroy`, so that it would never be released. The binding counts the callbacks that run on each thread.
 
 **`-fno-exceptions` and `-fno-rtti` work** and are tested. Nothing here needs either, and games and embedded programs are built like that. All files of a program have to agree, as with every inline function.
 
@@ -43,7 +47,7 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **`content` is a template that the header for the platform completes.** C++ cannot add a method to a class from another header, and a free function would break the chain of calls. Without the header the error of the compiler names it.
 
-**CMake and pkg-config.** CMake is what most projects in C++ use, and pkg-config is how GTK is found, also by Meson. Both are written by hand and have a target of its own for GTK, so that `nativane.hpp` needs none.
+**CMake and pkg-config.** CMake is what most projects in C++ use, and pkg-config is how GTK is found, also by Meson. Both are written by hand and have a target of its own for GTK, so that `nativane.hpp` needs none. The file for pkg-config is written during the installation and finds its prefix from the directory that it is in. A prefix with a space is written out in full, as pkgconf 1.7 and 1.8 escape that directory differently.
 
 ## Consequences
 

@@ -52,12 +52,15 @@ run() {
     timeout --kill-after=5 60 "$@"
 }
 
-# examples <directory>: operates the programs `counter` and `form` in a directory
-# as their user would. The test is that of the examples in Rust, which have the
-# same ids and texts.
+# examples <directory> [test...]: operates the programs `counter` and `form` in a
+# directory as their user would. The test is that of the examples in Rust, which
+# have the same ids and texts.
 examples() {
-    local names=(the_counter_counts the_form_greets_whoever_accepts_the_terms)
-    NATIVANE_EXAMPLES=$1 timeout --kill-after=10 120 \
+    local directory=$1
+    shift
+    local names=("$@")
+    ((${#names[@]})) || names=(the_counter_counts the_form_greets_whoever_accepts_the_terms)
+    NATIVANE_EXAMPLES=$directory timeout --kill-after=10 120 \
         cargo test --locked -p nativane "${features[@]}" --features inspect \
         --test examples -- --exact "${names[@]}" | tee "$out/examples.log"
     grep -q "^test result: ok. ${#names[@]} passed" "$out/examples.log"
@@ -70,14 +73,15 @@ suite() {
 }
 
 test_cpp() {
-    local build=$out/build prefix=$out/prefix gtk=OFF components="" program
+    # With a space, as a home directory may have one.
+    local build=$out/build prefix="$out/a prefix" gtk=OFF components="" program
     if [[ $backend == gtk ]]; then
         gtk=ON components=gtk
     fi
     # The text that everyone reads first is the example that is tested.
     diff <(sed -n '/^```cpp$/,/^```$/p' bindings/cpp/README.md | sed '1d;$d') \
         <(sed 1,2d bindings/cpp/examples/counter.cpp)
-    local flags=(-DCMAKE_BUILD_TYPE=Debug "-DCMAKE_INSTALL_PREFIX=$prefix")
+    local flags=(-DCMAKE_BUILD_TYPE=Debug)
     [[ -z $sanitizer ]] ||
         flags+=("-DCMAKE_CXX_FLAGS=-fsanitize=$sanitizer -fno-omit-frame-pointer")
     cmake -S bindings/cpp -B "$build" "${flags[@]}" "-DNATIVANE_LIBRARY=$library" \
@@ -93,19 +97,39 @@ test_cpp() {
     suite "$build/conformance/conformance"
 }
 
-# The installed binding is found with CMake and with pkg-config.
+# The installed binding is found with CMake and with pkg-config, as the README
+# says it: the prefix is given only when it is installed.
 cpp_package() {
-    local build=$1 prefix=$2 components=$3 flags config
-    rm -rf "$prefix" "$out/package"
-    cmake --install "$build"
+    local build=$1 prefix=$2 components=$3 moved=$out/moved
+    rm -rf "$prefix" "$out/package" "$out/plain" "$moved"
+    cmake --install "$build" --prefix "$prefix"
     cmake -S bindings/cpp/tests/package -B "$out/package" "-DCMAKE_PREFIX_PATH=$prefix" \
         "-DCOMPONENTS=$components"
     cmake --build "$out/package" --parallel
+    examples "$out/package" the_counter_counts
+    cpp_pkg_config "$prefix" "$components"
+    # Without a space in the prefix, the installed files can also be moved.
+    cmake --install "$build" --prefix "$out/plain"
+    mv "$out/plain" "$moved"
+    cpp_pkg_config "$moved" "$components"
+}
+
+cpp_pkg_config() {
+    local prefix=$1 components=$2 flags config libdir with=$out/with-pkg-config
     config=$(find "$prefix" -name nativane.pc -printf '%h')
-    read -ra flags < <(PKG_CONFIG_PATH=$config pkg-config --cflags --libs \
+    libdir=$(dirname "$config")
+    # Without -r, `read` takes the "\ " of pkg-config for a space in a word.
+    # shellcheck disable=SC2162
+    read -a flags < <(PKG_CONFIG_PATH=$config pkg-config --cflags --libs \
         "nativane${components:+-$components}")
-    "${CXX:-c++}" -std=c++20 "bindings/cpp/examples/counter.cpp" -o "$out/package/with-pkg-config" \
-        "${flags[@]}"
+    rm -rf "$with"
+    mkdir -p "$with"
+    "${CXX:-c++}" -std=c++20 bindings/cpp/examples/counter.cpp -o "$with/counter" "${flags[@]}"
+    if [[ $components == gtk ]]; then
+        "${CXX:-c++}" -std=c++20 bindings/cpp/tests/package/content.cpp -o "$with/content" \
+            "${flags[@]}"
+    fi
+    LD_LIBRARY_PATH=$libdir examples "$with" the_counter_counts
 }
 
 [[ -n $language && $(type -t "test_$language") == function ]] || usage

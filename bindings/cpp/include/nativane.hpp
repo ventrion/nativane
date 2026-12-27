@@ -50,21 +50,24 @@
 // with file and line, and then shows nothing. Later ones go to the handler of
 // `app::on_error`, or to stderr, and the application goes on. So does an
 // exception that leaves a handler, a function given to `map` or `ui.post`, or the
-// conversion of a value.
+// conversion of a value. A null pointer in place of text is an error too.
 //
 // Threads
 //
 // Everything belongs to the thread that called `app::run`. Only `ui.post` and
-// `ui.quit` work on any thread. See `ui.post` for bringing in the result of
-// another one.
+// `ui.quit` work on any thread, and copying and dropping the handles. Everything
+// else is refused there: `set` changes nothing, `get` throws, and `map` and
+// `combine` do not run their function and give a signal without a value. See
+// `ui.post` for bringing in the result of another thread.
 //
 // Building
 //
 // It needs C++20, the standard library, and the shared library of Nativane, and
 // consists of headers only, so any compiler and any flags fit the library.
-// -fno-rtti and -fno-exceptions work too. Without exceptions, `signal::get` ends
-// the program where it would throw; that needs a function that has thrown. All
-// files of a program have to agree on whether there are exceptions.
+// -fno-rtti and -fno-exceptions work too. Without exceptions, `signal::get` prints
+// the error and ends the program where it would throw: on another thread than
+// that of the application, and if a function given to `map` or `combine` has
+// failed. All files of a program have to agree on whether there are exceptions.
 //
 // Widgets of the platform are in a header of their own, <nativane/gtk.hpp>.
 #ifndef NATIVANE_HPP

@@ -127,19 +127,35 @@ public:
     ///     auto name = ui.state("");                  // of std::string
     ///     auto width = ui.state<double>(200);
     ///     auto second = ui.state<std::optional<nativane::window>>({});
+    ///
+    /// A null pointer in place of text is an error, and the state then has an
+    /// empty text.
     template <class T>
     nativane::state<stored_t<T>> state(
         T value, std::source_location where = std::source_location::current()) const
     {
         using stored = stored_t<T>;
-        auto place = std::make_shared<cell<stored>>();
-        place->value = std::make_shared<const stored>(std::move(value));
-        const nva_signal id = nva_source_new(handle_);
-        if (id == 0)
-            report(nva_last_error(), {"ui", "state", where});
-        return nativane::state<stored>(
-            std::make_shared<const signal_handle<stored>>(handle_, id, std::move(place)));
+        if constexpr (std::is_same_v<stored, std::string> && c_string<T>)
+            return text_state(value, where);
+        else
+            return new_state(std::make_shared<const stored>(std::move(value)), where);
     }
+
+    /// The same for text that ends with a NUL, where the type is named:
+    /// `ui.state<std::string>(text)`.
+    template <class T, class V>
+        requires(std::is_same_v<stored_t<T>, std::string> && !c_string<T> && c_string<const V&>)
+    nativane::state<std::string> state(
+        const V& value, std::source_location where = std::source_location::current()) const
+    {
+        return text_state(value, where);
+    }
+
+    /// A number or `nullptr` is no text.
+    template <class T, class V>
+        requires(std::is_same_v<stored_t<T>, std::string> && never_text<V>)
+    nativane::state<std::string> state(
+        V&&, std::source_location = std::source_location::current()) const = delete;
 
     /// Runs a function on the thread of the application, in its next turn. This
     /// is how another thread, one that downloads something for example, brings
@@ -196,6 +212,28 @@ protected:
     }
 
 private:
+    template <class T>
+    nativane::state<T> new_state(std::shared_ptr<const T> value, std::source_location where) const
+    {
+        auto place = std::make_shared<cell<T>>();
+        place->value = std::move(value);
+        const nva_signal id = nva_source_new(handle_);
+        if (id == 0)
+            report(nva_last_error(), {"ui", "state", where});
+        return nativane::state<T>(
+            std::make_shared<const signal_handle<T>>(handle_, id, std::move(place)));
+    }
+
+    nativane::state<std::string> text_state(const char* text, std::source_location where) const
+    {
+        auto made = new_state(
+            std::make_shared<const std::string>(text == nullptr ? "" : text), where);
+        // If it could not be made, that is said already.
+        if (text == nullptr && made.handle() != 0)
+            complain(handle_, {"ui", "state", where}, null_text);
+        return made;
+    }
+
     nva_app handle_;
 };
 

@@ -1,0 +1,32 @@
+# Writes and installs nativane.pc. This runs during the installation, as
+# `cmake --install --prefix` names the prefix only then.
+set(PROJECT_VERSION "@PROJECT_VERSION@")
+set(pc_libdir "@library_dir@")
+set(pc_includedir "@include_dir@")
+if(IS_ABSOLUTE "${pc_libdir}")
+    set(destination "${pc_libdir}/pkgconfig")
+else()
+    set(destination "${CMAKE_INSTALL_PREFIX}/${pc_libdir}/pkgconfig")
+endif()
+
+# The file finds the prefix from the directory that it is in, so that the
+# installed tree can be moved. A prefix with a space is written out instead:
+# some versions of pkg-config escape the spaces of that directory themselves,
+# others do not, and no spelling suits both.
+if(CMAKE_INSTALL_PREFIX MATCHES " " OR IS_ABSOLUTE "${pc_libdir}"
+        OR IS_ABSOLUTE "${pc_includedir}")
+    set(pc_prefix "${CMAKE_INSTALL_PREFIX}")
+else()
+    file(RELATIVE_PATH up "/prefix/${pc_libdir}/pkgconfig" /prefix)
+    string(REGEX REPLACE "/$" "" up "${up}")
+    set(pc_prefix "\${pcfiledir}/${up}")
+endif()
+foreach(directory pc_libdir pc_includedir)
+    if(NOT IS_ABSOLUTE "${${directory}}")
+        set(${directory} "\${prefix}/${${directory}}")
+    endif()
+endforeach()
+
+configure_file("@CMAKE_CURRENT_SOURCE_DIR@/cmake/nativane.pc.in" "@PROJECT_BINARY_DIR@/nativane.pc"
+    @ONLY)
+file(INSTALL "@PROJECT_BINARY_DIR@/nativane.pc" DESTINATION "${destination}")

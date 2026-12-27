@@ -48,6 +48,8 @@ find_package(nativane REQUIRED)
 target_link_libraries(notes PRIVATE nativane::nativane)
 ```
 
+For a prefix that the system does not search, such as `~/.local`, CMake needs `-DCMAKE_PREFIX_PATH=$HOME/.local` and pkg-config `PKG_CONFIG_PATH`. A program built with pkg-config also has to be told where the library is when it runs, with `LD_LIBRARY_PATH` or `-Wl,-rpath`.
+
 `find_package(nativane REQUIRED COMPONENTS gtk)` also gives `nativane::gtk`, for a program that places widgets of GTK in a native host with [`<nativane/gtk.hpp>`](include/nativane/gtk.hpp).
 
 `scripts/binding-tests.sh cpp gtk` runs the tests; AGENTS.md has the rest.

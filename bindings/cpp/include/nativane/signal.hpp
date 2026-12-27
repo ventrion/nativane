@@ -79,6 +79,20 @@ struct stored<T> {
 template <class T>
 using stored_t = typename stored<T>::type;
 
+/// What a signal keeps of what its function has returned: nothing for a null
+/// pointer in place of text, which `is_null` then says.
+template <class U, class R>
+std::shared_ptr<const U> keep(R&& result, bool& is_null)
+{
+    if constexpr (std::is_same_v<U, std::string> && c_string<R>) {
+        const char* const text = result;
+        is_null = text == nullptr;
+        return is_null ? nullptr : std::make_shared<const U>(text);
+    } else {
+        return std::make_shared<const U>(std::forward<R>(result));
+    }
+}
+
 /// The place for a value. The value itself is never changed, but replaced, so
 /// whoever holds it can go on reading while application code runs. Empty only if
 /// the function that computes it has failed the first time.
@@ -118,7 +132,7 @@ struct signal_handle {
 };
 
 /// How a derived signal is computed. `compute` returns the new value, or
-/// nothing if an input has none.
+/// nothing if an input has none or the function has returned no text.
 template <class U, class Compute>
 struct computation {
     call from;
@@ -127,10 +141,10 @@ struct computation {
     bool has_run = false;
 
     /// Whether the value has changed.
-    bool run()
+    bool run(bool& is_null)
     {
         has_run = true;
-        std::shared_ptr<const U> next = compute();
+        std::shared_ptr<const U> next = compute(is_null);
         if (next == nullptr || (output->value != nullptr && is_same_value(*output->value, *next)))
             return false;
         // The old value goes at the end, when the new one is there.
@@ -144,8 +158,24 @@ nva_bool recompute(void* user_data) noexcept
 {
     auto& computation = **static_cast<std::shared_ptr<C>*>(user_data);
     bool has_changed = false;
-    guard(computation.from, [&] { has_changed = computation.run(); });
+    bool is_null = false;
+    guard(computation.from, [&] { has_changed = computation.run(is_null); });
+    if (is_null)
+        fail(computation.from, null_text);
     return has_changed ? 1 : 0;
+}
+
+/// Brings the inputs of a signal that could not be made up to date. False if one
+/// belongs to another thread, which may be replacing its value at any moment.
+inline bool refresh_inputs(const nva_signal* inputs, std::size_t count) noexcept
+{
+    bool is_of_this_thread = true;
+    for (std::size_t i = 0; i < count; ++i)
+        if (nva_signal_refresh(inputs[i]) == NVA_ERROR_THREAD)
+            is_of_this_thread = false;
+    // Whatever else was wrong, the application need not hear of it again.
+    this_thread.told = nullptr;
+    return is_of_this_thread;
 }
 
 /// Makes a signal that is computed from `inputs`. Those that are 0 never change.
@@ -164,21 +194,29 @@ signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, co
     const nva_signal id = nva_derived_new(app, live, count, &recompute<work>,
         new std::shared_ptr<work>(shared), &release<std::shared_ptr<work>>);
     if (id == 0) {
-        reporter* const told = report(nva_last_error(), from);
+        const nva_status why = nva_last_error();
+        reporter* const told = report(why, from);
         // It was refused before it was computed, so it gets the value that it
-        // would have now.
-        if (!shared->has_run) {
+        // would have now. Unless this thread must not look at the inputs, or run
+        // functions of the application: then it has none.
+        if (!shared->has_run && why != NVA_ERROR_THREAD && refresh_inputs(live, count)) {
+            const auto tell = [&](const std::string& message) {
+                if (told != nullptr)
+                    told->report(from, message);
+                else
+                    print(error(from, message).what());
+            };
+            bool is_null = false;
             NATIVANE_TRY
             {
-                shared->run();
+                shared->run(is_null);
             }
             NATIVANE_CATCH
             {
-                if (told != nullptr)
-                    told->report(from, message_of_exception());
-                else
-                    print(error(from, message_of_exception()).what());
+                tell(message_of_exception());
             }
+            if (is_null)
+                tell(null_text);
         }
     }
     return signal<U>(std::make_shared<const signal_handle<U>>(app, id, std::move(output)));
@@ -199,8 +237,10 @@ public:
     /// The present value, also right after a state that it depends on was set.
     /// After the end of the application, the last one that was computed.
     ///
-    /// Throws an `error` if there is none, because the function given to `map` or
-    /// `combine` has thrown when it was called first.
+    /// Throws an `error` if there is none: on another thread than that of the
+    /// application, and if the signal could not be computed, because the function
+    /// given to `map` or `combine` has thrown when it was called first, for
+    /// example. Without exceptions it prints the error and ends the program.
     T get(std::source_location where = std::source_location::current()) const
         requires std::is_copy_constructible_v<T>
     {
@@ -209,16 +249,19 @@ public:
 
     /// A signal whose value is `function` of this one's. The function only
     /// computes: it must not set a state.
+    ///
+    /// On another thread than that of the application it is an error, the
+    /// function does not run, and the signal has no value.
     template <class F>
         requires detail::callable<std::decay_t<F>, const T&>
     [[nodiscard]] auto map(
         F&& function, std::source_location where = std::source_location::current()) const
     {
         using U = detail::stored_t<decltype(std::declval<std::decay_t<F>&>()(std::declval<const T&>()))>;
-        auto compute = [input = handle_->value, f = std::decay_t<F>(std::forward<F>(function))]()
-                           mutable -> std::shared_ptr<const U> {
+        auto compute = [input = handle_->value, f = std::decay_t<F>(std::forward<F>(function))](
+                           bool& is_null) mutable -> std::shared_ptr<const U> {
             const std::shared_ptr<const T> value = input->value;
-            return value == nullptr ? nullptr : std::make_shared<const U>(f(*value));
+            return value == nullptr ? nullptr : detail::keep<U>(f(*value), is_null);
         };
         return detail::derive<U>(
             handle_->app, {handle_->id, 0}, std::move(compute), {"signal", "map", where});
@@ -234,11 +277,11 @@ public:
         using U = detail::stored_t<decltype(std::declval<std::decay_t<F>&>()(
             std::declval<const T&>(), std::declval<const B&>()))>;
         auto compute = [one = handle_->value, two = other.handle_->value,
-                           f = std::decay_t<F>(std::forward<F>(function))]()
-                           mutable -> std::shared_ptr<const U> {
+                           f = std::decay_t<F>(std::forward<F>(function))](
+                           bool& is_null) mutable -> std::shared_ptr<const U> {
             const std::shared_ptr<const T> a = one->value;
             const std::shared_ptr<const B> b = two->value;
-            return a == nullptr || b == nullptr ? nullptr : std::make_shared<const U>(f(*a, *b));
+            return a == nullptr || b == nullptr ? nullptr : detail::keep<U>(f(*a, *b), is_null);
         };
         return detail::derive<U>(handle_->app, {handle_->id, other.handle_->id},
             std::move(compute), {"signal", "combine", where});
@@ -258,12 +301,18 @@ protected:
     {
         if (handle_->id != 0) {
             const nva_status status = nva_signal_refresh(handle_->id);
+            if (status == NVA_ERROR_THREAD) {
+                // That thread may be replacing the value, so there is none here.
+                const std::string why = nva_last_error_message();
+                detail::report(status, from);
+                NATIVANE_THROW(error(from, why));
+            }
             if (status < 0 && status != NVA_ERROR_ENDED)
                 detail::report(status, from);
         }
         std::shared_ptr<const T> value = handle_->value->value;
         if (value == nullptr)
-            NATIVANE_THROW(error(from, "there is no value, as the function that computes it has failed"));
+            NATIVANE_THROW(error(from, "there is no value, as the signal could not be computed"));
         return value;
     }
 
@@ -296,6 +345,27 @@ public:
         if (is_usable(from))
             store(std::move(value), from);
     }
+
+    /// The same for text that ends with a NUL. A null pointer is an error, which
+    /// changes nothing.
+    template <class V>
+        requires(std::is_same_v<T, std::string> && detail::c_string<const V&>)
+    void set(const V& value, std::source_location where = std::source_location::current()) const
+    {
+        const detail::call from{"state", "set", where};
+        if (!is_usable(from))
+            return;
+        const char* const text = value;
+        if (text == nullptr)
+            detail::complain(this->handle_->app, from, detail::null_text);
+        else
+            store(std::string(text), from);
+    }
+
+    /// A number or `nullptr` is no text.
+    template <class V>
+        requires(std::is_same_v<T, std::string> && detail::never_text<V>)
+    void set(V&&, std::source_location = std::source_location::current()) const = delete;
 
     /// A pointer or a number is no truth value.
     template <class V>

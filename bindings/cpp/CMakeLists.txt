@@ -41,7 +41,7 @@ configure_package_config_file(cmake/nativane-config.cmake.in nativane-config.cma
     INSTALL_DESTINATION ${package_dir} PATH_VARS library_dir include_dir)
 # Before 1.0, a minor version may change anything.
 write_basic_package_version_file(nativane-config-version.cmake COMPATIBILITY SameMinorVersion)
-configure_file(cmake/nativane.pc.in nativane.pc @ONLY)
+configure_file(cmake/nativane-pc.cmake.in nativane-pc.cmake @ONLY)
 configure_file(cmake/nativane-gtk.pc.in nativane-gtk.pc @ONLY)
 
 install(DIRECTORY include/ DESTINATION ${include_dir} PATTERN gtk.hpp EXCLUDE)
@@ -49,7 +49,7 @@ install(FILES ${NATIVANE_C_HEADERS}/nativane.h DESTINATION ${include_dir})
 install(PROGRAMS ${NATIVANE_LIBRARY} DESTINATION ${library_dir})
 install(FILES cmake/nativane-targets.cmake ${PROJECT_BINARY_DIR}/nativane-config.cmake
     ${PROJECT_BINARY_DIR}/nativane-config-version.cmake DESTINATION ${package_dir})
-install(FILES ${PROJECT_BINARY_DIR}/nativane.pc DESTINATION ${library_dir}/pkgconfig)
+install(SCRIPT ${PROJECT_BINARY_DIR}/nativane-pc.cmake)
 if(NATIVANE_GTK)
     install(FILES include/nativane/gtk.hpp DESTINATION ${include_dir}/nativane)
     install(FILES ${NATIVANE_C_HEADERS}/nativane_gtk.h DESTINATION ${include_dir})

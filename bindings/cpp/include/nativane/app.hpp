@@ -23,7 +23,8 @@ public:
         /// There is no error.
         none,
         /// The platform cannot run the application, for lack of a display for
-        /// example, or has failed, or the id of the application is not valid.
+        /// example, or has failed, or the id of the application is not valid, or
+        /// `run` was called in a callback.
         start,
         /// The function that builds the interface has made wrong calls, which
         /// `errors` has, or has thrown an exception, or both.
@@ -91,6 +92,10 @@ public:
     /// Code after `run` is not portable: where the platform owns the loop, as a
     /// browser does, `run` returns at once and the application goes on. What
     /// belongs to the end belongs in `on_closed` of the window.
+    ///
+    /// It cannot be called in a handler, a posted function, or another function
+    /// that the application has given to the binding and that runs from the loop
+    /// or from a call, such as that of `map`. Then `build` does not run.
     template <class F>
         requires detail::callable<F, ui>
     [[nodiscard]] int run(F&& build)
@@ -110,11 +115,15 @@ public:
     int run(F&& build, run_error& error)
     {
         error = {};
+        // The library would refuse to run it there, and then to release it.
+        if (detail::this_thread.callbacks > 0)
+            return fail(error, run_error::reason::start,
+                "run was called in a callback, such as a handler or a posted function");
         const nva_app handle = nva_app_new(NVA_ABI_VERSION, id_.data(), id_.size());
         if (handle == 0)
             return fail(error, run_error::reason::start, nva_last_error_message());
         // The library owns it from here on.
-        auto* const reporter = new detail::reporter(on_error_);
+        auto* const reporter = new detail::reporter(handle, on_error_);
         nva_app_on_error(handle, &detail::on_error, reporter, &detail::release<detail::reporter>);
         NATIVANE_TRY
         {

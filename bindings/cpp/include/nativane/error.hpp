@@ -9,6 +9,7 @@
 #include <memory>
 #include <source_location>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -106,6 +107,18 @@ concept handler_of
     && std::is_void_v<decltype(std::declval<std::decay_t<F>&>()(std::declval<Arguments>()...))>
     && std::is_constructible_v<std::decay_t<F>, F>;
 
+/// A concept of pointers to text that ends with a NUL, which may be NULL.
+template <class V>
+concept c_string = std::is_convertible_v<V, const char*> && !std::is_null_pointer_v<std::remove_cvref_t<V>>;
+
+/// What is certainly no text, although `std::string` can be made of 0 and `nullptr`.
+template <class V>
+concept never_text = std::is_arithmetic_v<std::remove_cvref_t<V>>
+    || std::is_null_pointer_v<std::remove_cvref_t<V>>;
+
+/// The message of the library for a null pointer in place of text.
+inline constexpr const char* null_text = "the string is NULL";
+
 /// The `what()` of the exception that is being handled.
 inline std::string message_of_exception()
 {
@@ -113,7 +126,8 @@ inline std::string message_of_exception()
     try {
         throw;
     } catch (const std::exception& exception) {
-        return exception.what();
+        const char* const what = exception.what();
+        return what != nullptr ? what : "an exception whose what() returns NULL";
     } catch (...) {
     }
 #endif
@@ -140,11 +154,42 @@ struct error_handler_of final : error_handler {
     F function;
 };
 
+class reporter;
+
+/// What the library and the binding tell each other on one thread.
+struct thread_state {
+    /// The application of the call that has failed last, set by the library
+    /// before the call returns.
+    reporter* told = nullptr;
+    /// Whether the library is telling of an error that no call returns. It then
+    /// prints those of calls that are made meanwhile.
+    bool is_telling = false;
+    /// The call that was given the function that has failed last.
+    call failed{};
+    /// Those of the applications of this thread, linked by `next_`.
+    reporter* reporters = nullptr;
+    /// How many callbacks of the binding are running, one inside the other.
+    int callbacks = 0;
+};
+
+inline constinit thread_local thread_state this_thread{};
+
+/// Lives as long as a callback of the library runs, so that `run` knows of it.
+struct in_callback {
+    in_callback() noexcept { ++this_thread.callbacks; }
+    in_callback(const in_callback&) = delete;
+    in_callback& operator=(const in_callback&) = delete;
+    ~in_callback() { --this_thread.callbacks; }
+};
+
 /// Where all errors of one application arrive. The library owns it, so it lives
 /// as long as the application.
 class reporter {
 public:
-    explicit reporter(std::shared_ptr<error_handler> handler) : handler_(std::move(handler)) {}
+    reporter(nva_app app, std::shared_ptr<error_handler> handler)
+        : app_(app), handler_(std::move(handler)), next_(std::exchange(this_thread.reporters, this))
+    {
+    }
     reporter(const reporter&) = delete;
     reporter& operator=(const reporter&) = delete;
     ~reporter();
@@ -181,31 +226,43 @@ public:
         return std::exchange(collected_, {});
     }
 
+    /// That of an application of this thread, or null.
+    static reporter* of(nva_app app) noexcept
+    {
+        reporter* one = this_thread.reporters;
+        while (one != nullptr && one->app_ != app)
+            one = one->next_;
+        return one;
+    }
+
 private:
+    const nva_app app_;
     std::shared_ptr<error_handler> handler_;
+    reporter* next_;
     std::vector<error> collected_;
     bool is_building_ = true;
     bool is_handling_ = false;
 };
 
-/// What the library and the binding tell each other on one thread.
-struct thread_state {
-    /// The application of the call that has failed last, set by the library
-    /// before the call returns.
-    reporter* told = nullptr;
-    /// Whether the library is telling of an error that no call returns. It then
-    /// prints those of calls that are made meanwhile.
-    bool is_telling = false;
-    /// The call that was given the function that has failed last.
-    call failed{};
-};
-
-inline constinit thread_local thread_state this_thread{};
-
 inline reporter::~reporter()
 {
     if (this_thread.told == this)
         this_thread.told = nullptr;
+    for (reporter** link = &this_thread.reporters; *link != nullptr; link = &(*link)->next_) {
+        if (*link == this) {
+            *link = next_;
+            break;
+        }
+    }
+}
+
+/// An error that the binding itself has found, without a call of the library.
+inline void complain(nva_app app, const call& from, const char* message)
+{
+    if (reporter* const to = reporter::of(app))
+        to->report(from, message);
+    else
+        print(error(from, message).what());
 }
 
 /// The handler for errors that the library gets.
@@ -219,6 +276,7 @@ inline void on_error(void* user_data, nva_status status, nva_bool is_returned) n
         return;
     }
     // A function of the application has failed, or a turn.
+    const in_callback running;
     const bool was_telling = std::exchange(this_thread.is_telling, true);
     to->report(status == NVA_ERROR_CALLBACK ? this_thread.failed : call{}, nva_last_error_message());
     this_thread.is_telling = was_telling;
@@ -246,20 +304,26 @@ inline bool check(nva_status status, const call& from)
     return false;
 }
 
+/// Says that the callback which is running has failed.
+inline void fail(const call& from, std::string_view message) noexcept
+{
+    this_thread.failed = from;
+    nva_callback_fail(message.data(), message.size());
+}
+
 /// Runs a function of the application inside a callback of the library, which no
 /// exception may leave.
 template <class F>
 void guard(const call& from, F&& run) noexcept
 {
+    const in_callback running;
     NATIVANE_TRY
     {
         run();
     }
     NATIVANE_CATCH
     {
-        this_thread.failed = from;
-        const std::string message = message_of_exception();
-        nva_callback_fail(message.data(), message.size());
+        fail(from, message_of_exception());
     }
 }
 
@@ -273,6 +337,8 @@ struct kept {
 template <class T>
 void release(void* user_data) noexcept
 {
+    // Destructors of what the application has given are its code too.
+    const in_callback running;
     delete static_cast<T*>(user_data);
 }
 

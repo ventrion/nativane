@@ -140,6 +140,25 @@ void test()
     IMPOSSIBLE(u.ui().state(true).set(0));
     IMPOSSIBLE(u.ui().state(1).set("1"));
     POSSIBLE(u.ui().state("a").set("b"));
+    // A number is no text, and `nullptr` is none.
+    POSSIBLE(u.ui().state("a").set("b"s));
+    POSSIBLE(u.ui().state("a").set({}));
+    // Only when it runs can a null pointer of this type be noticed.
+    POSSIBLE(u.ui().state("a").set(static_cast<const char*>(nullptr)));
+    IMPOSSIBLE(u.ui().state("a").set(0));
+    IMPOSSIBLE(u.ui().state("a").set(NULL));
+    IMPOSSIBLE(u.ui().state("a").set(nullptr));
+    IMPOSSIBLE(u.ui().state("a").set(1.5));
+    IMPOSSIBLE(u.ui().state("a").set(true));
+    POSSIBLE(u.ui().template state<std::string>("a"));
+    POSSIBLE(u.ui().template state<std::string>("a"s));
+    POSSIBLE(u.ui().template state<std::string>({}));
+    POSSIBLE(u.ui().template state<double>(0));
+    IMPOSSIBLE(u.ui().template state<std::string>(0));
+    IMPOSSIBLE(u.ui().template state<std::string>(NULL));
+    IMPOSSIBLE(u.ui().template state<std::string>(nullptr));
+    IMPOSSIBLE(u.ui().template state<const char*>(0));
+    IMPOSSIBLE(u.ui().template state<const char*>(nullptr));
     POSSIBLE(u.ui().state(1).update([](int& n) { ++n; }));
     POSSIBLE(u.ui().state(1).update([](auto& n) { ++n; }));
     // These would change a copy.

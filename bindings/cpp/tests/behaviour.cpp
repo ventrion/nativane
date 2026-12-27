@@ -6,6 +6,7 @@
 #include <nativane.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,8 @@
 #include <thread>
 #include <vector>
 
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 extern "C" {
@@ -383,32 +386,69 @@ void other_threads_post()
 {
     const auto here = std::this_thread::get_id();
     std::vector<int> got;
-    std::thread worker, misuse;
+    std::thread worker;
     std::string wrong;
+    std::atomic<int> computed{0};
+    [[maybe_unused]] int refused = 0;
     auto live = std::make_shared<int>(0);
     auto told = run([&](nativane::ui ui) {
-        ui.window();
+        auto label = ui.label().text("kept");
+        ui.window().child(label);
         auto last = ui.state(0);
+        // Long, so that it is on the heap, and a look at one that was replaced is
+        // found.
+        auto name = ui.state(std::string(100, 'a'));
         // Its last copy goes on the other thread.
         std::optional derived = last.map([held = token(live)](int n) { return n; });
-        worker = std::thread([&, ui, last, derived = std::exchange(derived, {})]() mutable {
+        worker = std::thread([&, ui, label, last, name,
+                                 derived = std::exchange(derived, {})]() mutable {
             derived.reset();
-            for (int n = 1; n <= 1000; ++n) {
-                CHECK(ui.post([&, n, last] {
-                    CHECK(std::this_thread::get_id() == here);
-                    got.push_back(n);
-                    last.set(n);
-                }));
-            }
-            ui.post([=, &live] {
-                CHECK(last.get() == 1000);
-                CHECK(*live == 0);
-            });
-            // What only the thread of the application may do is refused.
+            std::optional<nativane::signal<std::string>> mapped, combined;
+            // What only the thread of the application may do is refused, also
+            // while that thread replaces the values.
             wrong = printed([&] {
+                for (int n = 1; n <= 1000; ++n) {
+                    CHECK(ui.post([&, n, last, name] {
+                        CHECK(std::this_thread::get_id() == here);
+                        got.push_back(n);
+                        last.set(n);
+                        name.set(std::string(100, static_cast<char>('a' + n % 26)));
+                    }));
+                    // A copy may be made and dropped anywhere.
+                    const auto copy = name;
+#ifdef __cpp_exceptions
+                    try {
+                        (void)copy.get();
+                    } catch (const nativane::error& error) {
+                        if (std::string(error.method()) == "get"
+                            && error.message().starts_with("the application belongs to another"))
+                            ++refused;
+                    }
+#endif
+                    mapped = copy.map([&](const std::string& text) {
+                        ++computed;
+                        return text;
+                    });
+                    combined = name.combine(last, [&](const std::string& text, int) {
+                        ++computed;
+                        return text;
+                    });
+                }
                 last.set(-1);
                 last.update([](int& n) { n = -1; });
                 ui.window();
+            });
+            ui.post([=, &live] {
+                CHECK(last.get() == 1000);
+                CHECK(*live == 0);
+                // Signals without a value, which make no further errors.
+                CHECK(mapped->handle() == 0 && combined->handle() == 0);
+                label.text(*mapped).text(*combined);
+                label.text(mapped->map([](const std::string& text) { return text; }));
+                label.text(mapped->combine(name, [](const std::string& a, const std::string&) {
+                    return a;
+                }));
+                CHECK_EQUAL(text_of(label), "kept");
             });
             ui.quit();
             while (ui.post([] {}))
@@ -418,10 +458,197 @@ void other_threads_post()
     worker.join();
     CHECK(got.size() == 1000 && got.front() == 1 && got.back() == 1000);
     CHECK(told->empty());
+    CHECK(computed == 0);
+    CHECK(wrong.find("signal.map: the application belongs to another thread") != std::string::npos);
+    CHECK(wrong.find("signal.combine: ") != std::string::npos);
     CHECK(wrong.find("state.set: the application belongs to another thread") != std::string::npos);
     CHECK(wrong.find("state.update: ") != std::string::npos);
     CHECK(wrong.find("ui.window: ") != std::string::npos);
-    CHECK(std::count(wrong.begin(), wrong.end(), '\n') == 3);
+#ifdef __cpp_exceptions
+    CHECK(refused == 1000);
+    CHECK(std::count(wrong.begin(), wrong.end(), '\n') == 3003);
+#else
+    CHECK(std::count(wrong.begin(), wrong.end(), '\n') == 2003);
+#endif
+}
+
+/// An application of another thread, where the platform allows one.
+void signals_of_another_thread_are_not_read()
+{
+    run([](nativane::ui ui) {
+        ui.window();
+        auto name = ui.state(std::string("there"));
+        std::thread([=] {
+            std::atomic<int> computed{0};
+            nativane::app app("org.example.Elsewhere");
+            nativane::run_error error;
+            const std::string all = printed([&] {
+                app.run(
+                    [&](nativane::ui own) {
+                        own.window();
+                        auto mine = own.state(1);
+                        (void)mine.combine(name, [&](int, const std::string&) { return ++computed; });
+                        (void)name.combine(mine, [&](const std::string&, int) { return ++computed; });
+                        run_steps(own, {});
+                    },
+                    error);
+            });
+            // GTK has one thread for the whole process.
+            if (error.why() == nativane::run_error::reason::start)
+                return;
+            CHECK(computed == 0);
+            // The application of the first signal is this one, which is told.
+            CHECK(error.errors().size() == 1);
+            CHECK_EQUAL(error.errors()[0].method(), "combine");
+            CHECK(all.find("signal.combine: the application belongs to another thread")
+                != std::string::npos);
+        }).join();
+        run_steps(ui, {});
+    });
+}
+
+#ifndef __cpp_exceptions
+
+/// There is no value that `get` could return, and nothing that it could throw.
+void get_on_another_thread_ends_the_program()
+{
+    run([](nativane::ui ui) {
+        ui.window();
+        auto count = ui.state(1);
+        int status = 0;
+        const std::string all = printed([&] {
+            const pid_t child = fork();
+            if (child == 0) {
+                const rlimit none{0, 0};
+                setrlimit(RLIMIT_CORE, &none);
+                std::thread([=] { (void)count.get(); }).join();
+                _exit(0);
+            }
+            if (waitpid(child, &status, 0) != child)
+                status = 0;
+        });
+        CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+        CHECK(all.find("signal.get: the application belongs to another thread")
+            != std::string::npos);
+        run_steps(ui, {});
+    });
+}
+
+#endif
+
+/// The library would refuse to run an application there, and then to release it.
+void run_is_refused_in_a_callback()
+{
+    int built = 0;
+    int tried = 0;
+    const auto try_to_run = [&] {
+        nativane::app inner("org.example.Inner");
+        nativane::run_error error;
+        const int status = inner.run(
+            [&](nativane::ui ui) {
+                ++built;
+                ui.window();
+                ui.quit();
+            },
+            error);
+        CHECK(status == 1);
+        CHECK(error.why() == nativane::run_error::reason::start);
+        CHECK(std::string(error.what()).find("in a callback") != std::string::npos);
+        ++tried;
+    };
+    nativane::app app("org.example.Test");
+    app.on_error([&](const nativane::error&) { try_to_run(); });
+    CHECK(app.run([&](nativane::ui ui) {
+        auto label = ui.label();
+        // Its destructor runs when the handler that holds it is released.
+        std::shared_ptr<void> at_release(nullptr, [&](void*) { try_to_run(); });
+        auto button = ui.button().on_click([&, held = std::move(at_release)] { try_to_run(); });
+        ui.window().child(ui.column().child(label).child(button));
+        (void)ui.state(1).map([&](int n) {
+            try_to_run();
+            return n;
+        });
+        run_steps(ui, {
+                          [=] { click(button); },
+                          [&] { try_to_run(); },
+                          [=] { button.on_click([] {}); },
+                          [=] { label.width(-2); },
+                      });
+    }) == 0);
+    // In the map, the handler, the posted function, the release and the handler
+    // for errors.
+    CHECK(tried == 5);
+    CHECK(built == 0);
+
+    // Outside of them it runs.
+    nativane::run_error error;
+    CHECK(nativane::app("org.example.Inner")
+              .run(
+                  [](nativane::ui ui) {
+                      ui.window();
+                      ui.quit();
+                  },
+                  error)
+        == 0);
+}
+
+/// A null pointer where text is to be is an error, as it is for `label.text`.
+void text_must_be_there()
+{
+    const char* const none = nullptr;
+    nativane::app app("org.example.Test");
+    nativane::run_error error;
+    int line = 0;
+    const auto build = [&](nativane::ui ui) {
+        ui.window();
+        auto name = ui.state("kept");
+        line = __LINE__;
+        name.set(none);
+        (void)ui.state(none);
+        (void)ui.state<std::string>(none);
+        (void)ui.state<const char*>(none);
+        auto mapped = name.map([=](const std::string&) { return none; });
+        auto combined
+            = name.combine(name, [=](const std::string&, const std::string&) { return none; });
+        CHECK(mapped.handle() == 0 && combined.handle() == 0);
+        CHECK(name.get() == "kept");
+    };
+    CHECK(app.run(build, error) == 1);
+    const std::vector<std::string> methods{"state.set", "ui.state", "ui.state", "ui.state",
+        "signal.map", "signal.combine"};
+    CHECK(error.errors().size() == methods.size());
+    for (std::size_t i = 0; i < methods.size(); ++i) {
+        const nativane::error& one = error.errors()[i];
+        CHECK_EQUAL(std::string(one.type()) + "." + one.method(), methods[i]);
+        CHECK_EQUAL(one.message(), "the string is NULL");
+    }
+    for (std::size_t i = 0; i < 4; ++i)
+        CHECK(error.errors()[i].where().line() == static_cast<unsigned>(line) + 1 + i);
+
+    // The same while the application runs.
+    auto told = run([=](nativane::ui ui) {
+        auto label = ui.label();
+        ui.window().child(label);
+        auto count = ui.state(0);
+        auto some = count.map([=](int n) { return n == 1 ? none : "some"; });
+        label.text(some);
+        run_steps(ui, {
+                          [=] {
+                              auto made = ui.state(none);
+                              CHECK(made.get().empty());
+                              made.set("later");
+                              CHECK(made.get() == "later");
+                              made.set(none);
+                              CHECK(made.get() == "later");
+                          },
+                          [=] { count.set(1); },
+                          [=] { CHECK_EQUAL(text_of(label), "some"); },
+                      });
+    });
+    CHECK(told->size() == 3);
+    CHECK_EQUAL((*told)[0], "ui.state: the string is NULL");
+    CHECK_EQUAL((*told)[1], "state.set: the string is NULL");
+    CHECK_EQUAL((*told)[2], "signal.map: the string is NULL");
 }
 
 void signals_of_two_applications()
@@ -457,6 +684,11 @@ void signals_of_two_applications()
 
 #ifdef __cpp_exceptions
 
+/// Has nothing to say, not even an empty text.
+struct speechless : std::exception {
+    const char* what() const noexcept override { return nullptr; }
+};
+
 /// Throws when it is copied, if it says so.
 struct fragile {
     fragile() = default;
@@ -491,6 +723,7 @@ void exceptions_reach_the_error_handler()
             throw std::runtime_error("from a handler");
         });
         auto other = ui.button().on_click([] { throw 5; }); // NOLINT
+        auto silent = ui.button().on_click([] { throw speechless(); });
         auto kind = ui.state(0);
         auto computed = kind.map([held = token(live)](int n) {
             if (n == 1)
@@ -501,13 +734,14 @@ void exceptions_reach_the_error_handler()
         auto text = ui.state(fragile_text{false});
         auto converted = ui.label().text(text);
         auto value = ui.state(fragile());
-        ui.window().child(ui.column().children({label, throws, other, follows, converted}));
+        ui.window().child(ui.column().children({label, throws, other, silent, follows, converted}));
         run_steps(ui, {
                           [=] { click(throws); },
                           [=] {
                               CHECK_EQUAL(text_of(label), "changed");
                               click(other);
                           },
+                          [=] { click(silent); },
                           [=] { kind.set(1); },
                           [=] {
                               // It keeps the value, and is computed at the next change.
@@ -543,6 +777,7 @@ void exceptions_reach_the_error_handler()
     const std::vector<std::string> expected{
         "button.on_click: from a handler",
         "button.on_click: an exception that is not a std::exception",
+        "button.on_click: an exception whose what() returns NULL",
         "signal.map: from map",
         "label.text: no text",
         "ui.post: from post",
@@ -583,6 +818,9 @@ void an_exception_while_building_ends_the_start()
         is_same = true;
     }
     CHECK(is_same);
+
+    app.run([](nativane::ui) { throw speechless(); }, error);
+    CHECK(std::string(error.what()).find("whose what() returns NULL") != std::string::npos);
 }
 
 void the_error_handler_may_fail_itself()
@@ -636,6 +874,12 @@ int main()
     RUN(run_tells_of_all_errors);
     RUN(after_the_end_nothing_works_and_nothing_breaks);
     RUN(other_threads_post);
+    RUN(signals_of_another_thread_are_not_read);
+    RUN(run_is_refused_in_a_callback);
+    RUN(text_must_be_there);
+#ifndef __cpp_exceptions
+    RUN(get_on_another_thread_ends_the_program);
+#endif
     RUN(signals_of_two_applications);
 #ifdef __cpp_exceptions
     RUN(exceptions_reach_the_error_handler);
