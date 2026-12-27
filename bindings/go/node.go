@@ -149,12 +149,20 @@ func (n node) insert(of, method string, index int, child Child) {
 // child is the number of a node that is to become a child, and false if there is
 // none.
 func (n node) child(of, method string, child Child) (C.nva_node, bool) {
-	if child == nil || child.asChild().app == nil {
+	given := nodeOf(child)
+	if given.app == nil {
 		n.app.complain(&call{of, method, here()}, "the child is nil")
 		return 0, false
 	}
-	id := child.asChild().id
-	return id, id != 0
+	return given.id, given.id != 0
+}
+
+// nodeOf is the node of a child, and the zero value if there is none. A nil
+// pointer to a handle is a [Child] as well, as is a struct that embeds one, and
+// asking that for its node panics.
+func nodeOf(child Child) (of node) {
+	defer func() { _ = recover() }()
+	return child.asChild()
 }
 
 // A UI makes the nodes and the states of an application.
