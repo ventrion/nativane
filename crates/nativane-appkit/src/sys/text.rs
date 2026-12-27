@@ -50,6 +50,12 @@ define_class!(
         fn undo_manager_for_text_view(&self, _: &NSTextView) -> Option<Retained<NSUndoManager>> {
             Some(self.undo_manager().clone())
         }
+
+        /// The user takes back what `note_undo` has noted, or does that again.
+        #[unsafe(method(takeBack:))]
+        fn take_back(&self, text: &NSString) {
+            super::classes::guard(|| crate::text::replace(self, text));
+        }
     }
 );
 
@@ -99,6 +105,20 @@ impl TextField {
     fn undo_manager(&self) -> &Retained<NSUndoManager> {
         let own = &self.ivars().undo;
         own.get_or_init(|| NSUndoManager::new(self.mtm()))
+    }
+
+    /// Notes the whole text, before the user replaces it, for Undo to bring it back.
+    pub fn note_undo(&self) {
+        let old = self.stringValue();
+        // SAFETY: the method `takeBack:` of the field takes a string. The manager does
+        // not hold its target, the field, which holds the manager.
+        unsafe {
+            self.undo_manager().registerUndoWithTarget_selector_object(
+                self,
+                sel!(takeBack:),
+                Some(&old),
+            );
+        }
     }
 
     /// Has the user take back nothing that was done before.

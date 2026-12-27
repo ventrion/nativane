@@ -102,9 +102,28 @@ pub(crate) fn type_in(field: &TextField, new: &str) {
             editor.replaceCharactersInRange_withString(all, &string);
             editor.didChangeText();
         }
-    } else if let Some(window) = field.window() {
-        // Without the focus it has no editor, and does not tell of a change.
-        field.setStringValue(&string);
+    } else {
+        replace(field, &string);
+    }
+}
+
+/// Replaces the whole text as the user does, and notes this itself as one step of Undo,
+/// not the editor. That is for a field without the focus, which has none, and for that
+/// step when it is taken back or done again. What the user has typed before stays, and
+/// applies to the text as it was then.
+pub(crate) fn replace(field: &TextField, new: &NSString) {
+    let Some(window) = field.window() else {
+        return;
+    };
+    accept(field);
+    field.note_undo();
+    if let Some(editor) = editor(field) {
+        // Not as `type_in` does: what the editor notes while a step is taken back
+        // does not fit the text.
+        editor.setString(new);
+        editor.didChangeText();
+    } else {
+        field.setStringValue(new);
         field.tell_change(&window);
     }
 }

@@ -32,6 +32,7 @@ crate::tests![
     a_composition_ends_when_the_user_does_something_else,
     undo_takes_back_what_the_user_did_alone,
     a_text_written_into_a_field_without_the_focus_cannot_be_taken_back,
+    a_text_an_agent_writes_without_the_focus_is_taken_back_as_a_whole,
     notifications_of_other_threads_are_none_of_the_backend,
     pasted_line_breaks_become_spaces,
     a_text_from_assistive_software_is_reported,
@@ -162,6 +163,13 @@ fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
 fn undo(ui: &Ui, input: NodeId) {
     // SAFETY: the action takes the sender.
     let is_done = unsafe { editor(ui, input).tryToPerform_with(sel!(undo:), None) };
+    assert!(is_done);
+}
+
+/// Does again what was taken back.
+fn redo(ui: &Ui, input: NodeId) {
+    // SAFETY: the action takes the sender.
+    let is_done = unsafe { editor(ui, input).tryToPerform_with(sel!(redo:), None) };
     assert!(is_done);
 }
 
@@ -483,6 +491,43 @@ fn a_text_written_into_a_field_without_the_focus_cannot_be_taken_back() {
     ui.settle();
     assert_eq!(shown(&ui, input), "written");
     assert_eq!(ui.take_events(), []);
+}
+
+/// What an agent does is an edit of the user, also where the field has no editor.
+fn a_text_an_agent_writes_without_the_focus_is_taken_back_as_a_whole() {
+    let (ui, window, input) = focused("ab");
+    select(&ui, input, 2..2);
+    insert(&ui, input, "cd");
+    assert_eq!(ui.events(1), [change(input, "abcd")]);
+    ui.native(window).makeFirstResponder(None);
+    ui.settle();
+    for text in ["by an agent", "and again"] {
+        ui.app
+            .perform(input, &Action::SetValue(text.into()))
+            .unwrap();
+        assert_eq!(ui.events(1), [change(input, text)]);
+    }
+    handled(ui.app.focus(input));
+    ui.settle();
+    // One step for each, then those of what was typed before.
+    for text in ["by an agent", "abcd", "ab"] {
+        undo(&ui, input);
+        assert_eq!(ui.events(1), [change(input, text)]);
+        assert_eq!(shown(&ui, input), text);
+    }
+    for text in ["abcd", "by an agent", "and again"] {
+        redo(&ui, input);
+        assert_eq!(ui.events(1), [change(input, text)]);
+        assert_eq!(shown(&ui, input), text);
+    }
+    // What is typed after that is a step of its own.
+    select(&ui, input, 9..9);
+    insert(&ui, input, "!");
+    assert_eq!(ui.events(1), [change(input, "and again!")]);
+    for text in ["and again", "by an agent"] {
+        undo(&ui, input);
+        assert_eq!(ui.events(1), [change(input, text)]);
+    }
 }
 
 fn notifications_of_other_threads_are_none_of_the_backend() {
