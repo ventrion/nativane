@@ -5,7 +5,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use nativane_bindgen::{Spec, c_header, c_tests, rust_binding, rust_core, rust_every, rust_ffi};
+use nativane_bindgen::{
+    Spec, c_header, c_tests, python, python_every, rust_binding, rust_core, rust_every, rust_ffi,
+};
 
 const SPEC: &str = "spec/nativane.toml";
 const CORE: &str = "crates/nativane-core/src/generated.rs";
@@ -15,6 +17,9 @@ const HEADER: &str = "crates/nativane-ffi/include/nativane.h";
 const GTK_HEADER: &str = "crates/nativane-ffi/include/nativane_gtk.h";
 const C_TESTS: &str = "crates/nativane-ffi/tests/c/every.h";
 const EVERY: &str = "crates/nativane-conformance/src/bin/nativane-binding/every.rs";
+const PYTHON_ABI: &str = "bindings/python/src/nativane/_abi.py";
+const PYTHON: &str = "bindings/python/src/nativane/_widgets.py";
+const PYTHON_EVERY: &str = "bindings/python/conformance/every.py";
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Returns the paths that were out of date.
@@ -29,6 +34,9 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (GTK_HEADER, c_header::generate_gtk()),
         (C_TESTS, c_tests::generate(&spec)),
         (EVERY, rust_every::generate(&spec)?),
+        (PYTHON_ABI, python::generate_abi(&spec)),
+        (PYTHON, python::generate_widgets(&spec)),
+        (PYTHON_EVERY, python_every::generate(&spec)),
     ];
 
     let mut stale = Vec::new();
@@ -52,7 +60,18 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 7] = [CORE, RUST, FFI, HEADER, GTK_HEADER, C_TESTS, EVERY];
+    const ALL: [&str; 10] = [
+        CORE,
+        RUST,
+        FFI,
+        HEADER,
+        GTK_HEADER,
+        C_TESTS,
+        EVERY,
+        PYTHON_ABI,
+        PYTHON,
+        PYTHON_EVERY,
+    ];
 
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();

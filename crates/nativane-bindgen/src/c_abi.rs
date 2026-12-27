@@ -125,6 +125,9 @@ pub struct Section<'a> {
     pub functions: Vec<Function<'a>>,
 }
 
+/// `NVA_AUTO`, the number that stands for the length `auto`.
+pub const AUTO: f64 = -1.0;
+
 const RELEASE: &str = "nva_release_fn";
 const TASK: &str = "nva_task_fn";
 const ERROR: &str = "nva_error_fn";

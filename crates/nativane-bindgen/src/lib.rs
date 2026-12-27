@@ -9,6 +9,8 @@ pub mod c_tests;
 mod error;
 mod model;
 mod parse;
+pub mod python;
+pub mod python_every;
 mod rust;
 pub mod rust_binding;
 pub mod rust_core;

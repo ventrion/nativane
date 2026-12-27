@@ -133,6 +133,8 @@ steps_core() {
         --all-targets -- -D warnings
     step conformance cargo test --locked "${conformance_headless[@]}"
     step conformance-ran some_tests_ran "$logs/core/conformance.log"
+    # Each binding: its tests, its examples and the suite for bindings.
+    step python-binding scripts/binding-tests.sh python headless
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
     step macos-check check_target aarch64-apple-darwin
@@ -233,10 +235,12 @@ steps_gtk_inside() {
     step conformance timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test conformance
     step conformance-ran some_tests_ran "$logs/gtk/conformance.log"
-    # The program of each binding; so far that in Rust.
+    # The program in Rust, the reference for those of the bindings.
     step bindings timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test bindings
     step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
+    # Each binding: its tests, its examples and the suite for bindings.
+    step python-binding scripts/binding-tests.sh python gtk
 }
 
 wasm_bindgen_version() {

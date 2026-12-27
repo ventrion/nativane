@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling==1.28.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nativane"
+version = "0.1.0"
+description = "Native user interfaces, written as code"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+# Nothing but the library, which is in the package. `nativane.gtk` uses the
+# PyGObject of the application.
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Topic :: Software Development :: User Interfaces",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://nativane.dev/"
+
+# The library is no source, so there is only a wheel, which `hatch_build.py` puts
+# it into.
+[tool.hatch.build.targets.wheel]
+packages = ["src/nativane"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = ["src", "tests", "conformance"]
+files = ["src", "tests", "conformance", "examples"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# PyGObject has no types of its own.
+module = "gi.*"
+ignore_missing_imports = true
+
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+strict = ["conformance", "examples"]
+include = ["src", "conformance", "examples", "tests/types_rejected.py"]
+extraPaths = ["src", "conformance"]
+# PyGObject has no types of its own. Any other import is found by mypy.
+reportMissingImports = false
+# Its own comments only, so that each checker has to find every error.
+enableTypeIgnoreComments = false
+reportUnnecessaryTypeIgnoreComment = "error"
+
+[tool.ruff]
+# The generated files look as the generator writes them.
+extend-exclude = ["_abi.py", "_widgets.py", "every.py"]
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "UP", "W"]
+ignore = [
+    # Names that are read from an object which mypy knows nothing of.
+    "B009",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Its lines say what each checker finds.
+"tests/types_rejected.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["nativane"]

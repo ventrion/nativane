@@ -1,0 +1,283 @@
+"""What the handles of all widget kinds have in common. The kinds themselves are
+generated, in `_widgets.py`."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable, Iterable
+from ctypes import byref, c_uint64
+from typing import TYPE_CHECKING, Any, Self
+
+from ._abi import OK
+from ._callbacks import (
+    hold,
+    release,
+    run_bool_event,
+    run_event,
+    run_string_event,
+    run_value,
+)
+from ._errors import Call, Error
+from ._library import library
+from ._signal import Cell, Signal
+from ._values import PropertyType, Refused, shown
+
+if TYPE_CHECKING:
+    from ._ui import UiBase
+
+    Function = Callable[..., Any]
+
+
+class Node:
+    """A node of any kind. This is a handle: it refers to the node, and does not
+    keep it. Whatever is done with a node that was destroyed is an error."""
+
+    __module__ = "nativane"
+    __slots__ = ("__weakref__", "_id", "_ui")
+
+    _ui: UiBase
+    # 0 if it could not be made. That was reported, so whatever is done with it is
+    # not.
+    _id: int
+
+    def __init__(self, ui: UiBase, node: int) -> None:
+        self._ui = ui
+        self._id = node
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} {self._id:#x}>"
+
+    @property
+    def node_id(self) -> int | None:
+        """The ``nva_node`` of the C ABI, for tools and tests that work below this
+        API. ``None`` if the node could not be made, which is an error of its
+        own."""
+        return self._id or None
+
+    def _call(self, method: str) -> Call:
+        return Call(type(self).__name__, method)
+
+    def _change(self, method: str, function: Function, *arguments: object) -> None:
+        """Does something with the node, and reports the error."""
+        if self._id and function(self._id, *arguments) != OK:
+            self._ui._refused(self._call(method))
+
+
+class Child(Node):
+    """A node that can be in another one: every kind but a ``Window``. A function
+    that makes a part of an interface returns it, or the kind itself if its caller
+    goes on with it."""
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def detach(self) -> None:
+        """Takes it out of its parent. It keeps its state and can be a child again.
+
+        Until then it is alive, with its handlers and what they hold: use
+        ``destroy`` if it is not needed again.
+        """
+        self._change("detach", library.nva_node_detach)
+
+    def destroy(self) -> None:
+        """Destroys it with all that is in it. Its handlers are released, and using
+        it again is an error."""
+        self._change("destroy", library.nva_node_destroy)
+
+
+class TakesChild(Node):
+    """The kinds that take one child."""
+
+    __slots__ = ()
+
+    def child(self, child: Child) -> Self:
+        """Puts a node into it. It takes only one, so take the present one out first
+        with its ``destroy`` or ``detach``."""
+        _append(self, "child", child)
+        return self
+
+
+class TakesChildren(Node):
+    """The kinds that take any number of children."""
+
+    __slots__ = ()
+
+    def child(self, child: Child) -> Self:
+        """Adds a node after its other children. One that is a child already, here or
+        elsewhere, is moved."""
+        _append(self, "child", child)
+        return self
+
+    def children(self, children: Iterable[Child]) -> Self:
+        """Adds several nodes, as ``child`` does."""
+        for child in children:
+            _append(self, "children", child)
+        return self
+
+    def insert(self, index: int, child: Child) -> Self:
+        """The same as ``child``, but the node is at ``index`` afterwards, counted
+        from 0."""
+        if not _is_node(self, "insert", child):
+            return self
+        if not isinstance(index, int) or index < 0:
+            message = f"takes a position counted from 0, not {shown(index)}"
+            self._ui._report(self._call("insert").error(message))
+        elif child._id:
+            # What is too large for the library is too large for any node.
+            index = min(index, sys.maxsize)
+            self._change("insert", library.nva_node_insert, child._id, index)
+        return self
+
+    def clear(self) -> Self:
+        """Destroys all its children."""
+        self._change("clear", library.nva_node_clear)
+        return self
+
+
+class Focusable(Node):
+    """The kinds whose control can have the keyboard focus."""
+
+    __slots__ = ()
+
+    def focus(self) -> Self:
+        """Gives it the keyboard focus, when all changes made so far are shown. The
+        last call before that counts. Without effect if it is not shown or not
+        enabled by then."""
+        self._change("focus", library.nva_node_focus)
+        return self
+
+
+class Closable(Node):
+    """The kinds that can be closed."""
+
+    __slots__ = ()
+
+    def close(self) -> None:
+        """Closes it: runs the handler of ``on_closed``, and then destroys it with
+        all that is in it. Closing it again does nothing until then, and is an error
+        later."""
+        self._change("close", library.nva_node_close)
+
+
+def _append(parent: Node, method: str, child: Child) -> None:
+    if _is_node(parent, method, child) and child._id:
+        parent._change(method, library.nva_node_append, child._id)
+
+
+def _is_node(parent: Node, method: str, child: object) -> bool:
+    if isinstance(child, Node):
+        return True
+    message = f"takes a node, not {shown(child)}"
+    parent._ui._report(parent._call(method).error(message))
+    return False
+
+
+def create(ui: UiBase, method: str, new: Function) -> int:
+    """Makes a node, for the methods of `Ui`."""
+    node: int = new(ui._app)
+    if not node:
+        ui._refused(Call("Ui", method))
+    return node
+
+
+def set_property(
+    node: Node,
+    method: str,
+    ty: PropertyType,
+    set_value: Function,
+    bind: Function,
+    value: object,
+) -> None:
+    """Sets a property, or has it follow a signal."""
+    if not node._id:
+        return
+    if isinstance(value, Signal):
+        _bind(node, method, ty, bind, value)
+        return
+    try:
+        arguments = ty.arguments(value)
+    except Refused as refused:
+        node._ui._report(_wrong(node._call(method), refused, value))
+        return
+    if set_value(node._id, *arguments) != OK:
+        node._ui._refused(node._call(method))
+
+
+def _bind(
+    node: Node, method: str, ty: PropertyType, bind: Function, signal: Signal[Any]
+) -> None:
+    call = node._call(method)
+    # One that could not be made never changes, so the property depends on nothing.
+    count = 1 if signal._id else 0
+    value = _BoundValue(node._ui, call, ty, signal._cell)
+    signals = byref(c_uint64(signal._id))
+    if bind(node._id, signals, count, run_value, hold(value), release) != OK:
+        node._ui._refused(call)
+
+
+class _BoundValue:
+    """Passes the value of a signal to a property."""
+
+    __slots__ = ("_call", "_cell", "_pass_on", "_type", "_ui")
+
+    def __init__(self, ui: UiBase, call: Call, ty: PropertyType, cell: Cell) -> None:
+        self._ui = ui
+        self._call = call
+        self._type = ty
+        self._pass_on = getattr(library, ty.pass_on)
+        self._cell = cell
+
+    def run(self, out: int) -> None:
+        value = self._cell.value
+        try:
+            if self._pass_on(out, *self._type.arguments(value)) != OK:
+                self._ui._refused(self._call)
+        except Refused as refused:
+            self._ui._report(_wrong(self._call, refused, value))
+        except BaseException as error:
+            self._ui._failed(self._call, error)
+
+
+def _wrong(call: Call, takes: Refused, value: object) -> Error:
+    message = f'property "{call.method}" takes {takes}, not {shown(value)}'
+    return call.error(message)
+
+
+class _Handler:
+    """A function for an event."""
+
+    __slots__ = ("_call", "_function", "_ui")
+
+    def __init__(self, ui: UiBase, call: Call, function: Function) -> None:
+        self._ui = ui
+        self._call = call
+        self._function = function
+
+    def run(self, *payload: object) -> None:
+        try:
+            self._function(*payload)
+        except BaseException as error:
+            self._ui._failed(self._call, error)
+
+
+EVENT = run_event
+STRING_EVENT = run_string_event
+BOOL_EVENT = run_bool_event
+
+
+def set_handler(
+    node: Node, method: str, run: object, set_function: Function, handler: Function
+) -> None:
+    """Sets the handler of an event. `run` is the C function for its payload."""
+    if not node._id:
+        return
+    call = node._call(method)
+    if not callable(handler):
+        message = f"takes a function, not {shown(handler)}"
+        if handler is None:
+            message += " (is it called here, as in `save()`, instead of named?)"
+        node._ui._report(call.error(message))
+        return
+    entry = _Handler(node._ui, call, handler)
+    if set_function(node._id, run, hold(entry), release) != OK:
+        node._ui._refused(call)

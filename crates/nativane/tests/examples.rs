@@ -1,10 +1,12 @@
 //! The examples as their user meets them: in a process of their own, operated
 //! through the inspection. With the backend that `App::run` chooses, so the
-//! same test runs with and without a screen.
+//! same test runs with and without a screen. With the variable
+//! `NATIVANE_EXAMPLES` they are the programs in that directory, which were
+//! written with another binding.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -27,16 +29,14 @@ impl Drop for Example {
 }
 
 impl Example {
-    /// Starts an example, which `cargo test` has built.
+    /// Starts an example, which `cargo test` has built if it is one in Rust.
     fn start(name: &str, directory: &Path) -> Example {
-        let tests = std::env::current_exe().unwrap();
-        let path = tests
-            .ancestors()
-            .nth(2)
-            .unwrap()
-            .join("examples")
-            .join(name);
-        let mut process = Command::new(path)
+        let examples = std::env::var_os("NATIVANE_EXAMPLES").map(PathBuf::from);
+        let examples = examples.unwrap_or_else(|| {
+            let tests = std::env::current_exe().unwrap();
+            tests.ancestors().nth(2).unwrap().join("examples")
+        });
+        let mut process = Command::new(examples.join(name))
             .env("NATIVANE_INSPECT", "1")
             .env("XDG_RUNTIME_DIR", directory)
             .spawn()

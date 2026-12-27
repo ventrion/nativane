@@ -1,0 +1,79 @@
+//! Generator for the interface `every` of the program in Python for the suite
+//! for bindings, from [`samples`](crate::samples).
+
+use std::fmt::Write as _;
+
+use crate::Spec;
+use crate::python::{HEADER, string};
+use crate::rust::snake;
+use crate::samples::{Sample, SampleEvent, SampleNode, WINDOW, every};
+
+/// Generates `every.py` of the program.
+pub fn generate(spec: &Spec) -> String {
+    let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
+    enums.extend(["Insets", "Length", "Ui"]);
+    enums.sort_unstable();
+    let mut out = format!(
+        "{HEADER}\"\"\"The scenario `every`: a node of each kind with each property and event, and one\n\
+         for each value of an enum.\"\"\"\n\n\
+         from log import Log\n\n\
+         from nativane import {}\n\n\n\
+         def every(ui: Ui) -> None:\n    \
+         log = Log(ui)\n    \
+         everything = ui.column()\n",
+        enums.join(", "),
+    );
+    for node in &every(spec) {
+        let is_first = node.id == WINDOW;
+        let open = match node.is_window() {
+            true => "(",
+            false => "everything.child(",
+        };
+        let _ = write!(out, "    {open}\n        ui.{}()\n", snake(&node.kind));
+        for line in methods(node) {
+            let _ = writeln!(out, "        {line}");
+        }
+        if is_first {
+            out.push_str("        .child(everything)\n");
+        }
+        out.push_str("    )\n");
+    }
+    out.push_str("    everything.child(log.label())\n");
+    out
+}
+
+/// The calls of the methods of a node.
+fn methods(node: &SampleNode) -> Vec<String> {
+    let mut calls = vec![format!(".id({})", string(&node.id))];
+    let sets = node.sets.iter();
+    calls.extend(sets.map(|(property, value)| format!(".{property}({})", literal(value))));
+    calls.extend(node.events.iter().map(|event| handler(&node.id, event)));
+    calls
+}
+
+fn handler(id: &str, event: &SampleEvent) -> String {
+    let name = &event.name;
+    match &event.payload {
+        None => format!(".on_{name}(lambda: log.event(\"{id}\", \"{name}\"))"),
+        // The log knows how to write a value of each type, or fails.
+        Some(_) => {
+            format!(
+                ".on_{name}(\n            lambda value: log.event_with(\"{id}\", \"{name}\", value)\n        )"
+            )
+        }
+    }
+}
+
+/// A value as code.
+fn literal(value: &Sample) -> String {
+    match value {
+        Sample::Bool(true) => "True".into(),
+        Sample::Bool(false) => "False".into(),
+        // A whole number as such, as an application would write it.
+        Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
+        Sample::Text(value) => string(value),
+        Sample::Auto => "Length.AUTO".into(),
+        Sample::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
+        Sample::Enum(name, value) => format!("{name}.{}", value.to_uppercase()),
+    }
+}

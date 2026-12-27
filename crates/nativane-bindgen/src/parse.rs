@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use toml::Value;
 
+use crate::python;
 use crate::rust_binding::{self, NOT_USED};
 use crate::{
     AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
@@ -200,7 +201,11 @@ impl Spec {
             .into_iter()
             .map(|p| {
                 let entry = names.add(&p.name, &p.doc)?;
-                check_name(&entry, rust_binding::expected_property(&p.name))?;
+                let expected = rust_binding::expected_property(&p.name);
+                check_name(
+                    &entry,
+                    expected.or_else(|| python::expected_property(&p.name)),
+                )?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
@@ -280,7 +285,9 @@ fn enums(raw: Vec<RawEnum>, codes: &mut HashSet<i32>) -> Result<Vec<Enum>, SpecE
         .map(|e| {
             let entry = names.add(&e.name, &e.doc)?;
             let of_core = RESERVED.contains(&e.name.as_str()).then_some(NOT_USED);
-            let expected = of_core.or_else(|| rust_binding::expected_type(&e.name));
+            let expected = of_core
+                .or_else(|| rust_binding::expected_type(&e.name))
+                .or_else(|| python::expected_type(&e.name));
             check_name(&entry, expected)?;
             if e.values.is_empty() {
                 return Err(SpecError::EmptyEnum { entry });
@@ -321,7 +328,9 @@ fn kind(
     let expected = of_enum.then_some("one that no enum has");
     check_name(
         entry,
-        expected.or_else(|| rust_binding::expected_kind(&raw.name)),
+        expected
+            .or_else(|| rust_binding::expected_kind(&raw.name))
+            .or_else(|| python::expected_kind(&raw.name)),
     )?;
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;

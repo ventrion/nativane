@@ -1,0 +1,104 @@
+"""What the tests share: they act as the user, with the functions that the feature
+`test-support` of the library adds (`crates/nativane-ffi/tests/c/support.h`)."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from typing import Any
+
+from nativane import App, Error, Node, Ui
+from nativane._library import library
+
+ID = "dev.nativane.Test"
+
+PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src")
+
+
+def _function(name: str, returns: Any, *parameters: Any) -> Any:
+    quick, _slow = library._load()
+    function = getattr(quick, name)
+    function.restype, function.argtypes = returns, list(parameters)
+    return function
+
+
+def perform(node: Node, action: str) -> None:
+    """Does what a user does: "click", "toggle", "submit", "focus", "close" or
+    "type <text>". The effect is there after the next turn."""
+    act = _function(
+        "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
+    )
+    status = act(node.node_id, action.encode())
+    assert status == 0, f"{action} is refused: {library.nva_last_error_message()}"
+
+
+def described(node: Node) -> str:
+    """The node with all that is in it, as the core has it."""
+    describe = _function("nva_test_describe", ctypes.c_char_p, ctypes.c_uint64)
+    text: bytes = describe(node.node_id)
+    return text.decode()
+
+
+def run(
+    interface: Callable[[Ui], Iterator[None]],
+    on_error: Callable[[Error], object] | None = None,
+) -> None:
+    """Runs an application that ends by itself. `interface` builds it and goes on
+    after each `yield` in a turn of its own. What it raises comes out of here."""
+    steps = _Steps(interface)
+    app = App(ID)
+    if on_error is not None:
+        app.on_error(on_error)
+    app.run(steps.build)
+    if steps.failure is not None:
+        raise steps.failure
+
+
+class _Steps:
+    def __init__(self, interface: Callable[[Ui], Iterator[None]]) -> None:
+        self._interface = interface
+        self.failure: BaseException | None = None
+
+    def build(self, ui: Ui) -> None:
+        steps = self._interface(ui)
+        next(steps)
+        # In the first turn there are no controls yet.
+        ui.post(ui.post, self._step, ui, steps)
+
+    def _step(self, ui: Ui, steps: Iterator[None]) -> None:
+        try:
+            next(steps)
+        except StopIteration:
+            ui.quit()
+        except BaseException as error:
+            self.failure = error
+            ui.quit()
+        else:
+            ui.post(self._step, ui, steps)
+
+
+def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
+    """Starts a program in Python in a process of its own."""
+    environment = {**os.environ, "PYTHONPATH": PACKAGE, **more.pop("env", {})}
+    return subprocess.Popen(
+        [sys.executable, *options, "-c", program],
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        **more,
+    )
+
+
+def output_of(process: subprocess.Popen[str]) -> tuple[int, str, str]:
+    """The status and the output of a program that ends by itself."""
+    try:
+        out, err = process.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        out, err = process.communicate()
+        raise AssertionError(f"the program does not end:\n{out}\n{err}") from None
+    return process.returncode, out, err

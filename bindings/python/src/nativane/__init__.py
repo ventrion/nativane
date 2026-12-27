@@ -1,0 +1,63 @@
+"""Nativane: native user interfaces, written as code.
+
+::
+
+    from nativane import Align, App, Ui
+
+    def build(ui: Ui) -> None:
+        count = ui.state(0)
+        ui.window().title("Counter").width(280).child(
+            ui.column().padding(16).gap(12).align(Align.STRETCH)
+            .child(ui.label().text(count.map(lambda n: f"Count: {n}")))
+            .child(
+                ui.button()
+                .text("Increment")
+                .on_click(lambda: count.update(lambda n: n + 1))
+            )
+        )
+
+    App("org.example.Counter").run(build)
+
+``App`` starts an application, ``Ui`` makes its nodes and states, and each widget
+kind is a class whose methods build and change a node.
+
+Handlers. ``on_click`` and the others take a function. One that needs statements is
+written before the node, or right at it, since the methods return the node::
+
+    @ui.button().text("Save").on_click
+    def save() -> None:       # `save` is the button
+        write(notes.get())
+        status.set("Saved")
+
+In a loop, a ``lambda`` sees the last value of the loop's variable. Make the node in
+a function of its own, or use ``functools.partial(remove, item)``.
+
+Errors. Methods of nodes and signals raise nothing. ``App.run`` raises all wrong
+calls of the interface at once, and later ones go to the handler of
+``App.on_error``, as do the exceptions of handlers.
+
+Threads. Nodes and states belong to the thread that calls ``App.run``. Any other
+thread hands its results over with ``Ui.post``.
+"""
+
+from . import _widgets
+from ._app import App
+from ._errors import Error, InterfaceError, RunError
+from ._node import Child, Node
+from ._signal import Signal, State
+from ._values import Insets, Length
+from ._widgets import *  # noqa: F403
+
+__all__ = [
+    "App",
+    "Child",
+    "Error",
+    "Insets",
+    "InterfaceError",
+    "Length",
+    "Node",
+    "RunError",
+    "Signal",
+    "State",
+]
+__all__ += _widgets.__all__
