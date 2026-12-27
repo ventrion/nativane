@@ -164,6 +164,10 @@ impl Hosts {
 
     pub fn attach(&self, node: NodeId, element: &Element) -> Result<(), UsageError> {
         self.check(node)?;
+        // Also before the turn that tells of the destroyed ones. This may run code
+        // of the application.
+        self.release_unused();
+        self.check(node)?;
         let old = self.content(node);
         if old.as_ref() == Some(element) {
             return Ok(());
