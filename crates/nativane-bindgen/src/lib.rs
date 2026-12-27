@@ -15,6 +15,7 @@ mod model;
 mod parse;
 pub mod python;
 pub mod python_every;
+pub mod reference;
 mod rust;
 pub mod rust_binding;
 pub mod rust_core;

@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "nativane": { "command": "nativane", "args": ["mcp"] }
+  }
+}

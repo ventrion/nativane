@@ -1,0 +1,646 @@
+<!-- Generated from the API of Nativane. Do not edit. -->
+# Nativane in Rust
+
+The API of Nativane for applications in Rust, on Linux with GTK4 and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Depend on it
+
+Nothing is published on crates.io. Take the crate `nativane` from a checkout of the repository:
+
+```toml
+[package]
+name = "notes"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# A checkout of https://github.com/ventrion/nativane next to the application.
+# `inspect` lets the command `nativane` reach it.
+nativane = { path = "../nativane/crates/nativane", features = ["inspect"] }
+```
+
+Or name the repository, without a checkout: `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`.
+
+It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Put the code into `src/main.rs` and start it, here with the inspection switched on:
+
+```sh
+NATIVANE_INSPECT=1 cargo run
+```
+
+The feature `inspect` compiles the inspection in, and the variable `NATIVANE_INSPECT=1` switches it on for one run. Leave the feature out of a build that you give to others.
+
+For a browser, build for the target `wasm32-unknown-unknown`, run `wasm-bindgen --target web` (in the version of the `wasm-bindgen` library in your `Cargo.lock`) on the `.wasm` file, and load the module from a page: `await init()` runs `main`. The same source runs there; the controls are HTML elements. `run` returns at once in a browser, so put what belongs to the end into `on_closed` of the window.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+```rust
+use std::collections::BTreeMap;
+
+use nativane::{Align, App, Child, RunError, State, Ui};
+
+/// Whether each task is done, by its number. The data of all rows is in one
+/// state, because a state is never freed.
+type Tasks = BTreeMap<u32, bool>;
+
+fn main() -> Result<(), RunError> {
+    App::new("dev.nativane.Tasks").run(build)
+}
+
+fn build(ui: Ui) {
+    let made = ui.state(0);
+    let tasks = ui.state(Tasks::new());
+    let draft = ui.state(String::new());
+    let is_open_only = ui.state(false);
+
+    let list = ui.column().id("list").gap(4).align(Align::Stretch);
+    let input = ui
+        .text_input()
+        .id("new")
+        .accessible_label("New task")
+        .placeholder("What is to do?")
+        .grow(1)
+        .value(draft)
+        .on_change(move |text| draft.set(text))
+        .focus();
+
+    // The same for Enter in the input and for the button.
+    let add = move || {
+        let title = draft.get().trim().to_owned();
+        if title.is_empty() {
+            return;
+        }
+        let number = made.get() + 1;
+        made.set(number);
+        tasks.update(|all| {
+            all.insert(number, false);
+        });
+        list.child(row(ui, number, &title, tasks, is_open_only));
+        draft.set(String::new());
+        input.focus();
+    };
+    input.on_submit(add);
+
+    let open = tasks.map(|all| all.values().filter(|is_done| !**is_done).count());
+
+    ui.window().id("main").title("Tasks").width(360).child(
+        ui.column()
+            .padding(16)
+            .gap(12)
+            .align(Align::Stretch)
+            .child(
+                ui.row().gap(8).child(input).child(
+                    ui.button()
+                        .id("add")
+                        .text("Add")
+                        .enabled(draft.map(|text| !text.trim().is_empty()))
+                        .on_click(add),
+                ),
+            )
+            .child(list)
+            .child(
+                ui.row()
+                    .gap(8)
+                    .align(Align::Center)
+                    .child(
+                        ui.label()
+                            .id("count")
+                            .grow(1)
+                            .text(open.map(|open| format!("{open} open"))),
+                    )
+                    .child(
+                        ui.checkbox()
+                            .id("open-only")
+                            .text("Open only")
+                            .on_change(move |is_on| is_open_only.set(is_on)),
+                    ),
+            ),
+    );
+}
+
+/// One row of the list. What removes it takes its data out of the state too.
+fn row(
+    ui: Ui,
+    number: u32,
+    title: &str,
+    tasks: State<Tasks>,
+    is_open_only: State<bool>,
+) -> impl Child {
+    let row = ui
+        .row()
+        .id(format!("task-{number}"))
+        .gap(8)
+        .align(Align::Center);
+    let is_hidden = is_open_only.combine(&tasks, move |open_only, all| {
+        *open_only && all.get(&number) == Some(&true)
+    });
+    row.visible(is_hidden.map(|is_hidden| !is_hidden))
+        .child(
+            ui.checkbox()
+                .id(format!("done-{number}"))
+                .text(title)
+                .grow(1)
+                .on_change(move |is_done| {
+                    tasks.update(|all| {
+                        all.insert(number, is_done);
+                    });
+                }),
+        )
+        .child(
+            ui.button()
+                .id(format!("remove-{number}"))
+                .text("Remove")
+                .on_click(move || {
+                    tasks.update(|all| {
+                        all.remove(&number);
+                    });
+                    row.destroy();
+                }),
+        )
+}
+```
+
+## How it works
+
+- `App::new(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns when the last window has closed.
+- `ui` makes everything: a method for each kind of node, and `ui.state(value)`.
+- A property takes a value, or a state or signal that it follows: that is `impl IntoProperty<T>` in the signatures.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- `Ui`, nodes and states are `Copy`. A `move` closure takes what it needs, and any number of handlers use the same node.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A function that makes a part of an interface returns `impl Child`, or the type of the node if its caller goes on with it.
+- A number is a length in logical pixels, and equal insets on all sides. `Insets::new(top, right, bottom, left)` sets each side, and `Length::AUTO` is no fixed size.
+- A handler replaces the one set before. An event is not heard twice.
+- A text is a `&str` or a `String`. A number is not a text: `format!("{n}")`.
+
+## States and signals
+
+`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+```rust
+let name = ui.state(String::new());
+let is_accepted = ui.state(false);
+
+// Derived signals are computed, not set. `map` has one input, `combine` two.
+let greeting = name.map(|name| format!("Hello, {name}"));
+let is_complete = name.combine(&is_accepted, |name, is_accepted| {
+    !name.is_empty() && *is_accepted
+});
+
+let input = ui
+    .text_input()
+    .accessible_label("Name")
+    .value(name)
+    .on_change(move |text| name.set(text));
+let terms = ui
+    .checkbox()
+    .text("I accept the terms")
+    .checked(is_accepted)
+    .on_change(move |is_checked| is_accepted.set(is_checked));
+let clear = ui.button().text("Clear").on_click(move || {
+    name.set(String::new());
+    is_accepted.update(|is_accepted| *is_accepted = false);
+});
+// `enabled(&is_complete)` leaves the signal for the handler, which takes it.
+let greet = ui
+    .button()
+    .text("Greet")
+    .enabled(&is_complete)
+    .on_click(move || println!("complete: {}, {}", is_complete.get(), name.get()));
+let column = ui
+    .column()
+    .child(input)
+    .child(terms)
+    .child(ui.label().text(greeting))
+    .child(clear)
+    .child(greet);
+```
+
+A `State` is `Copy`. A `Signal` is not: give a property `&signal`, and `clone` it for a second closure.
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. A state is never freed, so **do not make a state for each row**: keep the data of all rows in one state, with an id for each, as `Tasks` above. What removes a row changes the state and destroys the row.
+
+```rust
+let list = ui.column().gap(4);
+let first = ui.label().text("First");
+let second = ui.label().text("Second");
+// `children` takes several nodes of one kind.
+list.children([first, second]);
+list.insert(0, ui.label().text("Before the first"));
+// Takes a node out. It keeps its state and can be a child again.
+second.detach();
+list.child(second);
+// Destroys a node: using it again is an error.
+first.destroy();
+// Destroys all children.
+list.clear();
+```
+
+## Other threads
+
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread.
+
+```rust
+let status = ui.state(String::from("Loading ..."));
+let label = ui.label().text(status);
+// The handler runs on the thread of the application, only the values travel.
+let sender = ui.sender(move |text| status.set(text));
+let download = std::thread::spawn(move || {
+    // Fails only once the application has ended: then stop working.
+    let _ = sender.send(String::from("Done"));
+});
+```
+
+## Errors
+
+The methods of nodes and states return nothing to check. A wrong value or the use of a destroyed node is collected with file, line and method, and never panics. Errors of the build function are returned by `run` as `RunError::Interface`, and nothing is shown. Later ones go to the handler of `App::on_error`, or to stderr, and the application goes on. The build function may return a `Result`; its error comes out of `run` too.
+
+```rust
+// Two wrong calls: the use of a destroyed node, and a value out of range.
+let build = |ui: Ui| {
+    let gone = ui.label();
+    gone.destroy();
+    gone.text("too late");
+    ui.window().child(ui.column().gap(-1));
+};
+let result = App::new("dev.nativane.Notes")
+    // Gets the errors that arise after the interface was built.
+    .on_error(|error| eprintln!("{error}"))
+    // Those of the build function are returned together: nothing is shown.
+    .run(build);
+if let Err(RunError::Interface { errors, .. }) = &result {
+    for error in errors {
+        eprintln!("{error}");
+    }
+}
+```
+
+## Quitting
+
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+
+```rust
+let quit = ui.button().text("Quit").on_click(move || ui.quit());
+```
+
+`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
+
+## Widgets of the platform
+
+What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget or a `web_sys::Element`. Use the `gtk4` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+
+```rust
+use nativane::web::HostContent;
+use nativane::web::web_sys;
+
+let document = web_sys::window()?.document()?;
+let progress = document.create_element("progress").ok()?;
+progress.set_attribute("value", "0.3").ok()?;
+let host = ui
+    .native_host()
+    .accessible_label("Progress")
+    .content(&progress);
+```
+
+## Node kinds
+
+The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+
+### Window
+
+A top-level window of the application.
+
+`ui.window()` makes one, a `Window`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(title: impl IntoProperty<String>)` | `""` | Title of the window. |
+| `width(width: impl IntoProperty<Length>)` | `Length::AUTO` | Width in logical pixels; for a Window, the initial content width. |
+| `height(height: impl IntoProperty<Length>)` | `Length::AUTO` | Height in logical pixels; for a Window, the initial content height. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_close_requested(handler)` | `FnMut() + 'static` | The user asked to close the window; with a handler the window stays open. |
+| `on_closed(handler)` | `FnMut() + 'static` | The window was closed. |
+
+[Other methods](#other-methods): `child(node)`, `close()`.
+
+```rust
+let window = ui.window().id("settings").title("Settings").width(320);
+let is_asked = ui.state(false);
+window
+    .child(
+        ui.column().padding(16).child(
+            ui.label()
+                .text("Close the window again to leave.")
+                .visible(is_asked),
+        ),
+    )
+    // With this handler the window stays open until `close` is called.
+    .on_close_requested(move || {
+        if is_asked.get() {
+            window.close();
+        }
+        is_asked.set(true);
+    })
+    // Runs when the window is closed. The application ends with its last one.
+    .on_closed(|| println!("closed"));
+```
+
+### Column
+
+Lays out its children from top to bottom.
+
+`ui.column()` makes one, a `Column`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `gap(gap: impl IntoProperty<f64>)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(padding: impl IntoProperty<Insets>)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
+| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis. |
+| `justify(justify: impl IntoProperty<Justify>)` | `Justify::Start` | Distribution of the children on the main axis. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+
+```rust
+let column = ui
+    .column()
+    .padding(16)
+    .gap(8)
+    .align(Align::Stretch)
+    .justify(Justify::Center)
+    .child(ui.label().text("Name"))
+    .child(ui.text_input().accessible_label("Name"))
+    // One node can leave the `align` of its container.
+    .child(ui.button().text("Save").align_self(AlignSelf::End));
+```
+
+### Row
+
+Lays out its children from left to right.
+
+`ui.row()` makes one, a `Row`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `gap(gap: impl IntoProperty<f64>)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(padding: impl IntoProperty<Insets>)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
+| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis. |
+| `justify(justify: impl IntoProperty<Justify>)` | `Justify::Start` | Distribution of the children on the main axis. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+
+```rust
+let row = ui
+    .row()
+    .gap(8)
+    .align(Align::Center)
+    .child(ui.text_input().accessible_label("Search").grow(1))
+    .child(ui.button().text("Find"));
+```
+
+### Label
+
+A piece of read-only text.
+
+`ui.label()` makes one, a `Label`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
+| `wrap(wrap: impl IntoProperty<bool>)` | `true` | Whether the text breaks into several lines when it does not fit. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```rust
+let files = ui.state(3);
+let status = ui
+    .label()
+    .id("status")
+    .text(files.map(|files| format!("{files} files")));
+```
+
+### Button
+
+A push button.
+
+`ui.button()` makes one, a `Button`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `FnMut() + 'static` | The user activated the button. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```rust
+let saved = ui.state(0);
+let save = ui
+    .button()
+    .id("save")
+    .text("Save")
+    .enabled(saved.map(|saved| *saved < 3))
+    .on_click(move || saved.update(|saved| *saved += 1));
+```
+
+### TextInput
+
+A single-line text field.
+
+`ui.text_input()` makes one, a `TextInput`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: impl IntoProperty<String>)` | `""` | Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `placeholder(placeholder: impl IntoProperty<String>)` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```rust
+let name = ui.state(String::new());
+let entered = ui.state(String::new());
+let input = ui
+    .text_input()
+    .id("name")
+    .accessible_label("Name")
+    .placeholder("Your name")
+    .value(name)
+    // The state takes over what the user types. Without this, no edit stays.
+    .on_change(move |text| name.set(text))
+    // Enter.
+    .on_submit(move || entered.set(name.get()));
+```
+
+### Checkbox
+
+A box the user can check, with a label.
+
+`ui.checkbox()` makes one, a `Checkbox`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
+| `checked(checked: impl IntoProperty<bool>)` | `false` | Whether the box is checked. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `FnMut(bool) + 'static` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```rust
+let is_accepted = ui.state(false);
+let terms = ui
+    .checkbox()
+    .id("terms")
+    .text("I accept the terms")
+    .checked(is_accepted)
+    .on_change(move |is_checked| is_accepted.set(is_checked));
+```
+
+### NativeHost
+
+Hosts one platform widget supplied by the application.
+
+`ui.native_host()` makes one, a `NativeHost`. It has no children.
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
+
+```rust
+use nativane::gtk::HostContent;
+// The GTK of this module, so that both sides have the same version.
+use nativane::gtk::gtk4::prelude::*;
+use nativane::gtk::gtk4::{Orientation, Scale};
+
+let volume = ui.state(50.0);
+let scale = Scale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
+scale.set_value(volume.get());
+// What happens in the widget comes into the interface through a state.
+scale.connect_value_changed(move |scale| volume.set(scale.value()));
+// A widget asks for little space, so say what it gets.
+let host = ui
+    .native_host()
+    .id("volume")
+    .accessible_label("Volume")
+    .width(200)
+    .content(&scale);
+```
+
+## Shared properties
+
+### Shared: common
+
+Every kind has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `id(id: impl IntoProperty<String>)` | `""` | Application-chosen name of the node for tests and agents; empty means none. |
+| `visible(visible: impl IntoProperty<bool>)` | `true` | Whether the node is shown; an invisible node takes no space. |
+| `accessible_label(accessible_label: impl IntoProperty<String>)` | `""` | Name of the node for assistive technology. |
+| `accessible_description(accessible_description: impl IntoProperty<String>)` | `""` | Longer description of the node for assistive technology. |
+
+### Shared: control
+
+Every kind except `Window` has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `enabled(enabled: impl IntoProperty<bool>)` | `true` | Whether the user can operate the node. |
+
+### Shared: item
+
+How a node takes part in its container's layout. Every kind except `Window` has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `width(width: impl IntoProperty<Length>)` | `Length::AUTO` | Width in logical pixels; for a Window, the initial content width. |
+| `height(height: impl IntoProperty<Length>)` | `Length::AUTO` | Height in logical pixels; for a Window, the initial content height. |
+| `min_width(min_width: impl IntoProperty<Length>)` | `Length::AUTO` | Smallest width the layout may give the node. |
+| `min_height(min_height: impl IntoProperty<Length>)` | `Length::AUTO` | Smallest height the layout may give the node. |
+| `max_width(max_width: impl IntoProperty<Length>)` | `Length::AUTO` | Largest width the layout may give the node. |
+| `max_height(max_height: impl IntoProperty<Length>)` | `Length::AUTO` | Largest height the layout may give the node. |
+| `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `shrink(shrink: impl IntoProperty<f64>)` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
+| `align_self(align_self: impl IntoProperty<AlignSelf>)` | `AlignSelf::Auto` | Placement on the cross axis, overriding the container's `align`. |
+
+## Other methods
+
+| Method | Kinds | What it does |
+|---|---|---|
+| `child(node)` | Window, Column, Row | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window takes one only. |
+| `children(nodes_of_one_kind)` | Column, Row | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. Without effect if it is not shown or not enabled by then. |
+| `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
+| `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
+| `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+
+## Enums
+
+### Align
+
+How a container places its children on the cross axis.
+
+| Value | What it means |
+|---|---|
+| `Align::Start` | At the start of the cross axis. |
+| `Align::Center` | Centered on the cross axis. |
+| `Align::End` | At the end of the cross axis. |
+| `Align::Stretch` | Stretched to fill the cross axis. |
+
+### AlignSelf
+
+How one node is placed on the cross axis of its container.
+
+| Value | What it means |
+|---|---|
+| `AlignSelf::Auto` | As the container's `align` says. |
+| `AlignSelf::Start` | At the start of the cross axis. |
+| `AlignSelf::Center` | Centered on the cross axis. |
+| `AlignSelf::End` | At the end of the cross axis. |
+| `AlignSelf::Stretch` | Stretched to fill the cross axis. |
+
+### Justify
+
+How a container distributes its children on the main axis.
+
+| Value | What it means |
+|---|---|
+| `Justify::Start` | Packed at the start of the main axis. |
+| `Justify::Center` | Packed in the middle of the main axis. |
+| `Justify::End` | Packed at the end of the main axis. |
+| `Justify::SpaceBetween` | The free space is spread evenly between the children. |

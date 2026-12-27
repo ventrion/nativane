@@ -416,8 +416,9 @@ fn content(out: &mut String, class: &Class) {
     );
 }
 
-fn setter(out: &mut String, class: &Class, property: &Property) {
-    let default = match &property.default {
+/// The default of a property.
+pub(crate) fn default_text(property: &Property) -> String {
+    match &property.default {
         Default::Bool(value) => format!("`{value}`"),
         Default::F64(value) => format!("`{value}`"),
         Default::String(value) => format!("`{value:?}`"),
@@ -429,7 +430,26 @@ fn setter(out: &mut String, class: &Class, property: &Property) {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
         },
-    };
+    }
+}
+
+/// The parameter of the method of a property, before the place of the call.
+pub(crate) fn setter_parameter(property: &Property) -> String {
+    format!(
+        "const property<{}>& {}",
+        cpp_type(&property.ty),
+        name(&property.name)
+    )
+}
+
+/// What the handler of an event is called with.
+pub(crate) fn handler_arguments(event: &KindEvent) -> String {
+    let payload = event.payload.as_ref();
+    payload.map_or(String::new(), |payload| cpp_type(&payload.ty))
+}
+
+fn setter(out: &mut String, class: &Class, property: &Property) {
+    let default = default_text(property);
     let min = property.min.map(|min| format!(" Smallest: `{min}`."));
     let method = name(&property.name);
     class.method(
@@ -441,8 +461,8 @@ fn setter(out: &mut String, class: &Class, property: &Property) {
         ),
         "",
         &format!(
-            "{method}(const property<{}>& {method},\n        {WHERE})",
-            cpp_type(&property.ty)
+            "{method}({},\n        {WHERE})",
+            setter_parameter(property)
         ),
         &format!(
             "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
@@ -458,10 +478,10 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
     let gets = event.payload.as_ref().map(|Payload { name, doc, ty, .. }| {
         format!("The handler gets `{}`, a `{}`: {doc}\n", name, cpp_type(ty))
     });
-    let argument = event.payload.as_ref();
-    let argument = argument.map_or(String::new(), |payload| {
-        format!(", {}", cpp_type(&payload.ty))
-    });
+    let argument = match handler_arguments(event) {
+        arguments if arguments.is_empty() => arguments,
+        arguments => format!(", {arguments}"),
+    };
     // The C ABI has no function type for any other payload.
     let run = match event.payload.as_ref().map(|payload| &payload.ty) {
         None => "run_event",
@@ -553,7 +573,7 @@ fn children(out: &mut String, class: &Class, children: Children) {
 }
 
 /// The type of a value in the binding.
-fn cpp_type(ty: &Type) -> String {
+pub(crate) fn cpp_type(ty: &Type) -> String {
     match ty {
         Type::Bool => "bool".into(),
         Type::F64 => "double".into(),

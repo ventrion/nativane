@@ -180,6 +180,20 @@ fn slow_app(place: &Place) -> (mpsc::Sender<()>, Receiver<String>) {
     (release, requests)
 }
 
+/// The configuration that the skill for coding agents shows.
+#[test]
+fn the_configuration_of_the_skill_starts_the_server() {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/reference/mcp.json");
+    let config: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let server = &config["mcpServers"]["nativane"];
+    assert_eq!(server["command"], "nativane");
+    assert_eq!(server["args"], json!(["mcp"]));
+    session(&Place::new(), async |agent| {
+        let tools = agent.0.list_all_tools().await.unwrap();
+        assert!(tools.iter().any(|tool| tool.name == "issues"));
+    });
+}
+
 #[test]
 fn calls_take_effect_in_the_order_in_which_they_arrive() {
     let place = Place::new();

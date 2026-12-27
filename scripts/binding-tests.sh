@@ -59,14 +59,15 @@ run() {
     timeout --kill-after=5 60 "$@"
 }
 
-# examples <directory> [test...]: operates the programs `counter` and `form` in a
+# examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
 # directory as their user would. The test is that of the examples in Rust, which
 # have the same ids and texts.
 examples() {
     local directory=$1
     shift
     local names=("$@")
-    ((${#names[@]})) || names=(the_counter_counts the_form_greets_whoever_accepts_the_terms)
+    ((${#names[@]})) || names=(the_counter_counts the_form_greets_whoever_accepts_the_terms
+        the_tasks_are_added_ticked_off_and_removed)
     NATIVANE_EXAMPLES=$directory timeout --kill-after=10 120 \
         cargo test --locked -p nativane "${features[@]}" --features inspect \
         --test examples -- --exact "${names[@]}" | tee "$out/examples.log"
@@ -163,7 +164,7 @@ test_python() {
         run "$python" -W error -m unittest discover -s $files/tests
     fi
     mkdir -p "$programs"
-    for example in counter form; do
+    for example in counter form tasks; do
         printf '#!/bin/sh\nexec "%s" "%s"\n' "$python" "$root/$files/examples/$example.py" \
             > "$programs/$example"
         chmod +x "$programs/$example"

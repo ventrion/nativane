@@ -288,20 +288,55 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     }
 }
 
-fn setters(out: &mut String, methods: &Methods, property: &Property) {
-    let default = match &property.default {
+/// The default of a property. `link` writes the name of an item of the binding.
+pub(crate) fn default_value(property: &Property, link: fn(&str) -> String) -> String {
+    match &property.default {
         Default::Bool(value) => value.to_string(),
         Default::F64(value) => value.to_string(),
         Default::String(value) => format!("{value:?}"),
-        Default::Length(None) => "[Auto]".to_owned(),
+        Default::Length(None) => link("Auto"),
         Default::Length(Some(value)) => value.to_string(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("{t} on all sides"),
         Default::Insets([t, r, b, l]) => format!("Insets{{{t}, {r}, {b}, {l}}}"),
         Default::Enum(value) => match &property.ty {
-            Type::Enum(of) => format!("[{}]", constant(of, value)),
+            Type::Enum(of) => link(&constant(of, value)),
             _ => value.clone(),
         },
+    }
+}
+
+/// The method that gives a property a value, with its parameter.
+pub(crate) fn set_signature(property: &Property) -> String {
+    let method = name(&property.name);
+    match property.ty {
+        Type::Insets => format!("{method}(all float64)"),
+        _ => format!("{method}(value {})", go_type(&property.ty)),
+    }
+}
+
+/// The second such method of a property of insets, for each side.
+pub(crate) fn insets_signature(property: &Property) -> Option<String> {
+    (property.ty == Type::Insets).then(|| format!("{}Insets(value Insets)", name(&property.name)))
+}
+
+/// The method that has a property follow a signal.
+pub(crate) fn bind_signature(property: &Property) -> String {
+    let (method, ty) = (name(&property.name), go_type(&property.ty));
+    format!("Bind{method}(value Signal[{ty}])")
+}
+
+/// The method that sets the handler of an event.
+pub(crate) fn handler_signature(event: &KindEvent) -> String {
+    let method = format!("On{}", name(&event.name));
+    let argument = match &event.payload {
+        Some(payload) => format!("{} {}", parameter(&payload.name), go_type(&payload.ty)),
+        None => String::new(),
     };
+    format!("{method}(handler func({argument}))")
+}
+
+fn setters(out: &mut String, methods: &Methods, property: &Property) {
+    let default = default_value(property, |item| format!("[{item}]"));
     let min = property.min.map(|min| format!(" Smallest: {min}."));
     let limits = format!("Default: {default}.{}", min.unwrap_or_default());
     let method = name(&property.name);
@@ -318,7 +353,6 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
         "{method} sets a property: {}\n\n{limits}",
         lower_first(&property.doc)
     );
-    let ty = go_type(&property.ty);
     if property.ty == Type::Insets {
         methods.chained(
             out,
@@ -326,7 +360,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
                 "{what} The number is for all four sides;\n[{}.{method}Insets] has one for each.",
                 methods.ty
             ),
-            &format!("{method}(all float64)"),
+            &set_signature(property),
             &methods.call(helper, function, &set, &method, argument),
         );
         let method = format!("{method}Insets");
@@ -337,14 +371,14 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
                 methods.ty,
                 name(&property.name)
             ),
-            &format!("{method}(value Insets)"),
+            &insets_signature(property).unwrap_or_default(),
             &methods.call(helper, function, &set, &method, "value"),
         );
     } else {
         methods.chained(
             out,
             &what,
-            &format!("{method}(value {ty})"),
+            &set_signature(property),
             &methods.call(helper, function, &set, &method, argument),
         );
     }
@@ -356,7 +390,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
              another signal is bound.",
             methods.ty
         ),
-        &format!("{bind}(value Signal[{ty}])"),
+        &bind_signature(property),
         &format!(
             "bind(n.node, C.nativane_go_bind_fn(C.nva_{}_bind_{}), \"{}\", \"{bind}\", value, {pass})",
             methods.of_c, property.name, methods.ty
@@ -375,14 +409,10 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
         )
     });
     // The C ABI has no function type for any other payload.
-    let (helper, function, argument) = match payload.map(|payload| &payload.ty) {
-        None => ("onEvent", "event", String::new()),
-        Some(Type::Bool) => ("onBoolEvent", "bool_event", "bool".to_owned()),
-        Some(_) => ("onStringEvent", "string_event", "string".to_owned()),
-    };
-    let argument = match payload {
-        Some(payload) => format!("{} {argument}", parameter(&payload.name)),
-        None => argument,
+    let (helper, function) = match payload.map(|payload| &payload.ty) {
+        None => ("onEvent", "event"),
+        Some(Type::Bool) => ("onBoolEvent", "bool_event"),
+        Some(_) => ("onStringEvent", "string_event"),
     };
     methods.chained(
         out,
@@ -391,7 +421,7 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
             lower_first(doc),
             gets.unwrap_or_default()
         ),
-        &format!("{method}(handler func({argument}))"),
+        &handler_signature(event),
         &methods.call(
             helper,
             function,

@@ -1,0 +1,144 @@
+---
+name: nativane
+description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, HTML controls for Rust in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+---
+<!-- Generated from the API of Nativane. Do not edit. -->
+
+# Nativane
+
+An application is a function that makes nodes and states. The controls are those of the platform, and a running application can be inspected and operated from outside, so that you can check what you have written.
+
+Read the reference of your language before you write code. It has how to depend on Nativane, a whole application, and every kind of node, property and event with its signature:
+
+- [Rust](reference/rust.md): Linux with GTK4, and the browser
+- [C++20](reference/cpp.md), [Python 3.11+](reference/python.md), [Go 1.24+](reference/go.md): Linux with GTK4
+
+## What there is
+
+The kinds of node are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+
+## What there is not
+
+Do not search for these, they do not exist yet:
+
+- No other controls: no drop-down list, radio button, slider, progress bar, table, list view, tabs, image or text field with several lines. A list is a Column with a Row for each entry. For the rest, put a widget of the platform into a NativeHost.
+- No scrolling, menus, dialogs, tooltips, timers or drag and drop.
+- No styling: no fonts, colors or borders. Controls look as the platform draws them.
+- No Windows or macOS. C++, Python and Go run on Linux with GTK4 only.
+- Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
+
+## How an application is written
+
+1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
+2. In it, make one Window with one child, usually a Column, and put everything into that.
+3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput or Checkbox that follows a state needs a change handler that sets the state.
+5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
+6. Give every TextInput an `accessible_label`. A placeholder is not a name.
+7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
+8. Handlers run on the thread of the application, one after the other. Another thread hands its results over (`sender` in Rust, `post` elsewhere).
+
+## Layout: do and don't
+
+Layout is CSS flexbox. A Column places its children from top to bottom, a Row from left to right. `gap` is the space between children, `padding` that around them, in logical pixels.
+
+- **Do** set `align` to `stretch` on a Column whose fields, rows and buttons should fill its width. **Don't** expect children to stretch by themselves: `align` is `start`, and each child has its natural size.
+- **Do** give `grow` 1 to the child that takes the rest of a Row or Column, such as the TextInput next to a Button. **Don't** expect `grow` or `justify` to do anything in a Row that is only as wide as its children: it has no free space. Stretch the Row, with `align` of the Column around it or its own `align_self`.
+- **Do** leave the height of a Label to the layout. **Don't** set `height` on a text that may wrap: what does not fit is cut off (`text_clipped`).
+- **Do** read `width` and `height` of a Window as the first size of its content. **Don't** rely on them as a limit: a window is never smaller than its content needs, it grows when content is added, and the user can resize it. In a browser the page gives the window its size.
+- **Don't** make long lists or large windows. Nothing scrolls, so what does not fit on the screen cannot be reached.
+- **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
+- **Don't** put a second child into a Window. Put a Column into it.
+
+## The loop: start, look, operate, correct
+
+The command `nativane` looks at a running application and operates it as a user would. Install it from a checkout in `../nativane`:
+
+```sh
+cargo install --locked --path ../nativane/crates/nativane-cli
+```
+
+Start the application with the variable `NATIVANE_INSPECT=1`, as your reference shows (in Rust, with the feature `inspect`), in the background or in another terminal. It needs a display; on a machine without one, run it under `xvfb-run`. Then ask for the tree and the issues. This is a first try at a list of tasks:
+
+```text
+$ nativane tree
+main  Window  "Tasks"  0,0 360x190
+  'main/column[0]'  Column  0,0 360x190
+    hint  Label  "Type a task and press Enter. Tick it off when you have done it."  16,16 328x20
+    new  TextInput  value=""  16,48 328x34  focused
+    'main/column[0]/row[0]'  Row  16,94 328x34
+      'main/column[0]/row[0]/checkbox[0]'  Checkbox  "Buy milk"  0,4 226x26
+      'main/column[0]/row[0]/button[0]'  Button  "Remove"  234,0 94x34
+    'main/column[0]/row[1]'  Row  16,140 328x34
+      'main/column[0]/row[1]/checkbox[0]'  Checkbox  "Call Ada"  0,4 226x26
+      'main/column[0]/row[1]/button[0]'  Button  "Remove"  234,0 94x34
+$ nativane issues
+hint  text_clipped  At its width of 328 the text needs a height of 35 but the Label is only 20 high: make it at least 35 high or shorten the text.
+new  missing_accessible_name  The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name.
+'main/column[0]/row[0]/button[0]'  duplicate_id  The id "remove" belongs to 2 nodes: give each of them its own id (main/column[0]/row[0]/button[0], main/column[0]/row[1]/button[0]).
+```
+
+A line of the tree is: id (or path, for a node without an id), kind, text or value, `x,y widthxheight` relative to the parent, and states such as `focused`, `disabled`, `hidden` or `checked`. Without an id a node has a path, which you pass quoted.
+
+Correct the source, stop the application, start it again, and ask again. Then operate it and check what it shows. Here is the finished list of tasks, as in every reference:
+
+```text
+$ nativane issues
+nativane: no issues
+$ nativane set-value new "Buy milk"
+new  TextInput  value="Buy milk"  0,0 257x34  focused
+$ nativane submit new
+new  TextInput  value=""  0,0 257x34  focused
+$ nativane toggle done-1
+done-1  Checkbox  "Buy milk"  0,4 226x26  checked
+$ nativane tree
+main  Window  "Tasks"  0,0 360x150
+  'main/column[0]'  Column  0,0 360x150
+    'main/column[0]/row[0]'  Row  16,16 328x34
+      new  TextInput  value=""  0,0 257x34  focused
+      add  Button  "Add"  265,0 63x34  disabled
+    list  Column  16,62 328x34
+      task-1  Row  0,0 328x34
+        done-1  Checkbox  "Buy milk"  0,4 226x26  checked
+        remove-1  Button  "Remove"  234,0 94x34
+    'main/column[0]/row[1]'  Row  16,108 328x26
+      count  Label  "0 open"  0,4 217x18
+      open-only  Checkbox  "Open only"  225,0 103x26
+$ nativane node count
+count  Label  "0 open"  grow=1  0,4 217x18
+$ nativane click add
+nativane: refused (disabled): add: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+$ nativane screenshot --output tasks.png
+$ nativane close main
+nativane: main is gone
+```
+
+The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit` (Enter in a TextInput), `focus`, `close` and `screenshot [target] --output <file>`. `--json` prints an answer as JSON. With several applications running, `--pid` chooses. Exit codes: 0 success, 1 `issues` found some, 2 wrong usage, 3 failed (no application, no such node, a refused action, an error of the application).
+
+| Issue | What to do |
+|---|---|
+| `text_clipped` | Remove the fixed `height` or `width`, shorten the text, or make the node larger. |
+| `overflow` | A node sticks out of its parent: remove a fixed size of the parent, or give the child less. |
+| `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height. |
+| `duplicate_id` | Give each node its own id. |
+| `missing_accessible_name` | Set `text`, or `accessible_label`. |
+| `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
+
+`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. Look at a screenshot for what a tree does not say (not in a browser).
+
+In a browser there is no socket: the same protocol is the function `window.__nativane__(message)` of the page, for whoever controls the page, such as Playwright. It exists only in a build with the feature `inspect`, if `window.NATIVANE_INSPECT = "1"` is set before the application starts.
+
+## As an MCP server
+
+For an agent that speaks the Model Context Protocol, `nativane mcp` offers the same as tools (`apps`, `tree`, `node`, `issues`, `screenshot`, `action`). With `nativane` on the `PATH`, the configuration is:
+
+```json
+{
+  "mcpServers": {
+    "nativane": { "command": "nativane", "args": ["mcp"] }
+  }
+}
+```
+
+Starting and stopping the application is not part of it: do that yourself.

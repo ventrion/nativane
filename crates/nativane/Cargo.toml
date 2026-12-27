@@ -32,6 +32,15 @@ name = "sender"
 required-features = ["headless"]
 
 [[test]]
+name = "reference"
+required-features = ["headless"]
+
+[[test]]
+name = "widget"
+harness = false
+required-features = ["gtk"]
+
+[[test]]
 name = "signals"
 required-features = ["headless"]
 

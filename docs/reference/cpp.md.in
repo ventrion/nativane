@@ -1,0 +1,99 @@
+# Nativane in C++
+
+The API of Nativane for applications in C++20, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Build with it
+
+Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20, CMake 3.20, and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian).
+
+The `CMakeLists.txt` of the application, next to its `main.cpp`:
+
+{{snippet docs/reference/apps/CMakeLists.txt manifest}}
+
+With the checkout in `../nativane`, install the library once and build:
+
+{{snippet scripts/reference-setup.sh cpp-build}}
+
+For a library that you give to others, build it with `cargo build --release -p nativane-ffi` and take it from `target/release`. Start the application, here with the inspection switched on, which the library has by default:
+
+{{snippet scripts/reference-setup.sh cpp-run}}
+
+pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+{{snippet bindings/cpp/examples/tasks.cpp tasks}}
+
+## How it works
+
+- `nativane::app(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns the exit status for `main` when the last window has closed.
+- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- A property takes a value, or a state or signal that it follows: that is `const property<T> &` in the signatures.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- `ui`, nodes, signals and states are small handles that are copied. **Capture them by value, `[=]`, never `[&]`**: a handler runs when the function that built the interface has long returned.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A function that makes a part of an interface returns the type of the node, or `nativane::child`.
+- A number is a length in logical pixels, and equal insets on all sides. `nativane::insets{top, right, bottom, left}` sets each side, and `nativane::length::auto_` is no fixed size.
+- A name that is a keyword of C++ gets a `_` after it: `nativane::align_self::auto_`.
+- A handler replaces the one set before.
+- A number is not a text: `std::to_string(n)`.
+
+## States and signals
+
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+{{snippet bindings/cpp/tests/reference.cpp states}}
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
+
+{{snippet bindings/cpp/tests/reference.cpp children}}
+
+## Other threads
+
+Only `ui.post` and `ui.quit` may be called on another thread; `set` changes nothing there and `get` throws. `post` runs a function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread.
+
+{{snippet bindings/cpp/tests/reference.cpp threads}}
+
+## Errors
+
+No method of a node or state throws because it was used wrongly. Wrong calls are collected with file, line and method. Those of the build function are in the `nativane::run_error` that `run` fills, or printed by `run`, and nothing is shown. Later ones go to the handler of `app::on_error`, or to stderr, and the application goes on; so does an exception that leaves a handler.
+
+{{snippet bindings/cpp/tests/reference.cpp errors}}
+
+## Quitting
+
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+
+{{snippet bindings/cpp/tests/reference.cpp quit}}
+
+`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [window](#window).
+
+## Widgets of GTK
+
+What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `native_host`. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
+
+## Node kinds
+
+The kinds are {{kind_names}}; in C++ their types and methods are in snake_case. Each method returns the handle.
+
+{{kinds bindings/cpp/tests/reference.cpp}}
+
+## Shared properties
+
+{{groups}}
+
+## Other methods
+
+{{methods}}
+
+## Enums
+
+{{enums}}

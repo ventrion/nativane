@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, python, python_every, rust_binding,
-    rust_core, rust_every, rust_ffi,
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, python, python_every, reference,
+    rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -29,7 +29,8 @@ const GO_HEADER: &str = "bindings/go/nativane.h";
 const GO_EVERY: &str = "bindings/go/conformance/every.go";
 
 /// Brings the generated files below `root` up to date, or with `check` only
-/// looks at them. Returns the paths that were out of date.
+/// looks at them. Besides the spec, the skill for coding agents takes text and
+/// code from files there. Returns the paths that were out of date.
 pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
     let text = fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
     let spec = Spec::parse(&text).map_err(|e| format!("{SPEC}: {e}"))?;
@@ -50,9 +51,11 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (GO_HEADER, c_header::generate(&spec)),
         (GO_EVERY, go_every::generate(&spec)),
     ];
+    let read = |path: &str| fs::read_to_string(root.join(path));
+    let skill = reference::generate(&spec, &read)?;
 
     let mut stale = Vec::new();
-    for (path, content) in outputs {
+    for (path, content) in outputs.into_iter().chain(skill) {
         let file = root.join(path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
@@ -61,6 +64,8 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
             Err(e) => return Err(format!("{path}: {e}").into()),
         }
         if !check {
+            let directory = file.parent().unwrap_or(root);
+            fs::create_dir_all(directory).map_err(|e| format!("{path}: {e}"))?;
             fs::write(&file, content).map_err(|e| format!("{path}: {e}"))?;
         }
         stale.push(path);
@@ -72,7 +77,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 15] = [
+    const ALL: [&str; 20] = [
         CORE,
         RUST,
         FFI,
@@ -88,6 +93,11 @@ mod tests {
         GO,
         GO_HEADER,
         GO_EVERY,
+        "skills/nativane/SKILL.md",
+        "skills/nativane/reference/rust.md",
+        "skills/nativane/reference/cpp.md",
+        "skills/nativane/reference/python.md",
+        "skills/nativane/reference/go.md",
     ];
 
     fn workspace() -> tempfile::TempDir {
@@ -96,11 +106,18 @@ mod tests {
         for file in ALL {
             fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
         }
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(SPEC),
-            root.path().join(SPEC),
-        )
-        .unwrap();
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let copy = |file: &str| {
+            let to = root.path().join(file);
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(repository.join(file), to).unwrap();
+        };
+        copy(SPEC);
+        for (template, _) in reference::FILES {
+            copy(template);
+            let text = fs::read_to_string(repository.join(template)).unwrap();
+            reference::sources(&text).for_each(copy);
+        }
         root
     }
 

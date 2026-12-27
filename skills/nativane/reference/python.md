@@ -1,0 +1,600 @@
+<!-- Generated from the API of Nativane. Do not edit. -->
+# Nativane in Python
+
+The API of Nativane for applications in Python, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Install it
+
+Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package, and GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+
+```sh
+(cd ../nativane && cargo build -p nativane-ffi)
+export PYTHONPATH="$PWD/../nativane/bindings/python/src"
+export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
+```
+
+Then start the application, here with the inspection switched on, which the library has by default:
+
+```sh
+NATIVANE_INSPECT=1 python3 notes.py
+```
+
+A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+```python
+from nativane import Align, App, Row, State, Ui
+
+# Whether each task is done, by its number.
+Tasks = dict[int, bool]
+
+
+def build(ui: Ui) -> None:
+    made = ui.state(0)
+    tasks: State[Tasks] = ui.state({})
+    draft = ui.state("")
+    is_open_only = ui.state(False)
+
+    column = ui.column().id("list").gap(4).align(Align.STRETCH)
+    text_input = (
+        ui.text_input()
+        .id("new")
+        .accessible_label("New task")
+        .placeholder("What is to do?")
+        .grow(1)
+        .value(draft)
+        .on_change(draft.set)
+        .focus()
+    )
+
+    # The same for Enter in the input and for the button.
+    def add() -> None:
+        title = draft.get().strip()
+        if not title:
+            return
+        number = made.get() + 1
+        made.set(number)
+        tasks.update(lambda all_tasks: {**all_tasks, number: False})
+        column.child(row(ui, number, title, tasks, is_open_only))
+        draft.set("")
+        text_input.focus()
+
+    text_input.on_submit(add)
+
+    open_count = tasks.map(lambda all_tasks: list(all_tasks.values()).count(False))
+
+    ui.window().id("main").title("Tasks").width(360).child(
+        ui.column()
+        .padding(16)
+        .gap(12)
+        .align(Align.STRETCH)
+        .child(
+            ui.row()
+            .gap(8)
+            .child(text_input)
+            .child(
+                ui.button()
+                .id("add")
+                .text("Add")
+                .enabled(draft.map(lambda text: text.strip() != ""))
+                .on_click(add)
+            )
+        )
+        .child(column)
+        .child(
+            ui.row()
+            .gap(8)
+            .align(Align.CENTER)
+            .child(
+                ui.label()
+                .id("count")
+                .grow(1)
+                .text(open_count.map(lambda count: f"{count} open"))
+            )
+            .child(
+                ui.checkbox()
+                .id("open-only")
+                .text("Open only")
+                .on_change(is_open_only.set)
+            )
+        )
+    )
+
+
+# One row of the list. A function of its own, so that the handlers see this
+# `number`. What removes the row takes its data out of the state too.
+def row(
+    ui: Ui, number: int, title: str, tasks: State[Tasks], is_open_only: State[bool]
+) -> Row:
+    node = ui.row().id(f"task-{number}").gap(8).align(Align.CENTER)
+
+    def tick(is_done: bool) -> None:
+        tasks.update(lambda all_tasks: {**all_tasks, number: is_done})
+
+    def remove() -> None:
+        tasks.update(
+            lambda all_tasks: {n: d for n, d in all_tasks.items() if n != number}
+        )
+        node.destroy()
+
+    return (
+        node.visible(
+            is_open_only.combine(
+                tasks,
+                lambda open_only, all_tasks: not (open_only and all_tasks.get(number)),
+            )
+        )
+        .child(ui.checkbox().id(f"done-{number}").text(title).grow(1).on_change(tick))
+        .child(ui.button().id(f"remove-{number}").text("Remove").on_click(remove))
+    )
+
+
+if __name__ == "__main__":
+    App("dev.nativane.Tasks").run(build)
+```
+
+## How it works
+
+- `App(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface with a `Ui`, shows it, and returns when the last window has closed.
+- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- A node is a handle with a method for each property and event. Each returns the node, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A number is a length in logical pixels, and equal insets on all sides. `Insets(top, right, bottom, left)` sets each side, and `Length.AUTO` is no fixed size.
+- A handler is a function; a method that registers it works as a decorator too: `@button.on_click`. It replaces the handler set before.
+- **In a loop, a `lambda` sees the last value of the variable.** Make each row in a function of its own, or use `functools.partial`.
+- A number is not a text: `f"{n}"`.
+- Everything has type annotations, which mypy and pyright check.
+
+## States and signals
+
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only and cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+```python
+name = ui.state("")
+is_accepted = ui.state(False)
+
+# Derived signals are computed, not set. `map` has one input, `combine` two.
+greeting = name.map(lambda name: f"Hello, {name}")
+is_complete = name.combine(
+    is_accepted, lambda name, is_accepted: name != "" and is_accepted
+)
+
+text_input = ui.text_input().accessible_label("Name").value(name)
+text_input.on_change(name.set)
+terms = ui.checkbox().text("I accept the terms").checked(is_accepted)
+terms.on_change(is_accepted.set)
+
+def clear() -> None:
+    name.set("")
+    # `update` makes the new value of the present one.
+    is_accepted.update(lambda _: False)
+
+greet = (
+    ui.button()
+    .text("Greet")
+    .enabled(is_complete)
+    .on_click(lambda: print("complete:", is_complete.get(), name.get()))
+)
+column = (
+    ui.column()
+    .child(text_input)
+    .child(terms)
+    .child(ui.label().text(greeting))
+    .child(ui.button().text("Clear").on_click(clear))
+    .child(greet)
+)
+```
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
+
+```python
+list_ = ui.column().gap(4)
+first = ui.label().text("First")
+second = ui.label().text("Second")
+list_.children([first, second])
+list_.insert(0, ui.label().text("Before the first"))
+# Takes a node out. It keeps its state and can be a child again.
+second.detach()
+list_.child(second)
+# Destroys a node: using it again is an error.
+first.destroy()
+# Destroys all children.
+list_.clear()
+```
+
+## Other threads
+
+Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. There is no support for `asyncio`: run its loop in a thread and post the results.
+
+```python
+status = ui.state("Loading ...")
+ui.label().text(status)
+
+def download() -> None:
+    # `post` runs the function on the thread of the application. It
+    # returns False once that has ended: then stop working.
+    ui.post(status.set, "Done")
+
+threading.Thread(target=download).start()
+```
+
+## Errors
+
+A wrong call of a method of nodes and states raises nothing, also if an argument has the wrong type. `App.run` raises all wrong calls of the build function together, as an `InterfaceError`, and shows nothing. Later ones, and exceptions of handlers, go to the handler of `App.on_error`, or to stderr, and the application goes on.
+
+```python
+# Two wrong calls: the use of a destroyed node, and a value out of range.
+def build(ui: Ui) -> None:
+    gone = ui.label()
+    gone.destroy()
+    gone.text("too late")
+    ui.window().child(ui.column().gap(-1))
+
+app = App("dev.nativane.Notes")
+# Gets the errors that arise after the interface was built.
+app.on_error(lambda error: print(error))
+try:
+    app.run(build)
+except InterfaceError as wrong:
+    # All wrong calls of the build function: nothing was shown.
+    for error in wrong.exceptions:
+        print(error)
+```
+
+## Quitting
+
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+
+```python
+quit_ = ui.button().text("Quit").on_click(ui.quit)
+```
+
+`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
+
+## Widgets of GTK
+
+What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+
+## Node kinds
+
+The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+
+### Window
+
+A top-level window of the application.
+
+`ui.window()` makes one, a `Window`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(title: str \| Signal[str])` | `""` | Title of the window. |
+| `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window, the initial content width. |
+| `height(height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height in logical pixels; for a Window, the initial content height. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_close_requested(handler)` | `Callable[[], object]` | The user asked to close the window; with a handler the window stays open. |
+| `on_closed(handler)` | `Callable[[], object]` | The window was closed. |
+
+[Other methods](#other-methods): `child(node)`, `close()`.
+
+```python
+window = ui.window().id("settings").title("Settings").width(320)
+is_asked = ui.state(False)
+
+# With this handler the window stays open until `close` is called.
+def ask() -> None:
+    if is_asked.get():
+        window.close()
+    is_asked.set(True)
+
+window.child(
+    ui.column()
+    .padding(16)
+    .child(ui.label().text("Close the window again to leave.").visible(is_asked))
+)
+# `on_closed` runs when the window is closed. The application ends with its
+# last window.
+window.on_close_requested(ask).on_closed(lambda: print("closed"))
+```
+
+### Column
+
+Lays out its children from top to bottom.
+
+`ui.column()` makes one, a `Column`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `gap(gap: float \| Signal[float])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(padding: float \| Insets \| Signal[float \| Insets])` | `0` | Space between the container's edges and its children. Smallest: `0`. |
+| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis. |
+| `justify(justify: Justify \| Signal[Justify])` | `Justify.START` | Distribution of the children on the main axis. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+
+```python
+column = (
+    ui.column()
+    .padding(16)
+    .gap(8)
+    .align(Align.STRETCH)
+    .justify(Justify.CENTER)
+    .child(ui.label().text("Name"))
+    .child(ui.text_input().accessible_label("Name"))
+    # One node can leave the `align` of its container.
+    .child(ui.button().text("Save").align_self(AlignSelf.END))
+)
+```
+
+### Row
+
+Lays out its children from left to right.
+
+`ui.row()` makes one, a `Row`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `gap(gap: float \| Signal[float])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(padding: float \| Insets \| Signal[float \| Insets])` | `0` | Space between the container's edges and its children. Smallest: `0`. |
+| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis. |
+| `justify(justify: Justify \| Signal[Justify])` | `Justify.START` | Distribution of the children on the main axis. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+
+```python
+row = (
+    ui.row()
+    .gap(8)
+    .align(Align.CENTER)
+    .child(ui.text_input().accessible_label("Search").grow(1))
+    .child(ui.button().text("Find"))
+)
+```
+
+### Label
+
+A piece of read-only text.
+
+`ui.label()` makes one, a `Label`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+| `wrap(wrap: bool \| Signal[bool])` | `True` | Whether the text breaks into several lines when it does not fit. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```python
+files = ui.state(3)
+status = ui.label().id("status").text(files.map(lambda files: f"{files} files"))
+```
+
+### Button
+
+A push button.
+
+`ui.button()` makes one, a `Button`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `Callable[[], object]` | The user activated the button. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```python
+saved = ui.state(0)
+save = (
+    ui.button()
+    .id("save")
+    .text("Save")
+    .enabled(saved.map(lambda saved: saved < 3))
+    .on_click(lambda: saved.update(lambda saved: saved + 1))
+)
+```
+
+### TextInput
+
+A single-line text field.
+
+`ui.text_input()` makes one, a `TextInput`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: str \| Signal[str])` | `""` | Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `placeholder(placeholder: str \| Signal[str])` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `on_submit(handler)` | `Callable[[], object]` | The user confirmed the text input. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```python
+name = ui.state("")
+entered = ui.state("")
+text_input = (
+    ui.text_input()
+    .id("name")
+    .accessible_label("Name")
+    .placeholder("Your name")
+    .value(name)
+    # The state takes over what the user types. Without this, no edit stays.
+    .on_change(name.set)
+    # Enter.
+    .on_submit(lambda: entered.set(name.get()))
+)
+```
+
+### Checkbox
+
+A box the user can check, with a label.
+
+`ui.checkbox()` makes one, a `Checkbox`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+| `checked(checked: bool \| Signal[bool])` | `False` | Whether the box is checked. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `Callable[[bool], object]` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```python
+is_accepted = ui.state(False)
+terms = (
+    ui.checkbox()
+    .id("terms")
+    .text("I accept the terms")
+    .checked(is_accepted)
+    .on_change(is_accepted.set)
+)
+```
+
+### NativeHost
+
+Hosts one platform widget supplied by the application.
+
+`ui.native_host()` makes one, a `NativeHost`. It has no children.
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
+
+```python
+# The GTK of this module, in the version that Nativane uses.
+from nativane.gtk import Gtk
+
+volume = ui.state(50.0)
+scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+scale.set_value(volume.get())
+# What happens in the widget comes into the interface through a state.
+scale.connect("value-changed", lambda scale: volume.set(scale.get_value()))
+# A widget asks for little space, so say what it gets.
+host = (
+    ui.native_host()
+    .id("volume")
+    .accessible_label("Volume")
+    .width(200)
+    .content(scale)
+)
+```
+
+## Shared properties
+
+### Shared: common
+
+Every kind has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `id(id: str \| Signal[str])` | `""` | Application-chosen name of the node for tests and agents; empty means none. |
+| `visible(visible: bool \| Signal[bool])` | `True` | Whether the node is shown; an invisible node takes no space. |
+| `accessible_label(accessible_label: str \| Signal[str])` | `""` | Name of the node for assistive technology. |
+| `accessible_description(accessible_description: str \| Signal[str])` | `""` | Longer description of the node for assistive technology. |
+
+### Shared: control
+
+Every kind except `Window` has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `enabled(enabled: bool \| Signal[bool])` | `True` | Whether the user can operate the node. |
+
+### Shared: item
+
+How a node takes part in its container's layout. Every kind except `Window` has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window, the initial content width. |
+| `height(height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height in logical pixels; for a Window, the initial content height. |
+| `min_width(min_width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Smallest width the layout may give the node. |
+| `min_height(min_height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Smallest height the layout may give the node. |
+| `max_width(max_width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Largest width the layout may give the node. |
+| `max_height(max_height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Largest height the layout may give the node. |
+| `grow(grow: float \| Signal[float])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `shrink(shrink: float \| Signal[float])` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
+| `align_self(align_self: AlignSelf \| Signal[AlignSelf])` | `AlignSelf.AUTO` | Placement on the cross axis, overriding the container's `align`. |
+
+## Other methods
+
+| Method | Kinds | What it does |
+|---|---|---|
+| `child(node)` | Window, Column, Row | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window takes one only. |
+| `children([first, second])` | Column, Row | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. Without effect if it is not shown or not enabled by then. |
+| `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
+| `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
+| `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+
+## Enums
+
+### Align
+
+How a container places its children on the cross axis.
+
+| Value | What it means |
+|---|---|
+| `Align.START` | At the start of the cross axis. |
+| `Align.CENTER` | Centered on the cross axis. |
+| `Align.END` | At the end of the cross axis. |
+| `Align.STRETCH` | Stretched to fill the cross axis. |
+
+### AlignSelf
+
+How one node is placed on the cross axis of its container.
+
+| Value | What it means |
+|---|---|
+| `AlignSelf.AUTO` | As the container's `align` says. |
+| `AlignSelf.START` | At the start of the cross axis. |
+| `AlignSelf.CENTER` | Centered on the cross axis. |
+| `AlignSelf.END` | At the end of the cross axis. |
+| `AlignSelf.STRETCH` | Stretched to fill the cross axis. |
+
+### Justify
+
+How a container distributes its children on the main axis.
+
+| Value | What it means |
+|---|---|
+| `Justify.START` | Packed at the start of the main axis. |
+| `Justify.CENTER` | Packed in the middle of the main axis. |
+| `Justify.END` | Packed at the end of the main axis. |
+| `Justify.SPACE_BETWEEN` | The free space is spread evenly between the children. |

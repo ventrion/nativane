@@ -302,9 +302,9 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     }
 }
 
-fn setter(out: &mut String, kind: &Kind, property: &Property) {
-    let Property { name, doc, ty, .. } = property;
-    let default = match &property.default {
+/// The default of a property.
+pub(crate) fn default_value(property: &Property) -> String {
+    match &property.default {
         Default::Bool(true) => "True".to_owned(),
         Default::Bool(false) => "False".to_owned(),
         Default::F64(value) | Default::Length(Some(value)) => value.to_string(),
@@ -312,18 +312,41 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         Default::Length(None) => "Length.AUTO".to_owned(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => t.to_string(),
         Default::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
-        Default::Enum(value) => match ty {
-            Type::Enum(name) => format!("{name}.{}", value.to_uppercase()),
+        Default::Enum(value) => match &property.ty {
+            Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
         },
-    };
+    }
+}
+
+/// A value of an enum, such as `Align.START`.
+pub(crate) fn enum_value(of: &str, value: &str) -> String {
+    format!("{of}.{}", value.to_uppercase())
+}
+
+/// The parameter of the method of a property.
+pub(crate) fn setter_parameter(property: &Property) -> String {
+    let one = python_type(&property.ty);
+    format!("{}: {one} | Signal[{one}]", method(&property.name))
+}
+
+/// The parameter of the method that sets the handler of an event.
+pub(crate) fn handler_parameter(event: &KindEvent) -> String {
+    let payload = event.payload.as_ref();
+    let argument = payload.map_or(String::new(), |payload| python_type(&payload.ty));
+    format!("handler: Callable[[{argument}], object]")
+}
+
+fn setter(out: &mut String, kind: &Kind, property: &Property) {
+    let Property { name, doc, ty, .. } = property;
+    let default = default_value(property);
     let min = property.min.map(|min| format!(" Smallest: ``{min}``."));
     let default = format!("Default: ``{default}``.{}", min.unwrap_or_default());
-    let one = python_type(ty);
     let method = method(name);
     let _ = write!(
         out,
-        "\n    def {method}(self, {method}: {one} | Signal[{one}]) -> {}:\n",
+        "\n    def {method}(self, {}) -> {}:\n",
+        setter_parameter(property),
         kind.name
     );
     docstring(out, 8, &[&rst(doc), &default]);
@@ -350,20 +373,18 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
 fn handler(out: &mut String, kind: &Kind, event: &KindEvent, doc: &str, run: &str) {
     let name = &event.name;
     let replaces = "It replaces the handler set before.";
-    let (gets, argument) = match &event.payload {
-        Some(payload) => (
-            format!(
-                "The handler gets ``{}``: {} {replaces}",
-                payload.name,
-                rst(&payload.doc)
-            ),
-            python_type(&payload.ty),
+    let gets = match &event.payload {
+        Some(payload) => format!(
+            "The handler gets ``{}``: {} {replaces}",
+            payload.name,
+            rst(&payload.doc)
         ),
-        None => (replaces.to_owned(), String::new()),
+        None => replaces.to_owned(),
     };
     let _ = write!(
         out,
-        "\n    def on_{name}(self, handler: Callable[[{argument}], object]) -> {}:\n",
+        "\n    def on_{name}(self, {}) -> {}:\n",
+        handler_parameter(event),
         kind.name
     );
     docstring(out, 8, &[&rst(doc), &gets]);

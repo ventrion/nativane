@@ -7,6 +7,7 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 - The architecture document is the source of truth for behaviour, `spec/nativane.toml` for the API. A change to either is made on purpose, in the same change as the code, and named in the hand-back. Do not invent platform-specific behaviour.
 - `nativane-core` has no OS, GUI or browser dependency and builds for `wasm32-unknown-unknown`.
 - Never edit generated files. Change the spec or the generator and run `cargo xtask gen`.
+- The skill and the API references in `skills/nativane/` are generated from the spec and the templates in `docs/reference/`, whose code blocks come from files that the checks compile and run. Change those, not the Markdown. After a change of what the command `nativane` prints, `UPDATE_SESSION=1 scripts/check.sh gtk` writes the transcripts in `docs/reference/session/` again; run `cargo xtask gen` after it.
 - Use the terms from CONTEXT.md in code, documentation and messages, not the ones listed under _Avoid_.
 - Invalid use of the API returns an error. Library code does not panic, and does not use `unwrap` or `expect` outside tests except where a comment proves it cannot fail.
 - `unsafe` needs a `// SAFETY:` comment and belongs in `nativane-ffi` or a backend.

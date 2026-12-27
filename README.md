@@ -64,6 +64,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 
 ## Read on
 
+- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). Copy the folder to where your agent looks for skills; people can read it as it is.
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this

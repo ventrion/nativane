@@ -199,6 +199,7 @@ steps_gtk() {
         --volume "$build:/target" \
         --env CARGO_HOME=/cargo \
         --env CARGO_TARGET_DIR=/target \
+        ${UPDATE_SESSION:+--env UPDATE_SESSION=1} \
         ${CARGO_BUILD_JOBS:+--env CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         --workdir /work \
         "$image" \
@@ -221,9 +222,14 @@ steps_gtk_inside() {
     # The examples of the binding, each started and operated once.
     step binding-clippy cargo clippy --locked -p nativane --features inspect \
         --all-targets -- -D warnings
+    # The command, for the sessions that the skill for agents shows.
+    step cli-build cargo build --locked -p nativane-cli
     step binding-test-build cargo test --locked -p nativane --features inspect --no-run
     step binding-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test examples
+    # The widget of GTK that the skill for agents shows.
+    step widget-test timeout --kill-after=10 60 \
+        cargo test --locked -p nativane --features inspect --test widget
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
     step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings
@@ -247,6 +253,12 @@ steps_gtk_inside() {
     step python-binding scripts/binding-tests.sh python gtk
     # With the race detector, which also checks the use of pointers.
     step go-binding-race scripts/binding-tests.sh go gtk race
+    # The skill says how to depend on Nativane from a checkout: follow it, one
+    # language after the other, until the application is on the screen.
+    local language
+    for language in rust cpp python go; do
+        step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
+    done
 }
 
 wasm_bindgen_version() {
@@ -367,7 +379,7 @@ steps_web() {
     step clippy cargo clippy --locked -p nativane-web --target wasm32-unknown-unknown \
         --all-targets -- -D warnings
     step binding-clippy cargo clippy --locked -p nativane --features inspect \
-        --target wasm32-unknown-unknown --lib --examples -- -D warnings
+        --target wasm32-unknown-unknown --lib --examples --test widget -- -D warnings
     step test cargo test --locked -p nativane-web
     step tests-built all_tests_built "$logs/web/test.log" crates/nativane-web
     step wasm-build build_wasm
