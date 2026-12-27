@@ -1,6 +1,6 @@
 # Acceptance of the third milestone
 
-The third milestone of Nativane adds the controls of Windows (Win32) and of macOS (AppKit) to those of Linux (GTK4) and the web. This page says whether applications that were written for one system work on the others without a change, and what an application costs there. Taken on 2026-12-27. Windows is done, macOS is not yet.
+The third milestone of Nativane adds the controls of Windows (Win32) and of macOS (AppKit) to those of Linux (GTK4) and the web. This page says whether applications that were written for one system work on the others without a change, and what an application costs there. Taken on 2026-12-27.
 
 ## What was asked
 
@@ -11,17 +11,19 @@ The third milestone of Nativane adds the controls of Windows (Win32) and of macO
 
 | Checks of the judge that passed | Linux, GTK4 | Windows, Win32 | macOS, AppKit |
 |---|---|---|---|
-| [Python](acceptance-m2/app.py) | 73 of 73 | 73 of 73 | not run yet |
-| [C++](acceptance-m2/main.cpp) | 73 of 73 | 73 of 73 | not run yet |
-| [Go](acceptance-m2/main.go) | 73 of 73 | 73 of 73 | not run yet |
+| [Python](acceptance-m2/app.py) | 73 of 73 | 73 of 73 | 73 of 73 |
+| [C++](acceptance-m2/main.cpp) | 73 of 73 | 73 of 73 | 73 of 73 |
+| [Go](acceptance-m2/main.go) | 73 of 73 | 73 of 73 | 73 of 73 |
 
 The column for Linux is that of the second milestone.
 
-The files of the applications are the same, byte for byte, and so are the checks of the judge and the values that they expect. What differs is how an application is built, started and stopped, which [run.py](acceptance-m3/run.py) does on Windows and macOS. The judge got one variable for it, `NATIVANE_JUDGE_APP`, which takes the place of the script that started the applications in the second milestone. `run.py` also fails if an application ends with an error, which the judge does not see; on Windows all of them ended without one.
+The files of the applications are the same, byte for byte, and so are the checks of the judge and the values that they expect. What differs is how an application is built, started and stopped, which [run.py](acceptance-m3/run.py) does on Windows and macOS. The judge got one variable for it, `NATIVANE_JUDGE_APP`, which takes the place of the script that started the applications in the second milestone. `run.py` also fails if an application ends with an error, which the judge does not see; all of them ended without one.
 
-These checks found no fault of Nativane on Windows.
+These checks found no fault of Nativane on either system.
 
 The run on Windows was on a runner of GitHub with Windows Server 2025 (10.0.26100), with MSVC 19.52, Python 3.12.10, Go 1.26.12 with the GCC of the runner, and rustc 1.98.1: [run 52154411394](https://github.com/ventrion/nativane/actions/runs/52154411394), one run per language. The library of Nativane was a release build.
+
+The run on macOS was on a MacBook Pro with an M2 Pro and macOS 27.3, with AppleClang 21, Python 3.14.3, Go 1.26.3 and rustc 1.94.1, also one run per language, with the windows behind those of other applications and the screen locked.
 
 On 2026-12-27 the owner of the project looked at the examples `progress`, `dots`, `counter` and `form` on their own Mac with macOS 27.3 and found all good.
 
@@ -51,7 +53,17 @@ The memory is not comparable with that of the [first](acceptance-m1.md#measureme
 
 ### macOS
 
-Not measured yet. The script reads the physical footprint there, and compares with an [empty window of AppKit](../scripts/measure/baseline/appkit.m).
+The same MacBook Pro: M2 Pro, 10 logical processors, macOS 27.3, with the screen locked. The memory is the physical footprint, which is what the Activity Monitor shows. The builds that went before had left a 1-minute load of 17 at the first start, which was 5 after the last one. A measurement a few minutes earlier gave the same within 13 ms and 0.1 MiB.
+
+| `counter` in | Startup (ms) | Physical footprint (MiB) | Program (bytes) | Program, without symbols |
+|---|---|---|---|---|
+| Rust | 366 (350–384) | 19.1 | 1,787,536 | 1,414,800 |
+| C++ | 369 (363–405) | 19.0 | 91,080 | 74,408 |
+| Python | 384 (378–518) | 22.4 | 810 (the script) | |
+| Go | 371 (364–398) | 20.8 | 2,852,930 | 2,704,584 |
+| empty window ([AppKit](../scripts/measure/baseline/appkit.m)) | 342 (327–542) | 15.1 | 52,488 | 51,464 |
+
+Most of the startup is that of any application with a window there. C++, Python and Go need `libnativane_ffi.dylib` besides their program: 2,101,504 bytes, 1,689,288 without symbols. The Python package is 176,110 bytes.
 
 ## To repeat it
 
@@ -78,10 +90,9 @@ and started with `gh workflow run check.yml --ref <branch> -f part=windows-bindi
 
 ## What was not tried
 
-- **macOS:** neither the applications nor the measurements have been run there yet.
-- **A look at the windows.** The judge operates the applications through `nativane`, not with a mouse and a keyboard, and no picture of them was looked at on Windows. It does not judge the width of the window.
+- **A look at the windows.** The judge operates the applications through `nativane`, not with a mouse and a keyboard, and no picture of these three was looked at on Windows or macOS. It does not judge the width of the window.
 - **Real screen readers** such as Narrator, NVDA or VoiceOver: only what the controls tell of themselves is tested.
-- **Other versions and machines:** this acceptance ran on Windows Server 2025 with x86-64 only, not on Windows 10, Windows 11 or ARM. Of macOS, the tests of the backend have not run on Intel processors or before macOS 15.
+- **Other versions and machines:** this acceptance ran on Windows Server 2025 with x86-64 only, not on Windows 10, Windows 11 or ARM, and on macOS 27 with an Apple processor only. The tests of the backend also ran on macOS 15 and 26, not before that or on Intel processors.
 - **Screens:** several monitors with different scales, the setting "Text size" of Windows, touch, and on macOS 26 a screen with two pixels for each point.
 - **Input methods.** None was used on these applications. The tests of the backends type with those for Chinese and Korean on Windows, and with those for Chinese, Japanese and Korean on macOS.
 - **Installed packages.** The applications used the library and the bindings of the checkout. No installer, wheel, application bundle, package of the Microsoft Store or signed program was made or tried.

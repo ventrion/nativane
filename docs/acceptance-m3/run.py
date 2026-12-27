@@ -109,7 +109,8 @@ def build_go(folder, library):
         GOPROXY="off",
         CGO_ENABLED="1",
         # Go splits it at spaces, but not what is in quotes of its own.
-        CGO_LDFLAGS=f'"-L{libraries.as_posix()}"',
+        CGO_LDFLAGS=f'"-L{libraries.as_posix()}"'
+        + ("" if WINDOWS else f' "-Wl,-rpath,{libraries.as_posix()}"'),
     )
     binding = "github.com/ventrion/nativane/bindings/go"
     program = folder / f"trip{EXE}"

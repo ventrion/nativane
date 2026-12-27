@@ -104,7 +104,8 @@ def build():
         GOFLAGS="-mod=readonly",
         GOPROXY="off",
         CGO_ENABLED="1",
-        CGO_LDFLAGS=f'"-L{OUT.as_posix()}"',
+        CGO_LDFLAGS=f'"-L{OUT.as_posix()}"'
+        + ("" if WINDOWS else f' "-Wl,-rpath,{OUT.as_posix()}"'),
     )
     go = ["go", "-C", str(ROOT / "bindings/go"), "build"]
     run([*go, "-o", str(OUT / f"go-counter{EXE}"), "./examples/counter"], env=environment)
