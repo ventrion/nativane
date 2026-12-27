@@ -15,13 +15,21 @@ workspace = true
 name = "appkit"
 harness = false
 
+[[test]]
+name = "composition"
+harness = false
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 nativane-core.workspace = true
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityElement",
     "NSAccessibilityProtocols",
+    "NSActionCell",
     "NSAppearance",
     "NSApplication",
     "NSBezierPath",
@@ -36,6 +44,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSGraphics",
     "NSGraphicsContext",
     "NSImageRep",
+    "NSLayoutAnchor",
     "NSLayoutConstraint",
     "NSMenu",
     "NSMenuItem",
@@ -44,12 +53,46 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSRunningApplication",
     "NSText",
     "NSTextField",
+    "NSTextFieldCell",
+    "NSTextInputClient",
+    "NSTextInputContext",
+    "NSTextView",
     "NSUserInterfaceLayout",
     "NSView",
     "NSWindow",
     "NSWindowRestoration",
     "block2",
     "objc2-core-foundation",
+    # Not for the backend, but for the views that an application may want to host.
+    "NSBox",
+    "NSClipView",
+    "NSColorWell",
+    "NSComboBox",
+    "NSCursor",
+    "NSDatePicker",
+    "NSDatePickerCell",
+    "NSGestureRecognizer",
+    "NSImage",
+    "NSImageView",
+    "NSLevelIndicator",
+    "NSLevelIndicatorCell",
+    "NSOutlineView",
+    "NSPopUpButton",
+    "NSProgressIndicator",
+    "NSScrollView",
+    "NSScroller",
+    "NSSearchField",
+    "NSSecureTextField",
+    "NSSegmentedControl",
+    "NSSlider",
+    "NSSplitView",
+    "NSStackView",
+    "NSStepper",
+    "NSSwitch",
+    "NSTableColumn",
+    "NSTableView",
+    "NSTrackingArea",
+    "NSVisualEffectView",
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
@@ -67,7 +110,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSNotification",
     "NSObject",
     "NSProcessInfo",
+    "NSRange",
     "NSString",
+    "NSUndoManager",
+    "NSValue",
 ] }
 thiserror.workspace = true
 
@@ -77,6 +123,7 @@ png = "0.18"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSAccessibility",
     "NSAccessibilityConstants",
+    "NSPasteboard",
     "NSScreen",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [

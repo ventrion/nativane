@@ -6,6 +6,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
 #[cfg(target_os = "macos")]
+mod checkbox;
+#[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
 mod layout;
@@ -14,11 +16,15 @@ mod lifecycle;
 #[cfg(target_os = "macos")]
 mod looks;
 #[cfg(target_os = "macos")]
+mod native_host;
+#[cfg(target_os = "macos")]
 mod resize;
 #[cfg(target_os = "macos")]
 mod scale;
 #[cfg(target_os = "macos")]
 mod support;
+#[cfg(target_os = "macos")]
+mod text_input;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -50,19 +56,25 @@ fn main() -> std::process::ExitCode {
     // Then they run on this thread, which is the main one.
     arguments.test_threads = Some(1);
     let all = [
+        checkbox::TESTS,
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,
         looks::TESTS,
+        native_host::TESTS,
         resize::TESTS,
         scale::TESTS,
+        text_input::TESTS,
     ];
-    // These bring a window to the front or add a screen, so they run on their own
-    // only where nobody is disturbed: where `CI` is set, and the one with a screen
-    // where the variable says that macOS gives it one.
+    // These bring a window to the front, use the clipboard, need a permission or add a
+    // screen, so they run on their own only where nobody is disturbed: where `CI` is
+    // set, and the one with a screen where the variable says that macOS gives it one.
     let is_left_out = |name: &str| {
         let needs = match name {
-            "an_application_of_a_user_comes_to_the_front" => "CI",
+            "an_application_of_a_user_comes_to_the_front"
+            | "the_edit_menu_has_the_keys_for_the_clipboard"
+            | "pasted_line_breaks_become_spaces"
+            | "another_program_can_write_a_text" => "CI",
             "a_screen_with_two_pixels_for_a_point_has_half_points" => scale::VIRTUAL_SCREEN,
             _ => return false,
         };

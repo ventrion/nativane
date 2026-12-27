@@ -1,6 +1,6 @@
 //! An application in the test itself, and what a test asks AppKit.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::process::Command;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -37,9 +37,13 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// that, and a test that has failed would not end.
 const HOLD: Duration = Duration::from_secs(5);
 
+/// An event that a handler has got.
+pub type Seen = (NodeId, EventKind, Option<Value>);
+
 pub struct Ui {
     pub app: Application,
     pub appkit: AppKit,
+    events: Rc<RefCell<Vec<Seen>>>,
     /// Wakes the loop for the conditions that a test waits for.
     timer: Retained<NSTimer>,
     /// The window in which the button of the mouse is down, and since when.
@@ -153,6 +157,7 @@ impl Ui {
         Ui {
             app,
             appkit,
+            events: Rc::default(),
             timer: repeat(move_on),
             held,
             dragged,
@@ -242,6 +247,32 @@ impl Ui {
     pub fn is_focused(&self, node: NodeId) -> bool {
         let seen = self.app.observe(node).unwrap();
         seen.is_some_and(|seen| seen.focused)
+    }
+
+    pub fn value(&self, node: NodeId, property: PropertyId) -> Value {
+        self.app.property(node, property).unwrap()
+    }
+
+    /// Notes the events of this kind for [`take_events`](Self::take_events).
+    pub fn listen(&self, node: NodeId, kind: EventKind) {
+        let events = Rc::clone(&self.events);
+        let note = move |event: &nativane_core::Event| {
+            let seen = (event.node, kind, event.value.clone());
+            events.borrow_mut().push(seen);
+        };
+        handled(self.app.set_handler(node, kind, note));
+    }
+
+    pub fn take_events(&self) -> Vec<Seen> {
+        self.events.take()
+    }
+
+    /// Runs the loop until there are so many events, and takes them.
+    #[track_caller]
+    pub fn events(&self, count: usize) -> Vec<Seen> {
+        self.wait_for("the events", || self.events.borrow().len() >= count);
+        self.settle();
+        self.take_events()
     }
 
     /// Which of these buttons are clicked, in the order in which that happens.
@@ -405,7 +436,7 @@ define_class!(
 );
 
 #[derive(Default)]
-pub struct Clicks(std::cell::RefCell<Vec<usize>>);
+pub struct Clicks(RefCell<Vec<usize>>);
 
 impl Clicks {
     pub fn are(&self, expected: &[usize]) -> bool {

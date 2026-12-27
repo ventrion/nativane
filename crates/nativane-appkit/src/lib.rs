@@ -28,9 +28,15 @@ nativane_appkit::run(|app| {
 | Column, Row | none: the controls in it are in the content view of the window |
 | Label | `NSTextField`, not editable |
 | Button | `NSButton` |
+| TextInput | `NSTextField` with one line |
+| Checkbox | `NSButton`, as `checkboxWithTitle` makes it |
+| NativeHost | `NSView` around the view that [`attach`] puts there |
 
-TextInput, Checkbox and NativeHost do not exist yet: a turn that creates one ends
-with an error.
+A TextInput does what every text field of macOS does: Tab and `focus` select its text,
+pasted line breaks become spaces, and text replacements and spelling corrections are
+those of the user's settings. What an input method is still composing is no part of the
+`value`, and becomes one when the user does something else in the window, such as a
+click on a Button.
 
 The frame of a control is its alignment rectangle, so what one sees of it without
 its shadow. Dark mode and the accent colour are AppKit's own business. ADR 0018 has
@@ -40,16 +46,15 @@ A logical pixel is a point. The edges of a frame are rounded to the pixels of th
 screen, not its size, so neighbours neither overlap nor drift apart. No window and
 no control is wider or higher than 10,000 points.
 
-Tab reaches a Button only with the setting "Keyboard navigation" of macOS, and Space
-presses the one that has the focus. [`focus`](nativane_core::Application::focus)
+Tab reaches every TextInput, but a Button or Checkbox only with the setting "Keyboard
+navigation" of macOS, and Space presses the one that has the focus. [`focus`](nativane_core::Application::focus)
 works with and without the setting.
 
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
 of other applications and never take the keyboard from them, for tests and tools.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
-window has no API yet. An `accessible_label` or `accessible_description` of a
-Column or Row reaches nobody, as it has no control.
+window has no API yet.
 "#
 )]
 #![cfg(target_os = "macos")]
@@ -57,17 +62,25 @@ Column or Row reaches nobody, as it has no control.
 mod backend;
 mod controls;
 mod event_loop;
+mod host;
 mod presence;
 mod scale;
 mod sys;
+mod text;
 mod window;
 
-use nativane_core::{Application, BackendError, TurnError};
+use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_app_kit::NSView;
 
 pub use backend::{AppKit, AppKitBackend};
-/// The crate with the types of AppKit, such as that of [`AppKit::window`].
-pub use objc2_app_kit;
+/// The crates with the types of AppKit, such as that of [`AppKit::window`], and with
+/// what they are made of. They have the features for this backend and for the usual
+/// views that an application may want to host. For a class that is missing, a program
+/// depends on `objc2-app-kit` itself, in the same version, with the feature that has the
+/// name of the class.
+pub use {objc2, objc2_app_kit, objc2_foundation};
 
 /// Why [`run`] ended with an error.
 #[derive(Debug, thiserror::Error)]
@@ -107,6 +120,57 @@ pub fn application() -> Result<(Application, AppKit), BackendError> {
     // `Application::new` has called the closure if it succeeded.
     let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
     Ok((app, handle))
+}
+
+/// Puts a view of the application into a NativeHost, in place of the one it has, with
+/// which [`detach`] is done first. It may be called at any time after the node was
+/// created, also before a turn has shown it, and in a handler. The view is in the
+/// NativeHost at once, or as soon as the node is in a Window.
+///
+/// The host has one strong reference to the view until it lets it go, and the
+/// application may have others. Its events, looks and focus are the application's:
+///
+/// - Tab goes through all in it that take the focus from it, in the order of the views,
+///   or in the one that the application has set with `nextKeyView`.
+/// - What it draws beyond its frame is seen, such as the ring around a text field that
+///   has the focus. A view that is not to do that has `clipsToBounds`.
+/// - AppKit has no disabled views. In a host that is disabled, mouse and keyboard do
+///   not reach the view, but it looks as before.
+///
+/// **The size.** The view gets the frame of the node. Its natural size is what AppKit
+/// knows of it: the one that its constraints give it (`fittingSize`), or its
+/// `intrinsicContentSize`. In a direction in which it has neither, it is the size that
+/// it has when it is attached. When it wants another one, the layout follows with the
+/// next turn, also without `invalidateIntrinsicContentSize`.
+///
+/// Once it is detached, or the node is destroyed, or the application has ended, the
+/// view is in no other one again. A view that the application takes out itself
+/// (`removeFromSuperview`) is detached by that.
+///
+/// ```no_run
+/// # fn build(app: &nativane_core::Application) -> Result<(), Box<dyn std::error::Error>> {
+/// use nativane_appkit::objc2::MainThreadMarker;
+/// use nativane_appkit::objc2_app_kit::NSTextField;
+///
+/// let main = MainThreadMarker::new().ok_or("not on the main thread")?;
+/// let host = app.create(nativane_core::WidgetKind::NativeHost)?;
+/// nativane_appkit::attach(app, host, &NSTextField::new(main))?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Nothing changes if the node is no NativeHost of the application, if the application
+/// has another backend, or if the view cannot be hosted: one that is in another view or
+/// is the control of a node.
+pub fn attach(app: &Application, host: NodeId, view: &NSView) -> Result<(), UsageError> {
+    host::attach(app, host, view)
+}
+
+/// Takes the view out of a NativeHost and returns it, if there is one.
+pub fn detach(app: &Application, host: NodeId) -> Result<Option<Retained<NSView>>, UsageError> {
+    host::detach(app, host)
 }
 
 /// Runs an application: `build` creates the user interface, and the call returns

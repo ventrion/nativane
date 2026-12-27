@@ -22,17 +22,22 @@ use nativane_core::{
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSAccessibility, NSResponder, NSView, NSWindow};
-use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{NSAccessibility, NSControl, NSResponder, NSView, NSWindow};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
-use crate::controls::{self, Control, Look, Native, Rulers, area};
+use crate::controls::{Control, Look, Native, Rulers, area, has_control};
 use crate::event_loop::{self, Requests};
+use crate::host::Content;
 use crate::scale::Scale;
 use crate::sys::{self, Listener, Observer, TURNS};
+use crate::text;
 use crate::window::Window;
 
+/// What [`BackendInfo::name`] is.
+pub(crate) const NAME: &str = "appkit";
+
 thread_local! {
-    /// The backends of this thread, for the menu.
+    /// The backends of this thread, for the menu and for NativeHosts.
     static BACKENDS: RefCell<Vec<Weak<Shared>>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -40,6 +45,9 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
+    /// The text of a TextInput or the mark of a Checkbox is another one.
+    Change,
+    Submit,
     Close,
 }
 
@@ -54,11 +62,15 @@ pub(crate) struct Node {
     enabled: bool,
     text: String,
     wraps: bool,
-    label: String,
-    description: String,
+    placeholder: String,
+    pub label: String,
+    pub description: String,
+    /// Of a TextInput or Checkbox, as the core knows it.
+    value: Option<Value>,
     padding: [f64; 4],
-    /// Of a Label or Button that is or was in a window.
-    control: Option<Control>,
+    /// Of a kind that has one, if it is or was in a window. It is away while it
+    /// follows the state, when AppKit may call code of the application.
+    pub control: Option<Control>,
     /// Of a Window.
     pub window: Option<Window>,
 }
@@ -78,11 +90,19 @@ pub(crate) struct Shared {
     pub is_acting: Cell<bool>,
     /// How many times the core is being told a size.
     pub resizing: Cell<u32>,
+    /// The TextInput whose text the backend is writing.
+    writing: Cell<Option<NodeId>>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
+    /// What the application has put into NativeHosts.
+    pub contents: RefCell<HashMap<NodeId, Content>>,
+    /// Whether the backend itself is moving that.
+    pub is_placing: Cell<bool>,
+    /// NativeHosts whose content has changed during one of the methods.
+    pub resized: RefCell<HashSet<NodeId>>,
     /// Controls and windows of nodes that are gone. AppKit may be in the middle of
     /// one of their methods, as when it follows the mouse on a button.
-    dead: RefCell<Vec<Retained<NSResponder>>>,
+    pub dead: RefCell<Vec<Retained<NSResponder>>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
     has_failed: Cell<bool>,
@@ -91,6 +111,9 @@ pub(crate) struct Shared {
     /// Where the next window goes. `None` before the first.
     pub next_place: Cell<Option<NSPoint>>,
 }
+
+/// The views of nodes.
+type Views = Vec<(NodeId, Retained<NSView>)>;
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 
@@ -112,8 +135,9 @@ impl AppKit {
         self.0.upgrade()?.window(node)
     }
 
-    /// The control of a Label or Button. `None` for a Column or Row, which has none,
-    /// and for a control that was in no window yet.
+    /// The control of a node, and for a NativeHost the view around that of the
+    /// application. `None` for a Column or Row, which has none, and for a control that
+    /// was in no window yet.
     pub fn view(&self, node: NodeId) -> Option<Retained<NSView>> {
         let shared = self.0.upgrade()?;
         let nodes = shared.nodes.borrow();
@@ -142,7 +166,7 @@ impl AppKit {
     }
 }
 
-fn retain(view: &NSView) -> Retained<NSView> {
+pub(crate) fn retain(view: &NSView) -> Retained<NSView> {
     use objc2::Message as _;
     view.retain()
 }
@@ -171,7 +195,11 @@ impl AppKitBackend {
                 busy: Cell::new(0),
                 is_acting: Cell::new(false),
                 resizing: Cell::new(0),
+                writing: Cell::new(None),
                 held: RefCell::default(),
+                contents: RefCell::default(),
+                is_placing: Cell::new(false),
+                resized: RefCell::default(),
                 dead: RefCell::default(),
                 errors: RefCell::default(),
                 on_error: RefCell::default(),
@@ -219,6 +247,7 @@ impl AppKitBackend {
 impl Drop for AppKitBackend {
     fn drop(&mut self) {
         autoreleasepool(|_| {
+            self.shared.release_all();
             let nodes = self.shared.nodes.take();
             for node in nodes.into_values() {
                 self.shared.bury(node);
@@ -254,13 +283,15 @@ struct Batch {
     changed: HashSet<NodeId>,
     /// Nodes that were put somewhere.
     inserted: Vec<NodeId>,
+    /// Nodes that the application has given a value.
+    written: Vec<NodeId>,
     /// Windows that something was taken out of.
     left: HashSet<NodeId>,
     /// Windows that get the size of their frame.
     sized: Vec<(NodeId, bool)>,
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
-    destroyed: Vec<Node>,
+    destroyed: Vec<(NodeId, Node)>,
 }
 
 impl Shared {
@@ -360,12 +391,13 @@ impl Shared {
             };
             let children = entry.children.iter();
             waiting.extend(children.map(|child| (*child, corner, is_visible, is_enabled)));
-            if matches!(entry.kind, WidgetKind::Label | WidgetKind::Button) {
+            if has_control(entry.kind) {
                 all.push(Wanted {
                     node,
                     look: Look {
                         text: entry.text.clone(),
                         wraps: entry.wraps,
+                        placeholder: entry.placeholder.clone(),
                         is_enabled,
                         label: entry.label.clone(),
                         description: entry.description.clone(),
@@ -382,21 +414,25 @@ impl Shared {
     /// made when it is needed first.
     pub fn sync(&self, node: NodeId) {
         let (all, inside) = self.wanted(node);
-        // What a control is told here calls nobody back.
-        let mut nodes = self.nodes.borrow_mut();
         for wanted in all {
-            let Some(entry) = nodes.get_mut(&wanted.node) else {
+            let node = wanted.node;
+            let Some((kind, control, value)) = self.with_node(node, |entry| {
+                (entry.kind, entry.control.take(), entry.value.clone())
+            }) else {
                 continue;
             };
-            if entry.control.is_none() && inside.is_none() {
+            if control.is_none() && inside.is_none() {
                 continue;
             }
             let look = wanted.look;
-            let is_new = entry.control.is_none();
-            let control = entry.control.get_or_insert_with(|| {
-                let control = Control::new(self.main, entry.kind, look.clone(), &self.listener);
+            let is_new = control.is_none();
+            let mut control = control.unwrap_or_else(|| {
+                let control = Control::new(self.main, kind, look.clone(), &self.listener);
                 let number = sys::number(control.native.view());
-                self.objects.borrow_mut().insert(number, wanted.node);
+                self.objects.borrow_mut().insert(number, node);
+                if let Some(value) = &value {
+                    control.native.write(value);
+                }
                 control
             });
             let is_same_text = control.look.text == look.text && control.look.wraps == look.wraps;
@@ -413,67 +449,101 @@ impl Shared {
                 control.native.view().setHidden(!wanted.is_visible);
                 control.is_visible = wanted.is_visible;
             }
+            self.with_node(node, |entry| entry.control = Some(control));
+            if kind == WidgetKind::NativeHost {
+                self.settle(node);
+            }
         }
+    }
+
+    pub fn with_node<T>(&self, node: NodeId, work: impl FnOnce(&mut Node) -> T) -> Option<T> {
+        self.nodes.borrow_mut().get_mut(&node).map(work)
     }
 
     /// Puts the controls of a window into the order of the tree. It is the order in
     /// which they are drawn, in which Tab goes and in which a screen reader finds
     /// them.
     fn arrange(&self, window: NodeId) {
-        let nodes = self.nodes.borrow();
-        let Some(content) = nodes.get(&window).and_then(|e| e.window.as_ref()) else {
+        let Some((content, views)) = self.controls_of(window) else {
             return;
         };
-        let content = &content.content;
-        let mut views: Vec<&NSView> = Vec::new();
-        let mut waiting = vec![window];
-        while let Some(entry) = waiting.pop().and_then(|node| nodes.get(&node)) {
-            views.extend(entry.control.as_ref().map(|control| control.native.view()));
-            waiting.extend(entry.children.iter().rev());
-        }
         let current = content.subviews().to_vec();
         let is_same = current.len() == views.len()
             && current
                 .iter()
                 .zip(&views)
-                .all(|(a, b)| std::ptr::eq(&**a, *b));
+                .all(|(a, (_, b))| std::ptr::eq(&**a, &**b));
         if !is_same {
+            let views: Vec<&NSView> = views.iter().map(|(_, view)| &**view).collect();
             // It leaves alone what is there already, with the focus.
             content.setSubviews(&NSArray::from_slice(&views));
         }
         // In any case, as the view before one that is gone still leads to that.
+        self.order_tab(window);
+    }
+
+    /// The content view of a window, and the views of its nodes in the order of the
+    /// tree.
+    pub fn controls_of(&self, window: NodeId) -> Option<(Retained<NSView>, Views)> {
+        let nodes = self.nodes.borrow();
+        let content = nodes.get(&window)?.window.as_ref()?.content.clone();
+        let mut views = Vec::new();
+        let mut waiting = vec![window];
+        while let Some(node) = waiting.pop() {
+            if let Some(entry) = nodes.get(&node) {
+                let control = entry.control.as_ref();
+                views.extend(control.map(|control| (node, retain(control.native.view()))));
+                waiting.extend(entry.children.iter().rev());
+            }
+        }
+        Some((content, views))
+    }
+
+    /// Tells the views of a window which one is next with Tab: the order of the tree,
+    /// and in a NativeHost that of its content.
+    pub fn order_tab(&self, window: NodeId) {
+        let Some((content, views)) = self.controls_of(window) else {
+            return;
+        };
         // The content view does not take the focus. It stands for the place before
         // the first control and after the last, where Tab begins.
-        let mut last: &NSView = content;
-        for view in views {
-            sys::chain(last, Some(view));
+        let mut last = content.clone();
+        for (node, view) in views {
+            sys::chain(&last, Some(&view));
             last = view;
+            // Not into one that the user cannot reach. AppKit passes over what is
+            // hidden, but knows nothing of the rest.
+            let inside = match self.is_reachable(node) {
+                true => self.order_in(node),
+                false => Vec::new(),
+            };
+            for view in inside {
+                sys::chain(&last, Some(&view));
+                last = view;
+            }
         }
-        sys::chain(last, Some(content));
+        sys::chain(&last, Some(&content));
     }
 
     /// Takes the control or the window of a node that is gone off the screen.
     fn bury(&self, node: Node) {
-        let mut objects = self.objects.borrow_mut();
-        let mut dead = self.dead.borrow_mut();
         if let Some(control) = node.control {
             let view = control.native.view();
-            objects.remove(&sys::number(view));
+            self.objects.borrow_mut().remove(&sys::number(view));
+            if let Some(control) = control.native.control() {
+                sys::silence(control);
+            }
             view.removeFromSuperview();
             sys::chain(view, None);
-            dead.push(match control.native {
-                Native::Label(label) => label.into_super().into_super().into_super(),
-                Native::Button(button) => {
-                    sys::silence(&button);
-                    button.into_super().into_super().into_super()
-                }
-            });
+            self.dead.borrow_mut().push(retain(view).into_super());
         }
         if let Some(window) = node.window {
-            objects.remove(&sys::number(&window.native));
+            self.objects
+                .borrow_mut()
+                .remove(&sys::number(&window.native));
             window.native.setDelegate(None);
             window.native.close();
-            dead.push(window.native.into_super());
+            self.dead.borrow_mut().push(window.native.into_super());
         }
     }
 
@@ -499,7 +569,7 @@ impl Shared {
     /// Changes the state, and notes what is to be done for it.
     fn change(&self, op: &Op, batch: &mut Batch) -> Result<(), BackendError> {
         match *op {
-            Op::Create { node, kind } => self.create(node, kind)?,
+            Op::Create { node, kind } => self.create(node, kind),
             Op::Set {
                 node,
                 property,
@@ -527,9 +597,8 @@ impl Shared {
             }
             Op::Destroy { node } => {
                 self.unlink(node, batch);
-                batch
-                    .destroyed
-                    .extend(self.nodes.borrow_mut().remove(&node));
+                let entry = self.nodes.borrow_mut().remove(&node);
+                batch.destroyed.extend(entry.map(|entry| (node, entry)));
             }
             Op::SetFrame { node, frame } => {
                 let mut nodes = self.nodes.borrow_mut();
@@ -555,8 +624,7 @@ impl Shared {
         Ok(())
     }
 
-    fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
-        controls::check(kind)?;
+    fn create(&self, node: NodeId, kind: WidgetKind) {
         let window = (kind == WidgetKind::Window).then(|| {
             let window = Window::new(self.main, &self.listener, self.windows_made.get());
             self.windows_made.set(self.windows_made.get() + 1);
@@ -574,14 +642,19 @@ impl Shared {
             enabled: true,
             text: String::new(),
             wraps: true,
+            placeholder: String::new(),
             label: String::new(),
             description: String::new(),
+            value: match kind {
+                WidgetKind::TextInput => Some(Value::String(String::new())),
+                WidgetKind::Checkbox => Some(Value::Bool(false)),
+                _ => None,
+            },
             padding: [0.0; 4],
             control: None,
             window,
         };
         self.nodes.borrow_mut().insert(node, entry);
-        Ok(())
     }
 
     fn set(&self, node: NodeId, property: PropertyId, value: &Value, batch: &mut Batch) {
@@ -599,6 +672,12 @@ impl Shared {
             (PropertyId::Enabled, _) => entry.enabled = is_on,
             (PropertyId::Text, _) => entry.text = text.to_owned(),
             (PropertyId::Wrap, _) => entry.wraps = is_on,
+            (PropertyId::Placeholder, _) => entry.placeholder = text.to_owned(),
+            (PropertyId::Value | PropertyId::Checked, _) => {
+                entry.value = Some(value.clone());
+                batch.written.push(node);
+                return;
+            }
             (PropertyId::AccessibleLabel, _) => entry.label = text.to_owned(),
             (PropertyId::AccessibleDescription, _) => entry.description = text.to_owned(),
             (PropertyId::Padding, Value::Insets(p)) => {
@@ -652,8 +731,15 @@ impl Shared {
             changed.copied().collect()
         };
         topmost.into_iter().for_each(|node| self.sync(node));
+        batch
+            .written
+            .into_iter()
+            .for_each(|node| self.write_value(node));
         // Before a window is chained anew, which leaves out what is gone.
-        batch.destroyed.into_iter().for_each(|node| self.bury(node));
+        for (node, entry) in batch.destroyed {
+            self.release(node);
+            self.bury(entry);
+        }
         let mut windows = batch.left;
         {
             let nodes = self.nodes.borrow();
@@ -679,7 +765,7 @@ impl Shared {
 
     /// The node of the control that has the focus in a window, or gets the keys once
     /// the user turns to the window. AppKit remembers it for each window.
-    fn focus_in(&self, window: &NSWindow) -> Option<NodeId> {
+    pub fn focus_in(&self, window: &NSWindow) -> Option<NodeId> {
         let responder = window.firstResponder()?;
         let mut view = responder.downcast::<NSView>().ok();
         while let Some(current) = view {
@@ -737,11 +823,40 @@ impl Shared {
     }
 
     pub fn signal(&self, node: NodeId, signal: Signal) {
+        let is_edit = signal == Signal::Change;
+        if is_edit && self.writing.get() == Some(node) {
+            return;
+        }
+        // Not for what is typed itself.
+        if !(is_edit && matches!(self.native(node), Some(Native::TextInput(_)))) {
+            self.accept_composition(node);
+        }
         if self.busy.get() > 0 {
             self.held.borrow_mut().push((node, signal));
         } else {
             self.flush();
             self.push(node, signal);
+        }
+    }
+
+    /// The text of a field may be another one, which is looked at once AppKit is done
+    /// with it: it marks what an input method composes after it has put it in.
+    pub fn look_later(&self, field: &AnyObject) {
+        if let Some(node) = self.node_of(field)
+            && self.writing.get() != Some(node)
+        {
+            self.held.borrow_mut().push((node, Signal::Change));
+            sys::wake();
+        }
+    }
+
+    /// The same for all fields that have the focus of their window.
+    pub fn look_at_inputs(&self) {
+        for (_, window) in self.windows() {
+            let focus = self.focus_in(&window);
+            if let Some(Native::TextInput(field)) = focus.and_then(|focus| self.native(focus)) {
+                self.look_later(&field);
+            }
         }
     }
 
@@ -751,15 +866,66 @@ impl Shared {
             for (node, signal) in self.held.take() {
                 self.push(node, signal);
             }
+            for host in self.resized.take() {
+                self.sink.invalidate_measurement(host);
+            }
         }
     }
 
     fn push(&self, node: NodeId, signal: Signal) {
-        if self.nodes.borrow().contains_key(&node) {
-            self.sink.push(match signal {
-                Signal::Click => InputEvent::Click { node },
-                Signal::Close => InputEvent::CloseRequested { node },
-            });
+        let event = match signal {
+            _ if !self.nodes.borrow().contains_key(&node) => return,
+            Signal::Click => InputEvent::Click { node },
+            Signal::Submit => InputEvent::Submit { node },
+            Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Change => {
+                // What the control has by now.
+                let value = self.native(node).and_then(|native| native.value());
+                let is_new = self.with_node(node, |entry| {
+                    entry.value != value && value.is_some() && {
+                        entry.value.clone_from(&value);
+                        true
+                    }
+                });
+                match value {
+                    Some(value) if is_new == Some(true) => InputEvent::Edit { node, value },
+                    _ => return,
+                }
+            }
+        };
+        self.sink.push(event);
+    }
+
+    /// What an input method is composing in the window of a node belongs to the text
+    /// once the user does something else there, such as a click on a button. That does
+    /// not take the focus in macOS, so nothing else would end the composition, and the
+    /// application would get a text without what the user sees in it.
+    fn accept_composition(&self, node: NodeId) {
+        let window = Self::top(&self.nodes.borrow(), node);
+        let window = window.and_then(|window| self.window(window));
+        let focus = window.and_then(|window| self.focus_in(&window));
+        if let Some(focus) = focus
+            && let Some(Native::TextInput(field)) = self.native(focus)
+            && text::is_composing(&field)
+        {
+            text::accept(&field);
+            self.signal(focus, Signal::Change);
+        }
+    }
+
+    /// The control of a node.
+    pub fn native(&self, node: NodeId) -> Option<Native> {
+        let nodes = self.nodes.borrow();
+        Some(nodes.get(&node)?.control.as_ref()?.native.clone())
+    }
+
+    /// Has the control of a node show the value that the core knows.
+    fn write_value(&self, node: NodeId) {
+        let value = self.with_node(node, |entry| entry.value.clone()).flatten();
+        if let (Some(native), Some(value)) = (self.native(node), value) {
+            let before = self.writing.replace(Some(node));
+            native.write(&value);
+            self.writing.set(before);
         }
     }
 
@@ -769,7 +935,8 @@ impl Shared {
         self.busy.set(self.busy.get() + 1);
         let result = autoreleasepool(|_| work());
         self.busy.set(self.busy.get() - 1);
-        if self.busy.get() == 0 && !self.held.borrow().is_empty() {
+        let has_more = !self.held.borrow().is_empty() || !self.resized.borrow().is_empty();
+        if self.busy.get() == 0 && has_more {
             sys::wake();
         }
         result
@@ -872,31 +1039,43 @@ impl Shared {
     }
 
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
-        let (kind, button) = {
-            let nodes = self.nodes.borrow();
-            let entry = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
-            let button = match entry.control.as_ref().map(|control| &control.native) {
-                Some(Native::Button(button)) => Some(button.clone()),
-                _ => None,
-            };
-            (entry.kind, button)
+        let kind = self.with_node(node, |entry| entry.kind);
+        let kind = kind.ok_or(ActionError::StaleNode(node))?;
+        let send = |control: &NSControl| match sys::send_action(control) {
+            true => Ok(()),
+            false => Err(ActionError::Failed("the control has told nobody".into())),
         };
-        match (action, kind) {
+        match (action, kind, self.native(node)) {
             // Not `performClick`, which draws the button pressed first and lets time
             // pass.
-            (Action::Click, WidgetKind::Button) => {
-                let is_done = button.is_some_and(|button| sys::send_action(&button));
-                if !is_done {
-                    return Err(ActionError::Failed("the button has told nobody".into()));
+            (Action::Click, _, Some(Native::Button(button))) => send(&button)?,
+            (Action::Click | Action::Toggle, _, Some(Native::Checkbox(button))) => {
+                button.setNextState();
+                send(&button)?;
+            }
+            (Action::SetValue(value), _, Some(Native::TextInput(field))) => {
+                let allowed = PropertyId::Value.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let Value::String(value) = value {
+                    text::type_in(&field, value);
                 }
             }
-            (Action::Focus, WidgetKind::Button) => self.give_focus(node)?,
-            (Action::Close, WidgetKind::Window) => {
+            (Action::Submit, _, Some(Native::TextInput(field))) => {
+                // Return would end the composition, and do no more.
+                if text::is_composing(&field) {
+                    let reason = "an input method is composing in it";
+                    return Err(ActionError::Failed(reason.into()));
+                }
+                send(&field)?;
+            }
+            (Action::Focus, WidgetKind::NativeHost, _) => self.focus_host(node)?,
+            (Action::Focus, _, Some(native)) if native.takes_focus() => self.give_focus(node)?,
+            (Action::Close, WidgetKind::Window, _) => {
                 if let Some(window) = self.window(node) {
                     window.performClose(None);
                 }
             }
-            (&Action::Resize { width, height }, WidgetKind::Window) => {
+            (&Action::Resize { width, height }, WidgetKind::Window, _) => {
                 self.drag_border(node, width, height);
             }
             _ => return Err(ActionError::Unsupported),
@@ -908,8 +1087,12 @@ impl Shared {
 impl Backend for AppKitBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
-            name: "appkit",
-            capabilities: &[Capability::MultipleWindows, Capability::Screenshot],
+            name: NAME,
+            capabilities: &[
+                Capability::MultipleWindows,
+                Capability::NativeHost,
+                Capability::Screenshot,
+            ],
             layout: LayoutMode::Core,
         }
     }
@@ -926,6 +1109,9 @@ impl Backend for AppKitBackend {
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
         let shared = &self.shared;
         shared.busy(|| {
+            if matches!(shared.native(node), Some(Native::Host(_))) {
+                return shared.measure_host(node, request);
+            }
             let nodes = shared.nodes.borrow();
             let scale = Shared::surroundings(&nodes, node).scale;
             let control = nodes.get(&node).and_then(|entry| entry.control.as_ref());
@@ -947,8 +1133,8 @@ impl Backend for AppKitBackend {
         self.shared.busy(|| self.shared.draw(root));
     }
 
-    fn content_type(&self, _: NodeId) -> Option<String> {
-        None
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        Some(sys::class_name(&*self.shared.content(node)?))
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
@@ -962,13 +1148,5 @@ impl Backend for AppKitBackend {
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {
         self.shared.busy(|| self.shared.picture(node))
-    }
-}
-
-/// A size of the core as AppKit has them.
-pub(crate) fn logical(size: NSSize) -> Size {
-    Size {
-        width: size.width,
-        height: size.height,
     }
 }

@@ -10,7 +10,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSIntersectionRect, NSPoint, NSRect, NSSize, NSString};
 
-use crate::backend::{Shared, logical};
+use crate::backend::Shared;
+use crate::controls::logical;
 use crate::presence;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Listener};
@@ -49,7 +50,7 @@ impl Window {
         native.setRestorable(false);
         // The default of the spec. A new one of macOS 15 and 26 has no title either.
         native.setTitle(&NSString::new());
-        let content = sys::new_content_view(main);
+        let content = sys::new_content_view(main, listener);
         native.setContentView(Some(&content));
         // Tab follows the order of the tree, and begins before the first control.
         native.setAutorecalculatesKeyViewLoop(false);
@@ -123,7 +124,7 @@ fn set_size(window: &NSWindow, size: NSSize) {
 impl Shared {
     // ----------------------------------------------------- the sizes -----
 
-    fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
+    pub fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
         let mut nodes = self.nodes.borrow_mut();
         nodes.get_mut(&node)?.window.as_mut().map(work)
     }
@@ -330,12 +331,15 @@ impl Shared {
             .get(&root)
             .filter(|entry| entry.visible && entry.has_frame);
         let window = entry.and_then(|entry| entry.window.as_ref());
-        window.is_none_or(|window| !window.may_be_small)
+        let is_calm = window.is_none_or(|window| !window.may_be_small);
+        drop(nodes);
+        is_calm && self.has_calm_contents(root)
     }
 
     /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).
     pub fn draw(&self, root: NodeId) {
         self.keep_minimum_sizes();
+        self.look_at_contents();
         if self
             .with_window(root, |window| window.is_awaited = true)
             .is_some()

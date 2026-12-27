@@ -5,15 +5,21 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Weak;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::rc::{PartialInit, Retained};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSControl,
-    NSFontSetChangedNotification, NSView, NSWindow, NSWindowDelegate,
+    NSControlTextEditingDelegate, NSFontSetChangedNotification, NSTextFieldDelegate,
+    NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
+    NSWindowDelegate,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSSize};
+use objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSSize, NSString, NSUndoManagerDidRedoChangeNotification,
+    NSUndoManagerDidUndoChangeNotification, NSValue,
+};
 
+use super::text::TextField;
 use crate::backend::{Shared, Signal};
 use crate::{event_loop, presence};
 
@@ -53,6 +59,7 @@ define_class!(
     // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSView)]
     #[thread_kind = MainThreadOnly]
+    #[ivars = Weak<Shared>]
     struct ContentView;
 
     impl ContentView {
@@ -63,10 +70,54 @@ define_class!(
     }
 );
 
-pub(crate) fn new_content_view(main: MainThreadMarker) -> Retained<NSView> {
+pub(crate) fn new_content_view(main: MainThreadMarker, listener: &Listener) -> Retained<NSView> {
+    let this = ContentView::alloc(main).set_ivars(listener.ivars().clone());
     // SAFETY: the initializer of `NSView`, which the class does not change.
-    let view: Retained<ContentView> = unsafe { msg_send![ContentView::alloc(main), init] };
+    let view: Retained<ContentView> = unsafe { msg_send![super(this), init] };
     view.into_super()
+}
+
+define_class!(
+    /// A Window. AppKit asks it for the next control whenever the user presses Tab.
+    // SAFETY: `NSWindow` has no requirements for these methods, and there is no `Drop`.
+    #[unsafe(super = NSWindow)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Weak<Shared>]
+    pub(super) struct TabWindow;
+
+    impl TabWindow {
+        #[unsafe(method(selectKeyViewFollowingView:))]
+        fn select_key_view_following(&self, view: &NSView) {
+            self.order_tab();
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), selectKeyViewFollowingView: view] }
+        }
+
+        #[unsafe(method(selectKeyViewPrecedingView:))]
+        fn select_key_view_preceding(&self, view: &NSView) {
+            self.order_tab();
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), selectKeyViewPrecedingView: view] }
+        }
+    }
+);
+
+impl TabWindow {
+    /// A window that is allocated, for its initializer.
+    pub fn prepare(main: MainThreadMarker, listener: &Listener) -> PartialInit<TabWindow> {
+        TabWindow::alloc(main).set_ivars(listener.ivars().clone())
+    }
+
+    /// The views of the application in NativeHosts come and go without the backend.
+    fn order_tab(&self) {
+        guard(|| {
+            if let Some(shared) = self.ivars().upgrade()
+                && let Some(node) = shared.node_of(self)
+            {
+                shared.order_tab(node);
+            }
+        });
+    }
 }
 
 define_class!(
@@ -84,6 +135,55 @@ define_class!(
         #[unsafe(method(clicked:))]
         fn clicked(&self, sender: &NSControl) {
             self.tell(|shared| shared.signal_of(sender, Signal::Click));
+        }
+
+        /// The mark of a Checkbox.
+        #[unsafe(method(changed:))]
+        fn changed(&self, sender: &NSControl) {
+            self.tell(|shared| shared.signal_of(sender, Signal::Change));
+        }
+
+        /// What a text field does on Return.
+        #[unsafe(method(submitted:))]
+        fn submitted(&self, sender: &NSControl) {
+            self.tell(|shared| shared.signal_of(sender, Signal::Submit));
+        }
+
+        /// Of any text view of the process.
+        #[unsafe(method(selectionChanged:))]
+        fn selection_changed(&self, notification: &NSNotification) {
+            guard(|| {
+                let editor = notification.object();
+                let editor = editor.and_then(|editor| editor.downcast::<NSTextView>().ok());
+                let Some(editor) = editor.filter(|editor| editor.isFieldEditor()) else {
+                    return;
+                };
+                // Of the editor of a field, that is the field.
+                let field = editor.delegate().and_then(|field| {
+                    let field: Retained<AnyObject> = field.into();
+                    field.downcast::<TextField>().ok()
+                });
+                let old = notification.userInfo().and_then(|info| {
+                    let key = NSString::from_str("NSOldSelectedCharacterRange");
+                    info.objectForKey(&key)?.downcast::<NSValue>().ok()
+                });
+                if let (Some(field), Some(old)) = (field, old) {
+                    let new = NSTextInputClient::selectedRange(&*editor);
+                    // SAFETY: AppKit has put a range there.
+                    field.selection_changed(unsafe { old.rangeValue() }, new);
+                    // AppKit does not say that the text is another one when an input
+                    // method begins to compose where something was selected.
+                    if field.was_marked(super::text::marked(&editor).is_some()) {
+                        self.tell(|shared| shared.look_later(&field));
+                    }
+                }
+            });
+        }
+
+        /// Something was taken back or done again, of which a text field does not tell.
+        #[unsafe(method(undone:))]
+        fn undone(&self, _: &NSNotification) {
+            self.tell(Shared::look_at_inputs);
         }
 
         /// A notification comes on the thread of whoever posts it.
@@ -107,6 +207,39 @@ define_class!(
             self.tell(Shared::measure_again);
         }
     }
+
+    // SAFETY: the methods have the signatures of the protocol.
+    unsafe impl NSControlTextEditingDelegate for Listener {
+        #[unsafe(method(controlTextDidChange:))]
+        fn control_text_did_change(&self, notification: &NSNotification) {
+            self.tell_field(notification);
+        }
+
+        /// What was composed may have become a part of the text with it.
+        #[unsafe(method(controlTextDidEndEditing:))]
+        fn control_text_did_end_editing(&self, notification: &NSNotification) {
+            self.tell_field(notification);
+        }
+
+        /// The keys that are no text.
+        #[unsafe(method(control:textView:doCommandBySelector:))]
+        fn control_text_view_do_command(
+            &self,
+            control: &NSControl,
+            _: &NSTextView,
+            command: Sel,
+        ) -> bool {
+            // AppKit would end the edit, and select the text.
+            let is_return = command == sel!(insertNewline:);
+            if is_return {
+                self.tell(|shared| shared.signal_of(control, Signal::Submit));
+            }
+            is_return
+        }
+    }
+
+    // SAFETY: the protocol has no requirements.
+    unsafe impl NSTextFieldDelegate for Listener {}
 
     // SAFETY: the methods have the signatures of the protocol.
     unsafe impl NSWindowDelegate for Listener {
@@ -149,6 +282,14 @@ impl Listener {
         unsafe {
             let name = Some(NSFontSetChangedNotification);
             center.addObserver_selector_name_object(&this, sel!(fontsChanged:), name, None);
+            let name = Some(NSTextViewDidChangeSelectionNotification);
+            center.addObserver_selector_name_object(&this, sel!(selectionChanged:), name, None);
+            for name in [
+                NSUndoManagerDidUndoChangeNotification,
+                NSUndoManagerDidRedoChangeNotification,
+            ] {
+                center.addObserver_selector_name_object(&this, sel!(undone:), Some(name), None);
+            }
         }
         this
     }
@@ -164,6 +305,14 @@ impl Listener {
                 .upgrade()
                 .map_or_else(T::default, |shared| work(&shared))
         })
+    }
+
+    fn tell_field(&self, notification: &NSNotification) {
+        self.tell(|shared| {
+            if let Some(field) = notification.object() {
+                shared.signal_of(&field, Signal::Change);
+            }
+        });
     }
 
     fn tell_window(

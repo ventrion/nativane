@@ -27,6 +27,7 @@ crate::tests![
     a_button_can_go_while_the_mouse_is_held_on_it,
     turns_run_while_a_menu_is_open,
     actions_leave_the_focus_where_it_is,
+    text_fields_get_the_focus_first_and_tab_goes_between_them,
     voice_over_has_the_names,
 ];
 
@@ -300,6 +301,43 @@ fn turns_run_while_a_menu_is_open() {
     });
     timer.invalidate();
     assert!(is_asked);
+}
+
+/// Tab goes to text fields on every Mac, and AppKit gives a new window its first focus.
+fn text_fields_get_the_focus_first_and_tab_goes_between_them() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Before");
+    let checkbox = ui.text(WidgetKind::Checkbox, "Between");
+    let [one, two, off] = [(); 3].map(|()| ui.node(WidgetKind::TextInput, &[]));
+    ui.set(off, PropertyId::Enabled, false);
+    let (window, column) = ui.window(&[button, one, checkbox, off, two]);
+    ui.settle();
+    let all = [button, one, checkbox, off, two];
+    let reached: Vec<NodeId> = match platform().isFullKeyboardAccessEnabled() {
+        true => vec![button, one, checkbox, two],
+        false => vec![one, two],
+    };
+    let focused = || all.into_iter().filter(|node| ui.is_focused(*node));
+    let is_at = |node: NodeId| focused().eq([node]);
+    assert!(is_at(reached[0]));
+    let count = reached.len();
+    for step in 1..=count {
+        ui.press(window, NONE, TAB);
+        assert!(is_at(reached[step % count]), "step {step}");
+    }
+    for step in (0..count).rev() {
+        ui.press(window, NSEventModifierFlags::Shift, BACK_TAB);
+        assert!(is_at(reached[step]), "step {step} back");
+    }
+    // The order is that of the tree, also after a change, and one that is new is in it.
+    handled(ui.app.insert(column, two, 0));
+    let new = ui.node(WidgetKind::TextInput, &[]);
+    handled(ui.app.insert(column, new, 1));
+    handled(ui.app.focus(two));
+    ui.settle();
+    assert!(is_at(two));
+    ui.press(window, NONE, TAB);
+    assert!(ui.is_focused(new));
 }
 
 /// The inspection does not need the window to be in front.
