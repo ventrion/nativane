@@ -199,7 +199,8 @@ func (ui UI) make(function C.nativane_go_make_fn, method string) node {
 // Post. If the application ends first, the function does not run.
 //
 // Post returns whether the function is on the way. It returns false once the
-// application has ended, so that a goroutine can stop.
+// application is ending, so that a goroutine can stop. [App.Run] may not have
+// returned by then: wait until it has before reading states or signals.
 func (ui UI) Post(function func()) bool {
 	if !ui.isUsable("UI", "Post") {
 		return false

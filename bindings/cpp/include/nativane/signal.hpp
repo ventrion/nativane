@@ -250,6 +250,12 @@ public:
     /// A signal whose value is `function` of this one's. The function only
     /// computes: it must not set a state.
     ///
+    /// The library holds the function for as long as the signal lives. So if it
+    /// captures what holds the signal, such as a `shared_ptr` to the struct whose
+    /// member gets the result, both stay until the application ends, and the
+    /// function runs on each change: capture a copy of what it needs instead.
+    /// The same holds for `combine`.
+    ///
     /// On another thread than that of the application it is an error, the
     /// function does not run, and the signal has no value.
     template <class F>

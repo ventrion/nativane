@@ -63,5 +63,5 @@ The counter without debug information has 1.7 MB.
 
 - A `State` that is a nil pointer, or a node that was never made, is noticed when it is used, not by the compiler.
 - With Go 1.27 there will be a better way to write some of this. The names `Map` and `BindText` then stay for old programs.
-- What the handler for errors does wrong while it is told of a panic or a turn is printed by the library, as in C++, without a line.
+- What the handler for errors does wrong while it is told of a panic or a turn is printed by the library, as in C++, with the name of the C function and without a line. The binding stays silent then: the line would need a second message, and the library has no way to hold back its own. What the binding itself finds, such as a nil handler, it prints with the line.
 - A cgo program does not cross-compile without a C compiler for the target.

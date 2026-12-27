@@ -92,6 +92,9 @@ func (a *App) Run(build func(ui UI) error) error {
 	defer func() {
 		C.nativane_go_set_current(before)
 		cgo.Handle(handle).Delete()
+		// The cleanups of the signals hold the application, and the handler may
+		// hold states: it would keep their cleanups from ever running.
+		app.onError = nil
 		// Frames of C are left on a thread whose goroutine was ended in a
 		// callback, so nothing else may run there. Without unlocking it, the
 		// thread ends with the goroutine.
@@ -117,7 +120,10 @@ type application struct {
 	onError    func(*Error)
 	isBuilding bool
 	isHandling bool
-	collected  []*Error
+	// Whether the handler for errors of the library is running, which prints
+	// itself what goes wrong in there.
+	isToldByLibrary bool
+	collected       []*Error
 	// The callback that is running, or nil.
 	running *callback
 	// The last panic. The library tells of it when the callback has returned.
@@ -229,6 +235,12 @@ func (app *application) reportResult(result C.nativane_go_result, from *call) {
 	text := message(result)
 	if result.status == C.NVA_ERROR_CALLBACK && result.is_told != 0 && app.failed != nil {
 		app.report(app.failed)
+		return
+	}
+	// The library has printed it already: it does not call its handler while that
+	// runs.
+	if app.isToldByLibrary && result.is_told == 0 &&
+		result.status != C.NVA_ERROR_THREAD && result.status != C.NVA_ERROR_ENDED {
 		return
 	}
 	if result.status == C.NVA_ERROR_THREAD {

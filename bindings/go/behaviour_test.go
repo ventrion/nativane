@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -610,6 +611,31 @@ func TestHandlersAreReleased(t *testing.T) {
 		runtime.AddCleanup(object, func(int) { released.Add(1) }, 0)
 		return object
 	}
+	// What the functions capture that the library has refused, and those that
+	// still wait at the end.
+	var mutex sync.Mutex
+	var names []string
+	isReleased := map[string]bool{}
+	refused := func(name string) *[64]byte {
+		object := new([64]byte)
+		names = append(names, name)
+		runtime.AddCleanup(object, func(name string) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			isReleased[name] = true
+		}, name)
+		return object
+	}
+	kept := func() (kept []string) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		for _, name := range names {
+			if !isReleased[name] {
+				kept = append(kept, name)
+			}
+		}
+		return kept
+	}
 	onMain(func() {
 		err := nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
 			kept, destroyed, replaced := watched(), watched(), watched()
@@ -623,16 +649,73 @@ func TestHandlersAreReleased(t *testing.T) {
 			gone.OnClick(func() { runtime.KeepAlive(destroyed); gone.Text("") })
 			gone.Destroy()
 			window(ui, button)
-			eventually(t, ui, "the release of two handlers", func() bool { return released.Load() == 2 }, ui.Quit)
+			// After the build, where a wrong call does not stop the application.
+			ui.Post(func() {
+				printed(t, func() {
+					onDestroyed := refused("a handler on a destroyed node")
+					gone.OnClick(func() { runtime.KeepAlive(onDestroyed) })
+					onElsewhere := refused("a handler on another goroutine")
+					mapElsewhere := refused("Map on another goroutine")
+					done := make(chan bool)
+					go func() {
+						defer close(done)
+						button.OnClick(func() { runtime.KeepAlive(onElsewhere) })
+						nativane.Map(count, func(n int) int { runtime.KeepAlive(mapElsewhere); return n })
+					}()
+					<-done
+					panics := refused("a Map that panics the first time")
+					nativane.Map(count, func(int) int { runtime.KeepAlive(panics); panic("no value") })
+				})
+			})
+			waiting := refused("a function that waits at the end")
+			eventually(t, ui, "the release of two handlers", func() bool { return released.Load() == 2 }, func() {
+				ui.Quit()
+				ui.Post(func() { runtime.KeepAlive(waiting) })
+			})
 			return nil
 		})
 		if err != nil {
 			t.Error(err)
 		}
 	})
-	for deadline := time.Now().Add(10 * time.Second); released.Load() != 3; runtime.GC() {
+	for deadline := time.Now().Add(10 * time.Second); released.Load() != 3 || len(kept()) > 0; runtime.GC() {
 		if time.Now().After(deadline) {
-			t.Fatal("the end of the application does not release its handlers")
+			t.Fatalf("after the end %d of 3 handlers are released, and not what these captured: %q",
+				released.Load(), kept())
+		}
+	}
+}
+
+// What OnError captures is not kept with the application, however it ends: the
+// cleanup of each state holds the application.
+func TestTheErrorHandlerIsReleased(t *testing.T) {
+	var released atomic.Int32
+	failed := errors.New("failed")
+	ends := []func(nativane.UI) error{
+		func(ui nativane.UI) error { ui.Window(); ui.Post(ui.Quit); return nil },
+		func(nativane.UI) error { return failed },
+		func(nativane.UI) error { panic("no way") },
+	}
+	const rounds = 5
+	for range rounds {
+		for _, build := range ends {
+			onMain(func() {
+				defer func() { _ = recover() }()
+				var state *nativane.State[*[1 << 20]byte]
+				app := nativane.NewApp("org.example.Test").OnError(func(*nativane.Error) { state.Get() })
+				_ = app.Run(func(ui nativane.UI) error {
+					value := new([1 << 20]byte)
+					runtime.AddCleanup(value, func(int) { released.Add(1) }, 0)
+					state = nativane.NewState(ui, value)
+					return build(ui)
+				})
+			})
+		}
+	}
+	expected := int32(rounds * len(ends))
+	for deadline := time.Now().Add(10 * time.Second); released.Load() != expected; runtime.GC() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d states are released", released.Load(), expected)
 		}
 	}
 }
@@ -668,8 +751,112 @@ func TestTypesAreCheckedByTheCompiler(t *testing.T) {
 	}
 }
 
+// The library prints what the handler does wrong while the library tells it, so
+// the binding does not print it a second time.
+func TestAMistakeOfTheErrorHandlerIsPrintedOnce(t *testing.T) {
+	output, status := runProgram(t, "mistake in OnError")
+	equal(t, status, 0)
+	equal(t, strings.Count(output, "takes numbers"), 1)
+	contains(t, output, "nva_row_set_gap: ", "Row.Child: the child is nil")
+	equal(t, strings.Count(output, "\n"), 2)
+}
+
+// Run leaves the goroutine as it was, on its thread or not. The stack of a
+// goroutine says whether it is locked. Each case has a process of its own, as GTK
+// takes one thread for all applications.
+func TestRunGivesTheThreadBack(t *testing.T) {
+	for _, end := range []string{"succeeds", "is refused", "cannot build", "panics"} {
+		for _, before := range []string{"free", "locked"} {
+			output, status := runProgram(t, "run "+end+", "+before)
+			if status != 0 || output != "" {
+				t.Errorf("Run that %s on a %s goroutine: status %d\n%s", end, before, status, output)
+			}
+		}
+	}
+}
+
+func isLocked() bool {
+	stack := make([]byte, 100)
+	header, _, _ := strings.Cut(string(stack[:runtime.Stack(stack, false)]), "\n")
+	return strings.Contains(header, "locked to thread")
+}
+
+func init() {
+	ends := map[string]func() error{
+		"succeeds": func() error {
+			return nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
+				ui.Window()
+				ui.Post(ui.Quit)
+				return nil
+			})
+		},
+		"is refused": func() error {
+			if nativane.NewApp("x").Run(func(nativane.UI) error { return nil }) == nil {
+				return errors.New("not refused")
+			}
+			return nil
+		},
+		"cannot build": func() error {
+			failed := errors.New("failed")
+			err := nativane.NewApp("org.example.Test").Run(func(nativane.UI) error { return failed })
+			if !errors.Is(err, failed) {
+				return fmt.Errorf("another error: %v", err)
+			}
+			return nil
+		},
+		"panics": func() (err error) {
+			defer func() {
+				if recover() == nil {
+					err = errors.New("no panic")
+				}
+			}()
+			return nativane.NewApp("org.example.Test").Run(func(nativane.UI) error { panic("no way") })
+		},
+	}
+	for name, end := range ends {
+		for _, isLockedBefore := range []bool{false, true} {
+			before := "free"
+			if isLockedBefore {
+				before = "locked"
+			}
+			programs["run "+name+", "+before] = func() {
+				done := make(chan bool)
+				go func() {
+					defer close(done)
+					if isLockedBefore {
+						runtime.LockOSThread()
+					}
+					if err := end(); err != nil {
+						fmt.Println(err)
+					}
+					if isLocked() != isLockedBefore {
+						fmt.Println("locked to its thread afterwards:", isLocked())
+					}
+				}()
+				<-done
+			}
+		}
+	}
+}
+
 // programs are run by a test in a process of their own, on the goroutine of main.
 var programs = map[string]func(){
+	"mistake in OnError": func() {
+		var row nativane.Row
+		app := nativane.NewApp("org.example.Test").OnError(func(*nativane.Error) {
+			row.Gap(-1)
+			row.Child(nil)
+		})
+		_ = app.Run(func(ui nativane.UI) error {
+			row = ui.Row()
+			window(ui, row)
+			ui.Post(func() {
+				defer ui.Quit()
+				panic("a panic")
+			})
+			return nil
+		})
+	},
 	"goexit": func() {
 		_ = nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
 			ui.Window()

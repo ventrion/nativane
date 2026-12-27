@@ -66,6 +66,8 @@ func nativaneGoRecompute(handle C.uintptr_t) (hasChanged C.nva_bool) {
 //export nativaneGoError
 func nativaneGoError(handle C.uintptr_t, status C.nva_status, message *C.char) {
 	app := cgo.Handle(handle).Value().(*application)
+	app.isToldByLibrary = true
+	defer func() { app.isToldByLibrary = false }()
 	if status == C.NVA_ERROR_CALLBACK && app.failed != nil {
 		app.report(app.failed)
 		return

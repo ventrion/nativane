@@ -23,11 +23,11 @@ import (
 // property needs it. It does not keep the application alive.
 type Signal[T any] interface {
 	// Get returns the present value, also right after a state that it depends on
-	// was set. After the end of the application it is the last one that was
-	// computed.
+	// was set. Once [App.Run] has returned, every goroutine may call it, and it is
+	// the last value that was computed.
 	//
-	// On another goroutine than that of the application this is an error, and
-	// returns the zero value. So it does for a signal that could not be computed,
+	// Before that, on another goroutine than that of the application, this is an
+	// error, and returns the zero value. So it does for a signal that could not be computed,
 	// because the function given to [Map] or [Combine] has panicked when it was
 	// called first, for example.
 	Get() T
@@ -138,8 +138,8 @@ func (s *State[T]) core() *signal[T] {
 	return &s.signal
 }
 
-// Get returns the present value. On another goroutine than that of the
-// application this is an error, and returns the zero value.
+// Get returns the present value. It is like [Signal.Get], also on another
+// goroutine and after the end.
 func (s *State[T]) Get() T {
 	if s.isMade("Get") {
 		return s.signal.Get()
@@ -227,6 +227,11 @@ func isSame[T any](a, b T) (same bool) {
 // only computes: it must not set a state.
 //
 //	text := nativane.Map(count, func(n int) string { return fmt.Sprint("Count: ", n) })
+//
+// The library holds the function for as long as the signal lives. So if it
+// captures what holds the signal, such as a struct whose field gets the result,
+// both stay until the application ends, and the function runs on each change:
+// copy what it needs into a variable of its own, and capture that.
 //
 // On another goroutine than that of the application this is an error, the
 // function does not run, and the signal has no value.
