@@ -223,8 +223,9 @@ fn quit_overtakes_what_was_posted_before_it() {
     assert_eq!(poster.quit(), Err(ApplicationGone));
 }
 
+/// Those that wait are handled, although `quit` comes first.
 #[test]
-fn quit_from_any_place_takes_effect_before_everything_that_waits() {
+fn quit_from_any_place_comes_after_input_and_before_posted_callbacks() {
     type Quit = fn(&Application);
     for quit in [
         |app: &Application| app.quit(),
@@ -238,7 +239,7 @@ fn quit_from_any_place_takes_effect_before_everything_that_waits() {
         quit(&flood.harness.app);
         quit(&flood.harness.app);
         assert!(!flood.harness.app.is_finished());
-        assert_eq!(flood.turn(), ["closed"]);
+        assert_eq!(flood.turn(), ["click", "closed"]);
         assert!(flood.harness.app.is_finished());
 
         // In a posted callback, with one that has time in the same turn.
@@ -264,9 +265,111 @@ fn quit_from_any_place_takes_effect_before_everything_that_waits() {
         for _ in 0..2 {
             flood.harness.platform.click(flood.button);
         }
-        assert_eq!(flood.turn(), ["click", "closed"]);
+        assert_eq!(flood.turn(), ["click", "click", "closed"]);
         assert!(flood.harness.app.is_finished());
     }
+}
+
+/// Applications save there.
+#[test]
+fn the_handler_of_closed_finds_what_was_typed_before_quit() {
+    let harness = Harness::new();
+    let (window, column) = harness.window();
+    let input = harness.child(column, WidgetKind::TextInput);
+    harness.turn();
+    let (sender, said) = channel();
+    let changes = sender.clone();
+    harness.on(input, EventKind::Change, move |event| {
+        changes.send(event.value.clone().unwrap()).unwrap();
+    });
+    let app = harness.app.clone();
+    harness.on(window, EventKind::Closed, move |_| {
+        let value = app.property(input, PropertyId::Value).unwrap();
+        sender.send(value).unwrap();
+    });
+    let typed = |value: &str| InputEvent::Edit {
+        node: input,
+        value: value.into(),
+    };
+    // More than a turn may have rounds for what arises in it.
+    let last = 150;
+    for number in 0..=last {
+        harness.platform.sink.push(typed(&number.to_string()));
+    }
+    let poster = harness.app.poster();
+    thread::spawn(move || poster.quit().unwrap())
+        .join()
+        .unwrap();
+    harness.turn();
+    assert!(harness.app.is_finished());
+    let said: Vec<_> = said.try_iter().collect();
+    assert_eq!(said.len(), last + 2);
+    let last = last.to_string();
+    assert_eq!(said[said.len() - 2..], [(*last).into(), (*last).into()]);
+}
+
+/// A handler may cause input for ever. What counts is that which waits when the
+/// handler that quits has returned.
+#[test]
+fn quit_does_not_wait_for_input_that_comes_later() {
+    let flood = Flood::new();
+    let (app, sender) = (flood.harness.app.clone(), flood.sender.clone());
+    let platform = std::rc::Rc::clone(&flood.harness.platform);
+    let button = flood.button;
+    flood.harness.on(button, EventKind::Click, move |_| {
+        sender.send("click").unwrap();
+        app.quit();
+        platform.click(button);
+    });
+    flood.harness.platform.click(button);
+    assert_eq!(flood.turn(), ["click", "click", "closed"]);
+    assert!(!flood.harness.app.is_turn_requested());
+}
+
+/// A binding may catch the panic and go on.
+#[test]
+fn a_panic_does_not_keep_the_rest_from_running() {
+    let flood = Flood::new();
+    let (app, sender) = (flood.harness.app.clone(), flood.sender.clone());
+    let is_first = std::cell::Cell::new(true);
+    flood.harness.on(flood.button, EventKind::Click, move |_| {
+        sender.send("click").unwrap();
+        assert!(!is_first.take(), "the first click panics");
+    });
+    let panics = || {
+        let turn = std::panic::AssertUnwindSafe(|| app.run_turn());
+        std::panic::catch_unwind(turn).unwrap_err();
+        assert!(app.is_turn_requested());
+        flood.said()
+    };
+    for _ in 0..2 {
+        flood.harness.platform.click(flood.button);
+    }
+    assert_eq!(panics(), ["click"]);
+    assert_eq!(flood.turn(), ["click"]);
+
+    flood.post("panics", |_| panic!("a callback panics"));
+    flood.post("after it", |_| {});
+    assert_eq!(panics(), ["panics"]);
+    assert_eq!(flood.turn(), ["after it"]);
+    assert!(!app.is_turn_requested());
+
+    let sender = flood.sender.clone();
+    flood.post("panics", |_| panic!("a callback panics"));
+    let after = move |_: &Application| {
+        sender.send("after a turn").unwrap();
+        Ok(())
+    };
+    flood.poster.post_after_turn(after).unwrap();
+    assert_eq!(panics(), ["panics"]);
+    assert_eq!(flood.turn(), ["after a turn"]);
+
+    flood.post("panics", |app| {
+        app.quit();
+        panic!("a callback panics");
+    });
+    assert_eq!(panics(), ["panics"]);
+    assert_eq!(flood.turn(), ["closed"]);
 }
 
 /// Whoever wants something done before the end posts it, and quits in there.

@@ -110,9 +110,9 @@ impl Ui {
     /// of these handlers opens is not shown. [`App::run`](crate::App::run) then
     /// returns.
     ///
-    /// It takes effect after the handler that is running, before everything that
-    /// waits: values that were [sent](Sender::send) and have not arrived do not
-    /// arrive any more. To end after them, send a value whose handler calls this,
+    /// It takes effect after the handler that is running, and after the handlers for
+    /// what the user has done before. It does not wait for values that were
+    /// [sent](Sender::send): those that have not arrived do not arrive any more. To end after them, send a value whose handler calls this,
     /// which is also the way for another thread. Once the application has ended it
     /// does nothing.
     ///

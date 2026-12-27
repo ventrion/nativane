@@ -50,6 +50,8 @@ pub(crate) struct Inner {
     pub queue: RefCell<VecDeque<Work>>,
     /// The posted callbacks that a turn has taken from `shared` and not run yet.
     pub posted: RefCell<VecDeque<Callback>>,
+    /// How many posted callbacks have run.
+    pub posted_run: Cell<u64>,
     backend: RefCell<Box<dyn Backend>>,
     pub info: BackendInfo,
     pub layout: LayoutState,
@@ -108,6 +110,7 @@ impl Application {
             signals: RefCell::new(Graph::new()),
             queue: RefCell::default(),
             posted: RefCell::default(),
+            posted_run: Cell::new(0),
             backend: RefCell::new(Box::new(backend)),
             info,
             layout: LayoutState::default(),
@@ -225,11 +228,12 @@ impl Application {
     /// handlers, but not those for `close_requested`. Then the application is
     /// finished. Calling it again does nothing.
     ///
-    /// It takes effect right after the handler or callback that is running, before
-    /// all input and all posted callbacks that wait. Callbacks that have not run by
-    /// then do not run any more, and are dropped with the application. Who wants
-    /// something done before the end [posts](Poster::post) a callback that does it
-    /// and then quits.
+    /// It takes effect after the handler or callback that is running and after the
+    /// input that waits then, whose handlers run, so that the handlers for `closed`
+    /// find what the user has typed. It does not wait for posted callbacks: those
+    /// that have not run do not run any more, and are dropped with the application.
+    /// Who wants something done before the end [posts](Poster::post) a callback that
+    /// does it and then quits.
     ///
     /// A handler finds its own window and those whose turn is still to come.
     /// What it opens is not shown and does not keep the application: it is

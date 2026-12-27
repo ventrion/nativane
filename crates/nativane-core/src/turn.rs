@@ -1,6 +1,7 @@
 //! The turn loop: section 3 of the architecture document.
 
 use std::rc::Rc;
+use std::thread;
 
 use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
@@ -37,6 +38,11 @@ impl Inner {
     /// Whether `quit` was called and the windows have not been closed for it.
     fn has_to_quit(&self) -> bool {
         self.shared.is_quitting() && !self.has_quit.get()
+    }
+
+    /// Whether something waits that nobody would request a turn for again.
+    fn has_waiting(&self) -> bool {
+        !self.queue.borrow().is_empty() || self.shared.has_after_turn()
     }
 
     /// Whether posted callbacks wait that still are to run.
@@ -105,7 +111,13 @@ impl Application {
         let result = {
             inner.in_turn.set(true);
             // Also when a panic unwinds that a binding catches.
-            let _reset = OnDrop(|| inner.in_turn.set(false));
+            let _end = OnDrop(|| {
+                inner.in_turn.set(false);
+                let is_cut_short = thread::panicking() && inner.has_waiting();
+                if is_cut_short || inner.has_posted() || inner.has_to_quit() {
+                    inner.shared.request_turn();
+                }
+            });
             self.run_rounds()
         };
         inner.repeat_refused_turn();
@@ -113,9 +125,7 @@ impl Application {
             result,
             Err(TurnError::Input(_) | TurnError::Apply(_) | TurnError::InvalidSize { .. })
         );
-        let is_left = failed && (inner.has_work() || inner.focus.get().is_some());
-        // These have a turn whatever has become of this one.
-        if is_left || inner.has_posted() || inner.has_to_quit() {
+        if failed && (inner.has_work() || inner.focus.get().is_some()) {
             inner.shared.request_turn();
         }
         result
@@ -138,8 +148,18 @@ impl Application {
         let mut first = inner.queue.borrow().len();
         let mut rounds_left = first + MAX_ROUNDS;
         let mut budget = Budget::default();
+        // How much of the queue goes before `quit`, once that was called: what
+        // waited then. An application may save in its handlers for `closed`, so
+        // these find what the user has typed.
+        let mut before_quit = None;
         loop {
-            if inner.has_to_quit() {
+            if inner.has_to_quit() && before_quit.is_none() {
+                let waiting = inner.queue.borrow().len();
+                before_quit = Some(waiting);
+                // What has arisen in this turn has waited by now as well.
+                rounds_left += waiting.saturating_sub(first);
+            }
+            if before_quit == Some(0) && inner.has_to_quit() {
                 self.close_windows();
             } else if first == 0 && inner.has_posted() && budget.is_left() {
                 budget.begin();
@@ -147,10 +167,12 @@ impl Application {
                 rounds_left += 1;
                 let callback = inner.posted.borrow_mut().pop_front();
                 if let Some(callback) = callback {
+                    inner.posted_run.set(inner.posted_run.get() + 1);
                     callback(self);
                 }
             } else {
                 first = first.saturating_sub(1);
+                before_quit = before_quit.map(|left: usize| left.saturating_sub(1));
                 let work = inner.queue.borrow_mut().pop_front();
                 if let Some(work) = work {
                     self.handle(work)?;

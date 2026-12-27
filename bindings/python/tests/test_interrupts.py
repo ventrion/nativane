@@ -287,8 +287,9 @@ async def main():
     came = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGUSR1, came.set)
     def ending(ui):
-        build(ui)
+        # Before it says that it is ready to quit, which overtakes what waits.
         ui.post(signal.raise_signal, signal.SIGUSR1)
+        build(ui)
     App("dev.nativane.Test").run(ending)
     await asyncio.wait_for(came.wait(), 20)
     say("came")

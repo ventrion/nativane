@@ -10,7 +10,7 @@ import weakref
 from collections.abc import Callable, Iterator
 from types import FrameType
 
-from support import ID, described, output_of, run, start
+from support import ID, described, output_of, perform, run, start
 
 from nativane import App, Child, Error, InterfaceError, RunError, Signal, State, Ui
 from nativane._callbacks import is_in_callback
@@ -135,6 +135,27 @@ App("dev.nativane.Test").run(build)
 
             App(ID).run(build)
             self.assertEqual(ran, ["first", "to its end", "closed"])
+
+    def test_what_was_typed_before_quit_is_there_at_the_end(self) -> None:
+        for calls in (lambda quit_: quit_(), on_another_thread):
+            saved: list[str] = []
+
+            def interface(
+                ui: Ui,
+                calls: Callable[[Callable[[], object]], object] = calls,
+                saved: list[str] = saved,
+            ) -> Iterator[None]:
+                text = ui.state("")
+                field = ui.text_input().value(text).on_change(text.set)
+                window = ui.window().child(field)
+                window.on_closed(lambda: saved.append(text.get()))
+                yield
+                perform(field, "type typed")
+                calls(ui.quit)
+                yield
+
+            run(interface)
+            self.assertEqual(saved, ["typed"])
 
     def test_a_posted_quit_comes_after_what_was_posted_before(self) -> None:
         ran: list[str] = []

@@ -505,7 +505,8 @@ fn by_hand() -> Vec<Section<'static>> {
                     vec![app()],
                     "Ends an application from inside, for a Quit in a menu or Ctrl-C: when the \
                      callback that is running has returned, or else in the next turn, all its \
-                     windows close and nva_app_run returns. It overtakes the tasks that wait: they \
+                     windows close and nva_app_run returns. What the user has done before is \
+                     handled first. It overtakes the tasks that wait: they \
                      are released without having run. To end after them, post a task that calls \
                      this. The handlers for `closed` \
                      run, those for `close_requested` do not. A window that is opened then is not \

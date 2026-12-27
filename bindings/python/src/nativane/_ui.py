@@ -156,10 +156,10 @@ class UiBase:
         asking their ``on_close_requested``, and runs their ``on_closed``. A window
         that one of these handlers opens is not shown. ``App.run`` then returns.
 
-        It takes effect after the handler that is running, before everything that
-        waits: functions that were posted and have not run do not run any more. Post
-        ``ui.quit`` to end after them. It works on every thread, and does nothing
-        once the application has ended.
+        It takes effect after the handler that is running, and after the handlers for
+        what the user has done before. It does not wait for posted functions: those
+        that have not run do not run any more. Post ``ui.quit`` to end after them. It
+        works on every thread, and does nothing once the application has ended.
         """
         if self._ended is None:
             library.nva_app_quit(self._app)

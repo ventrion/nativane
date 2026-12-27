@@ -190,10 +190,10 @@ public:
     /// asking their `on_close_requested`, and runs their `on_closed`. A window
     /// that one of these handlers opens is not shown. `app::run` then returns.
     ///
-    /// It takes effect after the handler that is running, before everything that
-    /// waits: functions that were posted and have not run do not run any more. To
-    /// end after them, post a function that calls it. It may be called on any
-    /// thread, and does nothing after the end.
+    /// It takes effect after the handler that is running, and after the handlers for
+    /// what the user has done before. It does not wait for posted functions: those
+    /// that have not run do not run any more. To end after them, post a function that
+    /// calls it. It may be called on any thread, and does nothing after the end.
     void quit() const { nva_app_quit(handle_); }
 
     /// The application in the library, for tools and tests that work below this

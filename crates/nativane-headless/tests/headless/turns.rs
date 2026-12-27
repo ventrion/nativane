@@ -567,6 +567,27 @@ fn everything_that_was_posted_runs_however_long_it_takes() {
     assert!(runs.try_iter().eq(0..CALLBACKS));
 }
 
+/// There is always one of them left when the time of the turn is over.
+#[test]
+fn callbacks_that_post_themselves_for_ever_end_the_run() {
+    fn again(app: &Application) {
+        let start = std::time::Instant::now();
+        while start.elapsed() < nativane_core::POST_BUDGET {
+            std::hint::spin_loop();
+        }
+        // Ends the test if nothing else does.
+        assert!(COUNT.fetch_add(1, Ordering::Relaxed) < 1000, "no end");
+        app.poster().post(again).unwrap();
+    }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let (app, headless) = nativane_headless::application().unwrap();
+    for _ in 0..2 {
+        app.poster().post(again).unwrap();
+    }
+    assert_eq!(headless.run(), Err(TurnError::Unsettled));
+}
+
 /// Whoever asks for a turn in every turn is no reason to stop, nor to miss the
 /// end.
 #[test]

@@ -74,9 +74,10 @@ impl Poster {
         })
     }
 
-    /// Ends the application, see [`Application::quit`], from any thread. It does
-    /// not wait for the callbacks that were [posted](Self::post) before: they do
-    /// not run any more. Who wants them to run posts a callback that quits.
+    /// Ends the application, see [`Application::quit`], from any thread. The input
+    /// that waits is handled before that. The callbacks that were
+    /// [posted](Self::post) before are not waited for: they do not run any more.
+    /// Who wants them to run posts a callback that quits.
     ///
     /// Fails if the application no longer exists.
     pub fn quit(&self) -> Result<(), ApplicationGone> {
@@ -229,6 +230,17 @@ impl Shared {
         if is_waiting {
             self.request_turn();
         }
+    }
+
+    /// Whether callbacks wait to run after a turn.
+    pub fn has_after_turn(&self) -> bool {
+        let waiting = self.lock();
+        waiting.as_ref().is_some_and(|w| !w.after_turn.is_empty())
+    }
+
+    /// How many callbacks of [`Poster::post`] no turn has taken yet.
+    pub fn posted(&self) -> usize {
+        self.lock().as_ref().map_or(0, |w| w.callbacks.len())
     }
 
     /// The application no longer exists. Returns what waits, to be dropped: that

@@ -236,10 +236,11 @@ func (ui UI) Post(function func()) bool {
 // without asking their OnCloseRequested, and runs their OnClosed. A window that
 // one of these handlers opens is not shown. [App.Run] then returns.
 //
-// It takes effect after the handler that is running, before everything that waits:
-// functions that were posted and have not run do not run any more. To end after
-// them, post it: ui.Post(ui.Quit). It may be called on any goroutine, for example
-// when a signal of the system arrives, and does nothing after the end.
+// It takes effect after the handler that is running, and after the handlers for what
+// the user has done before. It does not wait for posted functions: those that have
+// not run do not run any more. To end after them, post it: ui.Post(ui.Quit). It may
+// be called on any goroutine, for example when a signal of the system arrives, and
+// does nothing after the end.
 func (ui UI) Quit() {
 	if ui.isUsable("UI", "Quit") {
 		C.nva_app_quit(ui.app.id)
