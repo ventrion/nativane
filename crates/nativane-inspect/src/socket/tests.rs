@@ -920,7 +920,10 @@ fn a_client_that_takes_too_long_to_send_is_disconnected() {
     let serve = move || connection.serve(ours, Duration::from_millis(1));
     let server = std::thread::spawn(serve);
     let end = Lines::new(theirs).read(100, Instant::now() + PATIENCE);
-    assert!(matches!(end, Ok(Line::End)));
+    // The time may be over before the other side has read anything. Then the system
+    // resets the connection, as it does with whatever is closed unread.
+    let is_reset = |error: &std::io::Error| error.kind() == ErrorKind::ConnectionReset;
+    assert!(matches!(end, Ok(Line::End)) || end.is_err_and(|error| is_reset(&error)));
     server.join().unwrap();
 }
 

@@ -244,7 +244,8 @@ is_new_enough() {
 # there.
 find_python() {
     python=$(uv python find --offline --no-project "$1" 2> /dev/null) || {
-        uv python install "$1"
+        # "+gil" is only for finding: what is downloaded has that lock by itself.
+        uv python install "${1%+gil}"
         python=$(uv python find --offline --no-project "$1")
     }
 }
