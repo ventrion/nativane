@@ -996,6 +996,7 @@ dependencies = [
  "nativane-headless",
  "nativane-inspect",
  "nativane-web",
+ "nativane-win32",
  "proptest",
  "tempfile",
  "thiserror",

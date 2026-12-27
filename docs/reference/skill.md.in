@@ -23,7 +23,7 @@ Do not search for these, they do not exist yet:
 - No other controls: no drop-down list, radio button, slider, progress bar, table, list view, tabs, image or text field with several lines. A list is a Column with a Row for each entry. For the rest, put a widget of the platform into a NativeHost.
 - No scrolling, menus, dialogs, tooltips, timers or drag and drop.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
-- No Windows or macOS. C++, Python and Go run on Linux with GTK4 only.
+- No macOS. Windows has only Rust, and only Window, Column, Row, Label and Button so far: an application with any other kind ends with an error. C++, Python and Go run on Linux with GTK4 only.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
 
 ## How an application is written

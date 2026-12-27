@@ -3,7 +3,8 @@
 //!
 #![doc = concat!("```no_run\n", include_str!("../examples/counter.rs"), "```")]
 //!
-//! The same source runs with GTK4 on Linux and as HTML in a browser; see
+//! The same source runs with GTK4 on Linux, as HTML in a browser and, with the
+//! first kinds of nodes, with the controls of Windows; see
 //! [`App::run`] for how the backend is chosen. `examples/form.rs` has text
 //! fields and checks what the user enters.
 //!
