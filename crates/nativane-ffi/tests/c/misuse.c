@@ -85,10 +85,10 @@ static void error_not_called(void *user_data, nva_status status, nva_bool is_ret
 #define LENGTH(kind, property) SET(kind, property, 7)
 #define INSETS(kind, property, min) SET(kind, property, 7, 7, 7, 7)
 #define ENUM(kind, property, Of) SET(kind, property, first_code(#Of))
-static int32_t first_code(const char *of)
+static int32_t first_code(const char *name)
 {
     for (size_t i = 0; i < COUNT(codes); i++)
-        if (strcmp(codes[i].of, of) == 0)
+        if (strcmp(codes[i].of, name) == 0)
             return codes[i].code;
     return 0;
 }

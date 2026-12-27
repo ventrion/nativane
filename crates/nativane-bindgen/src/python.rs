@@ -108,8 +108,8 @@ pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
 pub fn generate_abi(spec: &Spec) -> String {
     let version = u32::from(spec.abi.major) << 16 | u32::from(spec.abi.minor);
     let mut out = format!(
-        "{HEADER}\"\"\"The C ABI: `nativane.h` and `nativane_gtk.h` as data. `_library.py` reads the\n\
-         signatures.\"\"\"\n\n\
+        "{HEADER}\"\"\"The C ABI: `nativane.h` and the headers for one platform as data.\n\
+         `_library.py` reads the signatures.\"\"\"\n\n\
          from typing import Final\n\n\
          ABI_VERSION: Final = {version:#010x}\n\
          AUTO: Final = {:?}\n\n",
@@ -129,6 +129,7 @@ pub fn generate_abi(spec: &Spec) -> String {
     out.push_str("}\n\nFUNCTIONS: Final[dict[str, str]] = {\n");
     let mut sections = c_abi::sections(spec);
     sections.push(c_abi::gtk_section());
+    sections.push(c_abi::win32_section());
     for function in sections.iter().flat_map(|section| &section.functions) {
         let parameters = function.parameters.iter().map(|parameter| &parameter.ty);
         let returns = signature_type(&function.returns);
@@ -170,6 +171,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Text => "Text",
         CType::Signals => "Signals",
         CType::GtkWidget => "GtkWidget",
+        CType::Window => "Window",
         CType::UserData => "UserData",
         CType::Function(name) => name,
     }
@@ -263,7 +265,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
         Children::One => bases.push("TakesChild"),
         Children::Any => bases.push("TakesChildren"),
     }
-    // The functions written by hand for GTK are in a section of that name.
+    // The functions written by hand for each platform are in a section of that name.
     if c_abi::gtk_section().title == *name {
         bases.push("HostContent");
     }

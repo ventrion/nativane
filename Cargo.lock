@@ -1066,6 +1066,7 @@ dependencies = [
  "nativane-gtk",
  "nativane-headless",
  "nativane-inspect",
+ "nativane-win32",
 ]
 
 [[package]]

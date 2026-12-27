@@ -18,7 +18,7 @@
 # which part.
 [abi]
 major = 0
-minor = 3
+minor = 4
 
 [[capability]]
 name = "multiple_windows"

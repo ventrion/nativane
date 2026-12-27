@@ -16,6 +16,7 @@ const RUST: &str = "crates/nativane/src/generated.rs";
 const FFI: &str = "crates/nativane-ffi/src/generated.rs";
 const HEADER: &str = "crates/nativane-ffi/include/nativane.h";
 const GTK_HEADER: &str = "crates/nativane-ffi/include/nativane_gtk.h";
+const WIN32_HEADER: &str = "crates/nativane-ffi/include/nativane_win32.h";
 const C_TESTS: &str = "crates/nativane-ffi/tests/c/every.h";
 const EVERY: &str = "crates/nativane-conformance/src/bin/nativane-binding/every.rs";
 const CPP: &str = "bindings/cpp/include/nativane/generated.hpp";
@@ -40,6 +41,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (FFI, rust_ffi::generate(&spec)?),
         (HEADER, c_header::generate(&spec)),
         (GTK_HEADER, c_header::generate_gtk()),
+        (WIN32_HEADER, c_header::generate_win32()),
         (C_TESTS, c_tests::generate(&spec)),
         (EVERY, rust_every::generate(&spec)?),
         (CPP, cpp::generate(&spec)),
@@ -77,12 +79,13 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 20] = [
+    const ALL: [&str; 21] = [
         CORE,
         RUST,
         FFI,
         HEADER,
         GTK_HEADER,
+        WIN32_HEADER,
         C_TESTS,
         EVERY,
         CPP,

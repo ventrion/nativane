@@ -11,19 +11,58 @@ use nativane_conformance::Log;
 
 use crate::scenarios::button;
 
-/// A GTK widget in a NativeHost, replaced, given the focus and taken out. Only
-/// with GTK, whose types the check of this scenario names.
+/// One widget that draws and one that takes text. Only with GTK and Win32, whose
+/// types the check of the scenario `content` names.
 #[cfg(all(target_os = "linux", feature = "gtk"))]
-pub(crate) fn content(ui: Ui) {
-    use nativane::gtk::HostContent;
+mod widgets {
+    pub(crate) use nativane::gtk::HostContent;
     use nativane::gtk::gtk4::{DrawingArea, Entry};
 
+    pub(crate) fn put_drawing(host: nativane::NativeHost) {
+        host.content(&DrawingArea::new());
+    }
+
+    pub(crate) fn put_field(host: nativane::NativeHost) {
+        host.content(&Entry::new());
+    }
+}
+
+#[cfg(all(windows, feature = "win32"))]
+mod widgets {
+    pub(crate) use nativane::win32::HostContent;
+    use nativane::win32::control;
+    use nativane::win32::windows::Win32::UI::WindowsAndMessaging::{WINDOW_STYLE, WS_TABSTOP};
+
+    /// Without the window the host stays as it is, which the check finds.
+    fn put(host: nativane::NativeHost, class: &str, style: WINDOW_STYLE) {
+        if let Ok(window) = control(class, "", style, 100.0, 20.0) {
+            host.content(window);
+        }
+    }
+
+    pub(crate) fn put_drawing(host: nativane::NativeHost) {
+        put(host, "Static", WINDOW_STYLE::default());
+    }
+
+    pub(crate) fn put_field(host: nativane::NativeHost) {
+        put(host, "Edit", WS_TABSTOP);
+    }
+}
+
+/// A widget of the platform in a NativeHost, replaced, given the focus and taken
+/// out.
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+))]
+pub(crate) fn content(ui: Ui) {
+    use widgets::HostContent;
+
     let log = Log::new(ui);
-    let host = ui.native_host().id("host").content(&DrawingArea::new());
+    let host = ui.native_host().id("host");
+    widgets::put_drawing(host);
     let buttons = [
-        button(ui, log, "replace", move || {
-            host.content(&Entry::new());
-        }),
+        button(ui, log, "replace", move || widgets::put_field(host)),
         button(ui, log, "focus", move || {
             host.focus();
         }),
@@ -34,7 +73,10 @@ pub(crate) fn content(ui: Ui) {
         .child(ui.column().child(host).children(buttons).child(log.label()));
 }
 
-#[cfg(not(all(target_os = "linux", feature = "gtk")))]
+#[cfg(not(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+)))]
 pub(crate) fn content(ui: Ui) {
     ui.window();
 }

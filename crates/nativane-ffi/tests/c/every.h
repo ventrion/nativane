@@ -466,4 +466,10 @@
     GTK_FUNCTION(nva_gtk_native_host_set_content) \
     GTK_FUNCTION(nva_gtk_native_host_remove_content)
 
+/* The same for those of nativane_win32.h */
+#define EVERY_WIN32_FUNCTION(WIN32_FUNCTION) \
+    WIN32_FUNCTION(nva_win32_control) \
+    WIN32_FUNCTION(nva_win32_native_host_set_content) \
+    WIN32_FUNCTION(nva_win32_native_host_remove_content)
+
 #endif
