@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 import unittest
 import weakref
 from collections.abc import Callable, Iterator
@@ -110,25 +111,68 @@ App("dev.nativane.Test").run(build)
             ui.post(again)
 
         App(ID).run(build)
-        # The second was posted before `quit` had taken effect.
-        self.assertEqual(len(runs), 2)
+        self.assertEqual(len(runs), 1)
 
-    def test_what_was_posted_before_quit_runs_before_it(self) -> None:
+    def test_quit_overtakes_what_was_posted_before_it(self) -> None:
+        for calls in (lambda quit_: quit_(), on_another_thread):
+            ran: list[str] = []
+
+            def build(
+                ui: Ui,
+                calls: Callable[[Callable[[], object]], object] = calls,
+                ran: list[str] = ran,
+            ) -> None:
+                ui.window().on_closed(lambda: ran.append("closed"))
+
+                def first() -> None:
+                    ran.append("first")
+                    calls(ui.quit)
+                    ran.append("to its end")
+
+                # They have time in the same turn.
+                ui.post(first)
+                ui.post(ran.append, "second")
+
+            App(ID).run(build)
+            self.assertEqual(ran, ["first", "to its end", "closed"])
+
+    def test_a_posted_quit_comes_after_what_was_posted_before(self) -> None:
         ran: list[str] = []
 
         def build(ui: Ui) -> None:
             ui.window().on_closed(lambda: ran.append("closed"))
-
-            def first() -> None:
-                # While the posted functions run, on this thread and on another.
-                ui.post(ran.append, "second")
-                on_another_thread(lambda: ui.post(ran.append, "third"))
-                on_another_thread(ui.quit)
-
-            ui.post(first)
+            for part in ("first", "second"):
+                ui.post(ran.append, part)
+            ui.post(ui.quit)
 
         App(ID).run(build)
-        self.assertEqual(ran, ["second", "third", "closed"])
+        self.assertEqual(ran, ["first", "second", "closed"])
+
+    def test_a_turn_leaves_what_it_has_no_time_for_to_the_next(self) -> None:
+        shown: list[tuple[int, str]] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            count = ui.state(0)
+            label = ui.label().text(count.map(str))
+            ui.window().child(label)
+
+            def slow(part: int) -> None:
+                shown.append((part, described(label)))
+                count.set(part)
+                end = time.perf_counter() + 0.01
+                while time.perf_counter() < end:
+                    pass
+
+            yield
+            for part in (1, 2, 3):
+                ui.post(slow, part)
+            for _ in range(4):
+                yield
+
+        run(interface)
+        # The window has changed after each of them.
+        expected = [(n + 1, f'Label text=String("{n}")') for n in range(3)]
+        self.assertEqual(shown, expected)
 
     def test_what_waits_at_the_end_is_dropped_and_released(self) -> None:
         ran: list[None] = []

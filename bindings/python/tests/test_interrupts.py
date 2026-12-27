@@ -405,25 +405,29 @@ except BlockingIOError:
         # Even if the function that has forked returns, which is a mistake.
         self.check(
             """
+process = None
 def work():
     global process
+    count.set(1)
     process = os.fork()
     if process != 0:
         say(os.waitstatus_to_exitcode(os.waitpid(process, 0)[1]))
 def after():
     say("after" if process else "after, in the process")
-def closed():
+def settled(number):
+    # In the turn of `work`, when that has returned.
     if process == 0:
         os._exit(7)
-    say("closed")
+    return str(number)
 def start():
     ui.post(work)
     ui.post(after)
-    ui.quit()
+    ui.post(ui.quit)
 def build(new):
-    global ui
-    ui = new
-    ui.window().on_closed(closed)
+    global ui, count
+    ui, count = new, new.state(0)
+    label = ui.label().text(count.map(settled))
+    ui.window().on_closed(lambda: say("closed")).child(label)
     # Once the window is there: the process has nothing to say to the display.
     ui.post(start)
 App("dev.nativane.Test").run(build)

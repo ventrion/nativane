@@ -7,10 +7,11 @@ it does exactly once. So nothing of Python is freed while the library may still
 use it, and nothing stays afterwards.
 
 What is posted does not become a task of the library each: it waits here, and one
-task runs all that waits. Each call of a function of Python from the library has to
-get the GIL back, so with a task each, threads that post without a pause would post
-faster than the application works them off, and it would not get to `quit` or to
-events any more.
+task runs what waits. Each call of a function of Python from the library has to get
+the GIL back, which takes up to 5 ms next to a thread that computes, so with a task
+each an application would get few of them done. The library cannot see into this one
+task, so its two rules for posted work are here as well: a turn has 8 ms for it, and
+none of it runs after `quit`.
 
 The library gets no release function for this task, as it would call that on
 whatever thread has posted one that it refuses. If this is a daemon thread and the
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import ctypes
 import itertools
+import time
 from collections import deque
 from collections.abc import Callable
 from threading import RLock
@@ -56,19 +58,14 @@ def hold(entry: Entry) -> int:
 
 def held() -> int:
     """How many entries the library holds and how many tasks wait, for tests."""
-    waiting = [task for queue in _queues.copy() for task in queue.waiting()]
-    return len(_held) + sum(not isinstance(task, _Mark) for task in waiting)
+    return len(_held) + sum(len(queue) for queue in _queues.copy())
 
 
-class _Mark:
-    """Not a task, but where a run of a queue ends."""
-
-    __slots__ = ()
-
-
-# A queue that is longer than this grows faster than it is run.
+# How long a queue may run in one turn, in seconds: `POST_BUDGET` of the library.
+_BUDGET: Final = 0.008
+# With more than this waiting, threads post faster than the application runs it.
 _LONG: Final = 1000
-# How many posts to a long queue there are for each that gives way.
+# How many posts there are then for each that gives way.
 _EACH: Final = 64
 
 # Those of the applications that have not ended.
@@ -92,12 +89,12 @@ class Queue:
     be added to on every thread; the deque needs no lock for that, so a `__del__` may
     do it at any moment."""
 
-    __slots__ = ("_asked", "_is_closed", "_waiting", "app", "due")
+    __slots__ = ("_asked", "_is_closed", "_is_quitting", "_waiting", "app", "due")
 
     def __init__(self) -> None:
         # The application, 0 until the library has made it.
         self.app = 0
-        self._waiting: deque[Entry | _Mark] = deque()
+        self._waiting: deque[Entry] = deque()
         # None until the library is asked to run what waits, then `_releases` as it
         # was when it was last asked about the application.
         self._asked: object = None
@@ -105,7 +102,11 @@ class Queue:
         # the library still has is without effect.
         self.due = 0
         self._is_closed = False
+        self._is_quitting = False
         _queues.add(self)
+
+    def __len__(self) -> int:
+        return len(self._waiting)
 
     def post(self, task: Entry) -> int:
         """Has a task run in the next turn. Returns the status."""
@@ -120,31 +121,32 @@ class Queue:
 
     def is_behind(self) -> bool:
         """Whether a thread that has posted should give way, so that the one of the
-        application catches up. It is not at each post, as that takes a while."""
+        application gets the GIL. It is not at each post, as that takes a while."""
         length = len(self._waiting)
         return length > _LONG and length % _EACH == 0
 
+    def quit(self) -> None:
+        """The application has been told to quit: what waits does not run any more."""
+        self._is_quitting = True
+
     def run(self) -> None:
-        """Runs what is waiting now. What comes meanwhile has a turn of its own, so
-        that events and `quit` get theirs."""
+        """Runs what is waiting now, for as long as a turn has time for it. The rest
+        and what comes meanwhile have the next turn."""
         with _lock:
             self._asked, self.due = None, 0
-        end = _Mark()
-        self._waiting.append(end)
-        is_done = False
+        end = time.perf_counter() + _BUDGET
         try:
-            # A forked process has another queue, which is empty.
-            while self._waiting:
-                task = self._waiting.popleft()
-                if task is end:
-                    is_done = True
+            for _ in range(len(self._waiting)):
+                # A forked process has another queue, which is empty.
+                if self._is_quitting or not self._waiting:
                     break
-                # Not one that was left by a run that did not get to its end.
-                if not isinstance(task, _Mark):
-                    task.run()
+                self._waiting.popleft().run()
+                if time.perf_counter() >= end:
+                    break
         finally:
-            # A handler for a signal has raised: the rest has the next turn.
-            if not is_done and self._waiting:
+            # Also if a handler for a signal has raised. What was posted meanwhile
+            # may have asked already.
+            if self._waiting and self._asked is None:
                 self._ask()
 
     def recover(self) -> None:
@@ -154,9 +156,6 @@ class Queue:
             self._asked = None
         if self._waiting:
             self._ask()
-
-    def waiting(self) -> list[Entry | _Mark]:
-        return list(self._waiting.copy())
 
     def drop(self) -> None:
         """Lets go of what has not run before the application has ended."""

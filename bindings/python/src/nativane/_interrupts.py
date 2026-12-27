@@ -184,7 +184,7 @@ class Interrupts:
         )
         is_from_here = traceback is not None and is_ours(traceback.tb_frame)
         if error is not None and (is_to_end or is_from_here):
-            # First, so that what was posted runs before a `quit` of this.
+            # Whatever it was, what waits still has to run.
             self.ui._posted.recover()
             self.ui._failed(self._call, error)
         else:
