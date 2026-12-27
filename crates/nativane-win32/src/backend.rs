@@ -27,9 +27,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::controls::{self, Control, FontSet, Look};
 use crate::event_loop::{FLUSH, Requests};
+use crate::host::Content;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
 use crate::window::Window;
+
+/// By which other backends are told apart.
+pub(crate) const NAME: &str = "win32";
 
 thread_local! {
     /// The backends of this thread, for the loop to find.
@@ -98,6 +102,13 @@ pub(crate) struct Shared {
     /// The node whose control gets a value of the core: what it tells of that is
     /// no input.
     writing: Cell<Option<NodeId>>,
+    /// The windows of the application in the NativeHosts, also before the turn that
+    /// creates the control of the host.
+    pub contents: RefCell<HashMap<NodeId, Content>>,
+    /// Whether the backend itself moves one of these.
+    pub is_placing: Cell<bool>,
+    /// NativeHosts to be measured again once no method is running.
+    pub resized: RefCell<HashSet<NodeId>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
     has_failed: Cell<bool>,
@@ -117,8 +128,9 @@ pub struct Win32Backend(Rc<Shared>);
 pub struct Win32(Weak<Shared>);
 
 impl Win32 {
-    /// The window of a Window, or the control of any other kind. `None` for a Column
-    /// or Row, which has none, and for a control that was in no window yet.
+    /// The window of a Window, or the control of any other kind; that of a
+    /// NativeHost is the window around its content. `None` for a Column or Row,
+    /// which has none, and for a control that was in no window yet.
     pub fn handle(&self, node: NodeId) -> Option<HWND> {
         self.0.upgrade()?.handle(node)
     }
@@ -201,6 +213,9 @@ impl Win32Backend {
             resizing: Cell::new(0),
             held: RefCell::default(),
             writing: Cell::new(None),
+            contents: RefCell::default(),
+            is_placing: Cell::new(false),
+            resized: RefCell::default(),
             errors: RefCell::default(),
             on_error: RefCell::default(),
             has_failed: Cell::new(false),
@@ -224,6 +239,7 @@ impl Drop for Win32Backend {
         // First, so that nobody finds what is taken apart. Without the variable,
         // the thread is ending.
         let _ = BACKENDS.try_with(|all| all.borrow_mut().remove(&shared.id));
+        shared.release_all();
         // The controls go with the window that they are in.
         for node in shared.nodes.take().into_values() {
             shared.forget_names(&node);
@@ -455,6 +471,7 @@ impl Shared {
         let (all, inside, dpi) = self.wanted(node);
         let (theme, fonts) = (self.theme(), self.fonts(dpi));
         let mut moves = Vec::new();
+        let mut hosts = Vec::new();
         for wanted in all {
             let Wanted {
                 node,
@@ -506,6 +523,9 @@ impl Shared {
                     is_visible,
                 });
             }
+            if kind == WidgetKind::NativeHost {
+                hosts.push(node);
+            }
             if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
                 entry.control = Some(Control {
                     handle,
@@ -518,6 +538,7 @@ impl Shared {
             }
         }
         sys::place(&moves);
+        hosts.into_iter().for_each(|host| self.settle(host));
         Ok(())
     }
 
@@ -565,6 +586,7 @@ impl Shared {
             for (_, control) in self.controls() {
                 self.fonts(control.dpi).font.give_to(control.handle);
             }
+            self.settle_all();
         }
         if has_other_font || is_remeasured {
             self.sink.invalidate_measurements();
@@ -623,6 +645,8 @@ impl Shared {
             }
             Op::Destroy { node } => {
                 self.unlink(node);
+                // Else it would go with the control of the host.
+                self.release(node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry {
                     self.forget_names(&entry);
@@ -657,7 +681,6 @@ impl Shared {
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
-        controls::check(kind)?;
         let window = (kind == WidgetKind::Window)
             .then(|| {
                 let made = sys::create_window(Class::Window);
@@ -859,7 +882,7 @@ impl Shared {
         }
     }
 
-    fn give_focus(&self, node: NodeId, control: HWND) -> Result<(), ActionError> {
+    pub fn give_focus(&self, node: NodeId, control: HWND) -> Result<(), ActionError> {
         let window = Self::top(&self.nodes.borrow(), node);
         let window = window.and_then(|window| Some((window, self.handle(window)?)));
         let (window, handle) = window.ok_or(ActionError::Hidden)?;
@@ -870,7 +893,8 @@ impl Shared {
             return Ok(());
         }
         sys::set_focus(control);
-        if sys::focus() == control {
+        // A window of the application may hand it on to one in it.
+        if sys::contains(control, sys::focus()) {
             Ok(())
         } else {
             let reason = "Windows did not give it the focus";
@@ -996,6 +1020,9 @@ impl Shared {
         if self.busy.get() == 0 {
             for (node, signal) in self.held.take() {
                 self.push(node, signal);
+            }
+            for host in self.resized.take() {
+                self.sink.invalidate_measurement(host);
             }
         }
     }
@@ -1132,6 +1159,7 @@ impl Shared {
             height: scale.logical(area.height),
         };
         let content_size = match &control {
+            Some(_) if kind == WidgetKind::NativeHost => self.natural_size(node),
             Some(control) => controls::content_size(kind, control, &self.fonts(control.dpi)),
             None => {
                 let [top, right, bottom, left] = padding;
@@ -1198,6 +1226,7 @@ impl Shared {
                 WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::TextInput,
                 Some(control),
             ) => self.give_focus(node, control)?,
+            (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
             (Action::Close, WidgetKind::Window, Some(window)) => sys::ask_to_close(window),
             (&Action::Resize { width, height }, WidgetKind::Window, _) => {
                 self.drag_border(node, width, height);
@@ -1222,8 +1251,12 @@ fn area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> Area {
 impl Backend for Win32Backend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
-            name: "win32",
-            capabilities: &[Capability::MultipleWindows, Capability::Screenshot],
+            name: NAME,
+            capabilities: &[
+                Capability::MultipleWindows,
+                Capability::Screenshot,
+                Capability::NativeHost,
+            ],
             layout: LayoutMode::Core,
         }
     }
@@ -1246,6 +1279,9 @@ impl Backend for Win32Backend {
         };
         shared.busy(|| {
             found.map_or_else(Size::default, |(kind, control)| {
+                if kind == WidgetKind::NativeHost {
+                    return shared.natural_size(node);
+                }
                 controls::measure(kind, &control, &shared.fonts(control.dpi), request)
             })
         })
@@ -1263,8 +1299,8 @@ impl Backend for Win32Backend {
         self.0.busy(|| self.0.draw(root));
     }
 
-    fn content_type(&self, _: NodeId) -> Option<String> {
-        None
+    fn content_type(&self, node: NodeId) -> Option<String> {
+        self.0.content(node).map(sys::class_name)
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {

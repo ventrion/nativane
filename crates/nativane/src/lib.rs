@@ -3,9 +3,8 @@
 //!
 #![doc = concat!("```no_run\n", include_str!("../examples/counter.rs"), "```")]
 //!
-//! The same source runs with GTK4 on Linux, as HTML in a browser and, with the
-//! first kinds of nodes, with the controls of Windows; see
-//! [`App::run`] for how the backend is chosen. `examples/form.rs` has text
+//! The same source runs with GTK4 on Linux, with the controls of Windows, and as
+//! HTML in a browser; see [`App::run`] for how the backend is chosen. `examples/form.rs` has text
 //! fields and checks what the user enters.
 //!
 //! # How it works
@@ -117,12 +116,15 @@
 //! use nativane::gtk::HostContent;
 //! #[cfg(target_arch = "wasm32")]
 //! use nativane::web::HostContent;
+//! #[cfg(windows)]
+//! use nativane::win32::HostContent;
 //!
-//! // A `gtk4::Widget` on Linux, a `web_sys::Element` in a browser.
+//! // A `gtk4::Widget` on Linux, a `web_sys::Element` in a browser, an `HWND` on
+//! // Windows.
 //! let host = ui.native_host().grow(1).content(&my_chart());
 //! ```
 //!
-//! `examples/dots.rs` draws on both.
+//! `examples/dots.rs` draws on each.
 //!
 //! # What the compiler finds
 //!
@@ -195,6 +197,8 @@ mod signal;
 mod ui;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub mod web;
+#[cfg(all(windows, feature = "win32"))]
+pub mod win32;
 
 pub use nativane_core as untyped;
 #[cfg(feature = "headless")]

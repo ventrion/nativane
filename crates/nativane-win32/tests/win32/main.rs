@@ -8,6 +8,7 @@ mod input;
 mod layout;
 mod lifecycle;
 mod looks;
+mod native_host;
 mod resize;
 mod support;
 mod text_input;

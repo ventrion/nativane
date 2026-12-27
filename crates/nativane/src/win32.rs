@@ -1,0 +1,73 @@
+//! Windows and controls of Win32 inside an interface, on Windows.
+//!
+//! [`HostContent`] adds the methods to the handle of a native host. [`control`]
+//! makes a control of Windows for it, with the current look. Use the crate
+//! [`windows`] of this module, so that both sides have the same version:
+//!
+//! ```no_run
+//! use nativane::App;
+//! use nativane::win32::windows::Win32::UI::WindowsAndMessaging::WS_TABSTOP;
+//! use nativane::win32::{HostContent, control};
+//!
+//! App::new("org.example.Calendar").run(|ui| {
+//!     let calendar = control("SysMonthCal32", "", WS_TABSTOP, 230.0, 165.0)
+//!         .map_err(|error| error.to_string())?;
+//!     ui.window().child(ui.native_host().content(calendar));
+//!     Ok(())
+//! })?;
+//! # Ok::<(), nativane::RunError>(())
+//! ```
+
+pub use nativane_win32::{control, windows};
+use windows::Win32::Foundation::HWND;
+
+use crate::{Child, NativeHost};
+
+/// What a [`NativeHost`] can do on this platform.
+///
+/// The module for each platform has a trait of this name with the same two
+/// methods, for its own type of widget.
+pub trait HostContent {
+    /// Shows a window in the host, in place of the one it has: a child window of
+    /// the UI thread whose parent is `HWND_MESSAGE`, as [`control`] makes one. It
+    /// belongs to the application, as do its events, its focus and its looks; the
+    /// host gives it the frame of the node.
+    ///
+    /// Its natural size is the one that it has now, and what the application asks
+    /// for later with `SetWindowPos`. Tab stops at what has the style `WS_TABSTOP`.
+    /// The messages that a control sends to its parent, such as `WM_NOTIFY`, come
+    /// back to it with `OCM__BASE` added to their number, for a procedure that
+    /// `SetWindowSubclass` has put there. [`nativane_win32::attach`] has the
+    /// details.
+    ///
+    /// The host keeps the window until it gets another one, until
+    /// [`remove_content`](Self::remove_content), or until the node is destroyed.
+    /// Then it is a child of `HWND_MESSAGE` again, and the application destroys it
+    /// or uses it elsewhere. Moving, hiding or disabling the node leaves it in
+    /// there.
+    ///
+    /// It is an error to give it a window that has another parent, belongs to
+    /// another thread, or is no child window.
+    #[track_caller]
+    fn content(&self, window: HWND) -> NativeHost;
+
+    /// Takes the window out of the host, so that it can be used elsewhere.
+    /// Without effect if there is none.
+    #[track_caller]
+    fn remove_content(&self);
+}
+
+impl HostContent for NativeHost {
+    fn content(&self, window: HWND) -> NativeHost {
+        self.node().change("content", |app, id, _| {
+            nativane_win32::attach(app, id, window)
+        });
+        *self
+    }
+
+    fn remove_content(&self) {
+        self.node().change("remove_content", |app, id, _| {
+            nativane_win32::detach(app, id).map(drop)
+        });
+    }
+}

@@ -81,7 +81,12 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
         return shared.handle_in_hub(message);
     }
     let find = |shared: &Rc<Shared>| Some((Rc::clone(shared), shared.node_of(window)?));
-    let (shared, node) = backends.iter().find_map(find)?;
+    let Some((shared, node)) = backends.iter().find_map(find) else {
+        return crate::host::handle(window, message);
+    };
+    if shared.kind_of(window) == Some(WidgetKind::NativeHost) {
+        return shared.handle_in_host(window, message);
+    }
     shared.handle_in_window(node, window, message)
 }
 
@@ -512,7 +517,10 @@ impl Shared {
         let pixels = if sys::is_minimized(handle) {
             sys::print_minimized(handle, size)
         } else {
-            sys::print(handle, size)
+            // What the widget of the application draws with the graphics card is
+            // on the screen only.
+            let shown = self.has_content(window).then(|| sys::copy(handle, size));
+            shown.flatten().or_else(|| sys::print(handle, size))
         };
         let pixels = pixels.ok_or_else(|| failed("Windows gives no picture of the window"))?;
         let span =

@@ -223,7 +223,9 @@ fn ui_automation_knows_and_operates_the_controls() {
         ],
     );
     let checkbox = ui.text(WidgetKind::Checkbox, "Terms & conditions");
-    ui.window(&[input, checkbox]);
+    let host = ui.app.create(WidgetKind::NativeHost).unwrap();
+    ui.set(host, PropertyId::AccessibleLabel, "Preview");
+    ui.window(&[input, checkbox, host]);
     ui.listen(input, EventKind::Change);
     ui.listen(checkbox, EventKind::Change);
     ui.settle();
@@ -266,6 +268,7 @@ fn ui_automation_knows_and_operates_the_controls() {
         assert_eq!(ui.events(1), [changed]);
         assert_eq!(toggle.CurrentToggleState().unwrap(), ToggleState_On);
     }
+    assert_eq!(find(host).1, "Preview");
 }
 
 #[test]

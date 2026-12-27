@@ -10,7 +10,7 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 - The skill and the API references in `skills/nativane/` are generated from the spec and the templates in `docs/reference/`, whose code blocks come from files that the checks compile and run. Change those, not the Markdown. After a change of what the command `nativane` prints, `UPDATE_SESSION=1 scripts/check.sh gtk` writes the transcripts in `docs/reference/session/` again; run `cargo xtask gen` after it.
 - Use the terms from CONTEXT.md in code, documentation and messages, not the ones listed under _Avoid_.
 - Invalid use of the API returns an error. Library code does not panic, and does not use `unwrap` or `expect` outside tests except where a comment proves it cannot fail.
-- `unsafe` needs a `// SAFETY:` comment and belongs in `nativane-ffi` or a backend. The one other place is `crates/nativane-inspect/src/socket/windows/calls.rs`, which asks Windows who may use the directory of the sockets (ADR 0016).
+- `unsafe` needs a `// SAFETY:` comment and belongs in `nativane-ffi` or a backend. The other places are `crates/nativane-inspect/src/socket/windows/calls.rs`, which asks Windows who may use the directory of the sockets (ADR 0016), and the example `dots`, whose field on Windows is drawn by a window procedure.
 - Prefer an established library to hand-written parsing, layout or encoding.
 - A new dependency needs a reason in the hand-back. Its licence must be permissive and compatible with Apache-2.0, the licence of this project.
 - Test behaviour through the public interface. Every bug fix starts with a failing test.

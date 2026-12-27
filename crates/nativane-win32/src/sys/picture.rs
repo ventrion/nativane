@@ -1,13 +1,14 @@
 //! What a window shows, as pixels.
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, GdiFlush, HDC, SelectObject,
 };
-use windows::Win32::Storage::Xps::{PW_CLIENTONLY, PrintWindow};
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PW_CLIENTONLY, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    PRF_CHILDREN, PRF_CLIENT, PRF_ERASEBKGND, SendMessageW, WM_PRINT,
+    PRF_CHILDREN, PRF_CLIENT, PRF_ERASEBKGND, PW_RENDERFULLCONTENT, SendMessageW, WM_PRINT,
 };
 
 /// The pixels of a picture, line after line from the top, each blue, green, red
@@ -18,8 +19,7 @@ pub(crate) struct Pixels {
 }
 
 /// The content area of a window, whatever covers it: Windows has it and its controls
-/// draw into the picture. With `PW_RENDERFULLCONTENT` it would copy what is on the
-/// screen, which is black for a moment after a window was opened (ADR 0017).
+/// draw into the picture. What draws with the graphics card is missing in it.
 pub(crate) fn print(window: HWND, size: (i32, i32)) -> Option<Pixels> {
     draw(size, |context| {
         // SAFETY: takes handles; the context is valid.
@@ -27,7 +27,29 @@ pub(crate) fn print(window: HWND, size: (i32, i32)) -> Option<Pixels> {
     })
 }
 
-/// The same of a window that is minimized, and so has no content area for Windows.
+/// The content area of a window as Windows has composed it for the screen, whatever
+/// covers it. `None` if that is black everywhere, as it is for a moment after a
+/// window was opened (ADR 0017).
+pub(crate) fn copy(window: HWND, size: (i32, i32)) -> Option<Pixels> {
+    let flags = PRINT_WINDOW_FLAGS(PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT);
+    let try_once = || {
+        // What was drawn last is there once this returns.
+        // SAFETY: takes nothing.
+        let _ = unsafe { DwmFlush() };
+        let pixels = draw(size, |context| {
+            // SAFETY: takes handles; the context is valid.
+            unsafe { PrintWindow(window, context, flags) }.as_bool()
+        });
+        pixels.filter(|pixels| {
+            let mut all = pixels.bytes.as_chunks::<4>().0.iter();
+            all.any(|[blue, green, red, _]| [*blue, *green, *red] != [0; 3])
+        })
+    };
+    try_once().or_else(try_once)
+}
+
+/// The same as [`print`] of a window that is minimized, and so has no content area
+/// for Windows.
 pub(crate) fn print_minimized(window: HWND, size: (i32, i32)) -> Option<Pixels> {
     let what = (PRF_CLIENT | PRF_CHILDREN | PRF_ERASEBKGND) as isize;
     draw(size, |context| {

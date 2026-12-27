@@ -252,18 +252,20 @@ fn the_progress_of_work_in_a_thread_shows_and_can_be_cancelled() {
     progress.close();
 }
 
-/// With GTK there is a drawing area in the host; without a screen, nothing.
+/// With a platform there is a widget in the host that draws; without a screen,
+/// nothing.
 #[test]
-#[cfg_attr(
-    all(windows, feature = "win32"),
-    ignore = "the backend has no NativeHost yet"
-)]
 fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
     let place = tempfile::tempdir().unwrap();
     let mut dots = Example::start("dots", place.path());
-    let is_gtk = cfg!(all(target_os = "linux", feature = "gtk"));
-    let content = dots.node("field").content;
-    assert_eq!(content.as_deref(), is_gtk.then_some("GtkDrawingArea"));
+    let expected = if cfg!(all(target_os = "linux", feature = "gtk")) {
+        Some("GtkDrawingArea")
+    } else if cfg!(all(windows, feature = "win32")) {
+        Some("Static")
+    } else {
+        None
+    };
+    assert_eq!(dots.node("field").content.as_deref(), expected);
     let [wide, high] = dots.size("field");
     assert!(wide >= 200.0 && high >= 120.0, "{wide} x {high}");
 

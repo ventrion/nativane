@@ -12,6 +12,7 @@
 mod check;
 mod class;
 mod edit;
+mod host;
 mod looks;
 mod names;
 mod picture;
@@ -34,17 +35,21 @@ use windows::core::{BOOL, PCWSTR};
 
 pub(crate) use check::{CheckState, box_size, draw_check, is_checked, set_checked};
 pub(crate) use class::{
-    Class, Composition, DRAWN, Message, Sort, create_control, create_window, draw_when_disabled,
-    post, start_timer, stop_timer, take_panic,
+    Class, Composition, DRAWN, Message, Sort, create_control, create_free_control, create_window,
+    draw_when_disabled, post, start_timer, stop_timer, take_panic,
 };
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
+};
+pub(crate) use host::{
+    class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
+    is_own_window, keep_place, leave_content, parent, take_font, take_out,
 };
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
 };
 pub(crate) use names::Names;
-pub(crate) use picture::{Pixels, print, print_minimized};
+pub(crate) use picture::{Pixels, copy, print, print_minimized};
 pub(crate) use text::{
     Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, zero_width,
 };

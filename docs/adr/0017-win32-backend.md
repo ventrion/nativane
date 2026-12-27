@@ -11,8 +11,8 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 - **Invisible and disabled containers:** the backend computes both for each control and gives them to it alone. With nested windows, a control in a disabled container would look enabled, as Windows only keeps the input from it.
 - **Moving a node** within its window does nothing to its control but place it, so it keeps the focus. Between windows, and out of all, the control goes with `SetParent`. Windows has no control without a window, so those of detached nodes wait in one that is never shown.
 - **Resizing** places all controls in one step (`DeferWindowPos`), which Windows can do for siblings only.
-- **A NativeHost** will be a window of its own among these siblings, with the style `WS_EX_CONTROLPARENT`, and hold the `HWND` of the application. So there is one place that cuts the widget off at the frame of the node, that Tab goes into and out of, and that is moved, hidden and disabled like any control, whatever class of window the application gives. What the backend knows of the focus works for windows at any depth already.
-- **What is lost:** an `accessible_label` on a Column or Row has no window that could carry it, and reaches no screen reader. That would need a provider of UI Automation for the window, which can be added without a change of this.
+- **A NativeHost** is a window of its own among these siblings, with the style `WS_EX_CONTROLPARENT`, and holds the `HWND` of the application. So there is one place that cuts the widget off at the frame of the node, that Tab goes into and out of, and that is moved, hidden and disabled like any control, whatever class of window the application gives.
+- **What is lost:** an `accessible_label` on a Column or Row has no window that could carry it, and reaches no screen reader. That would need a provider of UI Automation for the window that names its groups and says which control is in which, without taking away what Windows tells of the controls itself. This can be added without a change of the rest, and is left for when somebody works with a screen reader on it.
 
 **Changes are applied at the end of a batch.** An op changes the backend's own state, and the controls follow it once. A node that is taken out and put in again in the same batch has not moved for Windows.
 
@@ -65,6 +65,17 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **The action `toggle`** sets the mark and has the control send `BN_CLICKED`, for the same reason as with a Button.
 
+## Windows of the application
+
+**The application gives an `HWND`,** as this is what every library for Windows has to offer, from a control of Windows to a browser view. The contract is in section 6 of the architecture document.
+
+- **It is a child of `HWND_MESSAGE` before and after.** A child window needs a parent when it is made, and this is the one that Windows has for windows that are nowhere. If any other were allowed, the backend could not tell a free window from one that is in use, nor give it back as it came. A window with a frame or a popup is refused rather than changed, as its styles are the application's.
+- **Whose it is:** Windows destroys a window with its parent. So the backend takes the content out before it destroys a host, and the application ends with its windows still there.
+- **Its size:** `WM_GETMINMAXINFO`, `BCM_GETIDEALSIZE` and the like know the size of a few classes or the limits of a user, and nothing holds for all. The size with which the application has made the window is something it had to say anyway. A later `SetWindowPos` is caught before it happens (`WM_WINDOWPOSCHANGING`, `SetWindowSubclass`), and the size is taken for the wish of the application.
+- **What it tells its parent** would be lost in the host. A function to register for it would be one more thing with a lifetime. Sent back as `OCM_` messages, it reaches the procedure that the application has put on its control for other reasons already.
+- **The function `control`** makes a control of Windows with the parent that is needed, as that is five lines of `unsafe` code, with version 6 of the Common Controls, which an application without a manifest would not get, and with a size in logical pixels.
+- **A `WebView2`** is not a window, but wants one as its parent. The application gives the NativeHost a window of its own and that window to WebView2. This was not tried.
+
 ## The loop
 
 **A turn runs when nothing else waits.** Windows gives a thread its messages in an order: those that were posted, then input, then drawing, then timers. A turn as a posted message would go before the user, and one that always asks for the next would let nothing else happen. So the message only wakes the loop. It handles what waits, for 16 ms at most, and then runs the turn.
@@ -83,7 +94,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 `PrintWindow` has the window and its controls draw themselves into the picture, also when others cover it. A minimized one has no content area to ask it for, and gets the message `WM_PRINT` instead. So Windows never has an outdated window: a control is where it was put when the call returns, and what is still to be drawn is drawn when the inspection asks.
 
-With `PW_RENDERFULLCONTENT`, `PrintWindow` copies what Windows has composed for the screen. Of 60 windows that were looked at right after they had opened, one was black. A NativeHost will need it nevertheless, for a widget that draws with the graphics card, such as a browser view. Then only a window with such a widget should be copied like that, once Windows has composed it (`DwmFlush`).
+With `PW_RENDERFULLCONTENT`, `PrintWindow` copies what Windows has composed for the screen. Of 60 windows that were looked at right after they had opened, one was black. A widget that draws with the graphics card, such as a browser view, is only in this picture, and nothing tells whether a widget is one. So a Window with something in a NativeHost is copied like that, once Windows has composed it (`DwmFlush`). If all of it is black, the backend tries once more, and then has the window draw itself. A test looks at a swap chain in a host.
 
 ## What was tried with input methods
 

@@ -46,10 +46,7 @@ pub struct Scenario {
 ///
 /// The examples of `nativane` that need these kinds are left out in its test
 /// `examples`.
-pub static UNFINISHED: &[(&str, &str, &str)] = &[
-    ("win32", "native_host_items", "NativeHost"),
-    ("win32", "empty_host", "NativeHost"),
-];
+pub static UNFINISHED: &[(&str, &str, &str)] = &[];
 
 /// The kind for lack of which a backend cannot run a scenario yet.
 pub fn missing_kind(backend: &str, scenario: &str) -> Option<&'static str> {

@@ -12,7 +12,7 @@ use nativane_conformance::Log;
 use crate::scenarios::button;
 
 /// A GTK widget in a NativeHost, replaced, given the focus and taken out. Only
-/// on a platform with the capability `native_host`.
+/// with GTK, whose types the check of this scenario names.
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 pub(crate) fn content(ui: Ui) {
     use nativane::gtk::HostContent;
@@ -34,7 +34,6 @@ pub(crate) fn content(ui: Ui) {
         .child(ui.column().child(host).children(buttons).child(log.label()));
 }
 
-/// The suite does not run it without the capability.
 #[cfg(not(all(target_os = "linux", feature = "gtk")))]
 pub(crate) fn content(ui: Ui) {
     ui.window();

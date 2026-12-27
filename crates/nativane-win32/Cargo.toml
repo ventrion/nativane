@@ -42,9 +42,13 @@ windows = { version = "0.101", features = [
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
-# What the tests ask Windows for beyond the backend: input like that of a user, and
-# input methods.
+# What the tests ask Windows for beyond the backend: input like that of a user,
+# input methods, and a window that the graphics card draws.
 windows = { version = "0.101", features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_TextServices",
 ] }

@@ -30,6 +30,7 @@ nativane_win32::run(|app| {
 | Button | `BUTTON` |
 | TextInput | `EDIT` with one line |
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
+| NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
 The controls have the current look, version 6 of the Common Controls, without a
 manifest of the application. The user's font, dark mode and contrast themes are
@@ -39,8 +40,6 @@ Each window has the scale of its monitor. The edges of a frame are rounded to
 physical pixels, not its size, so neighbours neither overlap nor drift apart. No
 control is wider or higher than 16,384 physical pixels, and none is further than
 32,768 from the corner of its window. A control is cut off at its frame.
-
-A NativeHost does not exist yet: a turn that creates one ends with an error.
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
 Button, as Space does, or submits the focused TextInput. The arrow keys move the
@@ -58,11 +57,14 @@ Column or Row reaches nobody, as it has no control.
 mod backend;
 mod controls;
 mod event_loop;
+mod host;
 mod scale;
 mod sys;
 mod window;
 
-use nativane_core::{Application, BackendError, TurnError};
+use ::windows::Win32::Foundation::HWND;
+use ::windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE;
+use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 
 pub use backend::{Win32, Win32Backend};
 /// The crate with the types of Windows, such as that of [`Win32::handle`].
@@ -106,6 +108,93 @@ pub fn application() -> Result<(Application, Win32), BackendError> {
     // `Application::new` has called the closure if it succeeded.
     let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
     Ok((app, handle))
+}
+
+/// Puts a window of the application into a NativeHost, in place of the one it has,
+/// with which [`detach`] is done first. It may be called at any time after the node
+/// was created, also before a turn has shown it, and in a handler. The window is in
+/// the NativeHost at once, or as soon as the node is in a Window.
+///
+/// It has to be a child window of this thread that is in no other: made with the
+/// style `WS_CHILD` and with `HWND_MESSAGE` for its parent, as [`control`] does.
+/// These are its own business too, as in a dialog:
+///
+/// - It is shown if it has the style `WS_VISIBLE`.
+/// - Tab stops at what has the style `WS_TABSTOP`, and goes into a window with
+///   controls in it if that has the extended style `WS_EX_CONTROLPARENT`.
+/// - What a control tells the window that it is in, such as `WM_NOTIFY` and
+///   `WM_COMMAND`, comes back to the control itself, with `OCM__BASE` added to the
+///   number of the message. `SetWindowSubclass` gets hold of it there.
+/// - A control without a font of its own (`WM_SETFONT`) has that of the other
+///   controls, at the scale of the monitor.
+///
+/// **The size.** The window gets the frame of the node. A window cannot say how
+/// large it wants to be, so its natural size is the one that it has when it is
+/// attached, and whenever somebody but the backend gives it another
+/// (`SetWindowPos`), it is that one, and the layout follows.
+///
+/// **The window belongs to the application.** Once it is detached, or the node is
+/// destroyed, or the application has ended, it is a child of `HWND_MESSAGE` again,
+/// until the application attaches it again or destroys it. A window that the
+/// application destroys or takes away with `SetParent` is detached by that.
+///
+/// ```no_run
+/// # fn build(app: &nativane_core::Application) -> Result<(), Box<dyn std::error::Error>> {
+/// use nativane_win32::windows::Win32::UI::WindowsAndMessaging::WS_TABSTOP;
+///
+/// let host = app.create(nativane_core::WidgetKind::NativeHost)?;
+/// let calendar = nativane_win32::control("SysMonthCal32", "", WS_TABSTOP, 230.0, 165.0)?;
+/// nativane_win32::attach(app, host, calendar)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Nothing changes if the node is no NativeHost of the application, if the
+/// application has another backend, or if the window cannot be hosted: one that is
+/// gone or belongs to another thread, that is no child window, has a parent
+/// already, or is the control of a node.
+///
+/// Windows belong to the UI thread, as the application does:
+///
+/// ```compile_fail,E0277
+/// # use nativane_core::{Application, NodeId};
+/// # use nativane_win32::windows::Win32::Foundation::HWND;
+/// fn attach_elsewhere(app: Application, host: NodeId, window: HWND) {
+///     std::thread::spawn(move || nativane_win32::attach(&app, host, window));
+/// }
+/// ```
+pub fn attach(app: &Application, host: NodeId, window: HWND) -> Result<(), UsageError> {
+    host::attach(app, host, window)
+}
+
+/// Takes the window out of a NativeHost and returns it, if there is one. It is in no
+/// window then, and not seen.
+pub fn detach(app: &Application, host: NodeId) -> Result<Option<HWND>, UsageError> {
+    host::detach(app, host)
+}
+
+/// Makes a control of Windows for [`attach`]: a window of a class that is
+/// registered, such as `SysMonthCal32`, with the styles of the class that are given
+/// here. It has the current look without a manifest of the application, is a
+/// visible child of `HWND_MESSAGE`, and has this size in logical pixels. It belongs
+/// to the application, which destroys it with `DestroyWindow`.
+///
+/// Call it when there is an [`application`], so that Windows does not enlarge the
+/// picture of the control. A class of the application that needs a parameter
+/// (`lpCreateParams`) gets none: call `CreateWindowExW` for such a one.
+pub fn control(
+    class: &str,
+    text: &str,
+    style: WINDOW_STYLE,
+    width: f64,
+    height: f64,
+) -> ::windows::core::Result<HWND> {
+    sys::create_free_control(class, text, style, |dpi| {
+        let scale = scale::Scale::of(dpi);
+        (scale.up(width), scale.up(height))
+    })
 }
 
 /// Runs an application: `build` creates the user interface, and the call returns

@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, CheckState, Styles, edit};
+use super::{Area, CheckState, Styles, edit, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -92,6 +92,8 @@ pub(crate) enum Message<'a> {
     Composing(Composition),
     /// A Label for which [`draw_when_disabled`] was called is to be drawn, here.
     Draw(HDC, Area),
+    /// The content of a NativeHost is destroyed.
+    Gone,
     /// The user has changed a setting of Windows.
     Settings,
     /// The look of the controls or the colours have changed.
@@ -116,7 +118,7 @@ pub(crate) fn take_panic() -> Option<Box<dyn Any + Send>> {
 }
 
 /// Tells the backend something, and keeps a panic from going any further.
-fn tell(window: HWND, message: Message) -> Option<isize> {
+pub(super) fn tell(window: HWND, message: Message) -> Option<isize> {
     let work = AssertUnwindSafe(|| crate::window::handle(window, message));
     catch_unwind(work).unwrap_or_else(|panic| {
         // Without the variable, the thread is ending.
@@ -266,7 +268,7 @@ unsafe extern "system" fn edit_procedure(
     default()
 }
 
-unsafe extern "system" fn procedure(
+pub(super) unsafe extern "system" fn procedure(
     window: HWND,
     message: u32,
     wparam: WPARAM,
@@ -346,7 +348,7 @@ pub(crate) enum Class {
 }
 
 /// The module that this code is in, which may be a library.
-fn module() -> HINSTANCE {
+pub(super) fn module() -> HINSTANCE {
     let mut module = Default::default();
     let flags =
         GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
@@ -358,15 +360,16 @@ fn module() -> HINSTANCE {
 }
 
 const CLASS: PCWSTR = w!("Nativane.Window");
+const HOST_CLASS: PCWSTR = w!("Nativane.Host");
 
-/// Registers the class of the windows, once per process.
+/// Registers the classes of the windows, once per process.
 fn register() -> Result<()> {
     static RESULT: OnceLock<Result<()>> = OnceLock::new();
     let register = || {
         // SAFETY: `class` says how large it is, its name is static, and the
-        // procedure is a function of this module.
+        // procedures are functions of this module.
         unsafe {
-            let class = wm::WNDCLASSEXW {
+            let mut class = wm::WNDCLASSEXW {
                 cbSize: size_of::<wm::WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(procedure),
                 hInstance: module(),
@@ -374,10 +377,15 @@ fn register() -> Result<()> {
                 lpszClassName: CLASS,
                 ..Default::default()
             };
-            match wm::RegisterClassExW(&class) {
-                0 => Err(Error::from_thread()),
-                _ => Ok(()),
+            if wm::RegisterClassExW(&class) == 0 {
+                return Err(Error::from_thread());
             }
+            class.lpfnWndProc = Some(super::host::procedure);
+            class.lpszClassName = HOST_CLASS;
+            if wm::RegisterClassExW(&class) == 0 {
+                return Err(Error::from_thread());
+            }
+            Ok(())
         }
     };
     RESULT.get_or_init(register).clone()
@@ -424,10 +432,14 @@ pub(crate) fn create_window(class: Class) -> Result<HWND> {
 /// What a control is for Windows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Sort {
-    Label { wraps: bool },
+    Label {
+        wraps: bool,
+    },
     Button,
     Checkbox,
     TextInput,
+    /// The window around the content of a NativeHost.
+    Host,
 }
 
 impl Sort {
@@ -443,13 +455,15 @@ impl Sort {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
             }
+            // The flag has Tab go into it.
+            Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
         }
     }
 
     /// What it does differently than Windows has it.
     fn procedure(self) -> SUBCLASSPROC {
         match self {
-            Sort::Label { .. } => None,
+            Sort::Label { .. } | Sort::Host => None,
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::TextInput => Some(edit_procedure),
         }
@@ -490,6 +504,39 @@ pub(crate) fn create_control(
         // out when the control goes.
         let _ = unsafe { SetWindowSubclass(control, Some(procedure), 1, 0) };
     }
+    Ok(control)
+}
+
+/// Makes a control for the application, in no window yet, with this style besides
+/// that of a child. `size` gives its size in physical pixels at a scale.
+pub(crate) fn create_free_control(
+    class: &str,
+    text: &str,
+    style: wm::WINDOW_STYLE,
+    size: impl FnOnce(u32) -> (i32, i32),
+) -> Result<HWND> {
+    let styles = Styles::new()?;
+    let (class, text) = (wide(class), wide(text));
+    let _active = styles.activate();
+    // SAFETY: the texts end with a zero and live until the call returns.
+    let control = unsafe {
+        wm::CreateWindowExW(
+            wm::WINDOW_EX_STYLE(0),
+            PCWSTR(class.as_ptr()),
+            PCWSTR(text.as_ptr()),
+            wm::WS_CHILD | wm::WS_VISIBLE | style,
+            0,
+            0,
+            0,
+            0,
+            Some(wm::HWND_MESSAGE),
+            None,
+            Some(module()),
+            None,
+        )
+    }?;
+    let (width, height) = size(super::dpi(control));
+    super::size_window(control, None, (width, height));
     Ok(control)
 }
 

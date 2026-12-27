@@ -67,16 +67,6 @@ impl FontSet {
     }
 }
 
-/// Whether the backend has a control for this kind, or needs none.
-pub(crate) fn check(kind: WidgetKind) -> Result<(), BackendError> {
-    if kind == WidgetKind::NativeHost {
-        // The conformance suite looks for this text (`UNFINISHED`).
-        let message = format!("the Win32 backend has no {} yet", kind.name());
-        return Err(BackendError::new(message));
-    }
-    Ok(())
-}
-
 /// What the control of a kind is, if it has one.
 pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
     match kind {
@@ -84,7 +74,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Button => Some(Sort::Button),
         WidgetKind::Checkbox => Some(Sort::Checkbox),
         WidgetKind::TextInput => Some(Sort::TextInput),
-        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost => None,
+        WidgetKind::NativeHost => Some(Sort::Host),
+        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
     }
 }
 

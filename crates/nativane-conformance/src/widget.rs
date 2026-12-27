@@ -78,9 +78,40 @@ mod platform {
     }
 }
 
+#[cfg(all(windows, feature = "win32"))]
+mod platform {
+    use nativane::NativeHost;
+    use nativane::win32::windows::Win32::UI::WindowsAndMessaging::{
+        CBS_DROPDOWN, WINDOW_STYLE, WS_TABSTOP,
+    };
+    use nativane::win32::{HostContent, control};
+
+    /// Shows a control. Without it the host stays empty, which a check finds.
+    fn put(host: NativeHost, class: &str, style: WINDOW_STYLE, width: u16, height: u16) {
+        if let Ok(window) = control(class, "", style, width.into(), height.into()) {
+            host.content(window);
+        }
+    }
+
+    pub(crate) fn put_into(host: NativeHost, width: u16, height: u16) {
+        put(host, "Static", WINDOW_STYLE::default(), width, height);
+    }
+
+    /// A combo box, which hands the focus on to the text field in it.
+    pub(crate) fn put_field_into(host: NativeHost) {
+        let style = WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWN as u32);
+        put(host, "ComboBox", style, 120, 100);
+    }
+
+    pub(crate) fn take_out_of(host: NativeHost) {
+        host.remove_content();
+    }
+}
+
 #[cfg(not(any(
     all(target_os = "linux", feature = "gtk"),
-    all(target_arch = "wasm32", feature = "web")
+    all(target_arch = "wasm32", feature = "web"),
+    all(windows, feature = "win32")
 )))]
 mod platform {
     use nativane::NativeHost;
