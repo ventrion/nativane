@@ -26,7 +26,7 @@ use objc2_core_foundation::{
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 use classes::TabWindow;
-pub(crate) use classes::{Listener, ProcessListener, close_menu, new_content_view, take_panic};
+pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};

@@ -8,7 +8,7 @@ use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityStaticTextRole,
     NSAccessibilityUnignoredDescendant, NSCell, NSEventModifierFlags, NSEventType, NSMenu,
 };
-use nativane_core::{Action, NodeId, PropertyId, WidgetKind};
+use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, msg_send};
@@ -16,6 +16,7 @@ use objc2_foundation::{NSArray, NSPoint, NSString, NSTimer};
 
 use crate::support::{
     BACK_TAB, Key, RETURN, SPACE, TAB, Ui, handled, is_tracking, main_thread, platform,
+    press_in_menu,
 };
 
 crate::tests![
@@ -29,6 +30,8 @@ crate::tests![
     a_button_can_go_while_the_mouse_is_held_on_it,
     turns_run_while_a_menu_is_open,
     quit_closes_an_open_menu,
+    a_panic_closes_an_open_menu,
+    a_run_in_the_loop_of_a_menu_ends,
     actions_leave_the_focus_where_it_is,
     text_fields_get_the_focus_first_and_tab_goes_between_them,
     voice_over_has_the_names,
@@ -338,6 +341,81 @@ fn quit_closes_an_open_menu() {
     quitter.invalidate();
     timer.invalidate();
     assert!(has_run.get() && !was_late.get());
+}
+
+/// As with quit: `run` has to end with the panic without the user.
+fn a_panic_closes_an_open_menu() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "Panics");
+    let (window, _) = ui.window(&[button]);
+    handled(
+        ui.app
+            .set_handler(button, EventKind::Click, |_| panic!("on purpose")),
+    );
+    ui.settle();
+    let (menu, has_run, timer) = open_a_menu(&ui, window);
+    let (poster, asked) = (ui.app.poster(), Cell::new(None));
+    let was_late = Rc::new(Cell::new(false));
+    let own = Rc::clone(&was_late);
+    let clicker = crate::support::repeat(move || match asked.get() {
+        None if is_tracking() => {
+            asked.set(Some(Instant::now()));
+            let click = move |app: &Application| app.perform(button, &Action::Click).unwrap();
+            poster.post(click).unwrap();
+        }
+        // So that the test ends without what it tests.
+        Some(since) if since.elapsed() > Duration::from_secs(5) && !own.get() => {
+            own.set(true);
+            menu.cancelTracking();
+            // A loop that was stopped looks after the next event.
+            press_in_menu(NONE, SPACE);
+        }
+        _ => {}
+    });
+    let run = || nativane_appkit::run_application(&ui.app, &ui.appkit);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
+    clicker.invalidate();
+    timer.invalidate();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"on purpose"));
+    assert!(has_run.get() && !was_late.get());
+}
+
+/// From a timer or a dispatch block, which the loop of a menu calls too. That menu is
+/// below the loop of `run`, so it cannot close before `run` has returned.
+fn a_run_in_the_loop_of_a_menu_ends() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.settle();
+    let (menu, has_run, timer) = open_a_menu(&ui, window);
+    let asked = Rc::new(Cell::new(None));
+    let has_ended = Rc::new(Cell::new(false));
+    let (own_asked, own_ended) = (Rc::clone(&asked), Rc::clone(&has_ended));
+    let runner = crate::support::repeat(move || {
+        if own_asked.get().is_none() && is_tracking() {
+            own_asked.set(Some(Instant::now()));
+            let (app, appkit) = nativane_appkit::application().unwrap();
+            app.create(WidgetKind::Window).unwrap();
+            app.poster().post(|app| app.quit()).unwrap();
+            nativane_appkit::run_application(&app, &appkit).unwrap();
+            own_ended.set(true);
+            menu.cancelTracking();
+        }
+    });
+    // A test that hangs would say nothing, and nothing else ends these loops.
+    let watcher = crate::support::repeat(move || {
+        if asked
+            .get()
+            .is_some_and(|since| since.elapsed() > Duration::from_secs(5))
+        {
+            eprintln!("the loops in that of the menu do not end");
+            std::process::exit(1);
+        }
+    });
+    ui.wait_for("the menu closes", || has_run.get());
+    runner.invalidate();
+    watcher.invalidate();
+    timer.invalidate();
+    assert!(has_ended.get());
 }
 
 /// Tab goes to text fields on every Mac, and AppKit gives a new window its first focus.
