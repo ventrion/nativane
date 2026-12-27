@@ -111,21 +111,6 @@ impl Driver {
         self.act(target, ActionKind::Click, None, events);
     }
 
-    /// Clicks on a node of an application to which more is posted than it gets
-    /// done. The click and its events have to be there all the same. Returns whether
-    /// the application was really flooded, by the answer that it has not settled.
-    #[track_caller]
-    pub fn click_in_flood(&mut self, target: &str, events: &[&str]) -> bool {
-        let result = self.request_action(target, ActionKind::Click, None);
-        let is_flooded = match result.turn_error {
-            Some(error) if error.contains("has not settled") => true,
-            Some(error) => self.fail(format!("click on {target}: {error}")),
-            None => false,
-        };
-        self.expect_and_record(events);
-        is_flooded
-    }
-
     /// Changes a check mark to the other state.
     #[track_caller]
     pub fn toggle(&mut self, target: &str, events: &[&str]) {
@@ -216,11 +201,6 @@ impl Driver {
     #[track_caller]
     fn act(&mut self, target: &str, action: ActionKind, value: Option<Scalar>, events: &[&str]) {
         self.perform(target, action, value);
-        self.expect_and_record(events);
-    }
-
-    #[track_caller]
-    fn expect_and_record(&mut self, events: &[&str]) {
         let caused = self.expect_events(events);
         for line in caused {
             let (id, event) = line.split_once('.').unwrap_or_default();
@@ -235,23 +215,11 @@ impl Driver {
     /// Performs an action, which must succeed.
     #[track_caller]
     fn perform(&mut self, target: &str, action: ActionKind, value: Option<Scalar>) -> ActionResult {
-        let result = self.request_action(target, action, value);
+        let kind = self.node(target).kind;
+        let result: ActionResult = self.call(action_call(target, action, value));
         if let Some(error) = &result.turn_error {
             self.fail(format!("{} on {target}: {error}", action_name(action)));
         }
-        result
-    }
-
-    /// The same, whatever the turns after it have done.
-    #[track_caller]
-    fn request_action(
-        &mut self,
-        target: &str,
-        action: ActionKind,
-        value: Option<Scalar>,
-    ) -> ActionResult {
-        let kind = self.node(target).kind;
-        let result: ActionResult = self.call(action_call(target, action, value));
         self.coverage.action(&kind, action);
         result
     }

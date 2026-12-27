@@ -334,20 +334,30 @@ void post(nativane::ui ui)
             .child(log.label()));
 }
 
-/// `start` has four threads post functions without a pause, each of which keeps the
-/// application busy for 100 microseconds.
+/// `some` posts 500 functions, each of which keeps the application busy for 100
+/// microseconds and adds one to the number that `done` shows. `start` has four
+/// threads post such functions without a pause, and returns when 1,100 are waiting.
+/// The 1,000th that runs ends the application.
 void flood(nativane::ui ui)
 {
     using clock = std::chrono::steady_clock;
     event_log log(ui);
+    auto done = ui.state(0);
     auto waiting = std::make_shared<std::atomic<int>>(0);
-    auto piece = [=] {
+    // Only the thread of the application uses it.
+    auto ran = std::make_shared<int>(0);
+    auto work = [] {
         const auto end = clock::now() + std::chrono::microseconds(100);
         while (clock::now() < end)
             ;
-        --*waiting;
     };
-    auto work = [=] {
+    auto piece = [=] {
+        work();
+        --*waiting;
+        if (++*ran == 1'000)
+            ui.quit();
+    };
+    auto post = [=] {
         for (;;) {
             if (*waiting >= 20'000) {
                 std::this_thread::yield();
@@ -361,14 +371,24 @@ void flood(nativane::ui ui)
     ui.window().id("main").child(
         ui.column()
             .children({
+                button(ui, log, "some",
+                    [=] {
+                        for (int i = 0; i < 500; ++i)
+                            ui.post([=] {
+                                work();
+                                done.set(done.get() + 1);
+                            });
+                    }),
                 button(ui, log, "start",
                     [=] {
                         for (int i = 0; i < 4; ++i)
-                            std::thread(work).detach();
+                            std::thread(post).detach();
+                        while (*waiting < 1'100)
+                            std::this_thread::yield();
                     }),
-                button(ui, log, "more", [] {}),
-                button(ui, log, "quit", [=] { ui.quit(); }),
             })
+            .child(ui.label().id("done").text(
+                done.map([](int number) { return std::to_string(number); })))
             .child(log.label()));
 }
 

@@ -3,7 +3,6 @@
 
 pub mod client;
 pub mod directory;
-pub mod limits;
 #[cfg(feature = "application")]
 pub mod server;
 

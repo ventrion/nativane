@@ -59,7 +59,7 @@ nativane-gtk = { path = "../nativane-gtk", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 nativane-web = { path = "../nativane-web", optional = true }
-web-sys = { version = "0.3.108", features = ["console"], optional = true }
+web-sys = { version = "0.3.108", features = ["console", "Performance", "Window"], optional = true }
 # For `window.__nativane__`.
 js-sys = { version = "0.3.108", optional = true }
 wasm-bindgen = { version = "0.2.131", optional = true }

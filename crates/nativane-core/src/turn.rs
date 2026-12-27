@@ -1,5 +1,6 @@
 //! The turn loop: section 3 of the architecture document.
 
+use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::thread;
 
@@ -87,18 +88,24 @@ impl Application {
             return result;
         }
         self.notify(Moment::Turn);
-        let after = self.run_after_turn();
+        let after = self.run_after_turn(&result);
         result.and(after)
     }
 
-    fn run_after_turn(&self) -> Result<(), TurnError> {
+    fn run_after_turn(&self, turn: &Result<(), TurnError>) -> Result<(), TurnError> {
         let shared = &self.inner.shared;
-        let Some(callback) = shared.start_after_turn() else {
+        let Some(mut callback) = shared.start_after_turn() else {
             return Ok(());
         };
         // Also when a panic unwinds that a binding catches.
         let _reset = OnDrop(|| shared.end_after_turn());
-        callback(self)
+        match callback(self, turn) {
+            ControlFlow::Break(result) => result,
+            ControlFlow::Continue(result) => {
+                shared.repeat_after_turn(callback);
+                result
+            }
+        }
     }
 
     fn run_one_turn(&self) -> Result<(), TurnError> {

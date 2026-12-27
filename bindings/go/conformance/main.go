@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -321,17 +322,29 @@ func post(ui nativane.UI) error {
 	return nil
 }
 
-// flood has four goroutines post functions without a pause, each of which keeps
-// the application busy for 100 microseconds.
+// flood has two buttons. `some` posts 500 functions, each of which keeps the
+// application busy for 100 microseconds and adds one to the number that `done`
+// shows. `start` has four goroutines post such functions without a pause, and
+// returns when 1,100 are waiting. The 1,000th that runs ends the application.
 func flood(ui nativane.UI) error {
 	log := newEventLog(ui)
+	done := nativane.NewState(ui, 0)
 	var waiting atomic.Int32
-	piece := func() {
+	// Only the goroutine of the application uses it.
+	ran := 0
+	work := func() {
 		for start := time.Now(); time.Since(start) < 100*time.Microsecond; {
 		}
-		waiting.Add(-1)
 	}
-	work := func() {
+	piece := func() {
+		work()
+		waiting.Add(-1)
+		ran++
+		if ran == 1_000 {
+			ui.Quit()
+		}
+	}
+	post := func() {
 		for {
 			if waiting.Load() >= 20_000 {
 				runtime.Gosched()
@@ -344,13 +357,23 @@ func flood(ui nativane.UI) error {
 		}
 	}
 	ui.Window().ID("main").Child(ui.Column().Children(
-		button(ui, log, "start", func() {
-			for range 4 {
-				go work()
+		button(ui, log, "some", func() {
+			for range 500 {
+				ui.Post(func() {
+					work()
+					done.Update(func(number int) int { return number + 1 })
+				})
 			}
 		}),
-		button(ui, log, "more", func() {}),
-		button(ui, log, "quit", ui.Quit),
+		button(ui, log, "start", func() {
+			for range 4 {
+				go post()
+			}
+			for waiting.Load() < 1_100 {
+				runtime.Gosched()
+			}
+		}),
+		ui.Label().ID("done").BindText(nativane.Map(done, strconv.Itoa)),
 		log.label(),
 	))
 	return nil

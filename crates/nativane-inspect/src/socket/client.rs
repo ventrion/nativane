@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
 use super::directory::{Directory, DirectoryError};
-use super::limits::{MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT};
 use super::{Line, Lines, is_own_user};
+use crate::limits::{MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT};
 use crate::protocol::{self, Call, Id, PropertyValue, Request, Tree, Version};
 
 /// How long an application may take to introduce itself. More than the

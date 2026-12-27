@@ -706,6 +706,64 @@ fn a_callback_after_a_turn_runs_turns_and_passes_their_errors_on() {
     assert_eq!(poster.post_after_turn(|_| Ok(())), Err(ApplicationGone));
 }
 
+#[test]
+fn a_callback_that_follows_turns_keeps_its_place() {
+    use std::ops::ControlFlow::{Break, Continue};
+    let (harness, _, _, button) = with_button();
+    let app = &harness.app;
+    let poster = app.poster();
+    let (sender, seen) = std::sync::mpsc::channel();
+    let mut count = 0;
+    let says = sender.clone();
+    let others = poster.clone();
+    let follow = move |app: &nativane_core::Application, turn: &Result<(), TurnError>| {
+        count += 1;
+        assert!(!app.is_turn_requested());
+        says.send((count, turn.is_ok())).unwrap();
+        match count {
+            1 => Continue(Ok(())),
+            2 => {
+                // Asks for no turn, also while the first waits.
+                let says = says.clone();
+                let last = move |_: &_| {
+                    says.send((11, true)).unwrap();
+                    Ok(())
+                };
+                others.post_after_turn(last).unwrap();
+                Continue(Err(TurnError::Unsettled))
+            }
+            _ => Break(Err(TurnError::Unsettled)),
+        }
+    };
+    poster.follow_turns(follow).unwrap();
+    let second = move |_: &_| {
+        sender.send((10, true)).unwrap();
+        Ok(())
+    };
+    poster.post_after_turn(second).unwrap();
+    assert_eq!(app.run_turn(), Ok(()));
+    assert!(app.is_turn_requested());
+    assert_eq!(app.run_turn(), Err(TurnError::Unsettled));
+    assert!(app.is_turn_requested());
+    // It hears of the error of the turn, which goes to the loop.
+    let edit = InputEvent::Edit {
+        node: button,
+        value: "a Button has no edits".into(),
+    };
+    harness.platform.sink.push(edit);
+    assert!(matches!(app.run_turn(), Err(TurnError::Input(_))));
+    for _ in 0..2 {
+        assert!(app.is_turn_requested());
+        harness.turn();
+    }
+    assert!(!app.is_turn_requested());
+    let seen: Vec<_> = seen.try_iter().collect();
+    assert_eq!(
+        seen,
+        [(1, true), (2, true), (3, false), (10, true), (11, true)]
+    );
+}
+
 /// Otherwise a tool that waits for the application to settle would take the
 /// requests of others for the application's own.
 #[test]

@@ -5,7 +5,6 @@
 pub(crate) mod every;
 
 use std::process::ExitStatus;
-use std::time::{Duration, Instant};
 
 use nativane::Length;
 use nativane::untyped::{Align, Capability, Insets, PropertyId, WidgetKind};
@@ -236,20 +235,13 @@ fn post(ui: &mut Driver) {
     ui.wait_for_text("done", "one two");
 }
 
-/// The posted functions that wait take seconds, and there are always more. Clicks
-/// go before them, their effects are shown in between, and so does `quit`. If one
-/// of these had to wait, the application would not answer in time.
+/// An action waits for what it causes, also if that takes many turns, and does not
+/// report it as an application that never settles. When threads really post more than
+/// the application gets done, `quit` does not wait for that.
 fn flood(ui: &mut Driver) {
-    ui.click_in_flood("start", &["start.click"]);
-    // The threads take a moment to start.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut answers_in_flood = 0;
-    while answers_in_flood < 3 {
-        assert!(Instant::now() < deadline, "the application is not flooded");
-        let is_flooded = ui.click_in_flood("more", &["more.click"]);
-        answers_in_flood += usize::from(is_flooded);
-    }
-    ui.click_to_end("quit");
+    ui.click("some", &["some.click"]);
+    text(ui, "done", "500");
+    ui.click_to_end("start");
 }
 
 /// The mistakes of the scenario `errors`, in their order.

@@ -17,19 +17,20 @@ use std::time::{Duration, Instant};
 use rustix::fs::FlockOperation;
 use rustix::process::geteuid;
 
-use nativane_core::{Application, EventKind, MAX_DEPTH, NodeId, PropertyId, WidgetKind};
+use nativane_core::{
+    Application, EventKind, MAX_DEPTH, NodeId, POST_BUDGET, PropertyId, WidgetKind,
+};
 use nativane_headless::Headless;
 use serde_json::Value as Json;
 use tempfile::TempDir;
 
-use super::{Connection, Reply, Sending, Server, Shared, StartError};
+use super::{Connection, Reply, Sending, Server, Shared, StartError, Work, carry_out, lock};
+use crate::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
 use crate::protocol::{Outcome, Request, Response};
 use crate::socket::client::{self, Client, ClientError};
 use crate::socket::directory::{Directory, DirectoryError, Socket, is_trusted};
-use crate::socket::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
 use crate::socket::{Line, Lines, is_same_user};
-use crate::{Handled, handle};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -87,7 +88,7 @@ impl Ui {
     /// A client asks to click the button.
     fn click(&self, patience: Duration) -> JoinHandle<Response> {
         let shared = self.shared();
-        let work = carry_out(act("button", ActionKind::Click));
+        let work = requested(act("button", ActionKind::Click));
         std::thread::spawn(move || {
             shared
                 .ask(Id::String("a".into()), work, patience, PATIENCE)
@@ -112,13 +113,27 @@ impl Ui {
 }
 
 /// What a connection has the UI thread do for a request with the id "a".
-fn carry_out(call: Call) -> impl FnOnce(&Application, Reply) -> Handled + Send + 'static {
+fn requested(call: Call) -> impl FnOnce(Reply) -> Work + Send {
+    requested_with(call, PATIENCE)
+}
+
+/// The same with another limit for the application to settle.
+fn requested_with(call: Call, settling_patience: Duration) -> impl FnOnce(Reply) -> Work + Send {
     let request = Request {
         jsonrpc: Version::V2,
         id: Id::String("a".into()),
         call,
     };
-    move |app, reply| handle(app, request, move |response| reply.send(response))
+    move |reply| Box::new(carry_out(request, settling_patience, reply))
+}
+
+fn panics(message: impl std::fmt::Debug + Send + 'static) -> impl FnOnce(Reply) -> Work + Send {
+    move |reply| {
+        Box::new(move |_, _| {
+            let _held = &reply;
+            panic!("{message:?}")
+        })
+    }
 }
 
 struct CloseLater(nativane_core::Poster, NodeId);
@@ -389,7 +404,7 @@ fn a_request_that_timed_out_is_freed_at_once() {
     let ui = Ui::new();
     let content = Arc::new(());
     let held = Arc::clone(&content);
-    let work = move |_: &Application, _: Reply| panic!("carried out {held:?}");
+    let work = panics(held);
     let patience = Duration::from_millis(1);
     let (response, _) = ui
         .shared()
@@ -433,7 +448,7 @@ fn a_request_that_waits_is_answered_when_the_application_is_dropped() {
     // So that the next turn that is requested is that of the client.
     ui.headless.run().unwrap();
     let shared = ui.shared();
-    let work = |_: &Application, _: Reply| panic!("carried out");
+    let work = panics("carried out");
     let asked =
         std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE));
     wait_until(|| ui.app.is_turn_requested());
@@ -469,7 +484,7 @@ fn a_request_does_not_wait_for_ever_for_a_window_to_be_drawn() {
     ui.run(move |_| {
         let limit = Duration::from_millis(50);
         let asked = Instant::now();
-        let work = carry_out(Call::Tree);
+        let work = requested(Call::Tree);
         let (response, _sending) = shared.ask(Id::Number(1.into()), work, PATIENCE, limit);
         assert!(asked.elapsed() >= limit);
         let answer = serde_json::from_str::<Json>(&response.to_json()).unwrap();
@@ -485,7 +500,7 @@ fn a_request_that_waits_for_a_window_is_answered_at_the_end() {
         let ui = Ui::new();
         ui.headless.draw_later();
         let shared = ui.shared();
-        let work = carry_out(Call::Tree);
+        let work = requested(Call::Tree);
         let ask = move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0;
         let asked = std::thread::spawn(ask);
         let window = ui.app.roots()[0];
@@ -518,7 +533,7 @@ fn a_request_that_waits_for_a_window_is_answered_at_the_end() {
 fn a_request_whose_handling_panics_is_answered() {
     let ui = Ui::new();
     let shared = ui.shared();
-    let work = |_: &Application, _: Reply| panic!("a handler panics");
+    let work = panics("a handler panics");
     let asked =
         std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0);
     wait_until(|| {
@@ -527,6 +542,175 @@ fn a_request_whose_handling_panics_is_answered() {
     });
     let response = asked.join().unwrap();
     assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+}
+
+/// Keeps the application busy for the time of a turn.
+fn piece(_: &Application) {
+    let start = Instant::now();
+    while start.elapsed() < POST_BUDGET {
+        std::hint::spin_loop();
+    }
+}
+
+/// Always leaves more to do.
+fn flood(app: &Application) {
+    for _ in 0..2 {
+        app.poster().post(flood).unwrap();
+    }
+    piece(app);
+}
+
+impl Ui {
+    /// Asks from a thread, and returns when the request is in line.
+    fn ask(
+        &self,
+        work: impl FnOnce(Reply) -> Work + Send + 'static,
+        patience: Duration,
+        drawing_patience: Duration,
+    ) -> JoinHandle<Response> {
+        let shared = self.shared();
+        let id = Id::String("a".into());
+        let ask = move || shared.ask(id, work, patience, drawing_patience).0;
+        let in_line = self.in_line();
+        let asked = std::thread::spawn(ask);
+        wait_until(|| self.in_line() > in_line);
+        asked
+    }
+
+    fn in_line(&self) -> usize {
+        let shared = self.shared();
+        let in_line = lock(&shared.in_line);
+        in_line.iter().filter(|s| s.strong_count() > 0).count()
+    }
+}
+
+/// Also if what the first causes takes the application a while.
+#[test]
+fn requests_that_wait_take_effect_in_their_order() {
+    let ui = Ui::new();
+    let (sender, said) = channel();
+    for id in ["first", "second"] {
+        let button = ui.app.create(WidgetKind::Button).unwrap();
+        ui.app.set(button, PropertyId::Id, id).unwrap();
+        ui.app.append(ui.column, button).unwrap();
+        let (poster, sender) = (ui.app.poster(), sender.clone());
+        let handler = move |_: &_| {
+            sender.send(id).unwrap();
+            for _ in 0..3 {
+                let sender = sender.clone();
+                let after = move |app: &Application| {
+                    piece(app);
+                    sender.send("effect").unwrap();
+                };
+                poster.post(after).unwrap();
+            }
+        };
+        ui.app
+            .set_handler(button, EventKind::Click, handler)
+            .unwrap();
+    }
+    ui.headless.run().unwrap();
+    for _ in 0..3 {
+        ui.app.poster().post(piece).unwrap();
+    }
+    let clicks = ["first", "second"].map(|id| {
+        let work = requested(act(id, ActionKind::Click));
+        ui.ask(work, PATIENCE, PATIENCE)
+    });
+    while !clicks.iter().all(JoinHandle::is_finished) {
+        ui.headless.run().unwrap();
+        std::thread::yield_now();
+    }
+    for click in clicks {
+        let answer = serde_json::from_str::<Json>(&click.join().unwrap().to_json()).unwrap();
+        assert_eq!(answer["result"]["turn_error"], Json::Null);
+    }
+    let said: Vec<_> = said.try_iter().collect();
+    let effects = ["effect"; 3];
+    let expected = [&["first"][..], &effects, &["second"], &effects].concat();
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn a_request_does_not_wait_for_ever_for_the_application_to_settle() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    ui.app.poster().post(flood).unwrap();
+    let limit = Duration::from_millis(100);
+    let start = Instant::now();
+    let work = requested_with(act("button", ActionKind::Click), limit);
+    let answer = ui.ask(work, PATIENCE, PATIENCE);
+    while !answer.is_finished() {
+        ui.app.run_turn().unwrap();
+    }
+    assert!(start.elapsed() >= limit);
+    assert_eq!(clicked.get(), 1);
+    let answer = serde_json::from_str::<Json>(&answer.join().unwrap().to_json()).unwrap();
+    let message = answer["result"]["turn_error"].as_str().unwrap();
+    assert!(message.contains("has not settled"), "{message}");
+}
+
+/// The time for the picture is over although another request waits, and so does
+/// what is posted.
+#[test]
+fn a_request_that_waits_for_a_window_does_not_wait_for_the_next_request() {
+    let ui = Ui::new();
+    ui.headless.draw_later();
+    ui.app.poster().post(flood).unwrap();
+    let tree = requested_with(Call::Tree, Duration::ZERO);
+    let first = ui.ask(tree, PATIENCE, Duration::from_millis(50));
+    let second = ui.ask(requested(Call::Tree), PATIENCE, PATIENCE);
+    while !first.is_finished() {
+        ui.app.run_turn().unwrap();
+    }
+    assert!(!second.is_finished());
+    let answer = serde_json::from_str::<Json>(&first.join().unwrap().to_json()).unwrap();
+    assert_eq!(answer["result"]["roots"][0]["outdated"], true);
+    drop(ui);
+    assert_eq!(
+        code(&second.join().unwrap()),
+        Some(codes::APPLICATION_ENDED)
+    );
+}
+
+#[test]
+fn a_request_that_waits_for_the_application_to_settle_is_always_answered() {
+    let begun = || {
+        let ui = Ui::new();
+        ui.button();
+        ui.app.poster().post(flood).unwrap();
+        ui
+    };
+    let click = || requested(act("button", ActionKind::Click));
+    // The server ends first, or the application.
+    for is_server_first in [true, false] {
+        let mut ui = begun();
+        let answer = ui.ask(click(), PATIENCE, PATIENCE);
+        for _ in 0..3 {
+            ui.app.run_turn().unwrap();
+        }
+        assert!(!answer.is_finished());
+        let kept = if is_server_first {
+            ui.server = None;
+            (Some(ui.app), None)
+        } else {
+            drop(ui.app);
+            (None, ui.server)
+        };
+        let response = answer.join().unwrap();
+        assert_eq!(code(&response), Some(codes::APPLICATION_ENDED));
+        drop(kept);
+    }
+    // The client gives up, and the request goes on.
+    let ui = begun();
+    let answer = ui.ask(click(), Duration::from_millis(50), PATIENCE);
+    while !answer.is_finished() {
+        ui.app.run_turn().unwrap();
+    }
+    let response = answer.join().unwrap();
+    assert_eq!(code(&response), Some(codes::TIMED_OUT));
+    assert!(response.to_json().contains("may take effect later"));
+    assert_eq!(ui.in_line(), 1);
 }
 
 #[test]

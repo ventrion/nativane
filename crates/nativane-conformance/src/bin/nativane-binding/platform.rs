@@ -1,6 +1,7 @@
 //! What comes from outside the binding: widgets of the platform, and work from
 //! another thread.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -64,26 +65,44 @@ pub(crate) fn post(ui: Ui) {
     );
 }
 
-/// `start` has four threads hand over work without a pause until the application
-/// ends, as in `post`. Each piece keeps the application busy for 100 microseconds,
-/// so there is always more than it gets done. A thread only waits while 20,000
-/// pieces are waiting, which is work for two seconds, because of the memory. The
-/// end of the program ends the threads. `more` only writes its click to the log, and
-/// `quit` ends the application.
+/// `some` hands over work 500 times, as in `post`. Each piece keeps the application
+/// busy for 100 microseconds and adds one to the number that `done` shows.
+///
+/// `start` has four threads hand over such pieces without a pause until the
+/// application ends, so there is always more than it gets done. A thread only waits
+/// while 20,000 pieces are waiting, which is work for two seconds, because of the
+/// memory. The handler returns when 1,100 are waiting, so that the application does
+/// not settle before the end, and the 1,000th that runs ends it. The end of the
+/// program ends the threads.
 pub(crate) fn flood(ui: Ui) {
-    const PIECE: Duration = Duration::from_micros(100);
+    const SOME: u32 = 500;
+    const LAST: u32 = 1000;
+    const FLOOD: usize = 1100;
     const MOST: usize = 20_000;
     let log = Log::new(ui);
-    let waiting = Arc::new(AtomicUsize::new(0));
-    let done = Arc::clone(&waiting);
-    let sender = ui.sender(move |()| {
-        let start = Instant::now();
-        while start.elapsed() < PIECE {
-            std::hint::spin_loop();
-        }
-        done.fetch_sub(1, Ordering::Relaxed);
+    let done = ui.state(0_u32);
+    let some = ui.sender(move |()| {
+        work();
+        done.update(|number| *number += 1);
     });
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let (ran, less) = (Cell::new(0), Arc::clone(&waiting));
+    let sender = ui.sender(move |()| {
+        work();
+        less.fetch_sub(1, Ordering::Relaxed);
+        ran.set(ran.get() + 1);
+        if ran.get() == LAST {
+            ui.quit();
+        }
+    });
+    let flood = Arc::clone(&waiting);
     let buttons = [
+        button(ui, log, "some", move || {
+            for _ in 0..SOME {
+                // Fails only if the application has ended.
+                let _ = some.send(());
+            }
+        }),
         button(ui, log, "start", move || {
             for _ in 0..4 {
                 let (sender, waiting) = (sender.clone(), Arc::clone(&waiting));
@@ -100,11 +119,24 @@ pub(crate) fn flood(ui: Ui) {
                     }
                 });
             }
+            while flood.load(Ordering::Relaxed) < FLOOD {
+                std::thread::yield_now();
+            }
         }),
-        button(ui, log, "more", || {}),
-        button(ui, log, "quit", move || ui.quit()),
     ];
-    ui.window()
-        .id("main")
-        .child(ui.column().children(buttons).child(log.label()));
+    let shown = ui.label().id("done").text(done.map(u32::to_string));
+    ui.window().id("main").child(
+        ui.column()
+            .children(buttons)
+            .child(shown)
+            .child(log.label()),
+    );
+}
+
+/// Keeps the application busy for a moment.
+fn work() {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_micros(100) {
+        std::hint::spin_loop();
+    }
 }

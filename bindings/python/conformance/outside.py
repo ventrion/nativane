@@ -52,15 +52,32 @@ def post(ui: Ui) -> None:
 
 def flood(ui: Ui) -> None:
     log = Log(ui)
+    done = ui.state(0)
     waiting: deque[None] = deque()
+    ran = 0
 
-    def piece() -> None:
+    def work() -> None:
         end = time.perf_counter() + 0.0001
         while time.perf_counter() < end:
             pass
-        waiting.pop()
 
-    def work() -> None:
+    def add() -> None:
+        work()
+        done.update(lambda number: number + 1)
+
+    def some() -> None:
+        for _ in range(500):
+            ui.post(add)
+
+    def piece() -> None:
+        nonlocal ran
+        work()
+        waiting.pop()
+        ran += 1
+        if ran == 1_000:
+            ui.quit()
+
+    def post() -> None:
         while True:
             if len(waiting) >= 20_000:
                 time.sleep(0)
@@ -71,11 +88,14 @@ def flood(ui: Ui) -> None:
 
     def start() -> None:
         for _ in range(4):
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=post, daemon=True).start()
+        while len(waiting) < 1_100:
+            time.sleep(0)
 
-    buttons = [
-        button(ui, log, "start", start),
-        button(ui, log, "more", lambda: None),
-        button(ui, log, "quit", ui.quit),
-    ]
-    ui.window().id("main").child(ui.column().children(buttons).child(log.label()))
+    buttons = [button(ui, log, "some", some), button(ui, log, "start", start)]
+    ui.window().id("main").child(
+        ui.column()
+        .children(buttons)
+        .child(ui.label().id("done").text(done.map(str)))
+        .child(log.label())
+    )

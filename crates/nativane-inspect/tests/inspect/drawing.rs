@@ -70,7 +70,7 @@ impl Slow {
 }
 
 fn is_waiting(asked: &Asked) -> bool {
-    let waiting = asked.handled.waiting.as_ref();
+    let waiting = asked.waiting();
     waiting.is_some_and(|waiting| !waiting.is_over())
 }
 
@@ -153,7 +153,7 @@ fn without_a_picture_the_answer_says_that_it_may_be_old() {
     let slow = Slow::drawn();
     let give_up = |asked: &Asked| {
         assert!(is_waiting(asked));
-        let waiting = asked.handled.waiting.as_ref().unwrap();
+        let waiting = asked.waiting().unwrap();
         waiting.give_up(&slow.ui.app);
         assert!(waiting.is_over());
         // Not a second time.
@@ -170,7 +170,12 @@ fn without_a_picture_the_answer_says_that_it_may_be_old() {
     give_up(&found);
     assert_eq!(issues(&found).outdated, ["main"]);
     let all = slow.ui.ask("tree", "{}");
-    give_up(&all);
+    // From another thread, it takes a turn.
+    let waiting = all.waiting().unwrap().clone();
+    std::thread::spawn(move || waiting.expire()).join().unwrap();
+    assert!(is_waiting(&all) && slow.ui.app.is_turn_requested());
+    slow.ui.app.run_turn().unwrap();
+    assert!(!is_waiting(&all));
     let roots = tree(&all).roots;
     assert_eq!((roots[0].outdated, roots[1].outdated), (true, false));
     // Told once, not at every node.
@@ -206,7 +211,7 @@ fn a_change_while_an_answer_waits_is_waited_for_as_well() {
     let second = slow.ui.ask("action", WIDER);
     // One that leaves takes nobody's answer along.
     let gone = slow.ui.ask("node", NODE);
-    gone.handled.waiting.as_ref().unwrap().cancel();
+    gone.waiting().unwrap().cancel();
     slow.draw();
     assert_eq!(width(&node(&seen)), 200.0);
     assert!(action(&first).node.is_some() && action(&second).node.is_some());
@@ -266,7 +271,7 @@ fn a_change_for_every_picture_does_not_starve_a_request() {
 fn the_end_of_the_application_drops_a_request_that_waits() {
     let Slow { ui, .. } = slow();
     let asked = ui.ask("tree", "{}");
-    let waiting = asked.handled.waiting.clone().unwrap();
+    let waiting = asked.waiting().unwrap().clone();
     // The handler of the button holds the application.
     for root in ui.app.roots() {
         ui.app.destroy(root).unwrap();

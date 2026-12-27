@@ -49,6 +49,7 @@ pub static SCENARIOS: &[Scenario] = &[
     turns::DESTRUCTION,
     turns::ECHO,
     turns::FOCUS,
+    turns::POSTED,
     visibility::HIDDEN_WINDOW,
     visibility::VISIBILITY,
     windows::WINDOW,

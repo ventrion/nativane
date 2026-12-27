@@ -6,5 +6,6 @@ mod actions;
 mod drawing;
 mod format;
 mod issues;
+mod settling;
 mod support;
 mod targets;

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use nativane_core::{
     Action, ActionError, Application, Capability, CaptureError, Moment, NodeId, POST_BUDGET,
-    TurnError, Value, WidgetKind,
+    Poster, TurnError, Value, WidgetKind,
 };
 
 use crate::protocol::{
@@ -17,24 +17,13 @@ use crate::protocol::{
 };
 use crate::snapshot::Snapshot;
 
-/// How many turns a request waits for the application to settle. An
-/// application may post to itself for ever, which is no error. The requests of
-/// other clients do not count, as they ask for no turn while this one is
-/// carried out.
-const MAX_TURNS: usize = 100;
-
-/// How many turns of one request may take [`POST_BUDGET`] or longer and still ask
-/// for another. Threads that post faster than the application works that off would
-/// otherwise have the request run turns for most of a second, in which the platform
-/// neither handles events nor draws. With this it is a tenth of a second, and an
-/// application that has just a little more to do still settles.
-///
-/// It goes by the time and not by what is left, because a binding may hold back
-/// what was posted to it, as that of Python does.
-const MAX_LONG_TURNS: usize = 10;
+/// How many turns a request runs itself before it leaves them to the platform's loop.
+/// An application that settles at once is so answered at once. The turns of this
+/// also end when they have taken [`POST_BUDGET`], as the platform neither handles
+/// events nor draws meanwhile. Whether the application will settle, neither tells.
+const TURNS_AT_ONCE: usize = 10;
 
 /// Whether there is a clock: in a page, the one of the standard library panics.
-/// Nor are there threads that post.
 const HAS_CLOCK: bool = !cfg!(all(target_family = "wasm", target_os = "unknown"));
 
 /// How often a request that waits for the platform puts its answer off because
@@ -42,85 +31,291 @@ const HAS_CLOCK: bool = !cfg!(all(target_family = "wasm", target_os = "unknown")
 /// something for every picture always has.
 const MAX_POSTPONEMENTS: u8 = 3;
 
-/// What came of a request apart from its answer.
+/// What came of a part of a request apart from the answer.
 #[must_use]
 #[derive(Debug)]
 pub struct Handled {
-    /// The first error of the turns that the request has run. The caller
+    /// The first error of the turns that this part has run. The caller
     /// handles it as the platform's loop handles the error of any turn.
     pub turn: Result<(), TurnError>,
-    /// If both the turns that were pending and those after the action have
-    /// failed, the first error of the latter, which the caller hands on as
-    /// well.
+    /// If both the turns before the action and those after it have failed in this
+    /// part, the first error of the latter, which the caller hands on as well.
     pub turn_after_action: Option<TurnError>,
-    /// `None` if the answer has been given. Otherwise it follows when the
-    /// platform has drawn, which may never happen: the caller sets a limit and
-    /// calls [`Waiting::give_up`] then.
-    pub waiting: Option<Waiting>,
+    /// Whether the request is over, and what to do if not.
+    pub progress: Progress,
 }
 
-/// Carries out a request on the UI thread, and calls `reply` with the answer.
+/// How far a request is.
+#[must_use]
+#[derive(Debug)]
+pub enum Progress {
+    /// The application has more to do. The request goes on after the next turn,
+    /// which the platform's loop runs: call [`Handling::go_on`] then.
+    Settling,
+    /// Everything is done, and the answer follows when the platform has drawn,
+    /// which may never happen: the caller sets a limit and calls
+    /// [`Waiting::give_up`] or [`Waiting::expire`] then.
+    Drawing(Waiting),
+    /// The answer has been given.
+    Answered,
+}
+
+type Reply = Box<dyn FnOnce(Result<MethodResult, Error>) + Send>;
+
+/// A request on its way through the application.
 ///
-/// It runs the turns that are pending first, so that the answer describes a
-/// settled application, and after an action it runs turns until the
-/// application has settled again. So it must not be called inside a turn,
-/// which gives an error;
-/// [`Poster::post_after_turn`](nativane_core::Poster::post_after_turn) finds the
-/// right moment.
+/// The answer describes a settled application: one that asks for no further turn.
+/// So a request runs the turns that are pending first, and after an action those
+/// that the action has caused. It runs a few of them itself. If the application has
+/// more to do than that, the platform's loop runs them, so that it goes on to handle
+/// events and to draw, and the request waits.
 ///
-/// The answer tells of what the platform shows after the last turn. If the
-/// platform has not drawn that yet, this returns without having called `reply`,
-/// because the platform draws in its own loop. `reply` is dropped without a call
-/// if the application ends before.
-pub fn handle(
-    app: &Application,
-    request: Request,
-    reply: impl FnOnce(Response) + Send + 'static,
-) -> Handled {
-    let id = request.id;
-    let reply = move |result| reply(Response::new(Some(id), result));
-    let mut patience = MAX_LONG_TURNS;
-    let before = settle(app, &mut patience);
-    if before.error == Some(TurnError::Reentrant) {
-        let message = "the inspection cannot be used inside a turn";
-        reply(Err(Error::new(codes::INTERNAL_ERROR, message)));
-        return Handled {
-            turn: Ok(()),
-            turn_after_action: None,
-            waiting: None,
+/// That may go on for ever, which is no error: an application may post to itself in
+/// every turn, and threads may post faster than it works that off. Nothing tells
+/// this from much work that comes to an end. So the caller sets a limit, after which
+/// the request goes on with what there is.
+///
+/// [`Poster::follow_turns`](nativane_core::Poster::follow_turns) calls
+/// [`go_on`](Self::go_on) at the right moments, and keeps the requests in their
+/// order.
+///
+/// `reply` is dropped without a call if this is, or if the application ends before
+/// the platform has drawn.
+pub struct Handling {
+    stage: Stage,
+    /// The first error of the turns before the action.
+    before: Option<TurnError>,
+    /// The first error of the turns after the action.
+    after: Option<TurnError>,
+    is_late: Box<dyn FnMut() -> bool + Send>,
+    /// `None` once the answer is given or waits for the platform.
+    reply: Option<Reply>,
+}
+
+/// What the request waits for the application to settle for.
+enum Stage {
+    /// Nothing has happened yet.
+    New(Call),
+    /// To carry out the call.
+    Pending(Call),
+    /// To tell what has come of an action.
+    Acted {
+        node: NodeId,
+        /// Whether a drawing is still to be asked for, as the action was `resize`.
+        /// The height that a window needs at its new width is known only after the
+        /// layout, and a platform may give it that with its next picture.
+        is_resized: bool,
+    },
+    Over,
+}
+
+/// The errors of the turns that a part of a request has run.
+#[derive(Default)]
+struct OwnErrors {
+    before: Option<TurnError>,
+    after: Option<TurnError>,
+}
+
+impl OwnErrors {
+    fn with(self, progress: Progress) -> Handled {
+        let (turn, turn_after_action) = match (self.before, self.after) {
+            (Some(before), after) => (Err(before), after),
+            (None, after) => (after.map_or(Ok(()), Err), None),
         };
+        Handled {
+            turn,
+            turn_after_action,
+            progress,
+        }
     }
-    let mut after = Settled::default();
-    let question = match request.call {
-        Call::Tree => Ok(Question::Tree),
-        Call::Issues => Ok(Question::Issues),
-        Call::Node(params) => Ok(Question::Node(params.target)),
-        Call::Action(params) => {
-            act(app, params, &mut patience, &before, &mut after).map_err(|mut error| {
-                if let Some(pending) = before.pending_failure() {
-                    error.message = format!("{}; {pending}", error.message);
+}
+
+impl Handling {
+    /// `is_late` is asked when the request would have to wait for the application to
+    /// settle, the first time before it does so, and then after every turn. When it
+    /// returns `true`, the request does not wait any longer. `reply` is called with
+    /// the answer, on the UI thread.
+    pub fn new(
+        request: Request,
+        is_late: impl FnMut() -> bool + Send + 'static,
+        reply: impl FnOnce(Response) + Send + 'static,
+    ) -> Handling {
+        let id = request.id;
+        Handling {
+            stage: Stage::New(request.call),
+            before: None,
+            after: None,
+            is_late: Box::new(is_late),
+            reply: Some(Box::new(move |result| {
+                reply(Response::new(Some(id), result));
+            })),
+        }
+    }
+
+    /// Carries the request out as far as possible. To be called on the UI thread
+    /// after a turn, of which `turn` is the result, until the progress is no longer
+    /// [`Settling`](Progress::Settling); after that it does nothing.
+    ///
+    /// It runs turns, so inside a turn the answer is an error.
+    pub fn go_on(&mut self, app: &Application, turn: &Result<(), TurnError>) -> Handled {
+        let mut own = OwnErrors::default();
+        let mut stage = std::mem::replace(&mut self.stage, Stage::Over);
+        let mut is_settled = is_settled(app);
+        match stage {
+            Stage::New(call) => {
+                let ran = run_turns(app);
+                if ran.error == Some(TurnError::Reentrant) {
+                    let message = "the inspection cannot be used inside a turn";
+                    self.answer(Err(Error::new(codes::INTERNAL_ERROR, message)));
+                    return own.with(Progress::Answered);
                 }
-                error
-            })
+                self.before.clone_from(&ran.error);
+                own.before = ran.error;
+                is_settled = ran.is_settled;
+                stage = Stage::Pending(call);
+            }
+            // The loop has the error already.
+            Stage::Pending(_) => note(&mut self.before, turn.as_ref().err()),
+            Stage::Acted { .. } => note(&mut self.after, turn.as_ref().err()),
+            Stage::Over => {}
         }
-        Call::Screenshot(params) => Ok(Question::Screenshot(params)),
-    };
-    let waiting = match question {
-        Ok(question) => Pending::start(app, question, Box::new(reply)),
-        Err(error) => {
-            reply(Err(error));
-            None
+        loop {
+            if !is_settled && !matches!(stage, Stage::Over) && !(self.is_late)() {
+                self.stage = stage;
+                return own.with(Progress::Settling);
+            }
+            let question = match stage {
+                Stage::Pending(call) => match call {
+                    Call::Tree => Question::Tree,
+                    Call::Issues => Question::Issues,
+                    Call::Node(params) => Question::Node(params.target),
+                    Call::Screenshot(params) => Question::Screenshot(params),
+                    Call::Action(params) => match act(app, params) {
+                        Ok((node, action)) => {
+                            let is_resized = matches!(action, Action::Resize { .. });
+                            is_settled = self.run_turns_after_action(app, &mut own);
+                            stage = Stage::Acted { node, is_resized };
+                            continue;
+                        }
+                        Err(mut error) => {
+                            if let Some(pending) = self.pending_failure() {
+                                error.message = format!("{}; {pending}", error.message);
+                            }
+                            self.answer(Err(error));
+                            return own.with(Progress::Answered);
+                        }
+                    },
+                },
+                Stage::Acted {
+                    node,
+                    is_resized: true,
+                } => {
+                    // Fails only for a node that is gone.
+                    let _ = app.request_drawing(node);
+                    is_settled = self.run_turns_after_action(app, &mut own);
+                    stage = Stage::Acted {
+                        node,
+                        is_resized: false,
+                    };
+                    continue;
+                }
+                Stage::Acted { node, .. } => Question::Action {
+                    node,
+                    turn_error: self.turn_error(is_settled),
+                },
+                // `New` is over by now.
+                Stage::New(_) | Stage::Over => return own.with(Progress::Answered),
+            };
+            let Some(reply) = self.reply.take() else {
+                return own.with(Progress::Answered);
+            };
+            let waiting = Pending::start(app, question, reply);
+            return own.with(waiting.map_or(Progress::Answered, Progress::Drawing));
         }
-    };
-    let (turn, turn_after_action) = match (before.error, after.error) {
-        (Some(pending), after) => (Err(pending), after),
-        (None, after) => (after.map_or(Ok(()), Err), None),
-    };
-    Handled {
-        turn,
-        turn_after_action,
-        waiting,
     }
+
+    fn run_turns_after_action(&mut self, app: &Application, own: &mut OwnErrors) -> bool {
+        let ran = run_turns(app);
+        note(&mut self.after, ran.error.as_ref());
+        note(&mut own.after, ran.error.as_ref());
+        ran.is_settled
+    }
+
+    fn answer(&mut self, result: Result<MethodResult, Error>) {
+        if let Some(reply) = self.reply.take() {
+            reply(result);
+        }
+    }
+
+    /// What to tell the client of an action about the turns.
+    fn turn_error(&self, is_settled: bool) -> Option<String> {
+        let not_settled = "the application has not settled, as it always has more to do";
+        let after = match &self.after {
+            Some(error) => Some(with_causes(error)),
+            None => (!is_settled).then(|| not_settled.into()),
+        };
+        let failures: Vec<_> = self.pending_failure().into_iter().chain(after).collect();
+        (!failures.is_empty()).then(|| failures.join("; "))
+    }
+
+    /// What to tell the client about the turns that were pending.
+    fn pending_failure(&self) -> Option<String> {
+        let error = self.before.as_ref()?;
+        Some(format!(
+            "a turn that was pending failed: {}",
+            with_causes(error)
+        ))
+    }
+}
+
+/// Keeps the first error.
+fn note(first: &mut Option<TurnError>, error: Option<&TurnError>) {
+    if first.is_none() {
+        *first = error.cloned();
+    }
+}
+
+/// Whether the application has nothing left to do. A callback of
+/// [`Poster::follow_turns`](nativane_core::Poster::follow_turns) sees only what the
+/// application itself has asked for, not other clients.
+fn is_settled(app: &Application) -> bool {
+    // Other threads may still ask for turns when it is over.
+    !app.is_turn_requested() || app.is_finished()
+}
+
+/// What came of turns that a request has run itself.
+struct Ran {
+    /// The first one.
+    error: Option<TurnError>,
+    is_settled: bool,
+}
+
+/// Runs turns until the application has settled, but only a few. At least one, which
+/// handles all input.
+fn run_turns(app: &Application) -> Ran {
+    let start = HAS_CLOCK.then(Instant::now);
+    let mut error = None;
+    for _ in 0..TURNS_AT_ONCE {
+        let result = app.run_turn();
+        note(&mut error, result.as_ref().err());
+        let is_settled = is_settled(app);
+        if is_settled || result == Err(TurnError::Reentrant) {
+            return Ran { error, is_settled };
+        }
+        if start.is_some_and(|start| start.elapsed() >= POST_BUDGET) {
+            break;
+        }
+    }
+    Ran {
+        error,
+        is_settled: false,
+    }
+}
+
+fn with_causes(error: &TurnError) -> String {
+    let causes = std::iter::successors(error.source(), |&error| error.source());
+    let causes = causes.map(|cause| format!(": {cause}"));
+    error.to_string() + &causes.collect::<String>()
 }
 
 /// A request whose answer waits until the platform has drawn. It does not keep
@@ -136,12 +331,29 @@ impl std::fmt::Debug for Waiting {
 
 impl Waiting {
     /// Gives the answer with what the platform shows now, marked as outdated.
-    /// To be called on the UI thread and, like [`handle`], not inside a turn.
+    /// To be called on the UI thread, not inside a turn.
     /// Does nothing if the answer has been given.
     pub fn give_up(&self, app: &Application) {
         if let Some(mut pending) = self.take() {
             pending.snapshot = Snapshot::take(app);
             pending.answer(app);
+        }
+    }
+
+    /// The same from any thread: the answer comes with the next turn, which this
+    /// requests, whatever other requests wait for.
+    pub fn expire(&self) {
+        let Some(slot) = self.0.upgrade() else {
+            return;
+        };
+        let poster = lock(&slot).as_mut().map(|pending| {
+            pending.is_expired = true;
+            pending.poster.clone()
+        });
+        if let Some(poster) = poster {
+            // Only for the turn. Fails without an application, which has dropped
+            // the request.
+            let _ = poster.post(|_| {});
         }
     }
 
@@ -178,14 +390,15 @@ enum Question {
     },
 }
 
-type Reply = Box<dyn FnOnce(Result<MethodResult, Error>) + Send>;
-
 /// A question that is not answered yet.
 struct Pending {
     question: Question,
     /// The application after the last turn.
     snapshot: Snapshot,
     postponements: u8,
+    /// Whether it must not wait any longer.
+    is_expired: bool,
+    poster: Poster,
     reply: Reply,
 }
 
@@ -196,6 +409,8 @@ impl Pending {
             question,
             snapshot: Snapshot::take(app),
             postponements: 0,
+            is_expired: false,
+            poster: app.poster(),
             reply,
         };
         for root in pending.roots(app) {
@@ -230,6 +445,9 @@ impl Pending {
     fn follow(&mut self, app: &Application, moment: Moment) -> bool {
         if moment == Moment::Turn {
             self.snapshot = Snapshot::take(app);
+        }
+        if self.is_expired {
+            return true;
         }
         if !self.is_drawn(app) {
             if moment == Moment::Turn {
@@ -295,77 +513,6 @@ impl Pending {
     }
 }
 
-/// The outcome of running turns until none is requested.
-#[derive(Default)]
-struct Settled {
-    error: Option<TurnError>,
-    /// Why it was not waited any longer, if it has not settled.
-    gave_up: Option<String>,
-}
-
-/// Runs at least one turn, which handles all input. `patience` is what is left of
-/// [`MAX_LONG_TURNS`].
-fn settle(app: &Application, patience: &mut usize) -> Settled {
-    let mut settled = Settled::default();
-    for _ in 0..MAX_TURNS {
-        let start = HAS_CLOCK.then(Instant::now);
-        if let Err(error) = app.run_turn() {
-            let is_final = error == TurnError::Reentrant;
-            settled.error.get_or_insert(error);
-            if is_final {
-                return settled;
-            }
-        }
-        // Other threads may still ask for turns when it is over.
-        if !app.is_turn_requested() || app.is_finished() {
-            return settled;
-        }
-        if start.is_some_and(|start| start.elapsed() >= POST_BUDGET) {
-            *patience = patience.saturating_sub(1);
-            if *patience == 0 {
-                let reason = "the application has not settled, as more is posted to it than it \
-                              gets done";
-                settled.gave_up = Some(reason.into());
-                return settled;
-            }
-        }
-    }
-    settled.gave_up = Some(format!(
-        "the application has not settled after {MAX_TURNS} turns and keeps going"
-    ));
-    settled
-}
-
-impl Settled {
-    /// Adds what came of the turns that have run since.
-    fn add(&mut self, later: Settled) {
-        self.error = self.error.take().or(later.error);
-        self.gave_up = self.gave_up.take().or(later.gave_up);
-    }
-
-    fn message(&self) -> Option<String> {
-        if let Some(error) = &self.error {
-            return Some(with_causes(error));
-        }
-        self.gave_up.clone()
-    }
-
-    /// What to tell the client about the turns that were pending.
-    fn pending_failure(&self) -> Option<String> {
-        let error = self.error.as_ref()?;
-        Some(format!(
-            "a turn that was pending failed: {}",
-            with_causes(error)
-        ))
-    }
-}
-
-fn with_causes(error: &TurnError) -> String {
-    let causes = std::iter::successors(error.source(), |&error| error.source());
-    let causes = causes.map(|cause| format!(": {cause}"));
-    error.to_string() + &causes.collect::<String>()
-}
-
 fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
     let program = std::env::current_exe().ok();
     let name = program.as_ref().and_then(|program| program.file_stem());
@@ -379,13 +526,8 @@ fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
     }
 }
 
-fn act(
-    app: &Application,
-    params: ActionParams,
-    patience: &mut usize,
-    before: &Settled,
-    after: &mut Settled,
-) -> Result<Question, Error> {
+/// Performs an action. Its effects follow with the next turn.
+fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Error> {
     let action = match (params.action, params.value) {
         (ActionKind::Click, None) => Action::Click,
         (ActionKind::SetValue, Some(value)) => Action::SetValue(match value {
@@ -457,23 +599,7 @@ fn act(
         };
         refused(reason, message)
     })?;
-    *after = settle(app, patience);
-    if matches!(action, Action::Resize { .. }) {
-        // The height that a window needs at its new width is known only after
-        // the layout, and a platform may give it that with its next picture.
-        // Fails only for a node that is gone.
-        let _ = app.request_drawing(node);
-        after.add(settle(app, patience));
-    }
-    let failures: Vec<_> = before
-        .pending_failure()
-        .into_iter()
-        .chain(after.message())
-        .collect();
-    Ok(Question::Action {
-        node,
-        turn_error: (!failures.is_empty()).then(|| failures.join("; ")),
-    })
+    Ok((node, action))
 }
 
 /// Why `resize` is not for a node of this kind here, and what to do.

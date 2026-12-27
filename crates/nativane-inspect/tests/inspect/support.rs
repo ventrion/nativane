@@ -4,6 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use nativane_core::{
@@ -12,7 +14,7 @@ use nativane_core::{
 };
 use nativane_headless::{Headless, HeadlessBackend};
 use nativane_inspect::protocol::{Error, MethodResult, Outcome, Request, Response};
-use nativane_inspect::{Handled, handle};
+use nativane_inspect::{Handled, Handling, Progress, Waiting};
 
 #[derive(Default)]
 pub struct Tamper {
@@ -87,13 +89,38 @@ fn parse(method: &str, params: &str) -> Request {
     Request::parse(request(method, params).as_bytes()).unwrap()
 }
 
-/// A request that has been carried out, with or without an answer yet.
+/// A request that has been begun, with or without an answer yet.
 pub struct Asked {
+    handling: Handling,
     pub handled: Handled,
     pub responses: Receiver<Response>,
 }
 
 impl Asked {
+    /// Whether it waits for the application to settle.
+    pub fn is_settling(&self) -> bool {
+        matches!(self.handled.progress, Progress::Settling)
+    }
+
+    /// What it waits for the platform with.
+    pub fn waiting(&self) -> Option<&Waiting> {
+        match &self.handled.progress {
+            Progress::Drawing(waiting) => Some(waiting),
+            _ => None,
+        }
+    }
+
+    /// The loop of the platform runs a turn, and the request goes on.
+    pub fn turn(&mut self, app: &Application) {
+        let turn = app.run_turn();
+        self.go_on(app, &turn);
+    }
+
+    /// The request goes on after a turn with this result.
+    pub fn go_on(&mut self, app: &Application, turn: &Result<(), TurnError>) {
+        self.handled = self.handling.go_on(app, turn);
+    }
+
     /// The result, if the answer has been given.
     pub fn result(&self) -> Option<Result<MethodResult, Error>> {
         match self.responses.try_recv().ok()?.outcome {
@@ -114,6 +141,8 @@ pub struct Ui {
     pub app: Application,
     pub headless: Headless,
     pub tamper: Rc<Tamper>,
+    /// Whether requests no longer wait for the application to settle.
+    pub is_late: Arc<AtomicBool>,
 }
 
 impl Ui {
@@ -145,6 +174,7 @@ impl Ui {
             app: app.unwrap(),
             headless: handle.unwrap(),
             tamper,
+            is_late: Arc::default(),
         }
     }
 
@@ -175,27 +205,40 @@ impl Ui {
     }
 
     pub fn answer_to(&self, request: Request) -> Answer {
-        let Asked { handled, responses } = self.ask_for(request);
-        assert!(handled.waiting.is_none());
+        let mut asked = self.ask_for(request);
+        let mut turn = std::mem::replace(&mut asked.handled.turn, Ok(()));
+        while asked.is_settling() {
+            asked.turn(&self.app);
+            turn = turn.and(std::mem::replace(&mut asked.handled.turn, Ok(())));
+        }
+        assert!(asked.waiting().is_none());
         Answer {
-            response: responses.try_recv().unwrap(),
-            turn: handled.turn,
-            turn_after_action: handled.turn_after_action,
+            response: asked.responses.try_recv().unwrap(),
+            turn,
+            turn_after_action: asked.handled.turn_after_action,
         }
     }
 
-    /// Like `answer`, but the answer may take until the platform has drawn.
+    /// Like `answer`, but the answer may take until the application has settled and
+    /// the platform has drawn.
     pub fn ask(&self, method: &str, params: &str) -> Asked {
         self.ask_for(parse(method, params))
     }
 
     fn ask_for(&self, request: Request) -> Asked {
         let (sender, responses) = channel();
-        let handled = handle(&self.app, request, move |response| {
+        let is_late = Arc::clone(&self.is_late);
+        let is_late = move || is_late.load(Ordering::Relaxed);
+        let mut handling = Handling::new(request, is_late, move |response| {
             // Fails if the test has stopped listening, as a client may.
             let _ = sender.send(response);
         });
-        Asked { handled, responses }
+        let handled = handling.go_on(&self.app, &Ok(()));
+        Asked {
+            handling,
+            handled,
+            responses,
+        }
     }
 
     pub fn call(&self, method: &str, params: &str) -> Result<MethodResult, Error> {
