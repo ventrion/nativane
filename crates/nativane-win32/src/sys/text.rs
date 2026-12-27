@@ -3,8 +3,8 @@
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EXPANDTABS,
-    DT_NOPREFIX, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, GetDC, GetTextMetricsW, HDC,
-    HFONT, LOGFONTW, ReleaseDC, SelectObject, TEXTMETRICW,
+    DT_NOPREFIX, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, GetCharWidth32W, GetDC,
+    GetTextMetricsW, HDC, HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, TEXTMETRICW,
 };
 use windows::Win32::UI::Controls::{BCM_GETIDEALSIZE, BCM_SETTEXTMARGIN};
 use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
@@ -55,6 +55,10 @@ impl Font {
         unsafe { SendMessageW(control, WM_SETFONT, font, Some(LPARAM(1))) };
     }
 
+    pub(super) fn object(&self) -> HGDIOBJ {
+        self.0.into()
+    }
+
     /// Does something with a context that writes with this font on the screen.
     fn with_context<T>(&self, work: impl FnOnce(HDC) -> T) -> T {
         // SAFETY: the context is given back once, with the font that it had.
@@ -83,6 +87,17 @@ pub(crate) fn line_height(font: &Font) -> i32 {
         // SAFETY: `metrics` is there for the call to write into.
         let _ = unsafe { GetTextMetricsW(context, &mut metrics) };
         metrics.tmHeight
+    })
+}
+
+/// The width of the digit 0.
+pub(crate) fn zero_width(font: &Font) -> i32 {
+    font.with_context(|context| {
+        let mut width = 0;
+        // SAFETY: `width` is there for the call to write into, as there is one
+        // character.
+        let _ = unsafe { GetCharWidth32W(context, '0'.into(), '0'.into(), &mut width) };
+        width
     })
 }
 

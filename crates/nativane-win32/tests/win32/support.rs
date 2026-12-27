@@ -1,10 +1,15 @@
 //! An application in the test itself, and what a test asks Windows.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use nativane_core::{Application, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use nativane_core::{
+    Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
+};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use nativane_win32::windows::Win32::UI::Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::{Win32, run_until};
 
@@ -14,9 +19,13 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// One test after the other, as the focus and the keyboard are there only once.
 static SERIAL: Mutex<()> = Mutex::new(());
 
+/// An event that a test listens to, and what it carries.
+pub type Seen = (NodeId, EventKind, Option<Value>);
+
 pub struct Ui {
     pub app: Application,
     pub win32: Win32,
+    events: Rc<RefCell<Vec<Seen>>>,
     /// Wakes the loop for the conditions that a test waits for.
     timer: usize,
     _serial: MutexGuard<'static, ()>,
@@ -35,6 +44,7 @@ impl Ui {
         Ui {
             app,
             win32,
+            events: Rc::default(),
             timer,
             _serial: serial,
         }
@@ -50,6 +60,32 @@ impl Ui {
 
     pub fn text(&self, kind: WidgetKind, text: &str) -> NodeId {
         self.node(kind, &[(PropertyId::Text, text.into())])
+    }
+
+    /// Notes the events of this kind for [`take_events`](Self::take_events).
+    pub fn listen(&self, node: NodeId, kind: EventKind) {
+        let events = Rc::clone(&self.events);
+        let note = move |event: &nativane_core::Event| {
+            let seen = (event.node, kind, event.value.clone());
+            events.borrow_mut().push(seen);
+        };
+        handled(self.app.set_handler(node, kind, note));
+    }
+
+    pub fn take_events(&self) -> Vec<Seen> {
+        self.events.take()
+    }
+
+    /// Runs the loop until there are so many events, and takes them.
+    #[track_caller]
+    pub fn events(&self, count: usize) -> Vec<Seen> {
+        self.wait_for("the events", || self.events.borrow().len() >= count);
+        self.settle();
+        self.take_events()
+    }
+
+    pub fn value(&self, node: NodeId, property: PropertyId) -> Value {
+        self.app.property(node, property).unwrap()
     }
 
     /// A Window around these nodes, one below the other, and the Column with them.
@@ -81,7 +117,7 @@ impl Ui {
             is_late || is_done()
         });
         result.unwrap();
-        assert!(!is_late, "never: {what}");
+        assert!(!is_late, "never: {what}, {}", desktop());
     }
 
     /// Runs the loop until nothing is left to do.
@@ -138,6 +174,25 @@ impl Drop for Ui {
     }
 }
 
+/// What is in front and below the pointer, which may be a window of another program.
+pub fn desktop() -> String {
+    let mut place = POINT::default();
+    // SAFETY: take handles and places for the answers.
+    unsafe {
+        let _ = wm::GetCursorPos(&mut place);
+        let [front, below] =
+            [wm::GetForegroundWindow(), wm::WindowFromPoint(place)].map(|window| {
+                let (mut class, mut title) = ([0; 80], [0; 80]);
+                let class_length = wm::GetClassNameW(window, &mut class) as usize;
+                let title_length = wm::GetWindowTextW(window, &mut title) as usize;
+                let class = String::from_utf16_lossy(&class[..class_length]);
+                let title = String::from_utf16_lossy(&title[..title_length]);
+                format!("{class} {title:?}")
+            });
+        format!("in front: {front}, below the pointer at {place:?}: {below}")
+    }
+}
+
 pub fn handled(result: Result<(), UsageError>) {
     result.unwrap();
 }
@@ -164,6 +219,37 @@ pub fn send(window: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
 pub fn post(window: HWND, message: u32, wparam: usize, lparam: isize) {
     // SAFETY: the tests post no pointers.
     unsafe { wm::PostMessageW(Some(window), message, WPARAM(wparam), LPARAM(lparam)) }.unwrap();
+}
+
+/// What a text control has in it.
+pub fn content(control: HWND) -> String {
+    let mut text = vec![0_u16; send(control, wm::WM_GETTEXTLENGTH, 0, 0) as usize + 1];
+    let length = send(
+        control,
+        wm::WM_GETTEXT,
+        text.len(),
+        text.as_mut_ptr() as isize,
+    );
+    String::from_utf16(&text[..length as usize]).unwrap()
+}
+
+/// The selection of a text control, from its start to its end.
+pub fn selection(control: HWND) -> (usize, usize) {
+    let (mut start, mut end) = (0_u32, 0_u32);
+    let places = (&raw mut start as usize, &raw mut end as isize);
+    send(control, EM_GETSEL, places.0, places.1);
+    (start as usize, end as usize)
+}
+
+/// Selects a part of a text, from where the user has begun to the caret.
+pub fn select(control: HWND, from: usize, caret: usize) {
+    send(control, EM_SETSEL, from, caret as isize);
+}
+
+/// Puts this in the place of the selection, as typing or an input method does.
+pub fn insert(control: HWND, text: &str) {
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    send(control, EM_REPLACESEL, 1, text.as_ptr() as isize);
 }
 
 /// Whether the user is moving or resizing a window of this thread, in a loop of

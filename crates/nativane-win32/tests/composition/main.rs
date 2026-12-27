@@ -1,0 +1,413 @@
+//! Input methods that compose, those of Windows itself: rule 5 of the architecture
+//! document. Pinyin shows what it composes beside the text, Korean in it.
+//!
+//! Every Windows with a desktop has them, but one that was made smaller may not.
+//! Then these tests pass at once, except in CI.
+//!
+//! This is a program of its own, as an input method is there for all that has the
+//! focus.
+#![cfg(windows)]
+#![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
+
+#[allow(dead_code)]
+#[path = "../win32/support.rs"]
+mod support;
+#[allow(dead_code)]
+#[path = "../win32/user.rs"]
+mod user;
+
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
+use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use nativane_win32::windows::Win32::UI::Input::Ime::{
+    GCS_COMPSTR, IME_CMODE_NATIVE, ImmGetCompositionStringW, ImmGetContext, ImmGetConversionStatus,
+    ImmGetOpenStatus, ImmReleaseContext, ImmSetConversionStatus, ImmSetOpenStatus,
+};
+use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyboardLayout, VIRTUAL_KEY, VK_G, VK_I, VK_K, VK_N, VK_R, VK_S, VK_SPACE,
+};
+use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use nativane_win32::windows::Win32::UI::TextServices::{
+    CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD, ITfInputProcessorProfileMgr,
+    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_ENABLEPROFILE,
+    TF_IPPMF_FORSESSION,
+};
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+
+use support::{Ui, content, handled, selection};
+use user::{bring_to_front, press};
+
+const PINYIN: u16 = 0x804;
+const KOREAN: u16 = 0x412;
+
+thread_local! {
+    /// What an input method has told the control, for a test that fails.
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The texts that [`rewrite`] was told of.
+    static EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+unsafe extern "system" fn note(
+    control: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: with what this function was called with.
+    let answer = unsafe { DefSubclassProc(control, message, wparam, lparam) };
+    let name = match message {
+        wm::WM_IME_STARTCOMPOSITION => "start",
+        wm::WM_IME_COMPOSITION => "composition",
+        wm::WM_IME_ENDCOMPOSITION => "end",
+        wm::WM_KEYDOWN => "key",
+        wm::WM_CHAR => "letter",
+        wm::WM_SETTEXT => "text",
+        wm::WM_KILLFOCUS => "focus",
+        _ => return answer,
+    };
+    let (text, place) = (content(control), selection(control));
+    let line = format!("{name} {:x} {:x}: {text:?} {place:?}", wparam.0, lparam.0);
+    LOG.with_borrow_mut(|log| log.push(line));
+    answer
+}
+
+/// # Safety
+///
+/// The profile is one that the interface has returned.
+unsafe fn activate(
+    manager: &ITfInputProcessorProfileMgr,
+    profile: &TF_INPUTPROCESSORPROFILE,
+) -> nativane_win32::windows::core::Result<()> {
+    let flags =
+        TF_IPPMF_FORSESSION | TF_IPPMF_ENABLEPROFILE | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
+    // SAFETY: by the contract of this function.
+    unsafe {
+        manager.ActivateProfile(
+            profile.dwProfileType,
+            profile.langid,
+            &profile.clsid,
+            &profile.guidProfile,
+            profile.hkl,
+            flags,
+        )
+    }
+}
+
+/// A TextInput that has the focus of the window in front, and an input method.
+struct Typist<'a> {
+    ui: &'a Ui,
+    input: NodeId,
+    manager: ITfInputProcessorProfileMgr,
+    language: u16,
+    /// What was active before.
+    before: TF_INPUTPROCESSORPROFILE,
+}
+
+impl Typist<'_> {
+    /// `None` if this Windows does not have the input method.
+    fn new<'a>(ui: &'a Ui, input: NodeId, language: u16) -> Option<Typist<'a>> {
+        // SAFETY: the class is that of the interface.
+        let manager: ITfInputProcessorProfileMgr = unsafe {
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
+        }
+        .unwrap();
+        let mut before = TF_INPUTPROCESSORPROFILE::default();
+        // SAFETY: a call of an interface that is there, with a place for the answer.
+        unsafe { manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut before) }.unwrap();
+        let typist = Typist {
+            ui,
+            input,
+            manager,
+            language,
+            before,
+        };
+        let method = typist.find(language);
+        let Some(method) = method else {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "no input method for {language:x}"
+            );
+            return None;
+        };
+        // SAFETY: the procedure is a function of this module.
+        unsafe { SetWindowSubclass(ui.handle(input), Some(note), 77, 0) }.unwrap();
+        LOG.take();
+        typist.activate(&method);
+        // Some begin with the letters of the keyboard.
+        typist.wait("the letters of the language", || {
+            let control = ui.handle(input);
+            // SAFETY: the numbers are there for the call to write into, and the
+            // context is given back once.
+            unsafe {
+                let (mut mode, mut sentence) = Default::default();
+                let context = ImmGetContext(control);
+                let _ = ImmGetConversionStatus(context, Some(&mut mode), Some(&mut sentence));
+                let is_open = ImmGetOpenStatus(context).as_bool();
+                let is_native = is_open && mode.contains(IME_CMODE_NATIVE);
+                if !is_native {
+                    let _ = ImmSetOpenStatus(context, true);
+                    let _ = ImmSetConversionStatus(context, mode | IME_CMODE_NATIVE, sentence);
+                }
+                let _ = ImmReleaseContext(control, context);
+                LOG.with_borrow_mut(|log| log.push(format!("open {is_open}, mode {mode:?}")));
+                is_native
+            }
+        });
+        typist.warm_up();
+        Some(typist)
+    }
+
+    /// The input method for one of the two languages, as Windows has others for them.
+    fn find(&self, language: u16) -> Option<TF_INPUTPROCESSORPROFILE> {
+        const PINYIN_ID: u128 = 0x81d4e9c9_1d3b_41bc_9e6c_4b40bf79e35e;
+        const KOREAN_ID: u128 = 0xa028ae76_01b1_46c2_99c4_acd9858ae02f;
+        // SAFETY: calls of an interface that is there, with a place for one.
+        unsafe {
+            let all = self.manager.EnumProfiles(0).ok()?;
+            loop {
+                let (mut one, mut count) = ([TF_INPUTPROCESSORPROFILE::default()], 0);
+                let is_there = all.Next(&mut one, &mut count).is_ok() && count == 1;
+                let [one] = is_there.then_some(one)?;
+                let is_known = [PINYIN_ID, KOREAN_ID].contains(&one.clsid.to_u128());
+                if one.langid == language && is_known {
+                    return Some(one);
+                }
+            }
+        }
+    }
+
+    fn activate(&self, profile: &TF_INPUTPROCESSORPROFILE) {
+        // Windows takes its time for this, and now and then forgets it.
+        let mut last: Option<Instant> = None;
+        self.wait("the input method", || {
+            // SAFETY: takes the number of a thread, or 0 for this one.
+            let layout = unsafe { GetKeyboardLayout(0) }.0 as usize as u16;
+            if layout == profile.langid {
+                return true;
+            }
+            if last.is_none_or(|last| last.elapsed() > Duration::from_millis(500)) {
+                last = Some(Instant::now());
+                LOG.with_borrow_mut(|log| log.push(format!("layout {layout:x}")));
+                // SAFETY: a call of an interface that is there.
+                unsafe { activate(&self.manager, profile) }.unwrap();
+            }
+            false
+        });
+    }
+
+    /// Types until the input method composes, which it does a while after it says so,
+    /// and has everything as before.
+    fn warm_up(&self) {
+        let ui = self.ui;
+        let before = ui.value(self.input, PropertyId::Value);
+        let text = content(self.control());
+        loop {
+            LOG.take();
+            press(&[], VK_G);
+            let has =
+                |what: &str| LOG.with_borrow(|log| log.iter().any(|line| line.starts_with(what)));
+            self.wait("a letter", || {
+                has("composition") || content(self.control()) != text
+            });
+            let is_ready = has("composition");
+            if is_ready {
+                // As the user ends it. If a program does, some go on with what they
+                // had. The space comes last if it is typed at all.
+                press(&[], VK_SPACE);
+                let last = if self.language == KOREAN {
+                    "letter 20 "
+                } else {
+                    "letter "
+                };
+                self.wait("the end", || has(last));
+            }
+            ui.settle();
+            ui.set(self.input, PropertyId::Value, before.clone());
+            ui.settle();
+            ui.take_events();
+            assert_eq!(content(self.control()), text, "{:#?}", LOG.take());
+            if is_ready {
+                return;
+            }
+        }
+    }
+
+    /// Presses a key and waits for what comes of it.
+    #[track_caller]
+    fn press(&self, key: VIRTUAL_KEY, what: &str, is_done: impl FnMut() -> bool) {
+        press(&[], key);
+        self.wait(what, is_done);
+        self.ui.settle();
+    }
+
+    #[track_caller]
+    fn wait(&self, what: &str, mut is_done: impl FnMut() -> bool) {
+        let started = Instant::now();
+        self.ui.wait_for(what, || {
+            let is_late = started.elapsed().as_secs() > 10;
+            assert!(!is_late, "never: {what}\n{:#?}", LOG.take());
+            is_done()
+        });
+    }
+
+    fn control(&self) -> HWND {
+        self.ui.handle(self.input)
+    }
+
+    /// What is composed just now.
+    fn composed(&self) -> String {
+        let mut text = [0_u16; 50];
+        // SAFETY: the slice is there for the call to write into, which is told how
+        // large it is. The context is given back once.
+        let length = unsafe {
+            let context = ImmGetContext(self.control());
+            let (place, size) = (text.as_mut_ptr().cast(), size_of_val(&text) as u32);
+            let length = ImmGetCompositionStringW(context, GCS_COMPSTR, Some(place), size);
+            let _ = ImmReleaseContext(self.control(), context);
+            length
+        };
+        String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0) / 2])
+    }
+}
+
+impl Drop for Typist<'_> {
+    /// The other tests have the keyboard that they know.
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            // SAFETY: a call of an interface that is there.
+            let _ = unsafe { activate(&self.manager, &self.before) };
+        } else {
+            self.activate(&self.before);
+        }
+    }
+}
+
+fn form(ui: &Ui, value: &str) -> (NodeId, NodeId, NodeId) {
+    let label = ui.text(WidgetKind::Label, "above");
+    let input = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, value.into())]);
+    let (window, _) = ui.window(&[label, input]);
+    ui.settle();
+    bring_to_front(ui, window);
+    handled(ui.app.focus(input));
+    ui.settle();
+    (window, label, input)
+}
+
+fn change(node: NodeId, value: &str) -> (NodeId, EventKind, Option<Value>) {
+    (node, EventKind::Change, Some(value.into()))
+}
+
+#[test]
+fn a_composition_beside_the_text_goes_on_whatever_changes() {
+    let ui = Ui::new();
+    let (window, label, input) = form(&ui, "x");
+    ui.listen(input, EventKind::Change);
+    ui.listen(input, EventKind::Submit);
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    // Everything around it changes, and its value back to what it was.
+    ui.set(label, PropertyId::Text, "a line that is\nhigher");
+    ui.set(input, PropertyId::Placeholder, "hint");
+    ui.set(input, PropertyId::AccessibleLabel, "Word");
+    ui.length(window, PropertyId::Width, 500.0);
+    ui.set(input, PropertyId::Value, "y");
+    ui.set(input, PropertyId::Value, "x");
+    handled(ui.app.focus(input));
+    ui.settle();
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    let composed = typist.composed().replace(['\'', ' '], "");
+    assert_eq!(composed, "ni", "{:#?}", LOG.take());
+    assert_eq!(content(typist.control()), "x");
+    // Enter would belong to the input method.
+    assert!(ui.app.perform(input, &Action::Submit).is_err());
+    assert_eq!(ui.take_events(), []);
+    typist.press(VK_SPACE, "the word", || {
+        content(typist.control()).chars().count() == 2
+    });
+    assert_eq!(ui.take_events(), [change(input, "x你")]);
+
+    // Another text of the application goes in, and the word behind it.
+    typist.press(VK_N, "a second one", || !typist.composed().is_empty());
+    ui.set(input, PropertyId::Value, "written");
+    ui.settle();
+    assert_eq!(content(typist.control()), "written");
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    typist.press(VK_SPACE, "the word", || {
+        content(typist.control()).chars().count() == 8
+    });
+    assert_eq!(ui.take_events(), [change(input, "written你")]);
+    assert!(ui.app.perform(input, &Action::Submit).is_ok());
+}
+
+/// Has the application give a TextInput what this makes of each text of the user.
+fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) {
+    let app = ui.app.downgrade();
+    let handler = move |event: &nativane_core::Event| {
+        let Some(Value::String(typed)) = &event.value else {
+            return;
+        };
+        EVENTS.with_borrow_mut(|events| events.push(typed.clone()));
+        let app = app.upgrade().unwrap();
+        app.set(event.node, PropertyId::Value, how(typed)).unwrap();
+    };
+    handled(ui.app.set_handler(input, EventKind::Change, handler));
+}
+
+#[test]
+fn a_syllable_in_the_text_is_composed_while_the_application_confirms_it() {
+    let ui = Ui::new();
+    let (.., input) = form(&ui, "x");
+    rewrite(&ui, input, str::to_owned);
+    let Some(typist) = Typist::new(&ui, input, KOREAN) else {
+        return;
+    };
+    EVENTS.take();
+    let is = |text: &'static str| {
+        let control = typist.control();
+        move || content(control) == text
+    };
+    typist.press(VK_G, "the first letter", is("xㅎ"));
+    typist.press(VK_K, "the second", is("x하"));
+    typist.press(VK_S, "the third", is("x한"));
+    assert_eq!(ui.value(input, PropertyId::Value), "x한".into());
+    typist.press(VK_R, "the next syllable", is("x한ㄱ"));
+    typist.press(VK_K, "its second letter", is("x한가"));
+    assert_eq!(ui.value(input, PropertyId::Value), "x한가".into());
+    // Windows takes a finished syllable out of the text for a moment. Nobody sees it.
+    let expected = ["xㅎ", "x하", "x한", "x한ㄱ", "x한가"];
+    assert_eq!(EVENTS.take(), expected, "{:#?}", LOG.take());
+    // It has the focus no more, and the input method puts in what it has.
+    ui.set(input, PropertyId::Enabled, false);
+    ui.settle();
+    typist.wait("the end", || typist.composed().is_empty());
+    ui.settle();
+    assert_eq!(content(typist.control()), "x한가");
+    assert_eq!(ui.value(input, PropertyId::Value), "x한가".into());
+}
+
+/// If the application writes another text, a letter that was composed in it is
+/// there once.
+#[test]
+fn a_syllable_in_a_text_that_is_rewritten_is_not_doubled() {
+    let ui = Ui::new();
+    let (.., input) = form(&ui, "x");
+    rewrite(&ui, input, str::to_uppercase);
+    let Some(typist) = Typist::new(&ui, input, KOREAN) else {
+        return;
+    };
+    let is = |text: &'static str| {
+        let control = typist.control();
+        move || content(control) == text
+    };
+    typist.press(VK_G, "the first letter", is("Xㅎ"));
+    typist.press(VK_K, "the second", is("Xㅎㅏ"));
+    assert_eq!(ui.value(input, PropertyId::Value), "Xㅎㅏ".into());
+    assert_eq!(selection(typist.control()), (3, 3));
+}

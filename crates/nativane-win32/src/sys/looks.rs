@@ -3,8 +3,8 @@
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, CreateSolidBrush, DeleteObject, FillRect,
-    GetSysColor, HBRUSH, HDC, SYS_COLOR_INDEX, SetBkColor, SetTextColor,
+    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_WINDOW, CreateSolidBrush, DeleteObject,
+    FillRect, GetSysColor, HBRUSH, HDC, SYS_COLOR_INDEX, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::ApplicationInstallationAndServicing::{
     ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, ReleaseActCtx,
@@ -166,11 +166,13 @@ pub(crate) fn darken(window: HWND, is_dark: bool) {
 
 /// Gives a control the dark look, as far as this Windows has one for it, or the
 /// normal one.
-pub(crate) fn add_styles(control: HWND, is_dark: bool) {
-    let theme = if is_dark {
-        w!("DarkMode_Explorer")
-    } else {
-        PCWSTR::null()
+pub(crate) fn add_styles(control: HWND, is_input: bool, is_dark: bool) {
+    let theme = match (is_dark, is_input) {
+        (false, _) => PCWSTR::null(),
+        (true, false) => w!("DarkMode_Explorer"),
+        // That of the text fields of a file dialog. With the other one the border
+        // is white.
+        (true, true) => w!("DarkMode_CFD"),
     };
     // SAFETY: the name is static, or there is none.
     let _ = unsafe { SetWindowTheme(control, theme, PCWSTR::null()) };
@@ -180,9 +182,11 @@ pub(crate) fn add_styles(control: HWND, is_dark: bool) {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Colors {
     text: COLORREF,
-    /// That of a text that is disabled.
+    /// That of a text that is disabled, and of a placeholder.
     disabled: COLORREF,
     background: COLORREF,
+    /// Behind the text of a TextInput.
+    field: COLORREF,
 }
 
 impl Colors {
@@ -196,12 +200,14 @@ impl Colors {
                 text: COLORREF(0x00ff_ffff),
                 disabled: COLORREF(0x00a0_a0a0),
                 background: COLORREF(0x0020_2020),
+                field: COLORREF(0x0038_3838),
             }
         } else {
             Colors {
                 text: of(COLOR_BTNTEXT),
                 disabled: of(COLOR_GRAYTEXT),
                 background: of(COLOR_BTNFACE),
+                field: of(COLOR_WINDOW),
             }
         }
     }
@@ -212,17 +218,19 @@ pub(crate) struct Theme {
     pub is_dark: bool,
     pub colors: Colors,
     brush: HBRUSH,
+    field_brush: HBRUSH,
 }
 
 impl Theme {
     pub fn new(is_dark: bool) -> Theme {
         let colors = Colors::new(is_dark);
         // SAFETY: takes a number.
-        let brush = unsafe { CreateSolidBrush(colors.background) };
+        let brush = |color| unsafe { CreateSolidBrush(color) };
         Theme {
             is_dark,
             colors,
-            brush,
+            brush: brush(colors.background),
+            field_brush: brush(colors.field),
         }
     }
 
@@ -230,6 +238,11 @@ impl Theme {
     pub fn prepare_disabled(&self, context: HDC, area: Area) {
         self.erase(context, area);
         self.color(context);
+        self.color_disabled(context);
+    }
+
+    /// Has a text look disabled, or like a hint.
+    pub fn color_disabled(&self, context: HDC) {
         // SAFETY: Windows refuses a context that is none.
         unsafe { SetTextColor(context, self.colors.disabled) };
     }
@@ -257,12 +270,32 @@ impl Theme {
         }
         self.brush.0 as isize
     }
+
+    /// The same for a TextInput. Windows has the right ones itself where it is
+    /// light, also for one that is disabled.
+    pub fn color_input(&self, context: HDC, is_enabled: bool) -> Option<isize> {
+        if !self.is_dark {
+            return None;
+        }
+        if !is_enabled {
+            return Some(self.color(context));
+        }
+        // SAFETY: Windows refuses a context that is none.
+        unsafe {
+            SetTextColor(context, self.colors.text);
+            SetBkColor(context, self.colors.field);
+        }
+        Some(self.field_brush.0 as isize)
+    }
 }
 
 impl Drop for Theme {
     fn drop(&mut self) {
         // SAFETY: made by `new`, and deleted once. No control keeps it: each asks
         // whenever it draws.
-        let _ = unsafe { DeleteObject(self.brush.into()) };
+        unsafe {
+            let _ = DeleteObject(self.brush.into());
+            let _ = DeleteObject(self.field_brush.into());
+        }
     }
 }

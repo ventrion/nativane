@@ -9,7 +9,9 @@
 //! before they return. Nothing may be borrowed then.
 #![allow(unsafe_code)]
 
+mod check;
 mod class;
+mod edit;
 mod looks;
 mod names;
 mod picture;
@@ -30,9 +32,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{BOOL, PCWSTR};
 
+pub(crate) use check::{CheckState, box_size, draw_check, is_checked, set_checked};
 pub(crate) use class::{
-    Class, Message, create_control, create_window, draw_when_disabled, post, start_timer,
-    stop_timer, take_panic,
+    Class, Composition, DRAWN, Message, Sort, create_control, create_window, draw_when_disabled,
+    post, start_timer, stop_timer, take_panic,
+};
+pub(crate) use edit::{
+    allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
 };
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
@@ -40,7 +46,7 @@ pub(crate) use looks::{
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, print, print_minimized};
 pub(crate) use text::{
-    Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size,
+    Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, zero_width,
 };
 
 /// A rectangle in physical pixels.
@@ -140,6 +146,17 @@ pub(crate) fn decoration(dpi: u32) -> (i32, i32) {
     // SAFETY: `area` is there for the call to write into.
     let _ = unsafe { AdjustWindowRectExForDpi(&mut area, style, false, extended, dpi) };
     (area.right - area.left, area.bottom - area.top)
+}
+
+/// What the border of a text control adds to its width and height.
+pub(crate) fn input_border(dpi: u32) -> (i32, i32) {
+    // SAFETY: takes numbers only.
+    unsafe {
+        (
+            2 * GetSystemMetricsForDpi(wm::SM_CXEDGE, dpi),
+            2 * GetSystemMetricsForDpi(wm::SM_CYEDGE, dpi),
+        )
+    }
 }
 
 /// The smallest window, with its frame, that Windows lets a user make.
@@ -269,6 +286,11 @@ pub(crate) fn enable(control: HWND, is_enabled: bool) {
     let _ = unsafe { EnableWindow(control, is_enabled) };
 }
 
+pub(crate) fn is_enabled(control: HWND) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { IsWindowEnabled(control) }.as_bool()
+}
+
 /// Where a control goes in its window, and whether it is shown.
 #[derive(Clone, Copy)]
 pub(crate) struct Move {
@@ -382,6 +404,13 @@ pub(crate) fn style_label(label: HWND, wraps: bool) {
     restyle(label, class::LABEL_KIND, class::label_kind(wraps));
 }
 
+/// Has a text control do what it does when the user presses Enter.
+pub(crate) fn press_enter(control: HWND) {
+    let key = Some(WPARAM(VK_RETURN.0.into()));
+    // SAFETY: the message has no pointers.
+    unsafe { wm::SendMessageW(control, wm::WM_KEYDOWN, key, None) };
+}
+
 /// Clicks a button that has the focus. Any other takes it, and brings its window to
 /// the front.
 pub(crate) fn click(button: HWND) {
@@ -406,6 +435,17 @@ pub(crate) fn notify_click(button: HWND) -> bool {
         }
         is_enabled
     }
+}
+
+/// Changes the mark of a Checkbox and has it tell its window, as after a click.
+/// Returns whether it can be clicked at all.
+pub(crate) fn toggle(checkbox: HWND) -> bool {
+    let can_be = is_enabled(checkbox);
+    if can_be {
+        set_checked(checkbox, !is_checked(checkbox));
+        notify_click(checkbox);
+    }
+    can_be
 }
 
 // ---------------------------------------------------------------- focus -----

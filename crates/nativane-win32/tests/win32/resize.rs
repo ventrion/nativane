@@ -11,8 +11,8 @@ use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubcla
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::BOOL;
 
-use crate::input::bring_to_front;
 use crate::support::{Ui, client, is_dragging, is_in_menu, outer, post, thread};
+use crate::user::bring_to_front;
 
 const WORDS: &str = "words that fit in one line only if the window is wide enough for them";
 

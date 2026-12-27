@@ -21,11 +21,14 @@ use nativane_core::{
     Rect, Size, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{
+    BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, EN_CHANGE, EN_SETFOCUS,
+};
 
 use crate::controls::{self, Control, FontSet, Look};
 use crate::event_loop::{FLUSH, Requests};
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, Area, Class, Colors, Move, Names, Styles, Theme};
+use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
 use crate::window::Window;
 
 thread_local! {
@@ -37,6 +40,9 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
+    /// The control has another text or mark.
+    Change,
+    Submit,
     Close,
 }
 
@@ -50,11 +56,18 @@ pub(crate) struct Node {
     pub visible: bool,
     enabled: bool,
     text: String,
+    placeholder: String,
     wraps: bool,
     label: String,
     description: String,
     padding: [f64; 4],
-    /// Of a Label or Button that is or was in a window.
+    /// What the user can edit, as the core knows it.
+    value: Option<Value>,
+    /// Of a TextInput: whether its text was written since it had the focus last, so
+    /// that the caret is nowhere in particular.
+    is_caret_loose: bool,
+    composition: Composition,
+    /// Of a kind that has one, if the node is or was in a window.
     control: Option<Control>,
     /// Of a Window.
     pub window: Option<Window>,
@@ -82,6 +95,9 @@ pub(crate) struct Shared {
     pub resizing: Cell<u32>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
+    /// The node whose control gets a value of the core: what it tells of that is
+    /// no input.
+    writing: Cell<Option<NodeId>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
     has_failed: Cell<bool>,
@@ -101,8 +117,8 @@ pub struct Win32Backend(Rc<Shared>);
 pub struct Win32(Weak<Shared>);
 
 impl Win32 {
-    /// The window of a Window, or the control of a Label or Button. `None` for a
-    /// Column or Row, which has none, and for a control that was in no window yet.
+    /// The window of a Window, or the control of any other kind. `None` for a Column
+    /// or Row, which has none, and for a control that was in no window yet.
     pub fn handle(&self, node: NodeId) -> Option<HWND> {
         self.0.upgrade()?.handle(node)
     }
@@ -158,11 +174,12 @@ impl Win32Backend {
         let hub = sys::create_window(Class::Hub)
             .map_err(|error| failed("Windows cannot make a window", error))?;
         // Only version 6 answers.
-        let has_current = sys::create_control(&styles, hub, None, "", true).is_ok_and(|button| {
-            let size = sys::ideal_size(button);
-            sys::destroy(button);
-            size.is_some()
-        });
+        let has_current =
+            sys::create_control(&styles, hub, Sort::Button, true).is_ok_and(|button| {
+                let size = sys::ideal_size(button);
+                sys::destroy(button);
+                size.is_some()
+            });
         if !has_current {
             sys::destroy(hub);
             let message = "Windows does not give the Common Controls of version 6";
@@ -183,6 +200,7 @@ impl Win32Backend {
             is_acting: Cell::new(false),
             resizing: Cell::new(0),
             held: RefCell::default(),
+            writing: Cell::new(None),
             errors: RefCell::default(),
             on_error: RefCell::default(),
             has_failed: Cell::new(false),
@@ -229,6 +247,14 @@ fn text(value: &Value) -> String {
     }
 }
 
+/// A value of the user as Windows can hold it.
+fn clean(value: &Value) -> Value {
+    match value {
+        Value::String(_) => Value::String(text(value)),
+        _ => value.clone(),
+    }
+}
+
 /// Where a node is: in which window, and what is around it says of it.
 struct Surroundings {
     inside: HWND,
@@ -243,7 +269,10 @@ struct Surroundings {
 struct Wanted {
     node: NodeId,
     kind: WidgetKind,
+    sort: Sort,
     look: Look,
+    /// For a control that is still to be made.
+    value: Option<Value>,
     place: Area,
     is_visible: bool,
     had: Option<Control>,
@@ -256,6 +285,8 @@ struct Batch {
     changed: HashSet<NodeId>,
     /// Nodes that were put somewhere, which changes the order of Tab.
     inserted: Vec<NodeId>,
+    /// Nodes with another text or mark than the user has left.
+    valued: Vec<NodeId>,
     /// Windows that get the size of their frame.
     sized: Vec<(NodeId, bool)>,
     /// Windows that are shown or hidden.
@@ -297,7 +328,7 @@ impl Shared {
         self.kind_of(handle) == Some(WidgetKind::Button)
     }
 
-    fn kind_of(&self, handle: HWND) -> Option<WidgetKind> {
+    pub fn kind_of(&self, handle: HWND) -> Option<WidgetKind> {
         let node = self.node_of(handle)?;
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
@@ -389,15 +420,18 @@ impl Shared {
             };
             let children = entry.children.iter();
             waiting.extend(children.map(|child| (*child, (left, top), is_visible, is_enabled)));
-            if !matches!(entry.kind, WidgetKind::Label | WidgetKind::Button) {
+            let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
                 continue;
-            }
+            };
             let area = area(scale, (left, top), entry.frame);
             all.push(Wanted {
                 node,
                 kind: entry.kind,
+                sort,
+                value: entry.value.clone(),
                 look: Look {
                     text: entry.text.clone(),
+                    placeholder: entry.placeholder.clone(),
                     wraps: entry.wraps,
                     is_enabled,
                     label: entry.label.clone(),
@@ -425,7 +459,9 @@ impl Shared {
             let Wanted {
                 node,
                 kind,
+                sort,
                 look,
+                value,
                 place,
                 is_visible,
                 had,
@@ -433,16 +469,14 @@ impl Shared {
             let handle = match &had {
                 None if inside == self.hub => continue,
                 None => {
-                    let font = (&fonts.font, dpi);
-                    let made = controls::create(
-                        kind,
-                        &look,
-                        inside,
-                        &self.styles,
-                        &theme,
-                        &self.names,
-                        font,
-                    );
+                    let common = controls::Common {
+                        styles: &self.styles,
+                        theme: &theme,
+                        names: &self.names,
+                        font: &fonts.font,
+                        dpi,
+                    };
+                    let made = controls::create(kind, sort, &look, value.as_ref(), inside, &common);
                     let handle = made?;
                     self.handles.borrow_mut().insert(handle.0 as isize, node);
                     handle
@@ -515,8 +549,8 @@ impl Shared {
         let is_dark = is_dark();
         if is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors {
             self.theme.replace(Rc::new(Theme::new(is_dark)));
-            for control in self.controls() {
-                sys::add_styles(control.handle, is_dark);
+            for (kind, control) in self.controls() {
+                sys::add_styles(control.handle, kind == WidgetKind::TextInput, is_dark);
             }
             for (_, window) in self.windows() {
                 sys::darken(window, is_dark);
@@ -528,7 +562,7 @@ impl Shared {
         if has_other_font {
             // They live until all controls have the new ones.
             let _old = self.fonts.take();
-            for control in self.controls() {
+            for (_, control) in self.controls() {
                 self.fonts(control.dpi).font.give_to(control.handle);
             }
         }
@@ -548,10 +582,12 @@ impl Shared {
         }
     }
 
-    fn controls(&self) -> Vec<Control> {
+    fn controls(&self) -> Vec<(WidgetKind, Control)> {
         let nodes = self.nodes.borrow();
-        let controls = nodes.values().filter_map(|entry| entry.control.clone());
-        controls.collect()
+        let controls = nodes.values();
+        controls
+            .filter_map(|entry| Some((entry.kind, entry.control.clone()?)))
+            .collect()
     }
 
     // ------------------------------------------------------- the ops -----
@@ -642,10 +678,14 @@ impl Shared {
             visible: true,
             enabled: true,
             text: String::new(),
+            placeholder: String::new(),
             wraps: true,
             label: String::new(),
             description: String::new(),
             padding: [0.0; 4],
+            value: controls::first_content(kind),
+            is_caret_loose: true,
+            composition: Composition::None,
             control: None,
             window,
         };
@@ -664,6 +704,12 @@ impl Shared {
                 (PropertyId::Visible, _) => entry.visible = is_on,
                 (PropertyId::Enabled, _) => entry.enabled = is_on,
                 (PropertyId::Text, _) => entry.text = text(value),
+                (PropertyId::Placeholder, _) => entry.placeholder = text(value),
+                (PropertyId::Value | PropertyId::Checked, _) => {
+                    entry.value = Some(clean(value));
+                    batch.valued.push(node);
+                    return;
+                }
                 (PropertyId::Wrap, _) => entry.wraps = is_on,
                 (PropertyId::AccessibleLabel, _) => entry.label = text(value),
                 (PropertyId::AccessibleDescription, _) => entry.description = text(value),
@@ -721,6 +767,9 @@ impl Shared {
         };
         for node in topmost {
             self.sync(node)?;
+        }
+        for node in batch.valued {
+            self.write_value(node);
         }
         for handle in batch.destroyed {
             sys::destroy(handle);
@@ -794,10 +843,27 @@ impl Shared {
         }
     }
 
+    /// Puts the caret of a TextInput that gets the focus behind the text, unless the
+    /// user has put it somewhere.
+    fn settle_caret(&self, node: NodeId, control: HWND) {
+        let is_loose = {
+            let mut nodes = self.nodes.borrow_mut();
+            let entry = nodes.get_mut(&node);
+            entry.is_some_and(|entry| {
+                let is_loose = std::mem::take(&mut entry.is_caret_loose);
+                is_loose && entry.kind == WidgetKind::TextInput
+            })
+        };
+        if is_loose {
+            sys::move_caret(control, sys::content(control).len());
+        }
+    }
+
     fn give_focus(&self, node: NodeId, control: HWND) -> Result<(), ActionError> {
         let window = Self::top(&self.nodes.borrow(), node);
         let window = window.and_then(|window| Some((window, self.handle(window)?)));
         let (window, handle) = window.ok_or(ActionError::Hidden)?;
+        self.settle_caret(node, control);
         if sys::active_window() != handle {
             // It has it as soon as the user turns to the window.
             self.save_focus(window, Some(control));
@@ -812,12 +878,113 @@ impl Shared {
         }
     }
 
+    // --------------------------------------------------- the values -----
+
+    /// Has the control of a node show the value that the core knows.
+    fn write_value(&self, node: NodeId) {
+        let found = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node);
+            entry.and_then(|entry| Some((entry.control.as_ref()?.handle, entry.value.clone()?)))
+        };
+        if let Some((control, value)) = found {
+            let before = self.writing.replace(Some(node));
+            let caret = self.write(node, control, &value);
+            self.writing.set(before);
+            // What an input method does because of this is input.
+            if let Some(caret) = caret {
+                sys::move_caret(control, caret);
+            }
+        }
+    }
+
+    /// Writes a text or a mark into a control, if it has another one: rule 5 of the
+    /// architecture document. Returns where the caret of the text belongs, if it is
+    /// to be seen.
+    fn write(&self, node: NodeId, control: HWND, value: &Value) -> Option<usize> {
+        match value {
+            Value::String(new) => {
+                let old = sys::content(control);
+                if old.iter().copied().eq(new.encode_utf16()) {
+                    return None;
+                }
+                let caret = controls::caret_after(&old, sys::caret(control), new);
+                // The new text has the letter or not, as the application wants, and
+                // the control would add it once more. What is beside the text goes
+                // on, and comes in behind the caret.
+                if self.composition(node) == Composition::Within {
+                    sys::drop_composition(control);
+                }
+                sys::set_text(control, new);
+                let window = Self::top(&self.nodes.borrow(), node);
+                let is_focused = window.and_then(|window| self.focus_in(window)) == Some(control);
+                if !is_focused && let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.is_caret_loose = true;
+                }
+                is_focused.then_some(caret)
+            }
+            Value::Bool(is_on) => {
+                if sys::is_checked(control) != *is_on {
+                    sys::set_checked(control, *is_on);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub fn set_composition(&self, node: NodeId, composition: Composition) {
+        if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+            entry.composition = composition;
+        }
+    }
+
+    fn composition(&self, node: NodeId) -> Composition {
+        let nodes = self.nodes.borrow();
+        nodes
+            .get(&node)
+            .map_or(Composition::None, |entry| entry.composition)
+    }
+
     // ----------------------------------------------------- the input -----
+
+    /// A control has told its window something. Returns whether that means
+    /// anything here.
+    pub fn notified(&self, control: HWND, what: u32) -> bool {
+        let (Some(node), Some(kind)) = (self.node_of(control), self.kind_of(control)) else {
+            return false;
+        };
+        match (kind, what) {
+            (WidgetKind::Button, BN_CLICKED) => self.signal(node, Signal::Click),
+            (WidgetKind::Checkbox, BN_CLICKED) | (WidgetKind::TextInput, EN_CHANGE) => {
+                self.signal(node, Signal::Change);
+            }
+            // As in a dialog: Enter presses the button with the focus, and the mark
+            // of the default button says so.
+            (WidgetKind::Button, BN_SETFOCUS) => sys::mark_as_default(control, true),
+            (WidgetKind::Button, BN_KILLFOCUS) => sys::mark_as_default(control, false),
+            (WidgetKind::TextInput, EN_SETFOCUS) => {
+                if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.is_caret_loose = false;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
 
     /// The user has done something.
     pub fn signal(&self, node: NodeId, signal: Signal) {
+        if signal == Signal::Change && self.writing.get() == Some(node) {
+            return;
+        }
         if self.busy.get() > 0 {
             self.held.borrow_mut().push((node, signal));
+        } else if signal == Signal::Change && self.composition(node) == Composition::Within {
+            // Windows takes the letter out of the text once it is finished, and then
+            // types it. By the turn, which comes after all that waits, it is there.
+            self.held.borrow_mut().push((node, signal));
+            self.requests.ask();
         } else {
             self.flush();
             self.push(node, signal);
@@ -834,12 +1001,31 @@ impl Shared {
     }
 
     fn push(&self, node: NodeId, signal: Signal) {
-        if self.nodes.borrow().contains_key(&node) {
-            self.sink.push(match signal {
-                Signal::Click => InputEvent::Click { node },
-                Signal::Close => InputEvent::CloseRequested { node },
-            });
-        }
+        let (kind, control) = {
+            let nodes = self.nodes.borrow();
+            let Some(entry) = nodes.get(&node) else {
+                return;
+            };
+            let control = entry.control.as_ref().map(|control| control.handle);
+            (entry.kind, control)
+        };
+        let event = match signal {
+            Signal::Click => InputEvent::Click { node },
+            Signal::Submit => InputEvent::Submit { node },
+            Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Change => {
+                // What the control has by now.
+                let value = control.and_then(|control| controls::content(kind, control));
+                let mut nodes = self.nodes.borrow_mut();
+                let entry = nodes.get_mut(&node).filter(|entry| entry.value != value);
+                let (Some(entry), Some(value)) = (entry, value) else {
+                    return;
+                };
+                entry.value = Some(value.clone());
+                InputEvent::Edit { node, value }
+            }
+        };
+        self.sink.push(event);
     }
 
     /// Runs a method of [`Backend`]. What the user does during it is pushed once
@@ -978,17 +1164,40 @@ impl Shared {
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let kind = self.nodes.borrow().get(&node).map(|entry| entry.kind);
         let kind = kind.ok_or(ActionError::StaleNode(node))?;
+        let disabled = || ActionError::Failed("Windows has it disabled".into());
         let handle = self.handle(node);
         match (action, kind, handle) {
             // Not `BM_CLICK`, which would take the focus from where it is.
             (Action::Click, WidgetKind::Button, Some(button)) => {
                 if !sys::notify_click(button) {
-                    return Err(ActionError::Failed("Windows has it disabled".into()));
+                    return Err(disabled());
                 }
             }
-            (Action::Focus, WidgetKind::Button, Some(button)) => {
-                self.give_focus(node, button)?;
+            (Action::Click | Action::Toggle, WidgetKind::Checkbox, Some(checkbox)) => {
+                if !sys::toggle(checkbox) {
+                    return Err(disabled());
+                }
             }
+            (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
+                let allowed = PropertyId::Value.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let Some(caret) = self.write(node, input, &clean(value)) {
+                    sys::move_caret(input, caret);
+                }
+            }
+            (Action::Submit, WidgetKind::TextInput, Some(input)) => {
+                // Enter would end the composition, and do no more.
+                if self.composition(node) != Composition::None {
+                    let reason = "an input method is composing in it";
+                    return Err(ActionError::Failed(reason.into()));
+                }
+                sys::press_enter(input);
+            }
+            (
+                Action::Focus,
+                WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::TextInput,
+                Some(control),
+            ) => self.give_focus(node, control)?,
             (Action::Close, WidgetKind::Window, Some(window)) => sys::ask_to_close(window),
             (&Action::Resize { width, height }, WidgetKind::Window, _) => {
                 self.drag_border(node, width, height);

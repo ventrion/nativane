@@ -3,108 +3,22 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nativane_core::{Action, EventKind, NodeId, PropertyId, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
+use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationElement6, UIA_ButtonControlTypeId,
-    UIA_TextControlTypeId,
+    CUIAutomation8, IUIAutomation, IUIAutomationElement6, IUIAutomationTogglePattern,
+    IUIAutomationValuePattern, ToggleState_Off, ToggleState_On, UIA_ButtonControlTypeId,
+    UIA_CheckBoxControlTypeId, UIA_EditControlTypeId, UIA_TextControlTypeId, UIA_TogglePatternId,
+    UIA_ValuePatternId,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_DOWN, VK_F24,
-    VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
+    GetFocus, VIRTUAL_KEY, VK_DOWN, VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::Interface;
 
-use crate::support::{Ui, handled, outer, send};
-
-fn keyboard(key: VIRTUAL_KEY, is_up: bool) -> INPUT {
-    let ki = KEYBDINPUT {
-        wVk: key,
-        dwFlags: if is_up {
-            KEYEVENTF_KEYUP
-        } else {
-            Default::default()
-        },
-        ..Default::default()
-    };
-    INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki },
-    }
-}
-
-fn inject(inputs: &[INPUT]) {
-    // SAFETY: the slice has as many as it says, each of this size.
-    let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
-    assert_eq!(
-        sent as usize,
-        inputs.len(),
-        "another process holds the input"
-    );
-}
-
-/// Presses and releases a key, with these held.
-pub fn press(held: &[VIRTUAL_KEY], key: VIRTUAL_KEY) {
-    let down = held.iter().map(|key| keyboard(*key, false));
-    let up = held.iter().rev().map(|key| keyboard(*key, true));
-    let own = [keyboard(key, false), keyboard(key, true)];
-    inject(&down.chain(own).chain(up).collect::<Vec<_>>());
-}
-
-/// Clicks in the middle of a control, so many times, as fast as can be.
-fn click(control: HWND, times: usize) {
-    let place = outer(control);
-    let (x, y) = (
-        (place.left + place.right) / 2,
-        (place.top + place.bottom) / 2,
-    );
-    // SAFETY: takes numbers.
-    unsafe { wm::SetCursorPos(x, y) }.unwrap();
-    // SAFETY: takes a point.
-    let under = unsafe { wm::WindowFromPoint(POINT { x, y }) };
-    assert_eq!(under, control, "something covers the control");
-    let mouse = |flags| INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dwFlags: flags,
-                ..Default::default()
-            },
-        },
-    };
-    let one = [mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)];
-    inject(
-        &std::iter::repeat_n(one, times)
-            .flatten()
-            .collect::<Vec<_>>(),
-    );
-}
-
-/// Real input goes to the window in front. Windows lets only a process come there
-/// that has had the last input, so this one makes some. The window stays above
-/// those of others, as a terminal of the CI runner comes to the front when it
-/// likes, and would get the clicks.
-pub fn bring_to_front(ui: &Ui, window: NodeId) {
-    let handle = ui.handle(window);
-    // Out of the way: a button below the pointer looks different.
-    // SAFETY: takes numbers.
-    unsafe { wm::SetCursorPos(0, 0) }.unwrap();
-    press(&[], VK_F24);
-    // SAFETY: takes a handle.
-    let _ = unsafe { wm::SetForegroundWindow(handle) };
-    let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE;
-    // SAFETY: takes a handle and numbers.
-    unsafe { wm::SetWindowPos(handle, Some(wm::HWND_TOPMOST), 0, 0, 0, 0, flags) }.unwrap();
-    // SAFETY: takes nothing.
-    ui.wait_for(
-        "the window is in front",
-        || unsafe { wm::GetForegroundWindow() } == handle,
-    );
-    ui.settle();
-}
+use crate::support::{Ui, handled, send};
+use crate::user::{bring_to_front, click, press};
 
 fn clicks(ui: &Ui, buttons: &[NodeId]) -> Rc<RefCell<Vec<usize>>> {
     let clicks = Rc::new(RefCell::new(Vec::new()));
@@ -226,6 +140,51 @@ fn actions_work_in_a_window_behind() {
     assert!(ui.is_focused(buttons[0]) && !ui.is_focused(buttons[1]));
 }
 
+/// The same with the other kinds: nothing comes to the front, and the focus stays.
+#[test]
+fn actions_leave_the_focus_and_the_front_alone() {
+    let ui = Ui::new();
+    let input = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, "a".into())]);
+    let checkbox = ui.text(WidgetKind::Checkbox, "Check");
+    let button = ui.text(WidgetKind::Button, "Button");
+    ui.window(&[input, checkbox, button]);
+    for kind in [EventKind::Change, EventKind::Submit] {
+        ui.listen(input, kind);
+    }
+    ui.listen(checkbox, EventKind::Change);
+    handled(ui.app.focus(button));
+    ui.settle();
+    let front = ui.text(WidgetKind::Button, "In front");
+    let (front_window, _) = ui.window(&[front]);
+    ui.settle();
+    bring_to_front(&ui, front_window);
+    handled(ui.app.focus(front));
+    ui.settle();
+    let act = |node, action| {
+        ui.app.perform(node, &action).unwrap();
+        ui.settle();
+        // SAFETY: take nothing.
+        let (focus, window) = unsafe { (GetFocus(), wm::GetForegroundWindow()) };
+        assert_eq!(focus, ui.handle(front));
+        assert_eq!(window, ui.handle(front_window));
+    };
+    act(input, Action::SetValue("b".into()));
+    act(input, Action::Submit);
+    act(checkbox, Action::Toggle);
+    act(checkbox, Action::Click);
+    let change = |node, value: Value| (node, EventKind::Change, Some(value));
+    let expected = [
+        change(input, "b".into()),
+        (input, EventKind::Submit, None),
+        change(checkbox, true.into()),
+        change(checkbox, false.into()),
+    ];
+    assert_eq!(ui.take_events(), expected);
+    assert!(ui.is_focused(button));
+    act(input, Action::Focus);
+    assert!(ui.is_focused(input) && ui.is_focused(front));
+}
+
 /// The focus is where it was when the user comes back to a window.
 #[test]
 fn a_window_remembers_its_focus() {
@@ -249,6 +208,64 @@ fn a_window_remembers_its_focus() {
     ui.settle();
     // SAFETY: takes nothing.
     assert_eq!(unsafe { GetFocus() }, ui.handle(two));
+}
+
+/// What a screen reader is told of the controls that the user edits, and what it can
+/// do with them.
+#[test]
+fn ui_automation_knows_and_operates_the_controls() {
+    let ui = Ui::new();
+    let input = ui.node(
+        WidgetKind::TextInput,
+        &[
+            (PropertyId::Value, "Ada".into()),
+            (PropertyId::AccessibleLabel, "Name".into()),
+        ],
+    );
+    let checkbox = ui.text(WidgetKind::Checkbox, "Terms & conditions");
+    ui.window(&[input, checkbox]);
+    ui.listen(input, EventKind::Change);
+    ui.listen(checkbox, EventKind::Change);
+    ui.settle();
+    // SAFETY: the class is that of the interface.
+    let automation: IUIAutomation =
+        unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap();
+    let find = |node| {
+        // SAFETY: calls of an interface that is there.
+        unsafe {
+            let element = automation.ElementFromHandle(ui.handle(node)).unwrap();
+            let name = String::from_utf16_lossy(&element.CurrentName().unwrap());
+            let kind = element.CurrentControlType().unwrap();
+            (element, name, kind)
+        }
+    };
+    let (element, name, kind) = find(input);
+    assert_eq!((name.as_str(), kind), ("Name", UIA_EditControlTypeId));
+    // SAFETY: as above.
+    unsafe {
+        let value: IUIAutomationValuePattern =
+            element.GetCurrentPatternAs(UIA_ValuePatternId).unwrap();
+        assert_eq!(
+            String::from_utf16_lossy(&value.CurrentValue().unwrap()),
+            "Ada"
+        );
+        value.SetValue(&"Grace".into()).unwrap();
+    }
+    let changed = (input, EventKind::Change, Some("Grace".into()));
+    assert_eq!(ui.events(1), [changed]);
+    let (element, name, kind) = find(checkbox);
+    let expected = ("Terms & conditions", UIA_CheckBoxControlTypeId);
+    assert_eq!((name.as_str(), kind), expected);
+    // SAFETY: as above.
+    unsafe {
+        let toggle: IUIAutomationTogglePattern =
+            element.GetCurrentPatternAs(UIA_TogglePatternId).unwrap();
+        assert_eq!(toggle.CurrentToggleState().unwrap(), ToggleState_Off);
+        toggle.Toggle().unwrap();
+        let changed = (checkbox, EventKind::Change, Some(true.into()));
+        assert_eq!(ui.events(1), [changed]);
+        assert_eq!(toggle.CurrentToggleState().unwrap(), ToggleState_On);
+    }
 }
 
 #[test]

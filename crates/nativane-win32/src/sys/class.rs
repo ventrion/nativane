@@ -12,12 +12,18 @@ use windows::Win32::System::LibraryLoader::{
     GetModuleHandleExW,
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
-use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
-use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows::Win32::UI::Controls::{
+    CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+};
+use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
+use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN};
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, RemoveWindowSubclass, SUBCLASSPROC, SetWindowSubclass,
+};
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, Styles, wide};
+use super::{Area, CheckState, Styles, edit};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -36,6 +42,18 @@ pub(super) fn label_kind(wraps: bool) -> u32 {
     } else {
         SS_LEFTNOWORDWRAP.0
     }
+}
+
+/// What an input method is about to do with what the user has typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Composition {
+    #[default]
+    None,
+    /// It shows that beside the text, which gets it at the end.
+    Beside,
+    /// The text has it already, as with the syllables of Korean, and the control
+    /// knows which letter it is.
+    Within,
 }
 
 /// What tells a window of the backend something.
@@ -63,7 +81,15 @@ pub(crate) enum Message<'a> {
     /// The background is to be drawn.
     Erase(HDC),
     /// A control asks for the colours of its text and background.
-    Colors(HDC),
+    Colors(HDC, HWND),
+    /// A Checkbox is to be drawn. It does so itself if there is no answer.
+    DrawCheck(HWND, HDC, Area, CheckState),
+    /// A TextInput has drawn its text, here.
+    DrawnInput(HDC),
+    /// Enter was pressed in a TextInput.
+    Entered,
+    /// What an input method does in a TextInput.
+    Composing(Composition),
     /// A Label for which [`draw_when_disabled`] was called is to be drawn, here.
     Draw(HDC, Area),
     /// The user has changed a setting of Windows.
@@ -169,6 +195,77 @@ unsafe extern "system" fn button_procedure(
     }
 }
 
+/// The answer to [`Message::DrawCheck`] of who has drawn it.
+pub(crate) const DRAWN: isize = CDRF_SKIPDEFAULT as isize;
+
+/// What a text control of one line does not do by itself: Enter, for which it only
+/// beeps, Ctrl and Backspace, for which it puts in a strange character, and a paste
+/// with line breaks.
+unsafe extern "system" fn edit_procedure(
+    control: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    const ENTER: usize = VK_RETURN.0 as usize;
+    const LINE_FEED: usize = 0x0a;
+    /// What Ctrl and Backspace make.
+    const DELETE: usize = 0x7f;
+    // SAFETY: the calls get what this function was called with.
+    let default = || unsafe { DefSubclassProc(control, message, wparam, lparam) };
+    match message {
+        // In a dialog, Enter is for the default button unless somebody wants it.
+        wm::WM_GETDLGCODE if wparam.0 == ENTER => {
+            return LRESULT(default().0 | wm::DLGC_WANTMESSAGE as isize);
+        }
+        wm::WM_KEYDOWN if wparam.0 == ENTER => {
+            let is_repeated = lparam.0 & (1 << 30) != 0;
+            if !is_repeated {
+                tell(control, Message::Entered);
+            }
+            return LRESULT(0);
+        }
+        wm::WM_CHAR if [ENTER, LINE_FEED].contains(&wparam.0) => return LRESULT(0),
+        wm::WM_CHAR if wparam.0 == DELETE => {
+            edit::delete_word(control);
+            return LRESULT(0);
+        }
+        wm::WM_PAINT | wm::WM_PRINTCLIENT => {
+            let answer = default();
+            let given = HDC(wparam.0 as *mut _);
+            if message == wm::WM_PRINTCLIENT {
+                tell(control, Message::DrawnInput(given));
+            } else {
+                edit::draw_above_caret(control, |context| {
+                    tell(control, Message::DrawnInput(context));
+                });
+            }
+            return answer;
+        }
+        wm::WM_PASTE if edit::paste_as_one_line(control) => return LRESULT(0),
+        wm::WM_IME_CHAR if edit::is_dropping() => return LRESULT(0),
+        wm::WM_IME_STARTCOMPOSITION => {
+            tell(control, Message::Composing(Composition::Beside));
+        }
+        wm::WM_IME_COMPOSITION if lparam.0 as u32 & CS_INSERTCHAR != 0 => {
+            tell(control, Message::Composing(Composition::Within));
+        }
+        wm::WM_IME_ENDCOMPOSITION => {
+            let answer = default();
+            tell(control, Message::Composing(Composition::None));
+            return answer;
+        }
+        // SAFETY: takes out what `create_control` has put there.
+        wm::WM_NCDESTROY => unsafe {
+            let _ = RemoveWindowSubclass(control, Some(edit_procedure), id);
+        },
+        _ => {}
+    }
+    default()
+}
+
 unsafe extern "system" fn procedure(
     window: HWND,
     message: u32,
@@ -219,7 +316,17 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_SETFOCUS => Message::Focused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
             wm::WM_ERASEBKGND => Message::Erase(context),
-            wm::WM_CTLCOLORSTATIC | wm::WM_CTLCOLORBTN => Message::Colors(context),
+            wm::WM_CTLCOLORSTATIC | wm::WM_CTLCOLORBTN | wm::WM_CTLCOLOREDIT => {
+                Message::Colors(context, HWND(lparam.0 as *mut _))
+            }
+            wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
+                let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
+                if draw.dwDrawStage != CDDS_PREPAINT {
+                    return None;
+                }
+                let state = CheckState::of(draw.uItemState);
+                Message::DrawCheck(draw.hdr.hwndFrom, draw.hdc, draw.rc.into(), state)
+            }
             wm::WM_SETTINGCHANGE => Message::Settings,
             wm::WM_THEMECHANGED | wm::WM_SYSCOLORCHANGE => Message::Theme,
             wm::WM_TIMER => Message::Timer,
@@ -314,32 +421,59 @@ pub(crate) fn create_window(class: Class) -> Result<HWND> {
     Ok(window)
 }
 
-/// Makes the control of a Label, or that of a Button.
+/// What a control is for Windows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Sort {
+    Label { wraps: bool },
+    Button,
+    Checkbox,
+    TextInput,
+}
+
+impl Sort {
+    /// The class and its styles.
+    fn class(self) -> (PCWSTR, u32, wm::WINDOW_EX_STYLE) {
+        let none = wm::WINDOW_EX_STYLE(0);
+        let button = |kind: i32| (kind | wm::BS_NOTIFY) as u32 | wm::WS_TABSTOP.0;
+        match self {
+            Sort::Label { wraps } => (w!("Static"), label_kind(wraps) | SS_NOPREFIX.0, none),
+            Sort::Button => (w!("Button"), button(wm::BS_PUSHBUTTON), none),
+            Sort::Checkbox => (w!("Button"), button(wm::BS_AUTOCHECKBOX), none),
+            Sort::TextInput => {
+                let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
+                (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
+            }
+        }
+    }
+
+    /// What it does differently than Windows has it.
+    fn procedure(self) -> SUBCLASSPROC {
+        match self {
+            Sort::Label { .. } => None,
+            Sort::Button | Sort::Checkbox => Some(button_procedure),
+            Sort::TextInput => Some(edit_procedure),
+        }
+    }
+}
+
+/// Makes a control without a text. Windows refuses to make some with a long one,
+/// which [`set_text`](super::set_text) can give them.
 pub(crate) fn create_control(
     styles: &Styles,
     window: HWND,
-    label: Option<bool>,
-    text: &str,
+    sort: Sort,
     is_enabled: bool,
 ) -> Result<HWND> {
-    let (class, own) = match label {
-        Some(wraps) => (w!("Static"), label_kind(wraps) | SS_NOPREFIX.0),
-        None => {
-            let style = wm::BS_PUSHBUTTON | wm::BS_NOTIFY;
-            (w!("Button"), style as u32 | wm::WS_TABSTOP.0)
-        }
-    };
+    let (class, own, extended) = sort.class();
     let disabled = if is_enabled { 0 } else { wm::WS_DISABLED.0 };
     let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled;
-    let text = wide(text);
     let _active = styles.activate();
-    // SAFETY: the class is one of Windows, and the text ends with a zero and
-    // lives until the call returns.
+    // SAFETY: the class is registered, and its name and the text are static.
     let control = unsafe {
         wm::CreateWindowExW(
-            wm::WS_EX_NOPARENTNOTIFY,
+            wm::WS_EX_NOPARENTNOTIFY | extended,
             class,
-            PCWSTR(text.as_ptr()),
+            w!(""),
             wm::WINDOW_STYLE(style),
             0,
             0,
@@ -351,10 +485,10 @@ pub(crate) fn create_control(
             None,
         )
     }?;
-    if label.is_none() {
+    if let Some(procedure) = sort.procedure() {
         // SAFETY: the procedure is a function of this module. It takes itself
-        // out when the button goes.
-        let _ = unsafe { SetWindowSubclass(control, Some(button_procedure), 1, 0) };
+        // out when the control goes.
+        let _ = unsafe { SetWindowSubclass(control, Some(procedure), 1, 0) };
     }
     Ok(control)
 }

@@ -47,20 +47,8 @@ pub struct Scenario {
 /// The examples of `nativane` that need these kinds are left out in its test
 /// `examples`.
 pub static UNFINISHED: &[(&str, &str, &str)] = &[
-    ("win32", "window_answers", "Checkbox"),
-    ("win32", "checkbox", "Checkbox"),
-    ("win32", "closing", "Checkbox"),
-    ("win32", "text_input_items", "TextInput"),
-    ("win32", "checkbox_items", "Checkbox"),
     ("win32", "native_host_items", "NativeHost"),
     ("win32", "empty_host", "NativeHost"),
-    ("win32", "rows", "TextInput"),
-    ("win32", "text_input", "TextInput"),
-    ("win32", "destruction", "TextInput"),
-    ("win32", "echo", "TextInput"),
-    ("win32", "focus", "TextInput"),
-    ("win32", "hidden_window", "Checkbox"),
-    ("win32", "visibility", "TextInput"),
 ];
 
 /// The kind for lack of which a backend cannot run a scenario yet.

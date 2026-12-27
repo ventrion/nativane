@@ -28,9 +28,8 @@ nativane_win32::run(|app| {
 | Column, Row | none: the controls in it are in the window itself |
 | Label | `STATIC` |
 | Button | `BUTTON` |
-
-TextInput, Checkbox and NativeHost do not exist yet: a turn that creates one ends
-with an error.
+| TextInput | `EDIT` with one line |
+| Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
 
 The controls have the current look, version 6 of the Common Controls, without a
 manifest of the application. The user's font, dark mode and contrast themes are
@@ -39,10 +38,13 @@ followed, also while the application runs. ADR 0017 has the reasons.
 Each window has the scale of its monitor. The edges of a frame are rounded to
 physical pixels, not its size, so neighbours neither overlap nor drift apart. No
 control is wider or higher than 16,384 physical pixels, and none is further than
-32,768 from the corner of its window. A Label or Button is cut off at its frame.
+32,768 from the corner of its window. A control is cut off at its frame.
+
+A NativeHost does not exist yet: a turn that creates one ends with an error.
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
-Button, as Space does. The arrow keys move it too, as in the dialogs of Windows.
+Button, as Space does, or submits the focused TextInput. The arrow keys move the
+focus too, except in a TextInput, as in the dialogs of Windows.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
@@ -88,7 +90,7 @@ pub enum RunError {
 ///
 /// A program with a loop of its own has to get and dispatch the messages of the
 /// thread. Turns then run at a slower pace, after everything else that waits, and
-/// Tab and Enter do nothing.
+/// Tab does nothing, nor does Enter on a Button.
 ///
 /// From now on the windows of this thread have the scale of their monitor
 /// (awareness "per monitor", version 2), also those of others. It stays so.

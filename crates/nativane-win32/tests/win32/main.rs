@@ -3,9 +3,12 @@
 #![cfg(windows)]
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
+mod checkbox;
 mod input;
 mod layout;
 mod lifecycle;
 mod looks;
 mod resize;
 mod support;
+mod text_input;
+mod user;

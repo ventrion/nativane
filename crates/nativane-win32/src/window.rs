@@ -2,11 +2,9 @@
 
 use std::rc::Rc;
 
-use nativane_core::{CaptureError, Image, NodeId, Size};
+use nativane_core::{CaptureError, Image, NodeId, Size, WidgetKind};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, MINMAXINFO, SWP_NOSIZE, WINDOWPOS,
-};
+use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS};
 
 use crate::backend::{Shared, Signal, all_backends};
 use crate::event_loop::{FLUSH, LOOK, TURN};
@@ -102,6 +100,8 @@ impl Shared {
             Message::Posted(LOOK) => self.tell_drawn(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
+            // An input method ends its work as its control leaves a window.
+            Message::Notified(control, what) if self.notified(control, what) => {}
             // A tool may ask every window to close. Without this one, no other
             // thread could wake the loop.
             Message::CloseRequested => {}
@@ -152,16 +152,12 @@ impl Shared {
                 }
             }
             Message::Notified(control, what) => {
-                let control_node = self.node_of(control)?;
-                match what {
-                    BN_CLICKED => self.signal(control_node, Signal::Click),
-                    // As in a dialog: Enter presses the button with the focus, and
-                    // the mark of the default button says so.
-                    BN_SETFOCUS => sys::mark_as_default(control, true),
-                    BN_KILLFOCUS => sys::mark_as_default(control, false),
-                    _ => return None,
+                if !self.notified(control, what) {
+                    return None;
                 }
             }
+            Message::Entered => self.signal(node, Signal::Submit),
+            Message::Composing(composition) => self.set_composition(node, composition),
             Message::Erase(context) => {
                 let (width, height) = sys::client_size(handle);
                 let all = Area {
@@ -179,7 +175,41 @@ impl Shared {
                 sys::draw_text(context, &font.font, &look.text, look.wraps, area);
                 return Some(1);
             }
-            Message::Colors(context) => return Some(self.theme().color(context)),
+            Message::DrawnInput(context) => {
+                let theme = self.theme();
+                let input = self.control(node)?;
+                let is_empty = sys::content(handle).is_empty();
+                if theme.is_dark && is_empty == input.look.is_enabled {
+                    let text = is_empty.then_some(input.look.placeholder.as_str());
+                    theme.color_input(context, input.look.is_enabled);
+                    theme.color_disabled(context);
+                    sys::draw_dark(handle, context, text, &self.fonts(input.dpi).font);
+                }
+            }
+            Message::Colors(context, control) => {
+                let theme = self.theme();
+                if self.kind_of(control) == Some(WidgetKind::TextInput) {
+                    return theme.color_input(context, sys::is_enabled(control));
+                }
+                return Some(theme.color(context));
+            }
+            Message::DrawCheck(control, context, area, state) => {
+                let theme = self.theme();
+                // In the other looks Windows has the right colours.
+                if !theme.is_dark || self.kind_of(control) != Some(WidgetKind::Checkbox) {
+                    return None;
+                }
+                let checkbox = self.control(self.node_of(control)?)?;
+                if state.is_disabled {
+                    theme.prepare_disabled(context, area);
+                } else {
+                    theme.erase(context, area);
+                    theme.color(context);
+                }
+                let (font, text) = (self.fonts(checkbox.dpi), checkbox.look.text);
+                let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
+                return is_drawn.then_some(sys::DRAWN);
+            }
             _ => return None,
         }
         Some(0)

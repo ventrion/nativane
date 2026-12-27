@@ -6,15 +6,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TurnError, WidgetKind};
-use nativane_win32::RunError;
+use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::BOOL;
 
-use crate::input::{bring_to_front, press};
 use crate::support::{Ui, alone, client, handled, post, send, thread};
+use crate::user::{bring_to_front, press};
 
 /// Closing the last window ends `run` and not the process, as often as one likes
 /// and on any thread.
@@ -262,21 +261,6 @@ fn a_quit_message_closes_the_windows() {
     unsafe { wm::PostQuitMessage(3) };
     nativane_win32::run_application(&ui.app, &ui.win32).unwrap();
     assert!(closed.get());
-}
-
-#[test]
-fn a_kind_without_a_control_is_an_error() {
-    let _alone = alone();
-    let result = nativane_win32::run(|app| {
-        let window = app.create(WidgetKind::Window)?;
-        let input = app.create(WidgetKind::TextInput)?;
-        app.append(window, input)?;
-        Ok(())
-    });
-    let Err(RunError::Turn(TurnError::Apply(error))) = result else {
-        panic!("{result:?}");
-    };
-    assert_eq!(error.to_string(), "the Win32 backend has no TextInput yet");
 }
 
 /// A program with a loop of its own, such as another toolkit.
