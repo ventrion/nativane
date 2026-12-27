@@ -478,7 +478,9 @@ const METHODS: &[(&str, &str)] = &[
     ("clear", "Destroys all children."),
     (
         "focus",
-        "Gives it the keyboard focus, when all changes made so far are shown. Without effect \
+        "Gives it the keyboard focus, when all changes made so far are shown. It may be called \
+         at any time, also in the handler that empties the input and before the window is \
+         shown; of several calls before the next picture, the last one counts. Without effect \
          if it is not shown or not enabled by then.",
     ),
     (

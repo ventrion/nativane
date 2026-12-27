@@ -116,6 +116,12 @@ nativane: main is gone
 
 The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit` (Enter in a TextInput), `focus`, `close` and `screenshot [target] --output <file>`. `--json` prints an answer as JSON. With several applications running, `--pid` chooses. Exit codes: 0 success, 1 `issues` found some, 2 wrong usage, 3 failed (no application, no such node, a refused action, an error of the application).
 
+What is not obvious about the actions:
+
+- `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
+- `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text.
+- `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.
+
 | Issue | What to do |
 |---|---|
 | `text_clipped` | Remove the fixed `height` or `width`, shorten the text, or make the node larger. |

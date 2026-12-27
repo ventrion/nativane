@@ -146,7 +146,7 @@ func row(
 - `nativane.NewApp(id)` takes an id with at least two parts, such as `org.example.Notes`. `Run` calls the function that builds the interface with a `nativane.UI`, shows it, and returns when the last window has closed. The function returns an `error`, which `Run` returns too.
 - `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`.
 - A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.Text("Done")`.
-- A property has a method for a value, such as `Text`, and one for a signal, `BindText`.
+- A property has a method for a value, such as `Text`, and one for a signal, `BindText`, which takes a state as well.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
 - A function that makes a part of an interface returns the type of the node, or `nativane.Child`. To give the nodes of a slice to `Children`, the slice has to be a `[]nativane.Child`.
 - A number is a length in logical pixels, and equal insets on all sides. `PaddingInsets(nativane.Insets{Top, Right, Bottom, Left})` sets each side, and `nativane.Auto` is no fixed size.
@@ -155,7 +155,7 @@ func row(
 
 ## States and signals
 
-`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
+`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
 
 State goes one way. A text input or check box that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -538,7 +538,7 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 | `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. Without effect if it is not shown or not enabled by then. |
+| `Focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `Destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
