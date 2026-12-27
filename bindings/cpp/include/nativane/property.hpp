@@ -33,10 +33,7 @@ public:
 
     template <detail::number N>
     constexpr length(N pixels) noexcept // NOLINT: a number stands for a length
-        // -1 is NVA_AUTO in the library, but no length here. What is next to it is
-        // refused there like any other negative number.
-        : value_(static_cast<double>(pixels) == NVA_AUTO ? -1.0000000000000002
-                                                         : static_cast<double>(pixels))
+        : value_(static_cast<double>(pixels))
     {
     }
 

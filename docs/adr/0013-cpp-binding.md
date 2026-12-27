@@ -53,4 +53,3 @@ The contract is section 10 of the architecture document; the documentation for a
 
 - `[&]` in a handler compiles, and refers to variables that are gone. No library of C++ can notice it, so it is the first rule in the documentation.
 - What the handler for errors itself does wrong while it is told of a failed callback or turn is printed by the library, with the name of a function in C and without a line. The library calls it then, and the binding only learns the status.
-- `width(-1)` is an error that says "not -1.0000000000000002", as -1 is `NVA_AUTO` in the C ABI and the binding must not pass it on.

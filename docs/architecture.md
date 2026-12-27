@@ -464,7 +464,7 @@ if (nva_app_run(app) != NVA_OK)
 | `nva_status` | `int32_t` | 0 is `NVA_OK`, every error is negative |
 | `nva_bool` | `int32_t` | 0 is false, anything else true; the library passes 0 or 1 |
 | a number | `double` | `f64` |
-| a `length` | `double` | pixels, or `NVA_AUTO`, which is -1 |
+| a `length` | `double` | pixels, or `NVA_AUTO`, which is -1e300; every other negative number is an error |
 | `insets` | four `double` | top, right, bottom, left |
 | `nva_align` and one for each enum, `nva_capability` | `int32_t` | the `code` of the spec, which no two values share, also not of different enums |
 | a string | `const char *`, `size_t` | UTF-8 and its length in bytes, or `NVA_STRLEN` if it ends with a NUL |
@@ -546,7 +546,7 @@ The program keeps the values. To set a state it compares the new value with the 
 
 **Threads.** On another thread than that of the application, only `nva_app_post` and `nva_app_quit` work, and what tells of the last error. `nva_callback_fail` works on the thread of the callback, also for a release function there. If `nva_app_post` succeeds, the task runs in the next turn (section 3), after those posted before it, and may be posted before `nva_app_run`. If the application ends first, the task is released without having run; this is how a program notices. After the end the call fails and releases the task at once. Neither may be called in a signal handler. What releases a signal on another thread, such as a finalizer of Go or C#, posts a task that does it. Several applications may exist on one thread, one after the other or at the same time, and on several threads if the platform allows it. GTK allows one thread for the whole process, and two applications that run at the same time need different ids there, because both appear on the session bus; the second `nva_app_run` returns `NVA_ERROR_PLATFORM` otherwise.
 
-**Versions.** The ABI has a version of its own, `[abi]` in the spec, with a major and a minor part. `nva_app_new` gets that of the header the program was built with, as its first argument, and fails with `NVA_ERROR_VERSION` if the library does not serve it. So a mismatch shows before anything else is called. A library serves its own major version, up to its own minor one. Before 1.0 nothing is promised, so both must be the same.
+**Versions.** The ABI has a version of its own, `[abi]` in the spec, with a major and a minor part. `nva_app_new` gets that of the header the program was built with, as its first argument, and fails with `NVA_ERROR_VERSION` if the library does not serve it. So a mismatch shows before anything else is called. A library serves its own major version, up to its own minor one. Before 1.0 nothing is promised, so both must be the same, and a change that would raise the major part later raises the minor one.
 
 | Change | Raises |
 |---|---|

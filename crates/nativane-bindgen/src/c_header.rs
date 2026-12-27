@@ -86,7 +86,7 @@ typedef int32_t nva_bool;
 #define NVA_STRLEN SIZE_MAX
 
 /* A width or height that the layout decides. */
-#define NVA_AUTO (-1.0)
+#define NVA_AUTO (-1e300)
 
 /* NVA_OK, or a negative number. Later versions have more of them. */
 typedef int32_t nva_status;

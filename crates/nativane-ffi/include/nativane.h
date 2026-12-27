@@ -53,8 +53,8 @@
 extern "C" {
 #endif
 
-/* The version of this header, 0.2: the major part in the upper 16 bits. */
-#define NVA_ABI_VERSION 0x00000002
+/* The version of this header, 0.3: the major part in the upper 16 bits. */
+#define NVA_ABI_VERSION 0x00000003
 
 /* An application, or 0. */
 typedef uint64_t nva_app;
@@ -78,7 +78,7 @@ typedef int32_t nva_bool;
 #define NVA_STRLEN SIZE_MAX
 
 /* A width or height that the layout decides. */
-#define NVA_AUTO (-1.0)
+#define NVA_AUTO (-1e300)
 
 /* NVA_OK, or a negative number. Later versions have more of them. */
 typedef int32_t nva_status;

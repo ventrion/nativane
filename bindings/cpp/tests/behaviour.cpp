@@ -327,6 +327,7 @@ void run_tells_of_all_errors()
         std::string(__FILE__) + ":" + std::to_string(line + 3) + ": row.gap: " + first.message());
     // -1 is no other way to write `auto_`.
     CHECK_EQUAL(error.errors()[1].method(), "width");
+    CHECK(error.errors()[1].message().ends_with("not -1"));
     CHECK_EQUAL(error.errors()[2].method(), "text");
     CHECK(error.thrown() == nullptr);
 
