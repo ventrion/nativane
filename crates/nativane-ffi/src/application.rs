@@ -139,11 +139,8 @@ impl App {
         self.check_interface()?;
         #[cfg(all(feature = "inspect", unix))]
         // Until the loop has ended: it then waits for the last answers to be sent.
-        let _server = nativane_inspect::start(&self.core).map_err(|error| {
-            let cause = std::error::Error::source(&error);
-            let cause = cause.map(|cause| format!(": {cause}")).unwrap_or_default();
-            Failure::new(status::PLATFORM, format!("{error}{cause}"))
-        })?;
+        let _server = nativane_inspect::start(&self.core)
+            .map_err(|error| Failure::new(status::PLATFORM, error::with_causes(&error)))?;
         self.platform.run(&self.core)
     }
 

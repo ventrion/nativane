@@ -116,11 +116,19 @@ impl From<&TurnError> for Failure {
             TurnError::Apply(_) => status::PLATFORM,
             _ => status::TURN,
         };
-        // Some errors name what has caused them only as their source.
-        let cause = std::error::Error::source(error);
-        let cause = cause.map(|cause| format!(": {cause}")).unwrap_or_default();
-        Failure::new(status, format!("{error}{cause}"))
+        Failure::new(status, with_causes(error))
     }
+}
+
+/// Some errors name what has caused them only as their source.
+pub(crate) fn with_causes(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message = format!("{message}: {cause}");
+        source = cause.source();
+    }
+    message
 }
 
 /// What an exported function returns.

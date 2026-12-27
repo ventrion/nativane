@@ -314,6 +314,7 @@ static void two_applications_live_on_one_thread(void)
 }
 
 static struct {
+    nva_app app;
     nva_node windows[3];
     int asked, closed;
 } three;
@@ -325,41 +326,88 @@ static void asked_to_close(void *user_data, nva_node window)
     three.asked++;
 }
 
+static void late_closed(void *user_data, nva_node window)
+{
+    (void)user_data;
+    (void)window;
+    CHECK(!"it was never shown");
+}
+
 static void one_has_closed(void *user_data, nva_node window)
 {
     (void)user_data;
-    CHECK(window == three.windows[0] || window == three.windows[1] || window == three.windows[2]);
-    three.closed++;
-}
-
-static void quit(void *user_data)
-{
-    (void)user_data;
+    CHECK(window == three.windows[three.closed]);
+    /* It is still there, and so are those after it. */
     for (int i = 0; i < 3; i++)
-        CHECK(nva_node_close(three.windows[i]) == NVA_OK);
+        CHECK_TEXT(nva_test_describe(three.windows[i]), i < three.closed
+                       ? "the node was destroyed"
+                       : "Window +close_requested +closed");
+    three.closed++;
+    /* All of this is allowed, and none of it keeps the application running. */
+    CHECK(nva_node_close(window) == NVA_OK);
+    CHECK(nva_app_quit(three.app) == NVA_OK);
+    nva_node next = nva_window_new(three.app);
+    CHECK(nva_window_on_closed(next, late_closed, NULL, NULL) == NVA_OK);
 }
 
-static void *quit_from_another_thread(void *user_data)
+static void three_windows(void)
 {
-    CHECK(nva_app_post(*(nva_app *)user_data, quit, NULL, NULL) == NVA_OK);
-    return NULL;
-}
-
-/* As a program does it on Ctrl-C, or for "Quit" in a menu. */
-static void an_application_ends_from_inside(void)
-{
-    nva_app app = test_app();
-    pthread_t thread;
+    memset(&three, 0, sizeof three);
+    three.app = test_app();
     for (int i = 0; i < 3; i++) {
-        nva_node window = three.windows[i] = nva_window_new(app);
+        nva_node window = three.windows[i] = nva_window_new(three.app);
         /* This keeps a window open that the user wants to close. */
         CHECK(nva_window_on_close_requested(window, asked_to_close, NULL, NULL) == NVA_OK);
         CHECK(nva_window_on_closed(window, one_has_closed, NULL, NULL) == NVA_OK);
     }
-    CHECK(pthread_create(&thread, NULL, quit_from_another_thread, &app) == 0);
-    CHECK(nva_app_run(app) == NVA_OK);
+}
+
+static void *quit_from_another_thread(void *user_data)
+{
+    CHECK(nva_app_quit(*(nva_app *)user_data) == NVA_OK);
+    /* Until the application has ended, however often. */
+    while (nva_app_quit(*(nva_app *)user_data) == NVA_OK)
+        ;
+    CHECK(nva_last_error() == NVA_ERROR_ENDED);
+    return NULL;
+}
+
+static void quit_in_a_callback(void *user_data)
+{
+    (void)user_data;
+    CHECK(nva_app_quit(three.app) == NVA_OK);
+    /* It waits for the next turn. */
+    CHECK(three.closed == 0);
+}
+
+/* As a program does it on Ctrl-C, or for "Quit" in a menu. */
+static void an_application_quits(void)
+{
+    /* On another thread. */
+    pthread_t thread;
+    three_windows();
+    CHECK(pthread_create(&thread, NULL, quit_from_another_thread, &three.app) == 0);
+    CHECK(nva_app_run(three.app) == NVA_OK);
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK(three.closed == 3 && three.asked == 0);
+
+    /* In a callback. */
+    three_windows();
+    CHECK(nva_app_post(three.app, quit_in_a_callback, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_run(three.app) == NVA_OK);
+    CHECK(three.closed == 3 && three.asked == 0);
+
+    /* Before it runs. */
+    three_windows();
+    CHECK(nva_app_quit(three.app) == NVA_OK && three.closed == 0);
+    CHECK(nva_app_run(three.app) == NVA_OK);
+    CHECK(three.closed == 3 && three.asked == 0);
+    CHECK_REFUSED(nva_app_quit(three.app), NVA_ERROR_ENDED);
+
+    /* That does not make up for a window. */
+    nva_app app = test_app();
+    CHECK(nva_app_quit(app) == NVA_OK);
+    CHECK_REFUSED(nva_app_run(app), NVA_ERROR_INTERFACE);
 }
 
 int main(void)
@@ -370,6 +418,6 @@ int main(void)
     another_thread_only_posts();
     a_failed_turn_is_told_and_returned_at_the_end();
     two_applications_live_on_one_thread();
-    an_application_ends_from_inside();
+    an_application_quits();
     return 0;
 }

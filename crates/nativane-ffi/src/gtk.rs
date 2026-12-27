@@ -38,7 +38,7 @@ impl Widget {
         }
         // SAFETY: the caller of `new` has promised an object, and each starts with
         // its type.
-        let is_widget = unsafe {
+        let is_widget: bool = unsafe {
             let instance: *mut GTypeInstance = self.0.cast();
             from_glib(g_type_check_instance_is_a(instance, gtk_widget_get_type()))
         };
@@ -56,7 +56,7 @@ impl Widget {
         // nobody owns that: `g_object_ref_sink` makes it an ordinary one without
         // another count, which is given up here.
         unsafe {
-            if from_glib(g_object_is_floating(object)) {
+            if g_object_is_floating(object) != 0 {
                 g_object_ref_sink(object);
                 g_object_unref(object);
             }

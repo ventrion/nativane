@@ -51,6 +51,11 @@ flags=(-g -I "$include" "-D${backend^^}")
 [[ -z $sanitizer ]] || flags+=("-fsanitize=$sanitizer" -fno-omit-frame-pointer)
 
 "${CXX:-c++}" -std=c++17 "${warnings[@]}" -I "$include" -x c++ -fsyntax-only "$tests/header.c"
+if [[ $backend == gtk ]]; then
+    read -ra gtk_flags < <(pkg-config --cflags gtk4 | sed 's/-I/-isystem /g')
+    "${CXX:-c++}" -std=c++17 "${warnings[@]}" -I "$include" "${gtk_flags[@]}" -x c++ \
+        -fsyntax-only - <<< '#include "nativane_gtk.h"'
+fi
 export LSAN_OPTIONS=suppressions=$root/$tests/leaks.supp:print_suppressions=0
 count=0
 shopt -s nullglob
