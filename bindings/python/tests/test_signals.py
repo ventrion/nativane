@@ -15,7 +15,6 @@ from nativane import (
     InterfaceError,
     Justify,
     Length,
-    RunError,
     Signal,
     State,
     Ui,
@@ -114,9 +113,9 @@ class Signals(unittest.TestCase):
         def build(ui: Ui) -> None:
             ui.window()
             ui.label().width(-1)
-            raise RunError("it was taken")
 
-        self.assertEqual(len(refusal(build)), 2)
+        (error,) = refusal(build)
+        self.assertIn("Label.width", error)
 
     def test_text_may_have_any_character_but_half_a_pair(self) -> None:
         def interface(ui: Ui) -> Iterator[None]:
