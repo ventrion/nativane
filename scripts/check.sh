@@ -455,6 +455,12 @@ macos_go() {
     step go-binding-headless scripts/binding-tests.sh go headless
 }
 
+# run_lanes <function...>: one after the other.
+run_lanes() {
+    local lane
+    for lane in "$@"; do "$lane"; done
+}
+
 # is_older <version> <other>: by the major and the minor number.
 is_older() {
     local major minor other_major other_minor
@@ -523,14 +529,18 @@ steps_macos() {
     step ffi-test cargo test --locked --no-fail-fast "${ffi[@]}"
 
     # What these share is built by now, and they lock what they build themselves.
-    local lane lanes=()
-    for lane in macos_c macos_cpp macos_python macos_go; do
-        "$lane" &
+    local lane lanes=() groups=(macos_c macos_cpp macos_python macos_go)
+    # On few processors, such as the three of GitHub's Macs, all four would only slow
+    # each other down until they reach their time limits.
+    (($(nproc) > 6)) || groups=("macos_c macos_python" "macos_cpp macos_go")
+    for lane in "${groups[@]}"; do
+        # shellcheck disable=SC2086 # Each word is a function.
+        run_lanes $lane &
         lanes+=("$! $lane")
     done
     # A failed step is noted already, but not what ends a lane outside one.
     for lane in "${lanes[@]}"; do
-        wait "${lane% *}" && continue
+        wait "${lane%% *}" && continue
         echo "[$part] ${lane#* }: FAILED outside its steps"
         echo "${lane#* }" >> "$logs/$part/failed"
     done

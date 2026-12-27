@@ -82,10 +82,14 @@ find_library_in_path() {
     [[ ! $is_windows ]] || PATH=$(cygpath "$out"):$PATH
 }
 
-# Runs a test program. A window that never closes ends here.
+# run <seconds> <command...>: a test program. A window that never closes ends here.
 run() {
+    local limit=$1 status=0
+    shift
     echo "running $*"
-    timeout --kill-after=5 60 "$@"
+    timeout --kill-after=5 "$limit" "$@" || status=$?
+    ((status != 124)) || echo "ended after $limit s, the limit" >&2
+    return "$status"
 }
 
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
@@ -145,7 +149,7 @@ test_cpp() {
     find_library_in_path
     for program in "$build"/tests/*; do
         # The compiler of Visual Studio leaves more there than the programs.
-        [[ $is_windows && $program != *.exe ]] || run "$program"
+        [[ $is_windows && $program != *.exe ]] || run 60 "$program"
     done
     examples "$build/examples"
     suite "$build/conformance/conformance"
@@ -233,7 +237,8 @@ test_python() {
 
 # The tests of the binding with the caller's $python.
 python_tests() {
-    run "$python" -W error -m unittest discover -s "$files/tests"
+    # All tests are one program, which takes a minute on a slow machine.
+    run 240 "$python" -W error -m unittest discover -s "$files/tests"
 }
 
 is_new_enough() {

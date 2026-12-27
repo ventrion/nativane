@@ -85,8 +85,11 @@ class _Steps:
             ui.post(self._step, ui, steps)
 
 
-def _hear_ctrl_c() -> None:
+def _begin() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if sys.platform != "win32":
+        # Ends the program if the tests were ended before they could do it.
+        signal.alarm(120)
 
 
 def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
@@ -97,7 +100,7 @@ def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
         more["creationflags"] = subprocess.CREATE_NO_WINDOW
     else:
         # A script that runs in the background is started without Ctrl-C.
-        more["preexec_fn"] = _hear_ctrl_c
+        more["preexec_fn"] = _begin
     return subprocess.Popen(
         [sys.executable, *options, "-c", program],
         env=environment,
