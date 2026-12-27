@@ -57,10 +57,6 @@ def release(number: int) -> None:
     _held.pop(number, None)
 
 
-# NULL, for a callback without user data.
-NO_RELEASE: Final = CALLBACK_TYPES["nva_release_fn"]()
-
-
 @_callback("nva_task_fn")
 def run_task(number: int) -> None:
     _held[number].run()

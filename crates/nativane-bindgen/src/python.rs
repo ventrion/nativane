@@ -66,14 +66,22 @@ const HANDLE_METHODS: &[&str] = &[
     "remove_content",
 ];
 
-/// The keywords in lower case, also those that are one only in some places and
-/// make a name hard to read.
+/// The keywords in lower case. Those that are one only in some places can be the
+/// name of a method.
 const KEYWORDS: &[&str] = &[
     "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
     "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",
-    "nonlocal", "not", "or", "pass", "raise", "return", "self", "try", "while", "with", "yield",
+    "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
 ];
-const NOT_A_KEYWORD: &str = "one that is not a keyword of Python, as a method gets it";
+
+/// A name of the spec as that of a method. A keyword gets a `_`, as PEP 8 has it.
+pub(crate) fn method(name: &str) -> String {
+    let name = snake(name);
+    if KEYWORDS.contains(&name.as_str()) {
+        return name + "_";
+    }
+    name
+}
 
 /// What the name of an enum or a kind must be instead, if the binding cannot
 /// have a class of this name.
@@ -83,11 +91,7 @@ pub(crate) fn expected_type(name: &str) -> Option<&'static str> {
 
 /// What the name of a kind must be instead, if the binding cannot have it.
 pub(crate) fn expected_kind(name: &str) -> Option<&'static str> {
-    let method = snake(name);
-    if KEYWORDS.contains(&method.as_str()) {
-        return Some(NOT_A_KEYWORD);
-    }
-    if UI_METHODS.contains(&method.as_str()) {
+    if UI_METHODS.contains(&method(name).as_str()) {
         return Some("one that no other method of `Ui` has");
     }
     expected_type(name)
@@ -95,9 +99,6 @@ pub(crate) fn expected_kind(name: &str) -> Option<&'static str> {
 
 /// What the name of a property must be instead, if the binding cannot have it.
 pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
-    if KEYWORDS.contains(&name) {
-        return Some(NOT_A_KEYWORD);
-    }
     HANDLE_METHODS
         .contains(&name)
         .then_some("one that no other method of a typed handle has")
@@ -282,7 +283,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     let made = format!(
         "Made by ``Ui.{}``. This is a handle: every method changes the node at once, while \
          the interface is built and later.",
-        snake(name)
+        method(name)
     );
     docstring(out, 4, &[&rst(&kind.doc), &made]);
     out.push_str("\n    __module__ = \"nativane\"\n    __slots__ = ()\n");
@@ -319,9 +320,10 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
     let min = property.min.map(|min| format!(" Smallest: ``{min}``."));
     let default = format!("Default: ``{default}``.{}", min.unwrap_or_default());
     let one = python_type(ty);
+    let method = method(name);
     let _ = write!(
         out,
-        "\n    def {name}(self, {name}: {one} | Signal[{one}]) -> {}:\n",
+        "\n    def {method}(self, {method}: {one} | Signal[{one}]) -> {}:\n",
         kind.name
     );
     docstring(out, 8, &[&rst(doc), &default]);
@@ -336,11 +338,11 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
     let prefix = format!("library.nva_{}", snake(&kind.name));
     let arguments = [
         "self".to_owned(),
-        format!("\"{name}\""),
+        format!("\"{method}\""),
         converter,
         format!("{prefix}_set_{name}"),
         format!("{prefix}_bind_{name}"),
-        name.clone(),
+        method,
     ];
     call(out, "set_property", &arguments);
 }
@@ -409,7 +411,7 @@ fn ui(out: &mut String, spec: &Spec) {
     out.push_str("\n    __module__ = \"nativane\"\n    __slots__ = ()\n");
     for kind in &spec.kinds {
         let name = &kind.name;
-        let method = snake(name);
+        let method = method(name);
         let shown = match is_item(kind) {
             true => {
                 "It is not shown until it is the child of another node. One that never is \
@@ -425,7 +427,8 @@ fn ui(out: &mut String, spec: &Spec) {
         );
         let _ = writeln!(
             out,
-            "        return {name}(self, create(self, \"{method}\", library.nva_{method}_new))"
+            "        return {name}(self, create(self, \"{method}\", library.nva_{}_new))",
+            snake(name)
         );
     }
 }

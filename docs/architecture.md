@@ -598,7 +598,7 @@ A second test of the crate, `bindings`, tells whether a binding does what that o
 Then run the test with its command line, against the library with the backend that the test is built for:
 
 ```sh
-NATIVANE_BINDING="python3 bindings/python/conformance.py" \
+NATIVANE_BINDING="python3 bindings/python/conformance" \
     cargo test -p nativane-conformance --test bindings
 ```
 
@@ -657,5 +657,15 @@ In a browser, which has no threads, a future sends in the same way, for example 
 **Widgets of the platform.** On the handle of a NativeHost, `content` takes a widget and `remove_content` takes it away again (section 6). The first is named and works like a property: it returns the handle, a second call replaces the widget, and an error is collected with its line. It is not called `attach`, because `detach` already takes the node itself out of its parent. The type of the widget is the platform's, so the two are not generated, and they exist only where the backend does: a binding has a module for each platform with them and with the library of the platform that the backend uses, so that both have the same version. In Rust these are `nativane::gtk` and `nativane::web`, each with a trait `HostContent` and a re-export of `gtk4` or `web_sys`. The rest of an interface stays portable.
 
 **Start.** An application has an id, such as `org.example.Notes`, and a function that builds its interface. `run` takes both. The function may fail with an error of the application, which `run` returns as well. The application does not name the backend: the target decides, and the way the binding is built (in Rust, cargo features). `run` returns when the last window has closed, except where the platform owns the loop, as a browser does. There it returns at once, so code after it is not portable, and the documentation of every binding says so. An interface without a window is an error, since it would never end.
+
+**In Python** (ADR 0014) the binding is the package in `bindings/python`; its generators are `nativane_bindgen::python` and, for the interface `every`, `python_every`. It differs where the language does:
+
+- `run` raises instead of returning an error. All wrong calls of the interface are one `InterfaceError`, an `ExceptionGroup`. An exception of the function that builds the interface comes out as it is, and is the last of the group if there are wrong calls as well.
+- An exception in a handler, a posted function, or a function given to `map` or `combine` goes to the error handler as the cause of an `Error`, which has the place where the function was given to the binding. Only the first exception of a function given to `map` or `combine` leaves that call, because there is no value yet.
+- `SystemExit` and `KeyboardInterrupt` end the application as `quit` does, and `run` raises them afterwards. Ctrl-C does so while the application waits too, and the program's own handlers of `signal.signal` run, if `run` is called on the main thread.
+- `ui.post(function, *arguments)` takes the arguments of the function, because a `lambda` sees the later value of a variable. It returns `False` once the application has ended.
+- A call on another thread is an error that names `post`. It goes to the error handler in the next turn, on the thread of the application.
+- A value of another type is a change, even if it is equal (`1` and `True`). So is the same list or object that is set again, as it may have been changed in place.
+- `content` and `remove_content` are always there, and an error where the backend has no `native_host`. The module `nativane.gtk` has the `Gtk` of PyGObject in the right version.
 
 A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.

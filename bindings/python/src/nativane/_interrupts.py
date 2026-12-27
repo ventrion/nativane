@@ -5,20 +5,24 @@ that waits in the library. So Python writes the number of the signal into a pipe
 (`signal.set_wakeup_fd`), a thread that reads it posts a task, and with that the
 main thread is in Python and runs the handler: that of the application for any
 signal, and for Ctrl-C ours in place of the default one. Nothing is polled.
+
+A handler may raise, as `sys.exit()` in one for SIGTERM does. That often happens
+before the first statement of the function that the library has called, where no
+`try` helps, and ctypes hands the exception to `sys.unraisablehook`.
 """
 
 from __future__ import annotations
 
 import os
 import signal
+import sys
 import threading
-from collections.abc import Generator
 from types import FrameType, TracebackType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from ._callbacks import NO_RELEASE, is_in_application, is_in_callback
-from ._errors import Call
-from ._library import CALLBACK_TYPES, library
+from ._callbacks import hold, is_in_application, is_in_callback, release, run_task
+from ._errors import Call, is_ours
+from ._library import library
 
 if TYPE_CHECKING:
     from ._ui import UiBase
@@ -49,10 +53,6 @@ class Interrupts:
     def __enter__(self) -> None:
         if not self._is_main:
             return
-        self._wake = _wake(self._ui)
-        next(self._wake)
-        # The library gets the function of the generator itself: see `_wake`.
-        self._task = CALLBACK_TYPES["nva_task_fn"](self._wake.send)
         self._output, self._input = os.pipe()
         os.set_blocking(self._input, False)
         self._watcher = threading.Thread(
@@ -64,6 +64,7 @@ class Interrupts:
         self._is_default = signal.getsignal(signal.SIGINT) is signal.default_int_handler
         if self._is_default:
             signal.signal(signal.SIGINT, _interrupt)
+        self._hook, sys.unraisablehook = sys.unraisablehook, self._catch
 
     def __exit__(
         self,
@@ -74,6 +75,8 @@ class Interrupts:
         if not self._is_main:
             return
         # What the application has set meanwhile stays.
+        if sys.unraisablehook == self._catch:
+            sys.unraisablehook = self._hook
         if self._is_default and signal.getsignal(signal.SIGINT) is _interrupt:
             signal.signal(signal.SIGINT, signal.default_int_handler)
         _running.remove(self._ui)
@@ -87,7 +90,7 @@ class Interrupts:
 
     def _watch(self) -> None:
         while signals := os.read(self._output, 64):
-            library.nva_app_post(self._ui._app, self._task, None, NO_RELEASE)
+            library.nva_app_post(self._ui._app, run_task, hold(_Nothing()), release)
             if self._outer != -1:
                 # Such as asyncio, whose loop has started this one.
                 try:
@@ -95,16 +98,20 @@ class Interrupts:
                 except OSError:
                     pass
 
+    def _catch(self, unraisable: sys.UnraisableHookArgs) -> None:
+        """What nobody could catch is handled here if it was raised in this package,
+        on its way to the library."""
+        traceback, error = unraisable.exc_traceback, unraisable.exc_value
+        if traceback is None or error is None or not is_ours(traceback.tb_frame):
+            self._hook(unraisable)
+        else:
+            self._ui._failed(Call("App", "run"), error)
 
-def _wake(ui: UiBase) -> Generator[None, Any, None]:
-    """A task without any work: Python runs the handlers of signals before it goes
-    on after the `yield`, and so inside the `try`. An ordinary function would run
-    them before its first statement, and lose what they raise."""
-    while True:
-        try:
-            while True:
-                yield
-        except GeneratorExit:
-            return
-        except BaseException as error:
-            ui._failed(Call("App", "run"), error)
+
+class _Nothing:
+    """A task that only gets the main thread into Python."""
+
+    __slots__ = ()
+
+    def run(self) -> None:
+        pass

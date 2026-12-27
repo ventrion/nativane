@@ -33,7 +33,8 @@ What takes time, a download for example, runs in a thread of its own and sends i
 This is an early version: the API still changes, and nothing is published on crates.io.
 
 - **Works:** applications in Rust, on Linux with GTK4 and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
-- **In progress:** a C ABI, with bindings for C++, Python and Go.
+- **Works:** the same in Python 3.11 or later, on Linux with GTK4: [bindings/python](bindings/python/README.md).
+- **In progress:** a C ABI, with bindings for C++ and Go.
 - **Planned:** AppKit on macOS and Win32 on Windows, and more widgets.
 
 It is tested with GTK 4.18 on a virtual display and with Chromium. Real window managers, Wayland, input methods and screen readers have not been tried.

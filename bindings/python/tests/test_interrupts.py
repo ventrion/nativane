@@ -14,11 +14,12 @@ from support import output_of, start
 INTERRUPTED = -signal.SIGINT
 
 START = """
-import signal, sys, threading, time
+import os, signal, sys, threading
 from nativane import App
 
 def say(text):
-    print(text, flush=True)
+    # Not `print`, which a handler for a signal must not call inside another one.
+    os.write(1, f"{text}\\n".encode())
 
 def spin():
     say("ready")
@@ -131,11 +132,33 @@ App("dev.nativane.Test").run(build)
         )
         self.assertEqual((status, out, err), (5, ["closed"], ""))
 
+    def test_it_may_raise_while_the_application_is_busy(self) -> None:
+        # The signal then mostly arrives as the library calls a function of Python,
+        # before the first statement of that.
+        status, out, err = self.signalled(
+            """
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(5))
+def build(ui):
+    count = ui.state(0)
+    label = ui.label().text(count.map(str))
+    ui.window().child(label).on_closed(lambda: say("closed"))
+    def again():
+        count.update(lambda n: n + 1)
+        ui.post(again)
+    for _ in range(20):
+        ui.post(again)
+    ui.post(say, "ready")
+App("dev.nativane.Test").run(build)
+""",
+            signal.SIGTERM,
+        )
+        self.assertEqual((status, out, err), (5, ["closed"], ""))
+
     def test_everything_is_as_before_afterwards(self) -> None:
         status, _out, err = output_of(
             start(
                 """
-import os, signal, threading
+import os, signal, sys, threading
 from nativane import App
 fds = lambda: len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else 0
 _, mine = os.pipe()
@@ -149,6 +172,7 @@ run()
 assert fds() == before
 assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
 assert signal.set_wakeup_fd(-1) == mine
+assert sys.unraisablehook is sys.__unraisablehook__
 assert threading.active_count() == 1
 """
             )

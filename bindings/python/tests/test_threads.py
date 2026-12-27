@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 
 from support import ID, described, run
 
-from nativane import App, Error, InterfaceError, Ui
+from nativane import App, Error, InterfaceError, RunError, Ui
 
 
 def on_another_thread(function: Callable[[], object]) -> None:
@@ -88,6 +88,20 @@ class Post(unittest.TestCase):
 
 
 class TheWrongThread(unittest.TestCase):
+    def test_an_application_does_not_run_on_a_daemon_thread(self) -> None:
+        said: list[str] = []
+
+        def work() -> None:
+            try:
+                App(ID).run(lambda ui: ui.window())
+            except RunError as error:
+                said.append(str(error))
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        thread.join()
+        self.assertRegex(said[0], "cannot run on a daemon thread")
+
     def test_a_call_is_an_error_that_names_the_way(self) -> None:
         errors: list[tuple[str, int]] = []
 

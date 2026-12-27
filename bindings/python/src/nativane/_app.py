@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from collections.abc import Callable
 from typing import Self
 
@@ -65,13 +66,20 @@ class App:
         ``KeyboardInterrupt``. This and the handlers of ``signal.signal`` work while
         the application waits, if ``run`` is called on the main thread. On another
         thread, no signal reaches the application, so the main thread has to call
-        ``Ui.quit``; and that thread must not be a daemon, because Python ends those
-        at any moment.
+        ``Ui.quit``. That thread cannot be a daemon.
         """
         if is_in_callback(sys._getframe()):
             raise RunError(
                 "an application cannot run inside a handler of another one: call "
                 "`run` when that has returned"
+            )
+        if threading.current_thread().daemon:
+            # Up to Python 3.12 that ends the thread inside the library, which
+            # aborts the process.
+            raise RunError(
+                "an application cannot run on a daemon thread, which Python stops "
+                "wherever it is when the program ends: make the thread without "
+                "`daemon=True`"
             )
         ui = Ui(_new(self._id), self._on_error)
         try:

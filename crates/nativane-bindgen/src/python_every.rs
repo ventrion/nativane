@@ -4,8 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::Spec;
-use crate::python::{HEADER, string};
-use crate::rust::snake;
+use crate::python::{HEADER, method, string};
 use crate::samples::{Sample, SampleEvent, SampleNode, WINDOW, every};
 
 /// Generates `every.py` of the program.
@@ -29,7 +28,7 @@ pub fn generate(spec: &Spec) -> String {
             true => "(",
             false => "everything.child(",
         };
-        let _ = write!(out, "    {open}\n        ui.{}()\n", snake(&node.kind));
+        let _ = write!(out, "    {open}\n        ui.{}()\n", method(&node.kind));
         for line in methods(node) {
             let _ = writeln!(out, "        {line}");
         }
@@ -46,7 +45,8 @@ pub fn generate(spec: &Spec) -> String {
 fn methods(node: &SampleNode) -> Vec<String> {
     let mut calls = vec![format!(".id({})", string(&node.id))];
     let sets = node.sets.iter();
-    calls.extend(sets.map(|(property, value)| format!(".{property}({})", literal(value))));
+    calls
+        .extend(sets.map(|(property, value)| format!(".{}({})", method(property), literal(value))));
     calls.extend(node.events.iter().map(|event| handler(&node.id, event)));
     calls
 }
