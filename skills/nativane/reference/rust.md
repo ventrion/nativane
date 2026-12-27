@@ -1,7 +1,7 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Rust
 
-The API of Nativane for applications in Rust, on Linux with GTK4 and in a browser as WebAssembly, and with the first kinds of nodes on Windows. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Rust, on Linux with GTK4, on Windows with its own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -23,7 +23,7 @@ nativane = { path = "../nativane/crates/nativane", features = ["inspect"] }
 
 Or name the repository, without a checkout: `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`.
 
-It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Put the code into `src/main.rs` and start it, here with the inspection switched on:
+It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Windows needs nothing else. Put the code into `src/main.rs` and start it, here with the inspection switched on:
 
 ```sh
 NATIVANE_INSPECT=1 cargo run
@@ -294,7 +294,7 @@ let quit = ui.button().text("Quit").on_click(move || ui.quit());
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget or a `web_sys::Element`. Use the `gtk4` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND` or a `web_sys::Element`. Use the `gtk4`, `windows` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
 
 ```rust
 use nativane::web::HostContent;
@@ -307,6 +307,20 @@ let host = ui
     .native_host()
     .accessible_label("Progress")
     .content(&progress);
+```
+
+On Windows, `control` makes one of the controls that Windows has. An `HWND` of any other origin is a child window of the UI thread whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+```rust
+use nativane::win32::windows::Win32::UI::WindowsAndMessaging::WS_TABSTOP;
+use nativane::win32::{HostContent, control};
+
+// The class of the control, its text, its styles, and its natural size.
+let calendar = control("SysMonthCal32", "", WS_TABSTOP, 230.0, 165.0)?;
+let host = ui
+    .native_host()
+    .accessible_label("Calendar")
+    .content(calendar);
 ```
 
 ## Node kinds

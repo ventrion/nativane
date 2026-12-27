@@ -32,12 +32,11 @@ What takes time, a download for example, runs in a thread of its own and sends i
 
 This is an early version: the API still changes, and nothing is published on crates.io.
 
-- **Works:** applications in Rust, on Linux with GTK4 and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
+- **Works:** applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
 - **Works:** the same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
-- **In the works:** Win32 on Windows, for applications in Rust. Window, Column, Row, Label and Button are there, TextInput, Checkbox and NativeHost are not.
 - **Planned:** AppKit on macOS, and more widgets.
 
-It is tested with GTK 4.18 on a virtual display, with Chromium and on Windows Server 2025. Real window managers, Wayland, input methods and screen readers have not been tried.
+It is tested with GTK 4.18 on a virtual display, with Chromium and on Windows Server 2025. Real window managers, Wayland and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean.
 
 ## Try it
 
@@ -47,7 +46,7 @@ With Rust 1.92 or later and the development files of GTK 4.14 or later (`libgtk-
 NATIVANE_INSPECT=1 cargo run -p nativane --features inspect --example form
 ```
 
-On Windows nothing has to be installed besides Rust. The examples `counter` and `progress` run there so far.
+On Windows nothing has to be installed besides Rust.
 
 While it runs, look at it and operate it from another terminal:
 

@@ -1,7 +1,7 @@
 //! The platform widgets of the skill for coding agents (`skills/nativane`), as
 //! `cargo xtask gen` copies them into its reference for Rust. GTK runs on the
-//! main thread only, so this is a program of its own. The one for the browser
-//! is compiled, not run.
+//! main thread only, so this is a program of its own. Those for the browser and
+//! for Windows are not run by `scripts/check.sh`, only compiled.
 
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 fn main() -> Result<(), nativane::RunError> {
@@ -69,9 +69,38 @@ fn main() -> Result<(), nativane::RunError> {
     })
 }
 
+#[cfg(all(windows, feature = "win32"))]
+fn main() -> Result<(), nativane::RunError> {
+    use nativane::{App, NativeHost, Ui};
+
+    fn calendar(ui: Ui) -> Result<NativeHost, Box<dyn std::error::Error + Send + Sync>> {
+        // snippet: win32
+        use nativane::win32::windows::Win32::UI::WindowsAndMessaging::WS_TABSTOP;
+        use nativane::win32::{HostContent, control};
+
+        // The class of the control, its text, its styles, and its natural size.
+        let calendar = control("SysMonthCal32", "", WS_TABSTOP, 230.0, 165.0)?;
+        let host = ui
+            .native_host()
+            .accessible_label("Calendar")
+            .content(calendar);
+        // end: win32
+        Ok(host)
+    }
+
+    App::new("dev.nativane.Widget")
+        .on_error(|error| panic!("{error}"))
+        .run(|ui| {
+            ui.window().child(calendar(ui)?);
+            ui.quit();
+            Ok(())
+        })
+}
+
 /// There is no platform with widgets in this build.
 #[cfg(not(any(
     all(target_os = "linux", feature = "gtk"),
-    all(target_arch = "wasm32", feature = "web")
+    all(target_arch = "wasm32", feature = "web"),
+    all(windows, feature = "win32")
 )))]
 fn main() {}

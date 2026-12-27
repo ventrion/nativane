@@ -96,9 +96,6 @@ impl App {
     /// but the inspection, or the application with
     /// [`close`](crate::Window::close). Other targets have only `headless` so far.
     ///
-    /// Win32 has no TextInput, Checkbox and NativeHost yet: an application with
-    /// one of them ends with an error.
-    ///
     /// With the feature `inspect`, an application that is started with
     /// `NATIVANE_INSPECT=1` can be inspected and operated by another program. In
     /// a browser the page sets `window.NATIVANE_INSPECT = "1"` before it loads
