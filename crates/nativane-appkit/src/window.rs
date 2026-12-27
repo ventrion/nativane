@@ -40,6 +40,8 @@ pub(crate) struct Window {
     is_delayed: bool,
     /// Whether somebody waits for the window to be drawn.
     is_awaited: bool,
+    /// Whether a Column or Row in it has a name.
+    pub has_groups: bool,
 }
 
 impl Window {
@@ -68,6 +70,7 @@ impl Window {
             asked: NSSize::ZERO,
             is_delayed: false,
             is_awaited: false,
+            has_groups: false,
         }
     }
 

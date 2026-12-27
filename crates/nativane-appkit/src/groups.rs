@@ -1,0 +1,121 @@
+//! The Columns and Rows with a name, for screen readers. They have no view, so the
+//! controls in them say that they are in a group, and the content view tells of the
+//! groups. In a window without any, everything is left to AppKit.
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSArray, NSRect, NSString};
+
+use nativane_core::{NodeId, WidgetKind};
+
+use crate::backend::{Node, Shared};
+use crate::sys::{self, Group};
+
+fn is_group(node: &Node) -> bool {
+    let is_named = !(node.label.is_empty() && node.description.is_empty());
+    is_named && matches!(node.kind, WidgetKind::Column | WidgetKind::Row)
+}
+
+fn text(text: &str) -> Option<Retained<NSString>> {
+    (!text.is_empty()).then(|| NSString::from_str(text))
+}
+
+impl Shared {
+    /// The element for a node that is a group.
+    fn group(&self, node: NodeId) -> Option<Retained<Group>> {
+        let mut nodes = self.nodes.borrow_mut();
+        let entry = nodes.get_mut(&node).filter(|entry| is_group(entry))?;
+        let new = || Group::new(self.main, self.own.clone(), node);
+        Some(entry.group.get_or_insert_with(new).clone())
+    }
+
+    /// The group that a node is in.
+    fn group_around(&self, node: NodeId) -> Option<NodeId> {
+        let nodes = self.nodes.borrow();
+        let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        let mut above = std::iter::successors(parent(&node), parent);
+        above.find(|above| nodes.get(above).is_some_and(is_group))
+    }
+
+    /// Has the controls of a window say which group they are in.
+    pub fn arrange_groups(&self, window: NodeId) {
+        let Some((content, views)) = self.controls_of(window) else {
+            return;
+        };
+        let mut has_groups = false;
+        for (node, view) in views {
+            let group = self.group_around(node);
+            has_groups |= group.is_some();
+            let before = self.with_node(node, |entry| {
+                std::mem::replace(&mut entry.is_in_group, group.is_some())
+            });
+            match group.and_then(|group| self.group(group)) {
+                Some(group) => sys::put_into_group(&view, Some(&group)),
+                // Once it has been told, AppKit does not find it itself any more.
+                None if before == Some(true) => {
+                    sys::put_into_group(&view, sys::told_around(&content).as_deref());
+                }
+                None => {}
+            }
+        }
+        self.with_window(window, |window| window.has_groups = has_groups);
+    }
+
+    /// What a screen reader finds in a window or in a group, in the order of the tree.
+    pub fn accessible_in(&self, node: NodeId) -> Retained<NSArray> {
+        let mut found: Vec<Retained<AnyObject>> = Vec::new();
+        let children = |node| {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node);
+            entry.map_or_else(Vec::new, |entry| entry.children.clone())
+        };
+        let mut waiting = children(node);
+        waiting.reverse();
+        while let Some(node) = waiting.pop() {
+            let is_visible = self.with_node(node, |entry| entry.visible);
+            if is_visible != Some(true) {
+                continue;
+            }
+            if let Some(group) = self.group(node) {
+                found.push(group.into());
+            } else if let Some(native) = self.native(node) {
+                found.push(native.view().into());
+            } else {
+                waiting.extend(children(node).into_iter().rev());
+            }
+        }
+        sys::told(&found)
+    }
+
+    /// The same for the content view of a window, if it has groups.
+    pub fn accessible_in_content(&self, window: NodeId) -> Option<Retained<NSArray>> {
+        let has_groups = self.with_window(window, |window| window.has_groups);
+        (has_groups == Some(true)).then(|| self.accessible_in(window))
+    }
+
+    /// What a group is in: another one, or the window.
+    pub fn accessible_around(&self, node: NodeId) -> Option<Retained<AnyObject>> {
+        if let Some(group) = self.group_around(node).and_then(|above| self.group(above)) {
+            return Some(group.into());
+        }
+        let window = Self::top(&self.nodes.borrow(), node)?;
+        let content = self.with_window(window, |window| window.content.clone())?;
+        sys::told_around(&content)
+    }
+
+    pub fn group_name(&self, node: NodeId) -> Option<Retained<NSString>> {
+        text(&self.nodes.borrow().get(&node)?.label)
+    }
+
+    pub fn group_description(&self, node: NodeId) -> Option<Retained<NSString>> {
+        text(&self.nodes.borrow().get(&node)?.description)
+    }
+
+    pub fn place_on_screen(&self, node: NodeId) -> Option<NSRect> {
+        let place = self.place(node)?;
+        let window = Self::top(&self.nodes.borrow(), node)?;
+        let (native, content) =
+            self.with_window(window, |w| (w.native.clone(), w.content.clone()))?;
+        Some(native.convertRectToScreen(content.convertRect_toView(place, None)))
+    }
+}

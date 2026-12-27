@@ -3,6 +3,7 @@
 #![allow(unsafe_code)]
 
 mod classes;
+mod group;
 mod host;
 mod run_loop;
 mod screen;
@@ -26,6 +27,7 @@ use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 use classes::TabWindow;
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, take_panic};
+pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};

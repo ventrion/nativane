@@ -62,6 +62,7 @@ window has no API yet.
 mod backend;
 mod controls;
 mod event_loop;
+mod groups;
 mod host;
 mod presence;
 mod scale;

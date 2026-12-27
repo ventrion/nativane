@@ -29,7 +29,7 @@ use crate::controls::{Control, Look, Native, Rulers, area, has_control};
 use crate::event_loop::{self, Requests};
 use crate::host::Content;
 use crate::scale::Scale;
-use crate::sys::{self, Listener, Observer, TURNS};
+use crate::sys::{self, Group, Listener, Observer, TURNS};
 use crate::text;
 use crate::window::Window;
 
@@ -65,6 +65,10 @@ pub(crate) struct Node {
     placeholder: String,
     pub label: String,
     pub description: String,
+    /// Whether the control says that it is in a group.
+    pub is_in_group: bool,
+    /// Of a Column or Row with a name, once somebody has asked.
+    pub group: Option<Retained<Group>>,
     /// Of a TextInput or Checkbox, as the core knows it.
     value: Option<Value>,
     padding: [f64; 4],
@@ -76,6 +80,8 @@ pub(crate) struct Node {
 }
 
 pub(crate) struct Shared {
+    /// This.
+    pub own: Weak<Shared>,
     pub main: MainThreadMarker,
     pub sink: InputSink,
     pub requests: Arc<Requests>,
@@ -185,6 +191,7 @@ impl AppKitBackend {
         let _ = objc2_app_kit::NSApplication::sharedApplication(main);
         let shared = autoreleasepool(|_| {
             Rc::new_cyclic(|shared| Shared {
+                own: Weak::clone(shared),
                 main,
                 sink,
                 requests: Arc::default(),
@@ -283,6 +290,8 @@ struct Batch {
     changed: HashSet<NodeId>,
     /// Nodes that were put somewhere.
     inserted: Vec<NodeId>,
+    /// Columns and Rows that have got a name or lost it.
+    named: Vec<NodeId>,
     /// Nodes that the application has given a value.
     written: Vec<NodeId>,
     /// Windows that something was taken out of.
@@ -645,6 +654,8 @@ impl Shared {
             placeholder: String::new(),
             label: String::new(),
             description: String::new(),
+            is_in_group: false,
+            group: None,
             value: match kind {
                 WidgetKind::TextInput => Some(Value::String(String::new())),
                 WidgetKind::Checkbox => Some(Value::Bool(false)),
@@ -690,6 +701,13 @@ impl Shared {
             _ => return,
         }
         let Some(window) = &entry.window else {
+            if matches!(
+                property,
+                PropertyId::AccessibleLabel | PropertyId::AccessibleDescription
+            ) && !has_control(entry.kind)
+            {
+                batch.named.push(node);
+            }
             batch.changed.insert(node);
             return;
         };
@@ -746,7 +764,16 @@ impl Shared {
             let inserted = batch.inserted.iter();
             windows.extend(inserted.filter_map(|node| Self::top(&nodes, *node)));
         }
+        let named = batch.named.into_iter();
+        let named: HashSet<NodeId> = {
+            let nodes = self.nodes.borrow();
+            let named = named.filter_map(|node| Self::top(&nodes, node));
+            named.chain(windows.iter().copied()).collect()
+        };
         windows.into_iter().for_each(|window| self.arrange(window));
+        named
+            .into_iter()
+            .for_each(|window| self.arrange_groups(window));
         // At last, so that nobody sees a window that is not complete.
         for node in batch.toggled {
             self.toggle(node);

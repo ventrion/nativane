@@ -15,8 +15,8 @@ use objc2_app_kit::{
     NSWindowDelegate,
 };
 use objc2_foundation::{
-    NSNotification, NSNotificationCenter, NSSize, NSString, NSUndoManagerDidRedoChangeNotification,
-    NSUndoManagerDidUndoChangeNotification, NSValue,
+    NSArray, NSNotification, NSNotificationCenter, NSSize, NSString,
+    NSUndoManagerDidRedoChangeNotification, NSUndoManagerDidUndoChangeNotification, NSValue,
 };
 
 use super::text::TextField;
@@ -66,6 +66,22 @@ define_class!(
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
+        }
+
+        /// What a screen reader finds in the window: the groups too, which are no views.
+        #[unsafe(method_id(accessibilityChildren))]
+        fn accessibility_children(&self) -> Option<Retained<NSArray>> {
+            let own = guard(|| {
+                let shared = self.ivars().upgrade()?;
+                let window = shared.node_of(&*self.window()?)?;
+                shared.accessible_in_content(window)
+            });
+            if own.is_some() {
+                own
+            } else {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), accessibilityChildren] }
+            }
         }
     }
 );
