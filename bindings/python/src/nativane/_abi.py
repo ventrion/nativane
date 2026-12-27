@@ -5,7 +5,7 @@
 
 from typing import Final
 
-ABI_VERSION: Final = 0x00000004
+ABI_VERSION: Final = 0x00000005
 AUTO: Final = -1e300
 
 OK: Final = 0
@@ -579,4 +579,6 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_win32_control": "Window(App, Text, Size, Text, Size, U32, F64, F64)",
     "nva_win32_native_host_set_content": "Status(Node, Window)",
     "nva_win32_native_host_remove_content": "Status(Node)",
+    "nva_appkit_native_host_set_content": "Status(Node, NSView)",
+    "nva_appkit_native_host_remove_content": "Status(Node)",
 }

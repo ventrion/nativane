@@ -1097,6 +1097,7 @@ dependencies = [
 name = "nativane-ffi"
 version = "0.0.0"
 dependencies = [
+ "nativane-appkit",
  "nativane-core",
  "nativane-gtk",
  "nativane-headless",

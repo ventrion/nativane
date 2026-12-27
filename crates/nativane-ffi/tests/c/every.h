@@ -472,4 +472,9 @@
     WIN32_FUNCTION(nva_win32_native_host_set_content) \
     WIN32_FUNCTION(nva_win32_native_host_remove_content)
 
+/* The same for those of nativane_appkit.h */
+#define EVERY_APPKIT_FUNCTION(APPKIT_FUNCTION) \
+    APPKIT_FUNCTION(nva_appkit_native_host_set_content) \
+    APPKIT_FUNCTION(nva_appkit_native_host_remove_content)
+
 #endif

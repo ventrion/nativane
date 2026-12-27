@@ -1,5 +1,6 @@
 //! The C ABI as data: everything that `nativane.h` and the headers for one
-//! platform, `nativane_gtk.h` and `nativane_win32.h`, declare and the crate `nativane-ffi` exports, in the order of the headers.
+//! platform, `nativane_gtk.h`, `nativane_win32.h` and `nativane_appkit.h`, declare and
+//! the crate `nativane-ffi` exports, in the order of the headers.
 //!
 //! [`c_header`](crate::c_header) and [`rust_ffi`](crate::rust_ffi) are rendered
 //! from the same list, so a declaration and its definition cannot differ. The
@@ -42,6 +43,8 @@ pub enum CType {
     GtkWidget,
     /// `HWND`, only in `nativane_win32.h`
     Window,
+    /// `NSView *`, only in `nativane_appkit.h`
+    NsView,
     /// `void *`
     UserData,
     /// The capability or enum of this name in snake_case, which has a typedef
@@ -77,6 +80,8 @@ pub enum Body<'a> {
     Gtk,
     /// The same for Win32 and `nva_win32_`.
     Win32,
+    /// The same for AppKit and `nva_appkit_`.
+    AppKit,
 }
 
 /// An exported function.
@@ -430,6 +435,48 @@ pub fn win32_section() -> Section<'static> {
                 CType::Status,
                 "Takes the window out of a NativeHost, if there is one. It is a child of \
                  HWND_MESSAGE again when the call returns.",
+            ),
+        ],
+    }
+}
+
+/// The functions of `nativane_appkit.h`, which only the library with AppKit exports.
+pub fn appkit_section() -> Section<'static> {
+    let function = |name: &str, others: Vec<Parameter>, doc: &str| Function {
+        name: format!("nva_appkit_{name}"),
+        doc: doc.to_owned(),
+        parameters: with_node(others),
+        returns: CType::Status,
+        body: Body::AppKit,
+    };
+    Section {
+        title: "NativeHost".to_owned(),
+        doc: "A NativeHost shows one view of the program, in the frame of its node. The events \
+              of the view, its focus and its looks are those of the program."
+            .to_owned(),
+        functions: vec![
+            function(
+                "native_host_set_content",
+                vec![parameter("view", CType::NsView)],
+                "Shows a view in a NativeHost, in place of the one it has. The host retains it, \
+                 as addSubview: does, so with ARC there is nothing to do, and without it a caller \
+                 that owns the view keeps its reference and may release it after the call. The \
+                 natural size of the view is that of its constraints or its \
+                 intrinsicContentSize, and in a direction in which it has none the size that it \
+                 has now. A view that is in another one, one that contains the host and the \
+                 control of a node are refused with NVA_ERROR_VALUE, and so is an object that is \
+                 no NSView; a refused object is not retained. The view is in the host when the \
+                 call returns, or as soon as the node is in a Window.",
+            ),
+            function(
+                "native_host_remove_content",
+                vec![],
+                "Takes the view out of a NativeHost, if there is one. It is in no other view \
+                 again when the call returns. The host releases it, as it does when it gets \
+                 another view, when the node is destroyed and when the application ends: a \
+                 caller that wants to keep the view needs a reference of its own. The release \
+                 may come a little later, once AppKit is done with the event in which this was \
+                 called.",
             ),
         ],
     }
