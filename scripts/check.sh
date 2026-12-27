@@ -31,39 +31,15 @@ usage() {
     exit 2
 }
 
-# macOS has no `timeout`. This one knows what is used of it here: the time to wait
-# until it kills what does not end, and the exit status 124.
-if ! command -v timeout > /dev/null; then
-    timeout() {
-        perl -e '
-            use POSIX ":sys_wait_h";
-            my ($grace, $limit) = (shift, shift);
-            $grace =~ s/^--kill-after=//;
-            my $child = fork() // die;
-            if (!$child) { setpgrp(0, 0); exec(@ARGV) or exit 127; }
-            my $stop = sub {
-                kill("TERM", -$child);
-                for (1 .. 10 * $grace) {
-                    last if waitpid($child, WNOHANG);
-                    select(undef, undef, undef, 0.1);
-                }
-                kill("KILL", -$child);
-                exit $_[0];
-            };
-            $SIG{ALRM} = sub { $stop->(124) };
-            $SIG{TERM} = $SIG{INT} = sub { $stop->(143) };
-            alarm($limit);
-            waitpid($child, 0);
-            exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
-        ' -- "$@"
-    }
+if [[ $(uname) == Darwin ]]; then
+    # shellcheck source=scripts/macos/commands.sh
+    source scripts/macos/commands.sh
 fi
 
 # ---------------------------------------------------------------- steps -----
 
 # Where a run is expensive, a part goes on after a failure and names all of them.
 goes_on=
-failed=()
 
 # step <name> <command...>: runs a command with its output in a log file and
 # ends the part at the first failure, or notes it with $goes_on. Reads $part.
@@ -77,17 +53,18 @@ step() {
         local status=$?
         echo "[$part] $name: FAILED ($((SECONDS - start))s)"
         [[ -n $goes_on ]] || exit "$status"
-        failed+=("$name")
+        # A file, as some steps run in processes of their own.
+        echo "$name" >> "$logs/$part/failed"
         tail -n 100 "$log"
     fi
 }
 
 # Ends a part with $goes_on.
 end_of_steps() {
-    ((${#failed[@]} > 0)) || return 0
-    echo "[$part] failed: ${failed[*]}"
+    [[ -s $logs/$part/failed ]] || return 0
+    echo "[$part] failed: $(paste -s -d ' ' - < "$logs/$part/failed")"
     # The one that the report shows.
-    echo "${failed[0]}" > "$logs/$part/current"
+    head -n 1 "$logs/$part/failed" > "$logs/$part/current"
     exit 1
 }
 
@@ -192,8 +169,8 @@ steps_core() {
     # On this host these crates are empty, so here is where their code is looked at.
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
         -p nativane-conformance --all-targets --target x86_64-pc-windows-msvc -- -D warnings
-    step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-conformance \
-        --all-targets --target aarch64-apple-darwin -- -D warnings
+    step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
+        -p nativane-conformance --all-targets --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     # Alone and without its tests, the command gets no more of that crate than
@@ -455,6 +432,29 @@ steps_web() {
     step conformance-ran some_tests_ran "$logs/web/conformance.log"
 }
 
+# The C ABI and the bindings on macOS, each in a function of its own, as they run at the
+# same time.
+macos_c() {
+    step ffi-c-tests scripts/c-tests.sh appkit
+    step ffi-c-tests-address scripts/c-tests.sh appkit address
+    step ffi-c-tests-headless-address scripts/c-tests.sh headless address
+}
+macos_cpp() {
+    step cpp-binding scripts/binding-tests.sh cpp appkit
+    step cpp-binding-address scripts/binding-tests.sh cpp appkit address
+    step cpp-binding-headless scripts/binding-tests.sh cpp headless
+}
+macos_python() {
+    step python-binding scripts/binding-tests.sh python appkit
+    step python-binding-headless scripts/binding-tests.sh python headless
+}
+macos_go() {
+    step go-binding scripts/binding-tests.sh go appkit
+    # With the race detector, which also checks the use of pointers.
+    step go-binding-race scripts/binding-tests.sh go appkit race
+    step go-binding-headless scripts/binding-tests.sh go headless
+}
+
 # What core does with the crates that need no other backend, with the sockets and
 # processes of macOS, and what gtk does, with the controls of macOS. The windows stay
 # behind those of others.
@@ -475,6 +475,8 @@ steps_macos() {
         --all-targets -- -D warnings
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     # With the backend of the target.
+    step appkit-ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
+        --all-targets -- -D warnings
     step appkit-binding-clippy cargo clippy --locked -p nativane --features inspect \
         --all-targets -- -D warnings
     step appkit-conformance-clippy cargo clippy --locked -p nativane-conformance \
@@ -503,6 +505,22 @@ steps_macos() {
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"
     step conformance cargo test --locked --no-fail-fast "${conformance_headless[@]}"
     step ffi-test cargo test --locked --no-fail-fast "${ffi[@]}"
+
+    # What these share is built by now, and they lock what they build themselves.
+    local lane lanes=()
+    for lane in macos_c macos_cpp macos_python macos_go; do
+        "$lane" &
+        lanes+=($!)
+    done
+    wait "${lanes[@]}" || true
+    # The skill says how to depend on Nativane from a checkout: follow it, one language
+    # after the other, until the application is on the screen.
+    step cli-build cargo build --locked -p nativane-cli
+    local language
+    for language in rust cpp python go; do
+        step "reference-setup-$language" timeout --kill-after=10 300 \
+            scripts/reference-setup.sh "$language"
+    done
     end_of_steps
 }
 

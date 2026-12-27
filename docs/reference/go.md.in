@@ -1,16 +1,16 @@
 # Nativane in Go
 
-The API of Nativane for applications in Go, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
-No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). On Windows cgo needs a GCC such as MinGW-w64, and Rust the build tools of Visual Studio. With the checkout in `../nativane`:
+No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). On Windows cgo needs a GCC such as MinGW-w64, and Rust the build tools of Visual Studio. On macOS both use the command line tools of Xcode (`xcode-select --install`). With the checkout in `../nativane`:
 
 {{snippet scripts/reference-setup.sh go-build}}
 
-The same on Windows, in PowerShell:
+This is the same on macOS, where the linker warns of duplicates that it ignores. On Windows, in PowerShell:
 
 {{snippet scripts/windows/reference-setup.ps1 go-build}}
 
@@ -20,7 +20,9 @@ The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the a
 
 {{snippet scripts/windows/reference-setup.ps1 go-run}}
 
-For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, which Windows does not need. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
+For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, on macOS with `-Wl,-rpath,@executable_path`; Windows needs neither. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
+
+On macOS, call `Run` from `main`: only the first thread of the process may have windows, which importing the package keeps for the goroutine of `main`. On another goroutine `Run` returns an error, also in a test, which hands the call to `TestMain`. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
 
 ## A whole application
 
@@ -87,6 +89,12 @@ On Windows it is a window, given by its `HWND`, with the package `github.com/ven
 {{snippet bindings/go/reference_win32_test.go win32}}
 
 An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit, with the package `github.com/ventrion/nativane/bindings/go/appkit`. `appkit.Content(host, view)` takes the address of an `NSView`, so it works with any binding of Objective-C for Go, and with cgo, which compiles Objective-C itself. In a file of the application:
+
+{{snippet bindings/go/internal/appkittest/reference.go appkit}}
+
+Any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
 
 ## Node kinds
 

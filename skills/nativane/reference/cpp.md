@@ -1,13 +1,13 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in C++
 
-The API of Nativane for applications in C++20, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
 Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
-Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own).
+Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 
@@ -39,7 +39,18 @@ cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed"
 cmake --build build
 ```
 
-The same on Windows, in PowerShell:
+The same on macOS, where the library has another ending:
+
+```sh
+(cd ../nativane && cargo build -p nativane-ffi)
+cmake -S ../nativane/bindings/cpp -B build-nativane \
+    -DNATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.dylib"
+cmake --install build-nativane --prefix "$PWD/nativane-installed"
+cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed"
+cmake --build build
+```
+
+And on Windows, in PowerShell:
 
 ```powershell
 # The library of Nativane, installed from the checkout into a directory.
@@ -66,6 +77,8 @@ $env:NATIVANE_INSPECT = 1
 On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
 
 On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
+
+On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
 
 ## A whole application
 
@@ -317,6 +330,18 @@ auto host = ui.native_host().accessible_label("Calendar").content(calendar);
 ```
 
 An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit. Include `<nativane/appkit.hpp>` in a file of Objective-C++, with the ending `.mm`, and link `"-framework AppKit"` (in CMake with `project(notes LANGUAGES CXX OBJCXX)`):
+
+```objc++
+// In a file with the ending .mm, with <AppKit/AppKit.h> and <nativane/appkit.hpp>.
+NSDatePicker* calendar = [[NSDatePicker alloc] init];
+calendar.datePickerStyle = NSDatePickerStyleClockAndCalendar;
+calendar.datePickerElements = NSDatePickerElementFlagYearMonthDay;
+auto host = ui.native_host().accessible_label("Calendar").content(calendar);
+```
+
+Any `NSView` that is in no other view will do. The host retains it, so compile with `-fobjc-arc` and there is nothing to release. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. Its target and action are Objective-C: a target that holds a `nativane::state` brings a value into the interface.
 
 ## Node kinds
 
