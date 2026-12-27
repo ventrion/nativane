@@ -218,6 +218,8 @@ steps_gtk() {
     # Root in a rootless container is the calling user, so files created in
     # the checkout belong to that user. label=disable instead of relabelling
     # the checkout for SELinux.
+    # Without -noreset the X server starts over whenever its last client leaves,
+    # and refuses the program that connects meanwhile: "Failed to initialize GTK".
     echo container > "$logs/$part/current"
     local status=0
     podman run --rm --init \
@@ -234,7 +236,7 @@ steps_gtk() {
         --workdir /work \
         "$image" \
         dbus-run-session -- \
-        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
         /work/scripts/check.sh __steps gtk-inside \
         2> >(tee "$logs/$part/container.log" >&2) || status=$?
     exit "$status"

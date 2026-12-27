@@ -121,7 +121,7 @@ gtk_measure() {
     local flags=()
     [[ $kind != bindings ]] || flags=(--bindings)
     podman run "${options[@]}" "$image" dbus-run-session -- \
-        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
         python3 scripts/measure/gtk.py "${flags[@]}" "target/measure/$kind"
 }
 
