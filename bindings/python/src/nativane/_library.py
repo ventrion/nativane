@@ -34,6 +34,7 @@ _TYPES: Final[dict[str, Any]] = {
     "Text": ctypes.c_char_p,
     "Signals": ctypes.POINTER(ctypes.c_uint64),
     "GtkWidget": ctypes.c_void_p,
+    "Window": ctypes.c_void_p,
     "UserData": ctypes.c_void_p,
 }
 
@@ -113,12 +114,13 @@ def _path() -> str:
     if given:
         return given
     beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), NAME)
-    # Otherwise the loader of the system looks for it.
+    # Otherwise the loader of the system looks for it: on Windows next to python.exe
+    # and in the directories of `os.add_dll_directory`, but not in PATH.
     return beside if os.path.exists(beside) else NAME
 
 
 def _not_loaded(path: str, error: OSError) -> str:
-    message = f"the library of Nativane cannot be loaded: {error}"
+    message = f"the library of Nativane cannot be loaded: {error}".removesuffix(".")
     if path == NAME:
         return (
             f"{message}. It is not in the directory of the package, and the system "

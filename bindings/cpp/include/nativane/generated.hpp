@@ -1773,11 +1773,12 @@ public:
     }
 
     /// Shows a widget of the platform in it, in place of the one it has: with GTK a
-    /// `GtkWidget *`. This needs the header of the platform, <nativane/gtk.hpp>.
+    /// `GtkWidget *`, on Windows an `HWND`. This needs the header of the platform,
+    /// <nativane/gtk.hpp> or <nativane/win32.hpp>.
     ///
     /// The host keeps the widget until it gets another one, until `remove_content`, or
     /// until the node is destroyed. It is an error to give it a widget that has a
-    /// parent, a window, a popover, or a widget that the host is in.
+    /// parent, a window of its own, a popover, or a widget that the host is in.
     template <class Platform = detail::include_the_header_of_the_platform>
     nativane::native_host content(typename Platform::widget* widget,
         std::source_location where = std::source_location::current()) const
@@ -1788,8 +1789,8 @@ public:
     }
 
     /// Takes the widget out of it, so that it can be used elsewhere. Without effect if
-    /// there is none. Who wants to keep the widget needs a reference of its own. It
-    /// loses its parent with the next iteration of the main loop.
+    /// there is none. With GTK, who wants to keep the widget needs a reference of its
+    /// own, and it loses its parent with the next iteration of the main loop.
     template <class Platform = detail::include_the_header_of_the_platform>
     void remove_content(std::source_location where = std::source_location::current()) const
     {

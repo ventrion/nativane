@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -905,7 +904,7 @@ var programs = map[string]func(){
 				<-interrupts
 				ui.Quit()
 			}()
-			ui.Post(func() { _ = syscall.Kill(os.Getpid(), syscall.SIGINT) })
+			ui.Post(func() { pressCtrlC() })
 			return nil
 		})
 		fmt.Println("returned", err)
@@ -924,6 +923,7 @@ func runProgram(t *testing.T, name string) (output string, status int) {
 	t.Helper()
 	command := exec.Command(os.Args[0])
 	command.Env = append(os.Environ(), "NATIVANE_TEST_PROGRAM="+name)
+	command.SysProcAttr = ofItsOwn
 	timer := time.AfterFunc(20*time.Second, func() { _ = command.Process.Kill() })
 	defer timer.Stop()
 	text, _ := command.CombinedOutput()

@@ -127,6 +127,7 @@ func printed(t *testing.T, work func()) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer file.Close()
 	before := os.Stderr
 	os.Stderr = file
 	defer func() { os.Stderr = before }()

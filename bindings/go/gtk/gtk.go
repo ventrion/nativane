@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package gtk shows widgets of GTK4 inside an interface of Nativane, on Linux.
 //
 //	ui.Window().Child(gtk.Content(ui.NativeHost().Grow(1), area.Native()))
@@ -40,7 +42,7 @@ import (
 // may own the only reference. So if nothing else uses the object afterwards, call
 // [runtime.KeepAlive] with it after Content.
 func Content[P unsafe.Pointer | uintptr](host nativane.NativeHost, widget P) nativane.NativeHost {
-	platform.CallWith(host, "Content", C.nva_gtk_native_host_set_content, uintptr(widget))
+	platform.CallWith(host, "gtk", "Content", C.nva_gtk_native_host_set_content, uintptr(widget))
 	return host
 }
 
@@ -48,5 +50,5 @@ func Content[P unsafe.Pointer | uintptr](host nativane.NativeHost, widget P) nat
 // Without effect if there is none. Who wants to keep the widget needs a reference
 // of its own. It loses its parent with the next iteration of the main loop.
 func RemoveContent(host nativane.NativeHost) {
-	platform.Call(host, "RemoveContent", C.nva_gtk_native_host_remove_content)
+	platform.Call(host, "gtk", "RemoveContent", C.nva_gtk_native_host_remove_content)
 }

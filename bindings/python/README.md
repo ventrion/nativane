@@ -1,6 +1,6 @@
 # Nativane for Python
 
-[Nativane](https://nativane.dev/) builds native user interfaces from code: one API drives the controls of the platform itself, which is GTK 4 on Linux.
+[Nativane](https://nativane.dev/) builds native user interfaces from code: one API drives the controls of the platform itself, which is GTK 4 on Linux and Win32 on Windows.
 
 ```python
 """A counter."""
@@ -42,6 +42,7 @@ if __name__ == "__main__":
 
 - Python 3.11 or later, also without the global interpreter lock. No other package.
 - On Linux, GTK 4.14 or later from the system. PyGObject is needed only for widgets of your own in a `NativeHost`; `nativane.gtk` says how.
+- On Windows nothing else. `nativane.win32` makes controls of Windows for a `NativeHost`, which takes any `HWND`.
 
 Nothing is published yet. To build a wheel, with Rust and the development files of GTK:
 
@@ -50,7 +51,23 @@ cargo build --release -p nativane-ffi
 NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python
 ```
 
+On Windows, in PowerShell with Rust and the build tools of Visual Studio:
+
+```powershell
+cargo build --release -p nativane-ffi
+$env:NATIVANE_LIBRARY = "$PWD\target\release\nativane_ffi.dll"
+uv build --wheel bindings\python
+```
+
 The wheel contains the library, and is for the platform on which it was built. Without a wheel, put `bindings/python/src` on the `PYTHONPATH`, and set `NATIVANE_LIBRARY` to the file of the library when the application runs.
+
+The library is looked for in this order: the file that `NATIVANE_LIBRARY` names, the directory of the package, and where the system looks. On Windows the last is the directory of `python.exe` and those that the program has named with `os.add_dll_directory`, but not `PATH`.
+
+## On Windows
+
+- Ctrl-C in the console ends the application as on Linux: its windows close and `run` raises `KeyboardInterrupt`. Ctrl-Break runs the handler for `signal.SIGBREAK`, if there is one. There are no other signals from outside.
+- `pythonw`, or a script with the ending `.pyw`, runs without a console. Errors that would be printed are lost then, so give `App.on_error` a handler.
+- The Python has to be one for 64 bits, like the library.
 
 ## Examples
 

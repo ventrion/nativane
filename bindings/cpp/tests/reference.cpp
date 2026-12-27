@@ -3,8 +3,12 @@
 // runs.
 
 #include <nativane.hpp>
-#ifdef GTK
+#if defined(GTK)
 #include <nativane/gtk.hpp>
+#elif defined(WIN32_BACKEND)
+#include <windows.h>
+
+#include <nativane/win32.hpp>
 #endif
 
 #include <cstdio>
@@ -273,6 +277,25 @@ void quitting_closes_every_window()
     CHECK(status == 0 && closed == 2);
 }
 
+#ifdef WIN32_BACKEND
+void a_calendar_of_windows_is_shown()
+{
+    HWND shown = nullptr;
+    const int status = nativane::app("dev.nativane.Reference").run([&](nativane::ui ui) {
+        // snippet: win32
+        // With <windows.h> and <nativane/win32.hpp>: the class of the control, its text,
+        // its styles, and its natural size.
+        HWND calendar = nativane::win32::control(ui, "SysMonthCal32", "", WS_TABSTOP, 230, 165);
+        auto host = ui.native_host().accessible_label("Calendar").content(calendar);
+        // end: win32
+        shown = calendar;
+        ui.window().child(host);
+        ui.quit();
+    });
+    CHECK(status == 0 && DestroyWindow(shown) != 0);
+}
+#endif
+
 #ifdef GTK
 nativane::column volume_control(nativane::ui ui)
 {
@@ -319,7 +342,9 @@ int main()
     a_thread_brings_its_result_into_the_interface();
     wrong_calls_are_returned_together();
     quitting_closes_every_window();
-#ifdef GTK
+#if defined(GTK)
     a_widget_of_gtk_is_shown();
+#elif defined(WIN32_BACKEND)
+    a_calendar_of_windows_is_shown();
 #endif
 }

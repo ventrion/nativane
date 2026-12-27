@@ -125,6 +125,15 @@ pub fn generate(spec: &Spec) -> String {
             .iter()
             .map(|function| format!("GTK_FUNCTION({})", function.name)),
     );
+    list(
+        &mut out,
+        "The same for those of nativane_win32.h",
+        "EVERY_WIN32_FUNCTION(WIN32_FUNCTION)",
+        c_abi::win32_section()
+            .functions
+            .iter()
+            .map(|function| format!("WIN32_FUNCTION({})", function.name)),
+    );
     out.push_str("\n#endif\n");
     out
 }

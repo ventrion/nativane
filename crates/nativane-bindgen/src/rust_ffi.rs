@@ -68,6 +68,10 @@ fn source(spec: &Spec) -> String {
         out.push_str("#[cfg(all(target_os = \"linux\", feature = \"gtk\"))]\n");
         function(&mut out, &gtk);
     }
+    for win32 in c_abi::win32_section().functions {
+        out.push_str("#[cfg(all(windows, feature = \"win32\"))]\n");
+        function(&mut out, &win32);
+    }
     out
 }
 
@@ -102,6 +106,10 @@ fn function(out: &mut String, function: &Function) {
         Body::Gtk => format!(
             "crate::gtk::{}({passed})",
             name.trim_start_matches("nva_gtk_")
+        ),
+        Body::Win32 => format!(
+            "crate::win32::{}({passed})",
+            name.trim_start_matches("nva_win32_")
         ),
         Body::Handle(kind, event) => format!(
             "node::{}(WidgetKind::{}, EventKind::{}, {passed})",
@@ -218,6 +226,7 @@ fn rust_type(ty: &CType) -> String {
         CType::Text => "*const c_char",
         CType::Signals => "*const u64",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
+        CType::Window => "crate::win32::Window",
         CType::UserData => "*mut c_void",
         CType::Function(name) => {
             // `nva_string_event_fn` is `callback::StringEventFn`.

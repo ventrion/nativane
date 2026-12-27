@@ -2,7 +2,8 @@
 //! through the inspection. With the backend that `App::run` chooses, so the
 //! same test runs with and without a screen. With the variable
 //! `NATIVANE_EXAMPLES` they are the programs in that directory, which were
-//! written with another binding.
+//! written with another binding, and with `NATIVANE_PYTHON` as well the scripts
+//! there, which that interpreter runs.
 #![cfg(any(unix, windows))]
 #![allow(clippy::unwrap_used)]
 
@@ -43,7 +44,15 @@ impl Example {
             let tests = std::env::current_exe().unwrap();
             tests.ancestors().nth(2).unwrap().join("examples")
         });
-        let mut process = Command::new(examples.join(name))
+        let mut command = match std::env::var_os("NATIVANE_PYTHON") {
+            Some(python) => {
+                let mut command = Command::new(python);
+                command.arg(examples.join(name).with_extension("py"));
+                command
+            }
+            None => Command::new(examples.join(name)),
+        };
+        let mut process = command
             .env("NATIVANE_INSPECT", "1")
             .env(PLACE, directory)
             // Whoever runs the tests goes on with their work meanwhile.

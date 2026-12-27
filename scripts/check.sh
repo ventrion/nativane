@@ -143,8 +143,8 @@ steps_core() {
     step macos-check check_target aarch64-apple-darwin
     step windows-check check_target x86_64-pc-windows-msvc
     # On this host these crates are empty, so here is where their code is looked at.
-    step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-conformance \
-        --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+    step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
+        -p nativane-conformance --all-targets --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-conformance \
         --all-targets --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.

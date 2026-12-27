@@ -4,24 +4,41 @@ another thread. What each has to do says `platform.rs` of the program in Rust.""
 # pyright: basic, reportAttributeAccessIssue=false
 # There are no types for GTK.
 
+import sys
 import threading
 import time
 from collections import deque
+from typing import Any
 
 from log import Log
 from scenarios import button
 
-from nativane import Ui
+from nativane import Ui, win32
 
 
-def content(ui: Ui) -> None:
+def drawing(ui: Ui) -> Any:
+    if sys.platform == "win32":
+        return win32.control(ui, "Static", "", 0, 100, 20)
     # Only here, as there may be no GTK for the other scenarios.
     from nativane.gtk import Gtk
 
+    return Gtk.DrawingArea()
+
+
+def field(ui: Ui) -> Any:
+    if sys.platform == "win32":
+        ws_tabstop = 0x00010000
+        return win32.control(ui, "Edit", "", ws_tabstop, 100, 20)
+    from nativane.gtk import Gtk
+
+    return Gtk.Entry()
+
+
+def content(ui: Ui) -> None:
     log = Log(ui)
-    host = ui.native_host().id("host").content(Gtk.DrawingArea())
+    host = ui.native_host().id("host").content(drawing(ui))
     buttons = [
-        button(ui, log, "replace", lambda: host.content(Gtk.Entry())),
+        button(ui, log, "replace", lambda: host.content(field(ui))),
         button(ui, log, "focus", host.focus),
         button(ui, log, "remove", host.remove_content),
     ]

@@ -186,6 +186,10 @@ pub fn detach(app: &Application, host: NodeId) -> Result<Option<HWND>, UsageErro
 /// visible child of `HWND_MESSAGE`, and has this size in logical pixels. It belongs
 /// to the application, which destroys it with `DestroyWindow`.
 ///
+/// The class is one of Windows or of comctl32, or one that the program has
+/// registered with its own module (`GetModuleHandleW(NULL)`). A class that another
+/// DLL registers has to be `CS_GLOBALCLASS`.
+///
 /// Call it when there is an [`application`], so that Windows does not enlarge the
 /// picture of the control. A class of the application that needs a parameter
 /// (`lpCreateParams`) gets none: call `CreateWindowExW` for such a one.

@@ -5,18 +5,27 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 import threading
 import unittest
 
 from support import kill, output_of, start
 
+IS_WINDOWS = sys.platform == "win32"
+
 # Python ends itself with the signal after a KeyboardInterrupt that nobody
-# catches, so that a shell sees it.
-INTERRUPTED = -signal.SIGINT
+# catches, so that a shell sees it. On Windows the status is that of a program that
+# Ctrl-C has ended.
+INTERRUPTED = 0xC000013A if IS_WINDOWS else -signal.SIGINT
+
+# Another signal that ends a program. A console of Windows has only Ctrl-Break.
+TERM: signal.Signals = getattr(signal, "SIGBREAK", signal.SIGTERM)
 
 START = """
 import os, signal, sys, threading
 from nativane import App
+
+TERM = getattr(signal, "SIGBREAK", signal.SIGTERM)
 
 def say(text):
     # Not `print`, which a handler for a signal must not call inside another one.
@@ -26,17 +35,36 @@ def spin():
     say("ready")
     while True:
         pass
+
+def interrupt():
+    if sys.platform == "win32":
+        # There, `os.kill` would end the program.
+        signal.raise_signal(signal.SIGINT)
+    else:
+        os.kill(os.getpid(), signal.SIGINT)
+
+"""
+
+if IS_WINDOWS:
+    # The keys go to all programs of a console, so each program has one of its own and
+    # is told to press them there. One that was started without Ctrl-C needs it back.
+    START += """
+import ctypes
+ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+def press():
+    while key := os.read(0, 1):
+        ctypes.windll.kernel32.GenerateConsoleCtrlEvent(int(key), 0)
+threading.Thread(target=press, daemon=True).start()
 """
 
 
-@unittest.skipIf(not hasattr(signal, "SIGUSR1"), "sends signals as on Unix")
 class Interrupts(unittest.TestCase):
     def signalled(
         self, program: str, *signals: signal.Signals
     ) -> tuple[int, list[str], str]:
         """What a program does that says "ready" before each of these signals."""
-        process: subprocess.Popen[str] = start(START + program)
-        assert process.stdout is not None
+        process: subprocess.Popen[str] = start(START + program, stdin=subprocess.PIPE)
+        assert process.stdout is not None and process.stdin is not None
         # One that does not say anything ends here.
         limit = threading.Timer(30, kill, [process])
         limit.start()
@@ -46,7 +74,11 @@ class Interrupts(unittest.TestCase):
             if line != "ready\n":
                 kill(process)
                 self.fail(f"{line!r}{output_of(process)}")
-            process.send_signal(number)
+            if IS_WINDOWS:
+                process.stdin.write("0" if number == signal.SIGINT else "1")
+                process.stdin.flush()
+            else:
+                process.send_signal(number)
         status, out, err = output_of(process)
         return status, out.splitlines(), err
 
@@ -123,13 +155,13 @@ assert signal.getsignal(signal.SIGINT) is on_signal
     def test_a_handler_for_another_signal_may_raise(self) -> None:
         status, out, err = self.signalled(
             """
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(5))
+signal.signal(TERM, lambda *_: sys.exit(5))
 def build(ui):
     ui.window().on_closed(lambda: say("closed"))
     ui.post(say, "ready")
 App("dev.nativane.Test").run(build)
 """,
-            signal.SIGTERM,
+            TERM,
         )
         self.assertEqual((status, out, err), (5, ["closed"], ""))
 
@@ -138,7 +170,7 @@ App("dev.nativane.Test").run(build)
         # before the first statement of that.
         status, out, err = self.signalled(
             """
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(5))
+signal.signal(TERM, lambda *_: sys.exit(5))
 def build(ui):
     count = ui.state(0)
     label = ui.label().text(count.map(str))
@@ -151,7 +183,7 @@ def build(ui):
     ui.post(say, "ready")
 App("dev.nativane.Test").run(build)
 """,
-            signal.SIGTERM,
+            TERM,
         )
         self.assertEqual((status, out, err), (5, ["closed"], ""))
 
@@ -202,7 +234,7 @@ def build(ui):
     is_at_it, sent = threading.Event(), threading.Event()
     def send():
         is_at_it.wait()
-        os.kill(os.getpid(), signal.SIGINT)
+        interrupt()
         sent.set()
     threading.Thread(target=send).start()
     while not sent.is_set():
@@ -235,8 +267,8 @@ class Held:
     def __call__(self):
         pass
     def __del__(self):
-        signal.raise_signal(signal.SIGTERM)
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(5))
+        signal.raise_signal(TERM)
+signal.signal(TERM, lambda *_: sys.exit(5))
 def build(ui):
     ui.window().child(ui.button().on_click(Held()))
     {wrong}
@@ -258,7 +290,8 @@ import os, signal, sys, threading
 from nativane import App
 fds = lambda: len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else 0
 _, mine = os.pipe()
-os.set_blocking(mine, False)
+if hasattr(os, "set_blocking"):
+    os.set_blocking(mine, False)
 signal.set_wakeup_fd(mine)
 def run():
     App("dev.nativane.Test").run(lambda ui: (ui.window(), ui.quit()))
@@ -275,6 +308,7 @@ assert threading.active_count() == 1
         )
         self.assertEqual((status, err), (0, ""))
 
+    @unittest.skipIf(IS_WINDOWS, "asyncio has no handlers for signals there")
     def test_an_event_loop_around_it_learns_of_its_signals(self) -> None:
         status, out, err = self.signalled(
             """
@@ -295,7 +329,7 @@ async def main():
     say("came")
 asyncio.run(main())
 """,
-            signal.SIGUSR2,
+            getattr(signal, "SIGUSR2", TERM),
         )
         self.assertEqual((status, out, err), (0, ["came"], ""))
 

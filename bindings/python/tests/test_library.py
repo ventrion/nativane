@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 
 from support import output_of, start
+
+OTHERS = {"linux": "libc.so.6", "win32": "kernel32.dll"}
 
 RUN = """
 from nativane import App, RunError
@@ -31,12 +34,25 @@ class TheLibrary(unittest.TestCase):
         said = self.said(NATIVANE_LIBRARY="")
         self.assertIn("cannot be loaded: ", said)
         self.assertIn("NATIVANE_LIBRARY can name the file", said)
-        self.assertIn("/nowhere/it.so", self.said(NATIVANE_LIBRARY="/nowhere/it.so"))
+        # Windows has another separator, and tells the drive.
+        said = self.said(NATIVANE_LIBRARY="/nowhere/it.so")
+        self.assertRegex(said, r"[/\\]nowhere[/\\]+it\.so")
 
-    @unittest.skipUnless(sys.platform == "linux", "names a library of Linux")
+    @unittest.skipUnless(sys.platform in OTHERS, "names no library of this system")
     def test_it_is_another_library(self) -> None:
-        said = self.said(NATIVANE_LIBRARY="libc.so.6")
-        self.assertEqual(said, "libc.so.6 is not the library of Nativane\n")
+        other = OTHERS[sys.platform]
+        said = self.said(NATIVANE_LIBRARY=other)
+        self.assertEqual(said, f"{other} is not the library of Nativane\n")
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows has such directories")
+    def test_it_is_in_a_directory_that_the_program_names(self) -> None:
+        # Nothing looks into PATH, where anybody may put something.
+        place = os.path.dirname(os.environ["NATIVANE_LIBRARY"])
+        path = f"{place};{os.environ['PATH']}"
+        said = self.said(NATIVANE_LIBRARY="", PATH=path)
+        self.assertIn("NATIVANE_LIBRARY can name the file", said)
+        add = f"import os\nos.add_dll_directory({os.path.abspath(place)!r})\n"
+        self.assertEqual(self.said(add + RUN, NATIVANE_LIBRARY=""), "it has run\n")
 
     def test_it_has_another_version(self) -> None:
         change = "import nativane._library as l\nl.ABI_VERSION = 0x00010003\n"

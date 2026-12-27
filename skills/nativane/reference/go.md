@@ -1,13 +1,13 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Go
 
-The API of Nativane for applications in Go, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Go, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
-No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). On Windows cgo needs a GCC such as MinGW-w64, and Rust the build tools of Visual Studio. With the checkout in `../nativane`:
 
 ```sh
 (cd ../nativane && cargo build -p nativane-ffi)
@@ -17,13 +17,35 @@ go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
 export CGO_LDFLAGS="-L$PWD/../nativane/target/debug -Wl,-rpath,$PWD/../nativane/target/debug"
 ```
 
+The same on Windows, in PowerShell:
+
+```powershell
+cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
+# In a directory of its own: next to it, cargo leaves a static library that the
+# linker would take instead.
+mkdir lib
+copy ..\nativane\target\debug\nativane_ffi.dll lib
+go mod init example.com/notes
+go mod edit -require "github.com/ventrion/nativane/bindings/go@v0.0.0" `
+    -replace "github.com/ventrion/nativane/bindings/go=../nativane/bindings/go"
+# Go splits it at spaces, but not what is in quotes of its own.
+$env:CGO_LDFLAGS = "`"-L$PWD\lib`""
+# Windows looks for the library here, or next to the program.
+$env:PATH = "$PWD\lib;$env:PATH"
+```
+
 The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the application, here with the inspection switched on, which the library has by default:
 
 ```sh
 NATIVANE_INSPECT=1 go run .
 ```
 
-For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`.
+```powershell
+$env:NATIVANE_INSPECT = 1
+go run .
+```
+
+For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, which Windows does not need. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
 
 ## A whole application
 
@@ -260,9 +282,22 @@ quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 
 `window.Close()` closes one window. To ask before a window closes, give it `OnCloseRequested`, as in the example of [Window](#window). Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
 
-## Widgets of GTK
+## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
+What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+
+On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
+
+On Windows it is a window, given by its `HWND`, with the package `github.com/ventrion/nativane/bindings/go/win32`. Its `Control` makes one of the controls that Windows has:
+
+```go
+// The class of the control, its text, its styles, and its natural size.
+const tabStop = 0x00010000 // WS_TABSTOP
+calendar := win32.Control(ui, "SysMonthCal32", "", tabStop, 230, 165)
+host := win32.Content(ui.NativeHost().AccessibleLabel("Calendar"), calendar)
+```
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 ## Node kinds
 

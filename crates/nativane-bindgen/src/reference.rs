@@ -409,6 +409,7 @@ fn fence(out: &mut String, path: &str, code: &str) {
         "py" => "python",
         "go" => "go",
         "sh" => "sh",
+        "ps1" => "powershell",
         "toml" => "toml",
         "json" => "json",
         _ if path.ends_with("CMakeLists.txt") => "cmake",

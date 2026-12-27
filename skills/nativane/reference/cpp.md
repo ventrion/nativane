@@ -1,22 +1,29 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in C++
 
-The API of Nativane for applications in C++20, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in C++20, on Linux with GTK4 and on Windows with its own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
-Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20, CMake 3.20, and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian).
+Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own).
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(notes LANGUAGES CXX)
 find_package(nativane REQUIRED)
 add_executable(notes main.cpp)
 target_link_libraries(notes PRIVATE nativane::nativane)
+if(WIN32)
+    # Windows looks for the library next to the program.
+    add_custom_command(TARGET notes POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:notes>
+            $<TARGET_FILE_DIR:notes>
+        COMMAND_EXPAND_LISTS)
+endif()
 ```
 
 With the checkout in `../nativane`, install the library once and build:
@@ -32,13 +39,33 @@ cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed"
 cmake --build build
 ```
 
+The same on Windows, in PowerShell:
+
+```powershell
+# The library of Nativane, installed from the checkout into a directory.
+cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
+cmake -S ..\nativane\bindings\cpp -B build-nativane `
+    "-DNATIVANE_LIBRARY=$PWD\..\nativane\target\debug\nativane_ffi.dll"
+cmake --install build-nativane --prefix "$PWD\nativane-installed"
+# The application, which finds it there.
+cmake -B build "-DCMAKE_PREFIX_PATH=$PWD\nativane-installed"
+cmake --build build --config Release
+```
+
 For a library that you give to others, build it with `cargo build --release -p nativane-ffi` and take it from `target/release`. Start the application, here with the inspection switched on, which the library has by default:
 
 ```sh
 NATIVANE_INSPECT=1 ./build/notes
 ```
 
-pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
+```powershell
+$env:NATIVANE_INSPECT = 1
+.\build\Release\notes.exe
+```
+
+On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
+
+On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
 ## A whole application
 
@@ -274,9 +301,22 @@ auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });
 
 `window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [window](#window).
 
-## Widgets of GTK
+## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `native_host`. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
+What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `native_host`.
+
+On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
+
+On Windows it is a window, given by its `HWND`. Include `<nativane/win32.hpp>`, whose `nativane::win32::control` makes one of the controls that Windows has:
+
+```cpp
+// With <windows.h> and <nativane/win32.hpp>: the class of the control, its text,
+// its styles, and its natural size.
+HWND calendar = nativane::win32::control(ui, "SysMonthCal32", "", WS_TABSTOP, 230, 165);
+auto host = ui.native_host().accessible_label("Calendar").content(calendar);
+```
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 ## Node kinds
 

@@ -69,7 +69,10 @@
 // that of the application, and if a function given to `map` or `combine` has
 // failed. All files of a program have to agree on whether there are exceptions.
 //
-// Widgets of the platform are in a header of their own, <nativane/gtk.hpp>.
+// With MSVC, compile with /utf-8, as text between quotes has to be UTF-8 too.
+//
+// Widgets of the platform are in headers of their own, <nativane/gtk.hpp> and
+// <nativane/win32.hpp>.
 #ifndef NATIVANE_HPP
 #define NATIVANE_HPP
 

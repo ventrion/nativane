@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package gtktest makes widgets of GTK and tells whether they are still there.
 package gtktest
 

@@ -514,7 +514,7 @@ static void a_panic_is_an_error(void)
     CHECK(nva_app_destroy(at.app) == NVA_OK && at.a.releases == 1);
 }
 
-#ifdef HEADLESS
+#ifndef GTK
 /* With GTK it ends the process: it cannot pass through the frames of GLib. */
 static void a_panic_in_a_turn_ends_the_application(void)
 {
@@ -543,7 +543,7 @@ int main(void)
     tasks_run_in_order();
     threads_post_while_the_application_ends();
     a_panic_is_an_error();
-#ifdef HEADLESS
+#ifndef GTK
     a_panic_in_a_turn_ends_the_application();
 #endif
     return 0;

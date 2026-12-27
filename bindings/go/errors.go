@@ -103,7 +103,7 @@ func here() (at place) {
 // its packages for a platform begin.
 var ownFunctions = func() []string {
 	path := reflect.TypeFor[App]().PkgPath()
-	return []string{path + ".", path + "/gtk."}
+	return []string{path + ".", path + "/gtk.", path + "/win32."}
 }()
 
 func isOwn(function string) bool {

@@ -85,6 +85,9 @@ class _Steps:
 def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
     """Starts a program in Python in a process of its own, to be ended by `kill`."""
     environment = {**os.environ, "PYTHONPATH": PACKAGE, **more.pop("env", {})}
+    if sys.platform == "win32":
+        # A console of its own, which is not shown, so that Ctrl-C reaches it alone.
+        more["creationflags"] = subprocess.CREATE_NO_WINDOW
     return subprocess.Popen(
         [sys.executable, *options, "-c", program],
         env=environment,
@@ -99,7 +102,7 @@ def start(program: str, *options: str, **more: Any) -> subprocess.Popen[str]:
 def kill(process: subprocess.Popen[str]) -> None:
     """Ends a program and the processes that it has forked, which would keep its
     output open."""
-    if hasattr(os, "killpg"):
+    if sys.platform != "win32":
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
     else:

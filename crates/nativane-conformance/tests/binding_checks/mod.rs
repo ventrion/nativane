@@ -221,9 +221,13 @@ fn failing_handler(ui: &mut Driver) {
 }
 
 fn content(ui: &mut Driver) {
-    ui.expect_content_type("host", "GtkDrawingArea");
+    let [drawing, field] = match cfg!(windows) {
+        true => ["Static", "Edit"],
+        false => ["GtkDrawingArea", "GtkEntry"],
+    };
+    ui.expect_content_type("host", drawing);
     ui.click("replace", &["replace.click"]);
-    ui.expect_content_type("host", "GtkEntry");
+    ui.expect_content_type("host", field);
     ui.click("focus", &["focus.click"]);
     ui.expect_focused("host", true);
     ui.click("remove", &["remove.click"]);

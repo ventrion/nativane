@@ -1,5 +1,5 @@
-//! The C ABI as data: everything that `nativane.h` and `nativane_gtk.h` declare
-//! and the crate `nativane-ffi` exports, in the order of the headers.
+//! The C ABI as data: everything that `nativane.h` and the headers for one
+//! platform, `nativane_gtk.h` and `nativane_win32.h`, declare and the crate `nativane-ffi` exports, in the order of the headers.
 //!
 //! [`c_header`](crate::c_header) and [`rust_ffi`](crate::rust_ffi) are rendered
 //! from the same list, so a declaration and its definition cannot differ. The
@@ -40,6 +40,8 @@ pub enum CType {
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
     GtkWidget,
+    /// `HWND`, only in `nativane_win32.h`
+    Window,
     /// `void *`
     UserData,
     /// The capability or enum of this name in snake_case, which has a typedef
@@ -73,6 +75,8 @@ pub enum Body<'a> {
     Handle(&'a Kind, &'a KindEvent),
     /// Written by hand for GTK, under the name without the prefix `nva_gtk_`.
     Gtk,
+    /// The same for Win32 and `nva_win32_`.
+    Win32,
 }
 
 /// An exported function.
@@ -361,6 +365,71 @@ pub fn gtk_section() -> Section<'static> {
                  destroyed and when the application ends: a caller that wants to keep the widget \
                  needs a reference of its own. The widget loses its parent with the next \
                  iteration of the main loop, but can be given to another host before that.",
+            ),
+        ],
+    }
+}
+
+/// The functions of `nativane_win32.h`, which only the library with Win32 exports.
+pub fn win32_section() -> Section<'static> {
+    let function = |name: &str, parameters, returns, doc: &str| Function {
+        name: format!("nva_win32_{name}"),
+        doc: doc.to_owned(),
+        parameters,
+        returns,
+        body: Body::Win32,
+    };
+    Section {
+        title: "NativeHost".to_owned(),
+        doc: "A NativeHost shows one window of the program, in the frame of its node. The window \
+              belongs to the program, and so do its messages, its focus and its looks."
+            .to_owned(),
+        functions: vec![
+            function(
+                "control",
+                vec![
+                    parameter("app", CType::App),
+                    parameter("class_name", CType::Text),
+                    parameter("class_name_len", CType::Size),
+                    parameter("text", CType::Text),
+                    parameter("text_len", CType::Size),
+                    parameter("style", CType::U32),
+                    parameter("width", CType::F64),
+                    parameter("height", CType::F64),
+                ],
+                CType::Window,
+                "Makes a control of Windows for a NativeHost: a window of a class that is \
+                 registered, such as \"SysMonthCal32\", with the styles of the class that are \
+                 given here, such as WS_TABSTOP. It has the current look without a manifest of \
+                 the program, and this size in logical pixels, which is its natural size in a \
+                 host. What it tells its parent, such as WM_NOTIFY and WM_COMMAND, comes back to \
+                 it with OCM__BASE added to the number of the message, where a procedure of \
+                 SetWindowSubclass gets it. The class is one of Windows or of comctl32, or one that \
+                 the program has registered with its own module, GetModuleHandle(NULL); one that \
+                 another DLL registers has to be CS_GLOBALCLASS. It is a child of HWND_MESSAGE \
+                 and belongs to the \
+                 program, which destroys it with DestroyWindow. Returns NULL if that fails.",
+            ),
+            function(
+                "native_host_set_content",
+                with_node(vec![parameter("window", CType::Window)]),
+                CType::Status,
+                "Shows a window in a NativeHost, in place of the one it has. It has to be a child \
+                 window (WS_CHILD) of this thread whose parent is HWND_MESSAGE, as \
+                 nva_win32_control makes it. Its natural size is the one that it has now, and \
+                 later each that the program gives it with SetWindowPos. One that has another \
+                 parent, belongs to another thread, is no child window or is the control of a \
+                 node is refused with NVA_ERROR_VALUE, and stays as it is. When the host gets \
+                 another window, when the node is destroyed and when the application ends, the \
+                 window is a child of HWND_MESSAGE again, and the program destroys it or uses it \
+                 elsewhere.",
+            ),
+            function(
+                "native_host_remove_content",
+                with_node(vec![]),
+                CType::Status,
+                "Takes the window out of a NativeHost, if there is one. It is a child of \
+                 HWND_MESSAGE again when the call returns.",
             ),
         ],
     }

@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, W
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-    GetModuleHandleExW,
+    GetModuleHandleExW, GetModuleHandleW,
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
@@ -525,6 +525,11 @@ pub(crate) fn create_free_control(
     let relay = super::host::relay()?;
     let (class, text) = (wide(class), wide(text));
     let _active = styles.activate();
+    // Not this module, which may be a library: Windows looks for a class that is
+    // not global with the module that has registered it, and that of the program
+    // is the one that it can be expected of.
+    // SAFETY: asks for the module of the program.
+    let program = unsafe { GetModuleHandleW(None) }?;
     // SAFETY: the texts end with a zero and live until the call returns.
     let control = unsafe {
         wm::CreateWindowExW(
@@ -538,7 +543,7 @@ pub(crate) fn create_free_control(
             0,
             Some(relay),
             None,
-            Some(module()),
+            Some(program.into()),
             None,
         )
     }?;

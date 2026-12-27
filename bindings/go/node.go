@@ -257,17 +257,29 @@ func (ui UI) Handle() uint64 {
 }
 
 func init() {
-	platform.Call = func(host any, method string, function unsafe.Pointer) {
+	platform.Call = func(host any, of, method string, function unsafe.Pointer) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {
-			n.app.check(C.nativane_go_node(C.nativane_go_node_fn(function), n.id), "gtk", method)
+			n.app.check(C.nativane_go_node(C.nativane_go_node_fn(function), n.id), of, method)
 		}
 	}
-	platform.CallWith = func(host any, method string, function unsafe.Pointer, argument uintptr) {
+	platform.CallWith = func(host any, of, method string, function unsafe.Pointer, argument uintptr) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {
 			n.app.check(C.nativane_go_pointer(C.nativane_go_pointer_fn(function), n.id,
-				C.uintptr_t(argument)), "gtk", method)
+				C.uintptr_t(argument)), of, method)
 		}
+	}
+	platform.Control = func(ui any, of, method string, function unsafe.Pointer, class, text string,
+		style uint32, width, height float64) uintptr {
+		app := ui.(UI).app
+		if !ui.(UI).isUsable(of, method) {
+			return 0
+		}
+		result := C.nativane_go_control(C.nativane_go_control_fn(function), app.id,
+			stringData(class), C.size_t(len(class)), stringData(text), C.size_t(len(text)),
+			C.uint32_t(style), C.double(width), C.double(height))
+		app.check(result, of, method)
+		return uintptr(result.handle)
 	}
 }
