@@ -299,8 +299,9 @@ test_go() {
         packages+=("./$backend")
     fi
     export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off
-    export CGO_LDFLAGS="-L$out"
-    [[ $is_windows ]] || CGO_LDFLAGS+=" -Wl,-rpath,$out"
+    # Go splits it at spaces, but not what is in quotes of its own.
+    export CGO_LDFLAGS="'-L$out'"
+    [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
     find_library_in_path
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
