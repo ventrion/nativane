@@ -1,5 +1,6 @@
 # Makes nativane::nativane, and nativane::gtk if nativane_with_gtk is true, from
-# nativane_library and nativane_include_dirs.
+# nativane_library and nativane_include_dirs, and on Windows
+# nativane_import_library.
 if(NOT TARGET nativane::nativane)
     add_library(nativane::nativane SHARED IMPORTED GLOBAL)
     set_target_properties(nativane::nativane PROPERTIES
@@ -7,6 +8,12 @@ if(NOT TARGET nativane::nativane)
         IMPORTED_NO_SONAME TRUE
         INTERFACE_INCLUDE_DIRECTORIES "${nativane_include_dirs}"
         INTERFACE_COMPILE_FEATURES cxx_std_20)
+    if(WIN32)
+        # Text is UTF-8, also what the program has between quotes.
+        set_target_properties(nativane::nativane PROPERTIES
+            IMPORTED_IMPLIB "${nativane_import_library}"
+            INTERFACE_COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+    endif()
 endif()
 if(nativane_with_gtk AND NOT TARGET nativane::gtk)
     find_package(PkgConfig REQUIRED)

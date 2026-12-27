@@ -393,10 +393,11 @@ fn content(out: &mut String, class: &Class) {
     class.method(
         out,
         "Shows a widget of the platform in it, in place of the one it has: with GTK a\n\
-         `GtkWidget *`. This needs the header of the platform, <nativane/gtk.hpp>.\n\n\
+         `GtkWidget *`, on Windows an `HWND`. This needs the header of the platform,\n\
+         <nativane/gtk.hpp> or <nativane/win32.hpp>.\n\n\
          The host keeps the widget until it gets another one, until `remove_content`, or\n\
          until the node is destroyed. It is an error to give it a widget that has a\n\
-         parent, a window, a popover, or a widget that the host is in.",
+         parent, a window of its own, a popover, or a widget that the host is in.",
         template,
         &format!("content(typename Platform::widget* widget,\n        {WHERE})"),
         &format!(
@@ -408,8 +409,8 @@ fn content(out: &mut String, class: &Class) {
     let _ = writeln!(
         out,
         "    /// Takes the widget out of it, so that it can be used elsewhere. Without effect if\n    \
-         /// there is none. Who wants to keep the widget needs a reference of its own. It\n    \
-         /// loses its parent with the next iteration of the main loop.\n{template}    \
+         /// there is none. With GTK, who wants to keep the widget needs a reference of its\n    \
+         /// own, and it loses its parent with the next iteration of the main loop.\n{template}    \
          void remove_content({WHERE}) const\n    {{\n        \
          change(&Platform::remove_content, {});\n    }}\n",
         class.call("remove_content")

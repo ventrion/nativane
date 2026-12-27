@@ -3,8 +3,10 @@
 // in Rust, whose interfaces these are.
 
 #include <nativane.hpp>
-#ifdef GTK
+#if defined(GTK)
 #include <nativane/gtk.hpp>
+#elif defined(WIN32_BACKEND)
+#include <nativane/win32.hpp>
 #endif
 
 #include <atomic>
@@ -294,17 +296,39 @@ int failing_handler(nativane::app app)
     });
 }
 
-/// A GTK widget in a native host, replaced, given the focus and taken out.
+#if defined(GTK)
+GtkWidget* drawing(nativane::ui)
+{
+    return gtk_drawing_area_new();
+}
+GtkWidget* field(nativane::ui)
+{
+    return gtk_entry_new();
+}
+#elif defined(WIN32_BACKEND)
+HWND drawing(nativane::ui ui)
+{
+    return nativane::win32::control(ui, "Static", "", 0, 100, 20);
+}
+HWND field(nativane::ui ui)
+{
+    constexpr std::uint32_t tab_stop = 0x00010000; // WS_TABSTOP
+    return nativane::win32::control(ui, "Edit", "", tab_stop, 100, 20);
+}
+#endif
+
+/// A widget of the platform in a native host, replaced, given the focus and taken
+/// out.
 void content(nativane::ui ui)
 {
-#ifdef GTK
+#if defined(GTK) || defined(WIN32_BACKEND)
     event_log log(ui);
-    auto host = ui.native_host().id("host").content(gtk_drawing_area_new());
+    auto host = ui.native_host().id("host").content(drawing(ui));
     ui.window().id("main").child(
         ui.column()
             .child(host)
             .children({
-                button(ui, log, "replace", [=] { host.content(gtk_entry_new()); }),
+                button(ui, log, "replace", [=] { host.content(field(ui)); }),
                 button(ui, log, "focus", [=] { host.focus(); }),
                 button(ui, log, "remove", [=] { host.remove_content(); }),
             })
