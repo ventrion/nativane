@@ -64,6 +64,9 @@ type Reply = Box<dyn FnOnce(Result<MethodResult, Error>) + Send>;
 
 /// A request on its way through the application.
 ///
+/// An application that ends before the request has acted or answered is not asked
+/// any more, and the answer is that it is ending.
+///
 /// The answer describes a settled application: one that asks for no further turn.
 /// So a request runs the turns that are pending first, and after an action those
 /// that the action has caused. It runs a few of them itself. If the application has
@@ -185,6 +188,11 @@ impl Handling {
                 return own.with(Progress::Settling);
             }
             let question = match stage {
+                // What is left of it is not what the request is about.
+                Stage::Pending(_) if app.is_finished() => {
+                    self.answer(Err(ending()));
+                    return own.with(Progress::Answered);
+                }
                 Stage::Pending(call) => match call {
                     Call::Tree => Question::Tree,
                     Call::Issues => Question::Issues,
@@ -266,6 +274,11 @@ impl Handling {
             with_causes(error)
         ))
     }
+}
+
+/// The error for a request that the application will not carry out any more.
+pub(crate) fn ending() -> Error {
+    Error::new(codes::APPLICATION_ENDED, "the application is ending")
 }
 
 /// Keeps the first error.
@@ -492,6 +505,12 @@ impl Pending {
         self.snapshot.look(app);
         let snapshot = &self.snapshot;
         let result = match self.question {
+            // The last action may well be what has ended the application.
+            Question::Tree | Question::Issues | Question::Node(_) | Question::Screenshot(_)
+                if app.is_finished() =>
+            {
+                Err(ending())
+            }
             Question::Tree => Ok(MethodResult::Tree(tree(app, snapshot))),
             Question::Issues => Ok(MethodResult::Issues(snapshot.report_issues())),
             Question::Node(target) => {

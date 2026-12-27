@@ -2,7 +2,8 @@
 //!
 //! One thread accepts connections, and one for each connection reads
 //! requests, hands them to the UI thread and writes the answers. The UI
-//! thread itself never touches a connection.
+//! thread itself neither reads nor writes: it only looks, without waiting,
+//! whether the client of a request that waits is still there.
 
 use std::io::{ErrorKind, Result as IoResult};
 use std::net::Shutdown;
@@ -16,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nativane_core::{Application, Poster, TurnError};
-use rustix::event::{PollFd, PollFlags};
+use rustix::event::{PollFd, PollFlags, Timespec};
 
 use super::directory::{Directory, DirectoryError, Socket};
 use super::{Line, Lines, is_own_user};
@@ -25,7 +26,7 @@ use crate::limits::{
     MAX_REQUEST_BYTES, SETTLING_TIMEOUT, WRITE_TIMEOUT,
 };
 use crate::protocol::{Error, Id, Request, Response, codes};
-use crate::{Handled, Handling, Progress, VARIABLE, Waiting};
+use crate::{Handled, Handling, Progress, VARIABLE, Waiting, handle};
 
 /// Lets clients inspect and operate the application, if the environment
 /// variable `NATIVANE_INSPECT` is `1`. Otherwise it does nothing and returns
@@ -67,9 +68,15 @@ type Work = Box<dyn FnMut(&Application, &Result<(), TurnError>) -> Handled + Sen
 /// A request that waits for a turn. It has a [`Reply`] in `work`.
 struct InLine {
     work: Work,
+    /// The connection, to see whether the client is still there; `None` if that
+    /// cannot be told.
+    client: Option<UnixStream>,
     /// Whether the UI thread has begun with it, and waits for the application to
     /// settle.
     is_begun: bool,
+    /// Whether it has waited for the application to settle, itself or behind
+    /// another request.
+    has_waited: bool,
 }
 
 /// Empty while the UI thread works on the request, and once somebody has taken it.
@@ -126,8 +133,25 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The answer to a request that the application will not carry out any more.
 fn ending(id: Id) -> Response {
-    let error = Error::new(codes::APPLICATION_ENDED, "the application is ending");
-    Response::new(Some(id), Err(error))
+    Response::new(Some(id), Err(handle::ending()))
+}
+
+/// Whether the other side has closed the connection, and not only stopped
+/// sending, as `nc` does at the end of its input. `false` where the system does
+/// not tell the two apart.
+fn has_left(client: &UnixStream) -> bool {
+    if !cfg!(any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )) {
+        return false;
+    }
+    // Only for output: asked for input, Apple's systems report a hang-up also
+    // when the other side has only stopped sending.
+    let mut events = [PollFd::new(client, PollFlags::OUT)];
+    let polled = rustix::event::poll(&mut events, Some(&Timespec::default()));
+    polled.is_ok() && events[0].revents().contains(PollFlags::HUP)
 }
 
 struct Shared {
@@ -262,10 +286,13 @@ impl Shared {
 
     /// Has the UI thread carry out the request `id` with what `work` returns, and
     /// waits for the answer for as long as `patience`, and as part of that for the
-    /// platform to draw for as long as `drawing_patience`.
+    /// platform to draw for as long as `drawing_patience`. The request is dropped
+    /// if it waits for the application to settle and `client` has been closed by
+    /// the other side.
     fn ask<W>(
         self: &Arc<Self>,
         id: Id,
+        client: Option<UnixStream>,
         work: impl FnOnce(Reply) -> W,
         patience: Duration,
         drawing_patience: Duration,
@@ -286,7 +313,9 @@ impl Shared {
         };
         let slot: Arc<Slot> = Arc::new(Mutex::new(Some(InLine {
             work: Box::new(work(reply)),
+            client,
             is_begun: false,
+            has_waited: false,
         })));
         let given_up = Arc::downgrade(&slot);
         {
@@ -303,10 +332,14 @@ impl Shared {
             if shared.ended.load(Ordering::SeqCst) {
                 return ControlFlow::Break(Ok(()));
             }
-            let Some(InLine { mut work, .. }) = take(&slot) else {
+            let Some(mut request) = take(&slot) else {
                 return ControlFlow::Break(Ok(()));
             };
-            let handled = work(app, turn);
+            // Nobody would get the answer, and those behind it should not wait.
+            if request.has_waited && request.client.as_ref().is_some_and(has_left) {
+                return ControlFlow::Break(Ok(()));
+            }
+            let handled = (request.work)(app, turn);
             if let Some(error) = handled.turn_after_action {
                 // A turn has one error, so this one comes with a turn of its
                 // own. Fails only without an application, which has no loop.
@@ -314,8 +347,15 @@ impl Shared {
             }
             match handled.progress {
                 Progress::Settling => {
-                    let is_begun = true;
-                    *lock(&slot) = Some(InLine { work, is_begun });
+                    request.is_begun = true;
+                    request.has_waited = true;
+                    *lock(&slot) = Some(request);
+                    // Those behind it wait for the same.
+                    for behind in lock(&shared.in_line).iter().filter_map(Weak::upgrade) {
+                        if let Some(behind) = lock(&behind).as_mut() {
+                            behind.has_waited = true;
+                        }
+                    }
                     return ControlFlow::Continue(handled.turn);
                 }
                 Progress::Drawing(waiting) => {
@@ -410,7 +450,10 @@ impl Connection {
                     Ok(request) => {
                         let id = request.id.clone();
                         let work = |reply| carry_out(request, SETTLING_TIMEOUT, reply);
-                        self.0.ask(id, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
+                        // Without a second handle the request simply stays.
+                        let client = lines.stream.try_clone().ok();
+                        self.0
+                            .ask(id, client, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
                     }
                     Err(response) => (*response, None),
                 },

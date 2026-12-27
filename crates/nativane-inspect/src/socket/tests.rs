@@ -3,14 +3,15 @@
 
 use std::fs::{self, Permissions};
 use std::io::{ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Barrier, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,7 @@ use serde_json::Value as Json;
 use tempfile::TempDir;
 
 use super::{Connection, Reply, Sending, Server, Shared, StartError, Work, carry_out, lock};
-use crate::limits::{MAX_CONNECTIONS, MAX_REQUEST_BYTES};
+use crate::limits::{DRAWING_TIMEOUT, MAX_CONNECTIONS, MAX_REQUEST_BYTES, SETTLING_TIMEOUT};
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
 use crate::protocol::{Outcome, Request, Response};
 use crate::socket::client::{self, Client, ClientError};
@@ -91,7 +92,7 @@ impl Ui {
         let work = requested(act("button", ActionKind::Click));
         std::thread::spawn(move || {
             shared
-                .ask(Id::String("a".into()), work, patience, PATIENCE)
+                .ask(Id::String("a".into()), None, work, patience, PATIENCE)
                 .0
         })
     }
@@ -408,7 +409,7 @@ fn a_request_that_timed_out_is_freed_at_once() {
     let patience = Duration::from_millis(1);
     let (response, _) = ui
         .shared()
-        .ask(Id::Number(1.into()), work, patience, PATIENCE);
+        .ask(Id::Number(1.into()), None, work, patience, PATIENCE);
     assert_eq!(code(&response), Some(codes::TIMED_OUT));
     assert_eq!(Arc::strong_count(&content), 1);
     ui.headless.run().unwrap();
@@ -449,8 +450,9 @@ fn a_request_that_waits_is_answered_when_the_application_is_dropped() {
     ui.headless.run().unwrap();
     let shared = ui.shared();
     let work = panics("carried out");
-    let asked =
-        std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE));
+    let asked = std::thread::spawn(move || {
+        shared.ask(Id::Number(1.into()), None, work, PATIENCE, PATIENCE)
+    });
     wait_until(|| ui.app.is_turn_requested());
     let Ui {
         app,
@@ -485,7 +487,7 @@ fn a_request_does_not_wait_for_ever_for_a_window_to_be_drawn() {
         let limit = Duration::from_millis(50);
         let asked = Instant::now();
         let work = requested(Call::Tree);
-        let (response, _sending) = shared.ask(Id::Number(1.into()), work, PATIENCE, limit);
+        let (response, _sending) = shared.ask(Id::Number(1.into()), None, work, PATIENCE, limit);
         assert!(asked.elapsed() >= limit);
         let answer = serde_json::from_str::<Json>(&response.to_json()).unwrap();
         assert_eq!(answer["result"]["roots"][0]["outdated"], true);
@@ -501,7 +503,11 @@ fn a_request_that_waits_for_a_window_is_answered_at_the_end() {
         ui.headless.draw_later();
         let shared = ui.shared();
         let work = requested(Call::Tree);
-        let ask = move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0;
+        let ask = move || {
+            shared
+                .ask(Id::Number(1.into()), None, work, PATIENCE, PATIENCE)
+                .0
+        };
         let asked = std::thread::spawn(ask);
         let window = ui.app.roots()[0];
         wait_until(|| {
@@ -534,8 +540,11 @@ fn a_request_whose_handling_panics_is_answered() {
     let ui = Ui::new();
     let shared = ui.shared();
     let work = panics("a handler panics");
-    let asked =
-        std::thread::spawn(move || shared.ask(Id::Number(1.into()), work, PATIENCE, PATIENCE).0);
+    let asked = std::thread::spawn(move || {
+        shared
+            .ask(Id::Number(1.into()), None, work, PATIENCE, PATIENCE)
+            .0
+    });
     wait_until(|| {
         let run = std::panic::AssertUnwindSafe(|| ui.headless.run());
         std::panic::catch_unwind(run).is_err()
@@ -570,7 +579,7 @@ impl Ui {
     ) -> JoinHandle<Response> {
         let shared = self.shared();
         let id = Id::String("a".into());
-        let ask = move || shared.ask(id, work, patience, drawing_patience).0;
+        let ask = move || shared.ask(id, None, work, patience, drawing_patience).0;
         let in_line = self.in_line();
         let asked = std::thread::spawn(ask);
         wait_until(|| self.in_line() > in_line);
@@ -711,6 +720,95 @@ fn a_request_that_waits_for_the_application_to_settle_is_always_answered() {
     assert_eq!(code(&response), Some(codes::TIMED_OUT));
     assert!(response.to_json().contains("may take effect later"));
     assert_eq!(ui.in_line(), 1);
+}
+
+/// Posts itself again in every turn until it is told to stop.
+fn restless(app: &Application, stop: Arc<AtomicBool>) {
+    if !stop.load(Ordering::SeqCst) {
+        let next = move |app: &Application| restless(app, stop);
+        app.poster().post(next).unwrap();
+    }
+}
+
+fn keep_busy(app: &Application) -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    restless(app, Arc::clone(&stop));
+    stop
+}
+
+const CLICK: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"action\",\
+    \"params\":{\"target\":\"button\",\"action\":\"click\"}}\n";
+
+impl Ui {
+    /// A client that sends a click, and returns when it is in line.
+    fn send_click(&self) -> Lines {
+        let in_line = self.in_line();
+        let mut client = raw(&self.directory());
+        client.stream.write_all(CLICK).unwrap();
+        wait_until(|| self.in_line() > in_line);
+        client
+    }
+
+    /// Far fewer turns than the application may take to settle for a request.
+    fn run_some_turns(&self) {
+        for _ in 0..20 {
+            self.app.run_turn().unwrap();
+        }
+    }
+}
+
+/// And so holds up none of those that came later.
+#[test]
+fn a_request_whose_client_has_left_is_dropped_without_its_action() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    keep_busy(&ui.app);
+    let clients: Vec<_> = (0..7).map(|_| ui.send_click()).collect();
+    ui.run_some_turns();
+    assert_eq!(ui.in_line(), 7);
+    drop(clients);
+    ui.run_some_turns();
+    assert_eq!(ui.in_line(), 0);
+    assert_eq!(clicked.get(), 0);
+}
+
+/// It has waited for the application as much as the one before it.
+#[test]
+fn a_request_that_waited_behind_another_is_dropped_if_its_client_has_left() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    let stop = keep_busy(&ui.app);
+    let mut staying = ui.send_click();
+    ui.run_some_turns();
+    let leaving = ui.send_click();
+    ui.run_some_turns();
+    drop(leaving);
+    stop.store(true, Ordering::SeqCst);
+    wait_until(|| {
+        ui.app.run_turn().unwrap();
+        ui.in_line() == 0
+    });
+    assert!(response(&mut staying)["result"].is_object());
+    assert_eq!(clicked.get(), 1);
+}
+
+/// As `nc` does at the end of its input.
+#[test]
+fn a_client_that_only_stops_sending_is_still_answered() {
+    let ui = Ui::new();
+    let clicked = ui.button();
+    let stop = keep_busy(&ui.app);
+    let mut client = ui.send_click();
+    client.stream.shutdown(Shutdown::Write).unwrap();
+    ui.run_some_turns();
+    assert_eq!(ui.in_line(), 1);
+    stop.store(true, Ordering::SeqCst);
+    wait_until(|| {
+        ui.app.run_turn().unwrap();
+        ui.in_line() == 0
+    });
+    assert!(response(&mut client)["result"].is_object());
+    assert_eq!(clicked.get(), 1);
 }
 
 #[test]
@@ -1041,6 +1139,44 @@ fn with_several_applications_the_client_has_to_choose() {
             Err(ClientError::NoApplication { pid: Some(1), .. })
         ));
     });
+}
+
+/// A settled application answers at once, and one that is not may take this long.
+#[test]
+fn an_application_has_as_long_to_introduce_itself_as_an_answer_may_take() {
+    assert!(client::INTRODUCTION_TIMEOUT > SETTLING_TIMEOUT + DRAWING_TIMEOUT);
+}
+
+/// So several slow ones take one limit together, and not one after the other.
+#[test]
+fn applications_are_asked_at_the_same_time() {
+    let parent = tempfile::tempdir().unwrap();
+    let directory = parent.path().join("nativane");
+    fs::create_dir(&directory).unwrap();
+    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+    // Each answers only when both have been asked.
+    let both = Arc::new(Barrier::new(2));
+    for _ in 0..2 {
+        let path = directory.join(format!("{}.sock", dead_process()));
+        let listener = UnixListener::bind(&path).unwrap();
+        let both = Arc::clone(&both);
+        std::thread::spawn(move || {
+            // A client first looks whether anyone listens.
+            let mut lines = loop {
+                let mut lines = Lines::new(listener.accept().unwrap().0);
+                let request = lines.read(1000, Instant::now() + PATIENCE);
+                if matches!(request, Ok(Line::Message(_))) {
+                    break lines;
+                }
+            };
+            both.wait();
+            let tree = r#"{"id":1,"result":{"backend":"none","capabilities":[],"roots":[]}}"#;
+            let _ = lines.write(tree, Instant::now() + PATIENCE);
+        });
+    }
+    let apps = client::applications(&directory).unwrap();
+    assert_eq!(apps.len(), 2);
+    assert!(apps.iter().all(|app| app.answers), "{apps:?}");
 }
 
 #[test]

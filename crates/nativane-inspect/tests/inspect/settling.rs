@@ -281,3 +281,50 @@ fn an_application_that_never_settles_answers_when_the_time_is_over() {
         assert_eq!(error.code, codes::TARGET_NOT_FOUND);
     }
 }
+
+/// Not that the node is not there, which is only because the windows are gone.
+#[test]
+fn a_request_that_waits_when_the_application_quits_hears_that_it_is_ending() {
+    let requests = [
+        ("tree", "{}"),
+        ("node", r#"{"target":"button"}"#),
+        ("issues", "{}"),
+        ("action", r#"{"target":"button","action":"click"}"#),
+    ];
+    for (method, params) in requests {
+        // While it waits, or before it has begun.
+        for is_waiting in [true, false] {
+            let busy = Busy::new();
+            busy.ui.app.poster().post(never_rests).unwrap();
+            if !is_waiting {
+                busy.ui.app.quit();
+            }
+            let mut asked = busy.ui.ask(method, params);
+            if is_waiting {
+                assert!(asked.is_settling());
+                busy.ui.app.quit();
+            }
+            busy.wait(&mut asked);
+            let error = asked.result().unwrap().unwrap_err();
+            assert_eq!(error.code, codes::APPLICATION_ENDED, "{method}: {error:?}");
+        }
+    }
+}
+
+#[test]
+fn a_request_that_waits_for_a_picture_when_the_application_quits_hears_the_same() {
+    for (method, params) in [("tree", "{}"), ("node", r#"{"target":"button"}"#)] {
+        let busy = Busy::new();
+        busy.ui.headless.draw_later();
+        busy.ui
+            .app
+            .set(busy.button, PropertyId::Text, "new")
+            .unwrap();
+        let asked = busy.ui.ask(method, params);
+        assert!(asked.waiting().is_some(), "{method}");
+        busy.ui.app.quit();
+        busy.ui.app.run_turn().unwrap();
+        let error = asked.result().unwrap().unwrap_err();
+        assert_eq!(error.code, codes::APPLICATION_ENDED, "{method}: {error:?}");
+    }
+}

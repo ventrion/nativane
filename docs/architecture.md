@@ -364,6 +364,10 @@ A picture may not come, because the window is minimized or on another workspace.
 
 A request runs up to ten of these turns itself, for about the time that one has for posted work (section 3), so that an application that settles at once answers at once. If there is more to do, it leaves the turns to the platform's loop and goes on when none is requested any more. Meanwhile the platform handles events and draws, and the requests that came later wait behind this one, so all take effect in the order in which they arrived. How many turns that takes says nothing: work that ends and work that never does, because an application posts to itself in every turn or threads post more than it gets done, look the same. So there is a limit of time, 5 s for each request, before and after the action together. After that the request goes on with what there is. The action itself is complete then, as its input goes before what was posted; `turn_error` says that the application has not settled.
 
+A request that waits like this, or behind one that does, is dropped, without its action if that is still to come, once the client has closed the connection: nobody would get the answer, and the later requests should not wait for it. A client that has only closed its sending side, as `nc` does at the end of its input, still gets the answer. Linux and macOS tell the two apart; elsewhere the request stays.
+
+If the application ends while a request waits, nothing that has not been done yet is done, and the answer is -32005. A request that has already performed its action still tells what came of it, as that action may be what has ended the application.
+
 The errors also reach the platform's loop. It has those of the turns that it runs itself. Of the turns that the request runs, it gets the first error with the turn that the request follows and, if there are two, the second with a turn of its own. A turn has one error, so either is dropped if it arrives with a turn that has already failed by itself, and the loop does not get the second if the application ends first. The client is told all the same.
 
 **Errors.** Besides those of JSON-RPC (-32700, -32600 to -32603):

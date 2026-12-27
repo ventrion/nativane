@@ -2,6 +2,7 @@
 
 use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -10,12 +11,14 @@ use serde_json::value::RawValue;
 
 use super::directory::{Directory, DirectoryError};
 use super::{Line, Lines, is_own_user};
-use crate::limits::{MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT};
+use crate::limits::{DRAWING_TIMEOUT, MAX_RESPONSE_BYTES, RESPONSE_TIMEOUT, SETTLING_TIMEOUT};
 use crate::protocol::{self, Call, Id, PropertyValue, Request, Tree, Version};
 
-/// How long an application may take to introduce itself. More than the
-/// `DRAWING_TIMEOUT` that it may wait for its windows.
-const INTRODUCTION_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long an application may take to introduce itself: as long as it may wait
+/// to have settled and then for its windows, and a little for the rest.
+pub(super) const INTRODUCTION_TIMEOUT: Duration = SETTLING_TIMEOUT
+    .saturating_add(DRAWING_TIMEOUT)
+    .saturating_add(Duration::from_secs(2));
 
 /// The nesting of the deepest result: an object and a list for each level of a
 /// tree with [`MAX_DEPTH`](https://docs.rs/nativane-core) 128, and what is in the
@@ -81,8 +84,7 @@ pub struct Reply(Box<RawValue>);
 
 /// The running applications, and also removes the sockets of dead ones.
 pub fn applications(directory: &Path) -> Result<Vec<App>, ClientError> {
-    let clients = connect_all(directory, None)?;
-    Ok(clients.into_iter().map(introduce).collect())
+    Ok(introduce_all(connect_all(directory, None)?))
 }
 
 /// Connects to the application with this process number, or else to the only
@@ -90,8 +92,7 @@ pub fn applications(directory: &Path) -> Result<Vec<App>, ClientError> {
 pub fn connect(directory: &Path, pid: Option<u32>) -> Result<Client, ClientError> {
     let mut clients = connect_all(directory, pid)?;
     if clients.len() > 1 {
-        let apps = clients.into_iter().map(introduce).collect();
-        return Err(ClientError::Several(apps));
+        return Err(ClientError::Several(introduce_all(clients)));
     }
     match clients.pop() {
         Some((_, client)) => client.map_err(ClientError::Connection),
@@ -127,6 +128,31 @@ fn connect_all(path: &Path, only: Option<u32>) -> Result<Vec<Connected>, ClientE
         Some((pid, client))
     });
     Ok(clients.collect())
+}
+
+/// Asks all at the same time, so that several that are slow to answer take one
+/// limit together.
+fn introduce_all(clients: Vec<Connected>) -> Vec<App> {
+    thread::scope(|scope| {
+        let asked: Vec<_> = clients
+            .into_iter()
+            .map(|(pid, client)| {
+                let ask = move || introduce((pid, client));
+                (pid, thread::Builder::new().spawn_scoped(scope, ask))
+            })
+            .collect();
+        let apps = asked.into_iter().map(|(pid, asked)| {
+            // Without a thread, it is as if the application did not answer.
+            let app = asked.ok().and_then(|thread| thread.join().ok());
+            app.unwrap_or(App {
+                pid,
+                name: None,
+                titles: Vec::new(),
+                answers: false,
+            })
+        });
+        apps.collect()
+    })
 }
 
 fn introduce((pid, client): Connected) -> App {
