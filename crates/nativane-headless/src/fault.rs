@@ -81,6 +81,18 @@ impl FaultyBackend {
         copy.copied().ok_or(UsageError::StaleNode(node))
     }
 
+    /// Lays out the copies and gives the controls their frames.
+    fn show_layout(&mut self) -> Result<(), BackendError> {
+        let run = self.runner.run();
+        run.map_err(|error| BackendError::new(error.to_string()))?;
+        let copies = self.copies.iter();
+        let frames = copies.filter_map(|(node, copy)| {
+            let frame = self.layout.observe(*copy).ok()??.frame;
+            Some(Op::SetFrame { node: *node, frame })
+        });
+        self.controls.apply(&frames.collect::<Vec<_>>())
+    }
+
     /// Does the same to the copies. Returns `false` for what the backend
     /// ignores.
     fn follow(&mut self, op: &Op, created: &mut HashSet<NodeId>) -> Result<bool, UsageError> {
@@ -157,13 +169,7 @@ impl Backend for FaultyBackend {
             }
         }
         self.controls.apply(&kept)?;
-        self.runner.run().map_err(|error| fail(&error))?;
-        let copies = self.copies.iter();
-        let frames = copies.filter_map(|(node, copy)| {
-            let frame = self.layout.observe(*copy).ok()??.frame;
-            Some(Op::SetFrame { node: *node, frame })
-        });
-        self.controls.apply(&frames.collect::<Vec<_>>())
+        self.show_layout()
     }
 
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
@@ -187,7 +193,15 @@ impl Backend for FaultyBackend {
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
-        self.controls.perform(node, action)
+        self.controls.perform(node, action)?;
+        // No op follows a new size of a window, and the layout is here.
+        if matches!(action, Action::Resize { .. }) {
+            let fail = |error: &dyn std::error::Error| ActionError::Failed(error.to_string());
+            let copy = self.copy(node).map_err(|error| fail(&error))?;
+            self.layout.perform(copy, action)?;
+            self.show_layout().map_err(|error| fail(&error))?;
+        }
+        Ok(())
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

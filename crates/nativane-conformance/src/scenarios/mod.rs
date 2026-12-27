@@ -10,6 +10,7 @@ mod containers;
 mod items;
 mod native_host;
 mod quit;
+mod resizing;
 mod row;
 mod rows;
 mod screenshot;
@@ -28,6 +29,7 @@ pub static SCENARIOS: &[Scenario] = &[
     checkbox::CHECKBOX,
     closing::CLOSING,
     quit::QUIT,
+    resizing::RESIZING,
     containers::CONTAINERS,
     items::COLUMN,
     items::ROW,

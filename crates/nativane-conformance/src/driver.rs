@@ -144,6 +144,14 @@ impl Driver {
         self.act(target, ActionKind::Close, None, events);
     }
 
+    /// Resizes a window like dragging its border, to `400x300`, `400x` or
+    /// `x300`. Which size it gets shows in its frame.
+    #[track_caller]
+    pub fn resize(&mut self, target: &str, size: &str) {
+        let value = Some(Scalar::String(size.into()));
+        self.act(target, ActionKind::Resize, value, &[]);
+    }
+
     /// Closes the last window, and expects that the application ends with it.
     /// Nothing is left then that could tell of events.
     #[track_caller]
@@ -174,7 +182,11 @@ impl Driver {
     #[track_caller]
     pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {
         let what = format!("{} on {target}", action_name(action));
-        let value = (action == ActionKind::SetValue).then(|| Scalar::String("refused".into()));
+        let value = match action {
+            ActionKind::SetValue => Some(Scalar::String("refused".into())),
+            ActionKind::Resize => Some(Scalar::String("400x300".into())),
+            _ => None,
+        };
         let error = match self.request(action_call(target, action, value)) {
             Ok(_) => self.fail(format!("{what}: expected {reason:?}, but it was performed")),
             Err(error) => error,
