@@ -17,14 +17,14 @@
  * Errors. A call that fails changes nothing. It returns a negative status, or
  *     0 in place of a handle; nva_last_error_message() says what was wrong. It
  *     need not be checked: nva_app_run does not start an application whose
- *     interface was built with a failed call, and later errors go to
- *     nva_app_on_error, or to stderr.
+ *     interface was built with a failed call or callback, and later errors go
+ *     to nva_app_on_error, or to stderr.
  * Handles are numbers. One of a destroyed node is an error, never another node.
  *     0 stands for what could not be made. A call with it fails too, but leaves
  *     the message of the first error in place.
  * Threads. An application belongs to the thread that has made it. On any other
  *     thread, only nva_app_post, nva_app_quit and the functions under "Errors"
- *     work.
+ *     work, and nva_callback_fail in a callback that runs there.
  * Strings are UTF-8 with a length in bytes, or with NVA_STRLEN if they end with
  *     a NUL. NULL with the length 0 is the empty string. The library copies what
  *     it is given, and the caller never frees what it gets.
@@ -118,8 +118,8 @@ typedef int32_t nva_status;
 #define NVA_ERROR_STATE (-12)
 /* There are too many of these. */
 #define NVA_ERROR_LIMIT (-13)
-/* The application was not started, because a call that builds its interface has
-   failed, or because it has no window. */
+/* The application was not started, because a call that builds its interface or
+   a callback has failed, or because it has no window. */
 #define NVA_ERROR_INTERFACE (-14)
 /* The application has run, but a turn has failed. */
 #define NVA_ERROR_TURN (-15)
@@ -249,10 +249,10 @@ nva_status nva_callback_fail(const char *message, size_t message_len);
 nva_app nva_app_new(uint32_t abi_version, const char *id, size_t id_len);
 
 /* Shows the interface, runs until the last window has closed, and ends the
-   application, also if it returns an error. If a call has failed since
-   nva_app_new, or if there is no window, nothing is shown and the first error
-   is returned. The error of a turn does not end it unless the platform has
-   failed; the first one is returned at the end. If the environment variable
+   application, also if it returns an error. If a call or a callback has failed
+   since nva_app_new, or if there is no window, nothing is shown and the first
+   error is returned. The error of a turn does not end it unless the platform
+   has failed; the first one is returned at the end. If the environment variable
    NATIVANE_INSPECT is 1, other programs of the same user can inspect and
    operate the application while it runs. Not allowed in a callback, nor in a
    function that the platform calls while the application runs. That error and
@@ -334,8 +334,8 @@ nva_signal nva_source_new(nva_app app);
 
 /* Says that the value of a source changes. Call it first, and store the value
    if it succeeds: no callback runs before it returns. What depends on the
-   source follows in the next turn. Not allowed while a derived signal is
-   computed. */
+   source follows in the current or next turn. Not allowed while a derived
+   signal is computed. */
 nva_status nva_source_changed(nva_signal source);
 
 /* Makes a signal whose value is computed from those of other signals: at once,
@@ -356,9 +356,9 @@ nva_status nva_signal_refresh(nva_signal signal);
    derived signal, an effect or a bound property depends on it. */
 nva_status nva_signal_release(nva_signal signal);
 
-/* Runs a function in the next turn, and again whenever one of the signals has
-   changed. The effect belongs to the node and ends with it. Returns 0 if it
-   fails. */
+/* Runs a function in the current or next turn, and again whenever one of the
+   signals has changed. The effect belongs to the node and ends with it. Returns
+   0 if it fails. */
 nva_effect nva_effect_new(nva_node node, const nva_signal *signals,
         size_t count, nva_task_fn run, void *user_data, nva_release_fn release);
 

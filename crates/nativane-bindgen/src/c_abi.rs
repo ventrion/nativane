@@ -264,8 +264,8 @@ const STATUSES: &[(&str, i32, &str)] = &[
     (
         "ERROR_INTERFACE",
         -14,
-        "The application was not started, because a call that builds its interface has \
-         failed, or because it has no window.",
+        "The application was not started, because a call that builds its interface or a \
+         callback has failed, or because it has no window.",
     ),
     (
         "ERROR_TURN",
@@ -469,8 +469,8 @@ fn by_hand() -> Vec<Section<'static>> {
                     Status,
                     vec![app()],
                     "Shows the interface, runs until the last window has closed, and ends the \
-                     application, also if it returns an error. If a call has failed since \
-                     nva_app_new, or if there is no window, nothing is shown and the first error is \
+                     application, also if it returns an error. If a call or a callback has \
+                     failed since nva_app_new, or if there is no window, nothing is shown and the first error is \
                      returned. The error of a turn does not end it unless the platform has failed; \
                      the first one is returned at the end. If the environment variable \
                      NATIVANE_INSPECT is 1, other programs of the same user can inspect and operate \
@@ -603,7 +603,7 @@ fn by_hand() -> Vec<Section<'static>> {
                     vec![parameter("source", Signal)],
                     "Says that the value of a source changes. Call it first, and store the value if \
                      it succeeds: no callback runs before it returns. What depends on the source \
-                     follows in the next turn. Not allowed while a derived signal is computed.",
+                     follows in the current or next turn. Not allowed while a derived signal is computed.",
                 ),
                 function(
                     "derived_new",
@@ -641,8 +641,8 @@ fn by_hand() -> Vec<Section<'static>> {
                         .into_iter()
                         .chain(callback("run", TASK))
                         .collect(),
-                    "Runs a function in the next turn, and again whenever one of the signals has \
-                     changed. The effect belongs to the node and ends with it. Returns 0 if it \
+                    "Runs a function in the current or next turn, and again whenever one of the \
+                     signals has changed. The effect belongs to the node and ends with it. Returns 0 if it \
                      fails.",
                 ),
                 function(

@@ -25,14 +25,14 @@ const PROLOGUE: &str = r#"/*
  * Errors. A call that fails changes nothing. It returns a negative status, or
  *     0 in place of a handle; nva_last_error_message() says what was wrong. It
  *     need not be checked: nva_app_run does not start an application whose
- *     interface was built with a failed call, and later errors go to
- *     nva_app_on_error, or to stderr.
+ *     interface was built with a failed call or callback, and later errors go
+ *     to nva_app_on_error, or to stderr.
  * Handles are numbers. One of a destroyed node is an error, never another node.
  *     0 stands for what could not be made. A call with it fails too, but leaves
  *     the message of the first error in place.
  * Threads. An application belongs to the thread that has made it. On any other
  *     thread, only nva_app_post, nva_app_quit and the functions under "Errors"
- *     work.
+ *     work, and nva_callback_fail in a callback that runs there.
  * Strings are UTF-8 with a length in bytes, or with NVA_STRLEN if they end with
  *     a NUL. NULL with the length 0 is the empty string. The library copies what
  *     it is given, and the caller never frees what it gets.
