@@ -6,7 +6,7 @@ Contents: [Build with it](#build-with-it), [A whole application](#a-whole-applic
 
 ## Build with it
 
-Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++".
+Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own).
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 

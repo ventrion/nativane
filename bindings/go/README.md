@@ -62,12 +62,13 @@ cgo needs a GCC for Windows on the `PATH`, such as [MinGW-w64](https://www.mingw
 cargo build --release -p nativane-ffi
 mkdir lib
 copy target\release\nativane_ffi.dll lib
-$env:CGO_LDFLAGS = "-L$PWD\lib"
+$env:CGO_LDFLAGS = "`"-L$PWD\lib`""
 $env:PATH = "$PWD\lib;$env:PATH"
 cd bindings\go
 go run .\examples\counter
 ```
 
+- **Quotes inside the value** of `CGO_LDFLAGS` keep a directory with a space, such as `C:\Users\First Last`, together: Go splits the value at spaces.
 - **A directory for the library alone:** the linker needs only the file `nativane_ffi.dll`. In `target\release` it would take `nativane_ffi.lib` first, the static library, which is for Visual Studio.
 - **When the program runs,** Windows looks for the library next to it, and then in the directories of `PATH`. For a program that you give to others, put it next to that. It needs the runtime of Visual C++ (`vcruntime140.dll`), which most computers have and the "Visual C++ Redistributable" brings.
 - **Without a console window:** `go build -ldflags -H=windowsgui`. What is printed is lost then, so give `App.OnError` a handler and show the error of `Run`.

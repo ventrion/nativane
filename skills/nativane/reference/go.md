@@ -28,7 +28,8 @@ copy ..\nativane\target\debug\nativane_ffi.dll lib
 go mod init example.com/notes
 go mod edit -require "github.com/ventrion/nativane/bindings/go@v0.0.0" `
     -replace "github.com/ventrion/nativane/bindings/go=../nativane/bindings/go"
-$env:CGO_LDFLAGS = "-L$PWD\lib"
+# Go splits it at spaces, but not what is in quotes of its own.
+$env:CGO_LDFLAGS = "`"-L$PWD\lib`""
 # Windows looks for the library here, or next to the program.
 $env:PATH = "$PWD\lib;$env:PATH"
 ```

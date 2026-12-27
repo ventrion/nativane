@@ -11,7 +11,9 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
-$work = "$root\target\reference-setup"
+# With a space, as the name of a user can give a directory one: the steps have to
+# bear it.
+$work = "$root\target\reference setup"
 $checkout = "$work\nativane"
 
 $build = @{
@@ -51,7 +53,8 @@ $build = @{
         go mod init example.com/notes
         go mod edit -require "github.com/ventrion/nativane/bindings/go@v0.0.0" `
             -replace "github.com/ventrion/nativane/bindings/go=../nativane/bindings/go"
-        $env:CGO_LDFLAGS = "-L$PWD\lib"
+        # Go splits it at spaces, but not what is in quotes of its own.
+        $env:CGO_LDFLAGS = "`"-L$PWD\lib`""
         # Windows looks for the library here, or next to the program.
         $env:PATH = "$PWD\lib;$env:PATH"
         # end: go-build
@@ -93,6 +96,8 @@ $app = Start-ThreadJob -ArgumentList $PWD.Path, $run[$Language].ToString() -Scri
     Set-Location $directory
     $env:LOCALAPPDATA = "$directory\sockets"
     . ([scriptblock]::Create($steps)) 2>&1
+    # The status of the application, which may also fail while it closes.
+    if ($LASTEXITCODE -ne 0) { throw "the application ended with status $LASTEXITCODE" }
 }
 $env:LOCALAPPDATA = "$work\$Language\sockets"
 $nativane = "$root\target\debug\nativane.exe"
@@ -112,4 +117,5 @@ if ($tree -notmatch '"Tasks"') { throw "that is another application: $tree" }
 & $nativane close main
 if (-not (Wait-Job $app -Timeout 20)) { throw "the application does not end" }
 Receive-Job $app
+if ($app.State -ne "Completed") { throw "the application failed" }
 Write-Output "the application for $Language was built, reached and closed"

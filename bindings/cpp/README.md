@@ -54,7 +54,7 @@ For a prefix that the system does not search, such as `~/.local`, CMake needs `-
 
 ## On Windows
 
-It needs Rust, and Visual Studio 2022 or later with "Desktop development with C++", which brings CMake. `NATIVANE_LIBRARY` is `target\release\nativane_ffi.dll`, and its import library `nativane_ffi.dll.lib` has to be next to it, as cargo leaves it. In PowerShell:
+It needs Rust, and Visual Studio 2022 or later with "Desktop development with C++", which brings CMake. That CMake is on `PATH` only in the "Developer PowerShell for VS"; in another shell, install [CMake](https://cmake.org/download/) of its own. `NATIVANE_LIBRARY` is `target\release\nativane_ffi.dll`, and its import library `nativane_ffi.dll.lib` has to be next to it, as cargo leaves it. In PowerShell:
 
 ```powershell
 cargo build --release -p nativane-ffi
