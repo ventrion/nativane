@@ -68,7 +68,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this
-- [docs/acceptance-m1.md](docs/acceptance-m1.md): what the first milestone was measured by
+- [docs/acceptance-m1.md](docs/acceptance-m1.md) and [docs/acceptance-m2.md](docs/acceptance-m2.md): what the first two milestones were measured by
 - [AGENTS.md](AGENTS.md): how to work on it, and the checks
 
 ## Licence

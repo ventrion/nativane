@@ -27,7 +27,7 @@ What they stumbled over:
 | Stumble | What comes of it |
 |---|---|
 | All three: `nativane close main` asks the handler for `close_requested`, as a user does, while the reference says of the method `close` that it does not. The guide does not say what the command does. | The guide says it |
-| All three: no command resizes a window, so whether an interface follows a wider window cannot be tried without changing the source | An action `resize`: ticket |
+| All three: no command resizes a window, so whether an interface follows a wider window cannot be tried without changing the source | The action `resize`, which the agents of this trial did not have yet |
 | Go: that a `*State[T]` can be given to `BindText` and the like, and that every `Signal` has `Get`, is not said where the properties are explained | The reference says it |
 | Go: whether `Focus` works in the handler that empties the input | The references say it |
 | Several applications were running, and one agent had lost the process id of its own | Nothing: the message lists them with their programs, and the command for this trial knew the right one |
