@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nativane</title>
-<meta name="description" content="A user interface toolkit written in Rust. One description of the interface, shown with GTK4 controls on Linux and HTML controls in the browser.">
+<meta name="description" content="A user interface toolkit for Rust, C++, Python and Go. One description of the interface, shown with GTK4 controls on Linux and HTML controls in the browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2h12v12H2z' fill='none' stroke='%23c81e6a' stroke-width='2'/%3E%3Cpath d='M5 8h6v3H5z' fill='%23c81e6a'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -23,7 +23,7 @@ body {
   margin: 0; background: var(--ground); color: var(--ink);
   font: 1.0625rem/1.6 system-ui, sans-serif;
 }
-.page { max-width: 68rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); }
+.page { max-width: 72rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); }
 a { color: inherit; text-decoration-color: var(--mark); text-underline-offset: .2em; }
 a:hover { color: var(--mark); }
 :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
@@ -47,7 +47,17 @@ pre { margin: 0; padding: 1.25rem; overflow-x: auto; line-height: 1.55; tab-size
 .k { font-weight: 650; }
 .s { color: var(--string); }
 .c { color: var(--soft); }
-.both > div { position: sticky; top: 1.5rem; }
+.both > div:last-child { position: sticky; top: 1.5rem; }
+fieldset { border: 0; margin: 0 0 .75rem; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+label { cursor: pointer; padding: .25rem 0; }
+label:has(:checked) { font-weight: 600; }
+input[type=radio] { accent-color: var(--mark); margin: 0 .25rem 0 0; }
+.code { min-width: 0; }
+.code > pre, .code > p { display: none; }
+.code:has(#rs:checked) .for-rs, .code:has(#cpp:checked) .for-cpp,
+.code:has(#py:checked) .for-py, .code:has(#go:checked) .for-go { display: block; }
+.more { margin: .75rem 0 0; }
 figure { margin: 0 0 1.75rem; }
 figcaption { font-size: .9375rem; line-height: 1.45; color: var(--soft); margin-top: .5rem; }
 figcaption b { color: var(--ink); font-weight: 600; }
@@ -76,7 +86,7 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
 
 @media (max-width: 52rem) {
   .both, .look { grid-template-columns: minmax(0, 1fr); }
-  .both > div { order: -1; position: static; }
+  .both > div:last-child { order: -1; position: static; }
 }
 @media (max-width: 34rem) {
   dl { grid-template-columns: minmax(0, 1fr); }
@@ -93,22 +103,38 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
 </header>
 <main>
   <h1>One interface, each platform’s own controls</h1>
-  <p class="lead">Nativane is a user interface toolkit written in Rust. You describe an interface once, in code, and each platform shows it with its own controls: GTK4 on Linux, HTML in the browser.</p>
+  <p class="lead">Nativane is a user interface toolkit for Rust, C++, Python and Go. You describe an interface once, in code, and each platform shows it with its own controls: GTK4 on Linux, HTML in the browser.</p>
   <p class="stage">It is in early development. Nothing is released yet, and the API still changes.</p>
 
   <section aria-labelledby="file">
-    <h2 id="file">The same file on both platforms</h2>
+    <h2 id="file">The same program in four languages</h2>
     <p>This is the whole program. The label follows <code>count</code>, so no code updates it.</p>
     <div class="both">
-      <pre class="panel" tabindex="0" role="region" aria-label="Source of the counter"><code>@CODE@</code></pre>
+      <div class="code">
+        <fieldset>
+          <legend>Language</legend>
+          <label><input type="radio" name="language" id="rs" checked> Rust</label>
+          <label><input type="radio" name="language" id="cpp"> C++</label>
+          <label><input type="radio" name="language" id="py"> Python</label>
+          <label><input type="radio" name="language" id="go"> Go</label>
+        </fieldset>
+        <pre class="panel for-rs" tabindex="0" role="region" aria-label="The counter in Rust"><code>@rs@</code></pre>
+        <p class="more for-rs"><a href="https://github.com/ventrion/nativane/blob/main/skills/nativane/reference/rust.md">The guide for Rust</a></p>
+        <pre class="panel for-cpp" tabindex="0" role="region" aria-label="The counter in C++"><code>@cpp@</code></pre>
+        <p class="more for-cpp"><a href="https://github.com/ventrion/nativane/blob/main/skills/nativane/reference/cpp.md">The guide for C++</a></p>
+        <pre class="panel for-py" tabindex="0" role="region" aria-label="The counter in Python"><code>@py@</code></pre>
+        <p class="more for-py"><a href="https://github.com/ventrion/nativane/blob/main/skills/nativane/reference/python.md">The guide for Python</a></p>
+        <pre class="panel for-go" tabindex="0" role="region" aria-label="The counter in Go"><code>@go@</code></pre>
+        <p class="more for-go"><a href="https://github.com/ventrion/nativane/blob/main/skills/nativane/reference/go.md">The guide for Go</a></p>
+      </div>
       <div>
         <figure>
           <iframe class="app" src="demo/" title="The counter, running in this page"></iframe>
-          <figcaption><b>Running in your browser.</b> Try it. It is Rust compiled to WebAssembly, @SIZE@ KB to download.</figcaption>
+          <figcaption><b>Running in your browser.</b> Try it. It is the Rust program compiled to WebAssembly, @SIZE@ KB to download.</figcaption>
         </figure>
         <figure>
           <img class="app" src="counter-gtk.png" width="560" height="192" alt="The counter as a GTK4 program: a label that says Count: 3, and the buttons Reset and Increment">
-          <figcaption><b>On Linux with GTK4.</b> A picture of the same program.</figcaption>
+          <figcaption><b>On Linux with GTK4.</b> It looks the same from all four languages.</figcaption>
         </figure>
       </div>
     </div>
@@ -116,7 +142,7 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
 
   <section aria-labelledby="inspect">
     <h2 id="inspect">Ask a running app what it shows</h2>
-    <p>Start an app with <code>NATIVANE_INSPECT=1</code>, and the <code>nativane</code> command lists its controls with their positions, finds layout problems, clicks, types and takes pictures. It is made for coding agents as much as for people. Point at a line to see the control it describes.</p>
+    <p>Start an app with <code>NATIVANE_INSPECT=1</code>, and the <code>nativane</code> command lists its controls with their positions, finds layout problems, clicks, types, resizes windows and takes pictures. It is made for coding agents as much as for people: <code>nativane mcp</code> gives them the same as tools, and <a href="https://github.com/ventrion/nativane/blob/main/skills/nativane/SKILL.md">a skill</a> teaches them to write an app and check it. Point at a line to see the control it describes.</p>
     <div class="look">
       <ul class="tree panel">
 <li class="cmd">$ nativane tree</li>
@@ -130,11 +156,11 @@ footer { margin-top: clamp(3rem, 8vw, 6rem); padding: 1.5rem 0 2.5rem; border-to
     <h2 id="state">Where it stands</h2>
     <dl>
       <dt>Works today</dt>
-      <dd>Apps written in Rust, on Linux with GTK4 and on the web. So far they can have columns, rows, labels, buttons, text fields and checkboxes. An app can also place GTK4 widgets or HTML elements of its own in the window, such as a browser view. The <code>nativane</code> command works on Linux.</dd>
-      <dt>In progress</dt>
-      <dd>A C interface, so that apps can also be written in C++, Python and Go.</dd>
-      <dt>Planned</dt>
-      <dd>Microsoft Windows and macOS, each with its native controls. More kinds of controls.</dd>
+      <dd>Apps in Rust, C++, Python and Go on Linux with GTK4, and in Rust also on the web. So far they can have columns, rows, labels, buttons, text fields and checkboxes. An app can also place GTK4 widgets or HTML elements of its own in the window, such as a browser view. The <code>nativane</code> command works on Linux. There are no packages yet: you build from source.</dd>
+      <dt>Next</dt>
+      <dd>macOS and Microsoft Windows, each with its native controls.</dd>
+      <dt>Later</dt>
+      <dd>More kinds of controls.</dd>
     </dl>
   </section>
 </main>
