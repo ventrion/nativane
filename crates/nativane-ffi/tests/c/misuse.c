@@ -601,9 +601,12 @@ static void refuse_f64(nva_node node, const char *name, nva_status (*set)(nva_no
 
 static void refuse_length(nva_node node, const char *name, nva_status (*set)(nva_node, double))
 {
-    /* NVA_AUTO is this very number, and no other below 0. */
-    const double wrong[] = {NAN,  INFINITY,         -INFINITY,        -2,
-                            -0.5, nextafter(-1, 0), nextafter(-1, -2)};
+    /* NVA_AUTO is this very number, and no other below 0: not -1, which a wrong
+       subtraction can give. */
+    const double wrong[] = {
+        NAN,  INFINITY, -INFINITY, -2,
+        -1,   -0.5,     nextafter(NVA_AUTO, 0), nextafter(NVA_AUTO, -INFINITY),
+    };
     CHECK(set(node, 3) == NVA_OK);
     for (size_t i = 0; i < COUNT(wrong); i++)
         REFUSE_VALUE(node, name, set(node, wrong[i]));

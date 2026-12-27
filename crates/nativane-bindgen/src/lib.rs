@@ -6,6 +6,8 @@
 pub mod c_abi;
 pub mod c_header;
 pub mod c_tests;
+pub mod cpp;
+pub mod cpp_every;
 mod error;
 mod model;
 mod parse;

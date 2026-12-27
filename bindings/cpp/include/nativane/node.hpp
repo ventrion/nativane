@@ -1,0 +1,243 @@
+// What the handles of all widget kinds have in common, and what makes them.
+// Part of nativane.hpp, which has the documentation.
+#ifndef NATIVANE_NODE_HPP
+#define NATIVANE_NODE_HPP
+
+#include <cstddef>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+#include "error.hpp"
+#include "property.hpp"
+#include "signal.hpp"
+
+namespace nativane {
+
+namespace detail {
+
+/// A node: a number, which holds nothing.
+class node {
+public:
+    /// The node in the library, for tools and tests that work below this API. 0
+    /// if it could not be made, which is an error of its own.
+    nva_node handle() const noexcept { return handle_; }
+
+    /// Whether both are the same node.
+    friend bool operator==(const node& a, const node& b) noexcept
+    {
+        return a.handle_ == b.handle_;
+    }
+
+protected:
+    explicit node(nva_node handle) noexcept : handle_(handle) {}
+
+    /// Does something with the node, unless it could not be made. That was
+    /// reported, so whatever is done with it is not.
+    void change(nva_status (*function)(nva_node), const call& from) const
+    {
+        if (handle_ != 0)
+            check(function(handle_), from);
+    }
+
+private:
+    nva_node handle_;
+};
+
+template <class F>
+void run_event(void* user_data, nva_node) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(); });
+}
+
+template <class F>
+void run_bool_event(void* user_data, nva_node, nva_bool value) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(value != 0); });
+}
+
+template <class F>
+void run_string_event(void* user_data, nva_node, const char* value, std::size_t size) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(std::string(value, size)); });
+}
+
+template <class F>
+void run_task(void* user_data) noexcept
+{
+    auto& task = *static_cast<kept<F>*>(user_data);
+    guard(task.from, [&] { task.function(); });
+}
+
+/// Gives a node a handler for an event, with the function for it and `run` for
+/// its payload.
+template <class Run, class F>
+void handle(nva_node node, nva_status (*on)(nva_node, Run, void*, nva_release_fn),
+    std::type_identity_t<Run> run, F&& handler, const call& from)
+{
+    using kept = detail::kept<std::decay_t<F>>;
+    if (node != 0)
+        check(on(node, run, new kept{from, std::forward<F>(handler)}, &release<kept>), from);
+}
+
+} // namespace detail
+
+/// A node that can be in another one, of whatever kind: every kind but a
+/// `window` converts to it. A function that makes a part of an interface can
+/// return it.
+class child : public detail::node {
+protected:
+    explicit child(nva_node handle) noexcept : node(handle) {}
+};
+
+namespace detail {
+
+inline void append(nva_node parent, const child& child, const call& from)
+{
+    if (parent != 0 && child.handle() != 0)
+        check(nva_node_append(parent, child.handle()), from);
+}
+
+inline void insert(nva_node parent, std::size_t index, const child& child, const call& from)
+{
+    if (parent != 0 && child.handle() != 0)
+        check(nva_node_insert(parent, child.handle(), index), from);
+}
+
+/// Something with nodes to go through.
+template <class R>
+concept children = requires(const R& range) {
+    range.begin() != range.end();
+    static_cast<const child&>(*range.begin());
+};
+
+/// Completed by the header for the platform, such as <nativane/gtk.hpp>: the
+/// type of its widgets, and the functions for them.
+struct include_the_header_of_the_platform;
+
+/// What makes nodes and states, without the methods for the widget kinds.
+class ui_base {
+public:
+    /// Makes a value that changes over time. A property that is given the state,
+    /// or a signal derived from it, follows it.
+    ///
+    ///     auto name = ui.state("");                  // of std::string
+    ///     auto width = ui.state<double>(200);
+    ///     auto second = ui.state<std::optional<nativane::window>>({});
+    ///
+    /// A null pointer in place of text is an error, and the state then has an
+    /// empty text.
+    template <class T>
+    nativane::state<stored_t<T>> state(
+        T value, std::source_location where = std::source_location::current()) const
+    {
+        using stored = stored_t<T>;
+        if constexpr (std::is_same_v<stored, std::string> && c_string<T>)
+            return text_state(value, where);
+        else
+            return new_state(std::make_shared<const stored>(std::move(value)), where);
+    }
+
+    /// The same for text that ends with a NUL, where the type is named:
+    /// `ui.state<std::string>(text)`.
+    template <class T, class V>
+        requires(std::is_same_v<stored_t<T>, std::string> && !c_string<T> && c_string<const V&>)
+    nativane::state<std::string> state(
+        const V& value, std::source_location where = std::source_location::current()) const
+    {
+        return text_state(value, where);
+    }
+
+    /// A number or `nullptr` is no text.
+    template <class T, class V>
+        requires(std::is_same_v<stored_t<T>, std::string> && never_text<V>)
+    nativane::state<std::string> state(
+        V&&, std::source_location = std::source_location::current()) const = delete;
+
+    /// Runs a function on the thread of the application, in its next turn. This
+    /// is how another thread, one that downloads something for example, brings
+    /// its result into the interface. It may be called on any thread:
+    ///
+    ///     std::thread([=] {
+    ///         std::string text = download();
+    ///         ui.post([=] { result.set(text); });
+    ///     }).detach();
+    ///
+    /// States and nodes may travel through the other thread like this, but only
+    /// the function uses them. Whoever drops the last copy of a state destroys its
+    /// value, which may be the other thread. Functions run in the order of the calls. If the
+    /// application ends first, the function is destroyed without having run.
+    /// Returns whether it is on the way; false once the application has ended, so
+    /// that a thread can stop.
+    template <class F>
+        requires handler_of<F>
+    bool post(F&& function, std::source_location where = std::source_location::current()) const
+    {
+        using kept = detail::kept<std::decay_t<F>>;
+        auto* const task = new kept{{"ui", "post", where}, std::forward<F>(function)};
+        return nva_app_post(handle_, &run_task<std::decay_t<F>>, task, &release<kept>) == NVA_OK;
+    }
+
+    /// Ends the application, for a "Quit" in a menu: closes all windows without
+    /// asking their `on_close_requested`, and runs their `on_closed`. A window
+    /// that one of these handlers opens is not shown. `app::run` then returns.
+    ///
+    /// It takes effect in the next turn, so the handler that calls it runs to its
+    /// end. It may be called on any thread, and does nothing after the end.
+    void quit() const { nva_app_quit(handle_); }
+
+    /// The application in the library, for tools and tests that work below this
+    /// API.
+    nva_app handle() const noexcept { return handle_; }
+
+    /// Whether both belong to the same application.
+    friend bool operator==(const ui_base& a, const ui_base& b) noexcept
+    {
+        return a.handle_ == b.handle_;
+    }
+
+protected:
+    explicit ui_base(nva_app handle) noexcept : handle_(handle) {}
+
+    /// Makes a node with the function for its kind.
+    nva_node make(nva_node (*function)(nva_app), const call& from) const
+    {
+        const nva_node made = function(handle_);
+        if (made == 0)
+            report(nva_last_error(), from);
+        return made;
+    }
+
+private:
+    template <class T>
+    nativane::state<T> new_state(std::shared_ptr<const T> value, std::source_location where) const
+    {
+        auto place = std::make_shared<cell<T>>();
+        place->value = std::move(value);
+        const nva_signal id = nva_source_new(handle_);
+        if (id == 0)
+            report(nva_last_error(), {"ui", "state", where});
+        return nativane::state<T>(
+            std::make_shared<const signal_handle<T>>(handle_, id, std::move(place)));
+    }
+
+    nativane::state<std::string> text_state(const char* text, std::source_location where) const
+    {
+        auto made = new_state(
+            std::make_shared<const std::string>(text == nullptr ? "" : text), where);
+        // If it could not be made, that is said already.
+        if (text == nullptr && made.handle() != 0)
+            complain(handle_, {"ui", "state", where}, null_text);
+        return made;
+    }
+
+    nva_app handle_;
+};
+
+} // namespace detail
+} // namespace nativane
+
+#endif

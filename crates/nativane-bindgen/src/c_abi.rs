@@ -125,8 +125,9 @@ pub struct Section<'a> {
     pub functions: Vec<Function<'a>>,
 }
 
-/// `NVA_AUTO`, the number that stands for the length `auto`.
-pub const AUTO: f64 = -1.0;
+/// `NVA_AUTO`, the number that stands for the length `auto`. `nativane-ffi` has it
+/// too, and its tests in C compare the two.
+pub const AUTO: f64 = -1e300;
 
 const RELEASE: &str = "nva_release_fn";
 const TASK: &str = "nva_task_fn";

@@ -110,8 +110,6 @@ class Signals(unittest.TestCase):
         self.assertEqual(methods, expected)
         self.assertIn("a number that a float can hold", errors[2])
 
-    # Until NVA_AUTO is -1e300 (ticket 84ewzb). Take the decorator away then.
-    @unittest.expectedFailure
     def test_minus_one_is_no_automatic_width(self) -> None:
         def build(ui: Ui) -> None:
             ui.window()

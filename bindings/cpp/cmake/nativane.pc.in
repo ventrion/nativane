@@ -1,0 +1,10 @@
+prefix=@pc_prefix@
+libdir=@pc_libdir@
+includedir=@pc_includedir@
+
+Name: nativane
+Description: Native user interfaces, for C++20
+URL: https://nativane.dev/
+Version: @PROJECT_VERSION@
+Libs: -L"${libdir}" -lnativane_ffi
+Cflags: -I"${includedir}"

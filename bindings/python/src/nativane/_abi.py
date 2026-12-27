@@ -5,8 +5,8 @@ signatures."""
 
 from typing import Final
 
-ABI_VERSION: Final = 0x00000002
-AUTO: Final = -1.0
+ABI_VERSION: Final = 0x00000003
+AUTO: Final = -1e300
 
 OK: Final = 0
 ERROR_INTERNAL: Final = -1

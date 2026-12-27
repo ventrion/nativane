@@ -71,7 +71,7 @@ def later_errors(app: App) -> None:
             button(ui, log, "gone", lambda: gone.text("x")),
             button(ui, log, "signal", lambda: is_wrong.set(True)),
             # The error handler makes a mistake when it gets this one.
-            button(ui, log, "inner", lambda: status.width(-2)),
+            button(ui, log, "inner", lambda: status.width(-1)),
             button(ui, log, "more", lambda: status.text("still here")),
         ]
         ui.window().id("main").child(

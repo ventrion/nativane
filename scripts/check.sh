@@ -134,6 +134,7 @@ steps_core() {
     step conformance cargo test --locked "${conformance_headless[@]}"
     step conformance-ran some_tests_ran "$logs/core/conformance.log"
     # Each binding: its tests, its examples and the suite for bindings.
+    step cpp-binding scripts/binding-tests.sh cpp headless
     step python-binding scripts/binding-tests.sh python headless
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
@@ -240,6 +241,8 @@ steps_gtk_inside() {
         cargo test --locked -p nativane-conformance --test bindings
     step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
     # Each binding: its tests, its examples and the suite for bindings.
+    step cpp-binding scripts/binding-tests.sh cpp gtk
+    step cpp-binding-address scripts/binding-tests.sh cpp gtk address
     step python-binding scripts/binding-tests.sh python gtk
 }
 

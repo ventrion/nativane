@@ -160,3 +160,5 @@
 {"id":"01MATF4ZRGVCKYR7E341GPKEV6","ts":"2026-12-27T00:42:00.848Z","ticket":"84ewzb","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
 {"id":"01MATFN9A95MT2PAJHCKHZV4QV","ts":"2026-12-27T00:50:54.921Z","ticket":"he4x1k","op":"set","actor":"runner/claude@m2","set":{"status":"done"},"reason":"All five findings of the review repaired with tests; scenario quit in the suite for bindings"}
 {"id":"01MATFN9AGW59WPRK7J8K2F788","ts":"2026-12-27T00:50:54.928Z","ticket":"2swfed","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}
+{"id":"01MATHX1SBTR7ZRF9KJ84B3NYN","ts":"2026-12-27T01:30:06.507Z","ticket":"84ewzb","op":"set","actor":"runner/claude@m2","set":{"status":"done"},"reason":"bindings/cpp: C++20 headers over the C ABI, CMake and pkg-config, suite for bindings and examples headless and with GTK4, ADR 0013; review 1 repaired"}
+{"id":"01MATHX1SWWXD4P001P28Y1DFS","ts":"2026-12-27T01:30:06.524Z","ticket":"9dc0zm","op":"set","actor":"runner/claude@m2","set":{"status":"in_progress","assignee":"runner/claude@m2"}}

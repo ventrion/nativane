@@ -12,7 +12,7 @@ use crate::text::Text;
 use crate::value;
 
 /// `NVA_AUTO`
-const AUTO: f64 = -1.0;
+const AUTO: f64 = -1e300;
 
 /// Does something with a node.
 pub(crate) fn with_node<T>(
