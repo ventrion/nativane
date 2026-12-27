@@ -26,6 +26,8 @@ fn main() -> Result<(), RunError> {
 }
 ```
 
+What takes time, a download for example, runs in a thread of its own and sends its results into the interface with `ui.sender`; [examples/progress.rs](crates/nativane/examples/progress.rs) shows its progress and cancels it.
+
 ## Where it stands
 
 This is an early version: the API still changes, and nothing is published on crates.io.

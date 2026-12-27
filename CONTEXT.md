@@ -68,6 +68,10 @@ _Avoid_: Data binding, two-way binding (see Binding, which is something else)
 A signal whose value the application sets. A derived signal is computed instead.
 _Avoid_: Store, variable
 
+**Sender**:
+What another thread gives values to the application through. The handler that gets them stays on the thread of the application.
+_Avoid_: Channel, proxy
+
 **Host language**:
 The language the application is written in.
 _Avoid_: Client language

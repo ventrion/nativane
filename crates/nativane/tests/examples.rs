@@ -81,6 +81,12 @@ impl Example {
         first_drawn(ask, |found: &Issues| found.outdated.is_empty()).issues
     }
 
+    /// Asks until the text of a node is as expected, which work in a thread
+    /// brings about.
+    fn wait_for_text(&mut self, target: &str, is_expected: impl Fn(&str) -> bool) {
+        first_drawn(|| self.text(target), |text| is_expected(text));
+    }
+
     fn text(&mut self, target: &str) -> String {
         match self.node(target).properties.get("text") {
             Some(PropertyValue::String(text)) => text.clone(),
@@ -177,6 +183,26 @@ fn the_sign_up_has_its_two_defects() {
         ]
     );
     signup.close();
+}
+
+#[test]
+fn the_progress_of_work_in_a_thread_shows_and_can_be_cancelled() {
+    let place = tempfile::tempdir().unwrap();
+    let mut progress = Example::start("progress", place.path());
+    assert_eq!(progress.text("status"), "Ready");
+    assert!(!progress.node("cancel").enabled);
+
+    progress.act("start", ActionKind::Click, None);
+    assert!(!progress.node("start").enabled);
+    progress.act("cancel", ActionKind::Click, None);
+    progress.wait_for_text("status", |text| text == "Cancelled");
+    assert!(progress.node("start").enabled && !progress.node("cancel").enabled);
+
+    progress.act("start", ActionKind::Click, None);
+    progress.wait_for_text("status", |text| text.ends_with(" %") && text != "0 %");
+    progress.wait_for_text("status", |text| text == "Done");
+    assert!(progress.node("start").enabled);
+    progress.close();
 }
 
 /// With GTK there is a drawing area in the host; without a screen, nothing.

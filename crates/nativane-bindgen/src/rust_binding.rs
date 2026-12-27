@@ -16,6 +16,7 @@ const CLOSED: &str = "closed";
 /// Types that the binding exports, or that the generated code uses.
 const TYPES: &[&str] = &[
     "App",
+    "ApplicationGone",
     "BuildResult",
     "Child",
     "Clone",
@@ -35,6 +36,7 @@ const TYPES: &[&str] = &[
     "Option",
     "PropertyId",
     "RunError",
+    "Sender",
     "Signal",
     "Some",
     "State",
@@ -55,6 +57,7 @@ const UI_METHODS: &[&str] = &[
     "new",
     "quit",
     "report",
+    "sender",
     "state",
     "upgrade",
 ];

@@ -1,9 +1,7 @@
 //! What comes from outside the binding: widgets of the platform, and work from
 //! another thread.
 
-use std::cell::Cell;
-
-use nativane::{State, Ui};
+use nativane::Ui;
 use nativane_conformance::Log;
 
 /// A GTK widget in a NativeHost, replaced, given the focus and taken out. Only
@@ -37,32 +35,20 @@ pub(crate) fn content(ui: Ui) {
     ui.window();
 }
 
-thread_local! {
-    /// What another thread cannot take with it, for the work that it hands to
-    /// this one.
-    static DONE: Cell<Option<State<String>>> = const { Cell::new(None) };
-}
-
-/// Another thread hands work to that of the application, which sets a state.
-/// The binding of Rust has no `post` of its own, so it goes through the core.
+/// `start` has another thread hand two texts to that of the application, which
+/// appends each to the state that `done` shows. The thread of another language
+/// does it with `ui.post`, that of Rust with a sender.
 pub(crate) fn post(ui: Ui) {
     let log = Log::new(ui);
     let done = ui.state(String::new());
-    DONE.set(Some(done));
+    let sender = ui.sender(move |part: &str| done.update(|all| all.push_str(part)));
     let start = ui.button().id("start").text("start").on_click(move || {
         log.event("start", "click");
-        let Some(app) = ui.application() else {
-            return;
-        };
-        let poster = app.poster();
+        let sender = sender.clone();
         std::thread::spawn(move || {
             for part in ["one ", "two"] {
                 // Fails only if the application has ended.
-                let _ = poster.post(move |_| {
-                    if let Some(done) = DONE.get() {
-                        done.update(|all| all.push_str(part));
-                    }
-                });
+                let _ = sender.send(part);
             }
         });
     });
