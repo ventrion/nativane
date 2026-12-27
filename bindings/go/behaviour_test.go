@@ -96,6 +96,8 @@ func TestNilIsAnError(t *testing.T) {
 			ui.Checkbox().OnChange(nil)
 			column.Child(nil)
 			column.Children(nil, nativane.Label{}, ui.Label())
+			column.Child((*nativane.Label)(nil))
+			column.Insert(0, struct{ *nativane.Label }{})
 			column.Insert(-1, ui.Label())
 			label.BindText(nil)
 			label.BindWidth((*nativane.State[nativane.Length])(nil))
@@ -114,6 +116,8 @@ Checkbox.OnChange: the handler is nil
 Column.Child: the child is nil
 Column.Children: the child is nil
 Column.Children: the child is nil
+Column.Child: the child is nil
+Column.Insert: the child is nil
 Column.Insert: there is no position -1
 Label.BindText: the signal is nil
 Label.BindWidth: the signal is nil
