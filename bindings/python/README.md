@@ -63,7 +63,7 @@ uv build --wheel bindings\python
 
 The wheel contains the library, and is for the platform on which it was built. Without a wheel, put `bindings/python/src` on the `PYTHONPATH`, and set `NATIVANE_LIBRARY` to the file of the library when the application runs.
 
-The library is looked for in this order: the file that `NATIVANE_LIBRARY` names, the directory of the package, and where the system looks. On Windows the last is the directory of `python.exe` and those that the program has named with `os.add_dll_directory`, but not `PATH`.
+The library is looked for in this order: the file that `NATIVANE_LIBRARY` names, the directory of the package, and where the system looks. On Windows the last is the directory of `python.exe` and those that the program has named with `os.add_dll_directory`, but not `PATH`. On macOS it is `/usr/local/lib` and then `/opt/homebrew/lib` alone, and never the present directory, in which the loader of the system would look too.
 
 ## On Windows
 

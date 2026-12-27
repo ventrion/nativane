@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 from support import output_of, start
+
+from nativane._library import NAME
 
 OTHERS = {
     "linux": "libc.so.6",
@@ -41,6 +45,17 @@ class TheLibrary(unittest.TestCase):
         # Windows has another separator, and tells the drive.
         said = self.said(NATIVANE_LIBRARY="/nowhere/it.so")
         self.assertRegex(said, r"[/\\]nowhere[/\\]+it\.so")
+
+    def test_it_is_not_taken_from_the_present_directory(self) -> None:
+        # A real one, so that it would run.
+        real = os.environ["NATIVANE_LIBRARY"]
+        with tempfile.TemporaryDirectory() as place:
+            shutil.copy(real, os.path.join(place, NAME))
+            status, out, err = output_of(
+                start(RUN, env={"NATIVANE_LIBRARY": ""}, cwd=place)
+            )
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("NATIVANE_LIBRARY can name the file", out)
 
     @unittest.skipUnless(sys.platform in OTHERS, "names no library of this system")
     def test_it_is_another_library(self) -> None:

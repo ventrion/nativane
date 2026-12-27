@@ -358,14 +358,9 @@ thread_local! {
     static OPEN_MENU: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
 }
 
-/// Closes the menu that the user has open, if there is one, whose loop then ends a
-/// little later. Whether it is still open.
-pub(crate) fn close_menu() -> bool {
-    let open = OPEN_MENU.with(|menu| menu.borrow().clone());
-    if let Some(menu) = &open {
-        menu.cancelTrackingWithoutAnimation();
-    }
-    open.is_some()
+/// The menu that the user has open.
+pub(crate) fn open_menu() -> Option<Retained<NSMenu>> {
+    OPEN_MENU.with(|menu| menu.borrow().clone())
 }
 
 define_class!(

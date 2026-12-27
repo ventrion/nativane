@@ -455,6 +455,14 @@ macos_go() {
     step go-binding-headless scripts/binding-tests.sh go headless
 }
 
+# is_older <version> <other>: by the major and the minor number.
+is_older() {
+    local major minor other_major other_minor
+    IFS=. read -r major minor _ <<< "$1"
+    IFS=. read -r other_major other_minor _ <<< "$2"
+    ((major < other_major || (major == other_major && minor < other_minor)))
+}
+
 # What core does with the crates that need no other backend, with the sockets and
 # processes of macOS, and what gtk does, with the controls of macOS. The windows stay
 # behind those of others.
@@ -467,19 +475,27 @@ steps_macos() {
     # Else what a test starts may come to the front, with an icon in the Dock.
     export NATIVANE_BACKGROUND=1
     step lock-file check_lock_file
-    step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
+    # An older Clippy finds other things than that of the workflow, which decides.
+    local lint=step ours theirs
+    ours=$(rustc --version | awk '{ print $2 }')
+    theirs=$(sed -n 's/.*rustup default \([0-9.]*\).*/\1/p' .github/workflows/check.yml | head -n 1)
+    if is_older "$ours" "$theirs"; then
+        echo "[$part] clippy: skipped, as Rust $ours is older than the $theirs of the workflow"
+        lint=:
+    fi
+    $lint clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
     # The command alone has only the client's side of the inspection.
-    step cli-clippy cargo clippy --locked -p nativane-cli -- -D warnings
-    step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
-    step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
+    $lint cli-clippy cargo clippy --locked -p nativane-cli -- -D warnings
+    $lint binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
+    $lint conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
         --all-targets -- -D warnings
-    step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
+    $lint ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     # With the backend of the target.
-    step appkit-ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
+    $lint appkit-ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings
-    step appkit-binding-clippy cargo clippy --locked -p nativane --features inspect \
+    $lint appkit-binding-clippy cargo clippy --locked -p nativane --features inspect \
         --all-targets -- -D warnings
-    step appkit-conformance-clippy cargo clippy --locked -p nativane-conformance \
+    $lint appkit-conformance-clippy cargo clippy --locked -p nativane-conformance \
         --all-targets -- -D warnings
 
     # A window that never closes ends here, long before the part's limit.
@@ -510,9 +526,14 @@ steps_macos() {
     local lane lanes=()
     for lane in macos_c macos_cpp macos_python macos_go; do
         "$lane" &
-        lanes+=($!)
+        lanes+=("$! $lane")
     done
-    wait "${lanes[@]}" || true
+    # A failed step is noted already, but not what ends a lane outside one.
+    for lane in "${lanes[@]}"; do
+        wait "${lane% *}" && continue
+        echo "[$part] ${lane#* }: FAILED outside its steps"
+        echo "${lane#* }" >> "$logs/$part/failed"
+    done
     # The skill says how to depend on Nativane from a checkout: follow it, one language
     # after the other, until the application is on the screen.
     step cli-build cargo build --locked -p nativane-cli

@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use nativane_core::{Application, TurnError};
 use objc2::MainThreadMarker;
-use objc2::rc::autoreleasepool;
-use objc2_app_kit::NSApplication;
+use objc2::rc::{Retained, autoreleasepool};
+use objc2_app_kit::{NSApplication, NSMenu};
 
 use crate::backend::Shared;
 use crate::sys::{self, LAST, Observer};
@@ -44,6 +44,9 @@ impl Requests {
 thread_local! {
     /// How many times [`run`] is under way.
     static RUNNING: Cell<u32> = const { Cell::new(0) };
+    /// The menu that was open when the innermost [`run`] began, whose loop is below
+    /// that of `run`.
+    static MENU_BELOW: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
     /// Whether "Quit" waits for the application that runs.
     static IS_QUIT_ASKED: Cell<bool> = const { Cell::new(false) };
 }
@@ -91,10 +94,8 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
         if IS_QUIT_ASKED.take() {
             app.quit();
         }
-        // The loop of an open menu would go on until the user closes that, and take the
-        // event with which the outer one stops.
-        if look() && !sys::close_menu() {
-            sys::stop(&platform);
+        if look() {
+            end_loop(&platform);
         }
     };
     let panic = autoreleasepool(|_| {
@@ -121,19 +122,43 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
     }
 }
 
+/// Ends the loop of the innermost [`run`], unless a menu is open whose loop runs in
+/// it. That one would go on until the user closes the menu, and take the event with
+/// which the outer one stops. So it is closed, and the call has to come again.
+fn end_loop(platform: &NSApplication) {
+    let above = sys::open_menu().filter(|open| {
+        MENU_BELOW.with(|below| {
+            let below = below.borrow();
+            !below
+                .as_deref()
+                .is_some_and(|below| std::ptr::eq(below, &**open))
+        })
+    });
+    match above {
+        Some(menu) => menu.cancelTrackingWithoutAnimation(),
+        None => sys::stop(platform),
+    }
+}
+
 /// Counts for as long as it is there, also if a panic ends it.
-struct Running;
+struct Running {
+    /// The [`MENU_BELOW`] of the loop around this one.
+    outer: Option<Retained<NSMenu>>,
+}
 
 impl Running {
     fn new() -> Running {
         RUNNING.set(RUNNING.get() + 1);
-        Running
+        Running {
+            outer: MENU_BELOW.replace(sys::open_menu()),
+        }
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         RUNNING.set(RUNNING.get() - 1);
+        MENU_BELOW.set(self.outer.take());
         // A panic may have ended it before it has seen that.
         IS_QUIT_ASKED.set(false);
     }
@@ -155,6 +180,6 @@ pub(crate) fn ask_to_quit() {
 /// Ends the loop because of a panic.
 pub(crate) fn stop() {
     if let Some(main) = MainThreadMarker::new() {
-        sys::stop(&NSApplication::sharedApplication(main));
+        end_loop(&NSApplication::sharedApplication(main));
     }
 }

@@ -133,7 +133,11 @@ _WIDGETS: Final = {
     "win32": _Widget(
         "the HWND of a window, a number", "nva_win32_native_host", _window
     ),
-    "darwin": _Widget("an NSView of PyObjC", "nva_appkit_native_host", _view),
+    "darwin": _Widget(
+        "an NSView of PyObjC, or its address as a ctypes.c_void_p",
+        "nva_appkit_native_host",
+        _view,
+    ),
 }
 _WIDGET: Final = _WIDGETS.get(
     sys.platform, _Widget("a widget of GTK 4", "nva_gtk_native_host", _gtk_widget)

@@ -274,7 +274,16 @@ python_checks() (
 python_wheel() {
     local files=$1 python=$2 build=(uv build --wheel --python "$2" --out-dir "$out/wheel")
     rm -rf "$out/wheel" "$out/installed"
+    # On macOS as a Python for two processors builds it, which the library is not.
+    if [[ $is_macos ]]; then
+        build=(env _PYTHON_HOST_PLATFORM=macosx-10.13-universal2 "${build[@]}")
+    fi
     "${build[@]}" --offline "$files" || "${build[@]}" "$files"
+    local wheel=("$out"/wheel/*.whl)
+    if [[ $is_macos && ${wheel[0]} != *_"$(uname -m)".whl ]]; then
+        echo "the wheel is not for the processor of its library: ${wheel[0]##*/}" >&2
+        return 1
+    fi
     uv pip install --offline --no-deps --python "$python" --target "$out/installed" "$out"/wheel/*.whl
     env -u NATIVANE_LIBRARY PYTHONPATH="$out/installed" "$python" -c '
 import nativane, os, sys

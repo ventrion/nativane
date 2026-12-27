@@ -60,6 +60,15 @@ else
     fi
 fi
 
+# The programs find it by their own search paths, wherever it is.
+if [[ $is_macos ]]; then
+    install_name=$(otool -D "$library/$file" | tail -n 1)
+    if [[ $install_name != "@rpath/$file" ]]; then
+        echo "the install name of the library is $install_name, not @rpath/$file" >&2
+        exit 1
+    fi
+fi
+
 # The names that the library exports.
 exports() {
     if [[ $is_windows ]]; then

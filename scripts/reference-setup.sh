@@ -19,8 +19,9 @@ if [[ $(uname) == Darwin ]]; then
     system=_macos
 fi
 apps=$root/docs/reference/apps
-# The same place each time, so that nothing is built twice.
-work=$target/reference-setup
+# The same place each time, so that nothing is built twice. With a space, as the name
+# of a user can give a directory one: the steps have to bear it.
+work="$target/reference setup"
 checkout=$work/nativane
 nativane=$target/debug/nativane
 
@@ -102,6 +103,11 @@ build_python() {
 
 build_python_macos() {
     cp "$checkout/bindings/python/examples/tasks.py" notes.py
+    # Apple's python3 is too old. Then that of uv, under the same name.
+    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
+        uv venv --offline --no-project --python 3.14+gil "$work/python/venv"
+        PATH="$work/python/venv/bin:$PATH"
+    fi
     # snippet: python-build-macos
     (cd ../nativane && cargo build -p nativane-ffi)
     export PYTHONPATH="$PWD/../nativane/bindings/python/src"
@@ -123,7 +129,8 @@ build_go() {
     go mod init example.com/notes
     go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
         -replace github.com/ventrion/nativane/bindings/go=../nativane/bindings/go
-    export CGO_LDFLAGS="-L$PWD/../nativane/target/debug -Wl,-rpath,$PWD/../nativane/target/debug"
+    # Go splits it at spaces, but not what is in quotes of its own.
+    export CGO_LDFLAGS="'-L$PWD/../nativane/target/debug' '-Wl,-rpath,$PWD/../nativane/target/debug'"
     # end: go-build
 }
 
