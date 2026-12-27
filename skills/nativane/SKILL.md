@@ -1,6 +1,6 @@
 ---
 name: nativane
-description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows, HTML controls for Rust in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows, and for Rust those of AppKit on macOS and HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 ---
 <!-- Generated from the API of Nativane. Do not edit. -->
 
@@ -10,7 +10,7 @@ An application is a function that makes nodes and states. The controls are those
 
 Read the reference of your language before you write code. It has how to depend on Nativane, a whole application, and every kind of node, property and event with its signature:
 
-- [Rust](reference/rust.md): Linux with GTK4, Windows, and the browser
+- [Rust](reference/rust.md): Linux with GTK4, Windows, macOS, and the browser
 - [C++20](reference/cpp.md), [Python 3.11+](reference/python.md), [Go 1.24+](reference/go.md): Linux with GTK4, and Windows
 
 ## What there is
@@ -24,7 +24,7 @@ Do not search for these, they do not exist yet:
 - No other controls: no drop-down list, radio button, slider, progress bar, table, list view, tabs, image or text field with several lines. A list is a Column with a Row for each entry. For the rest, put a widget of the platform into a NativeHost.
 - No scrolling, menus, dialogs, tooltips, timers or drag and drop.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
-- macOS has only Rust, and only Window, Column, Row, Label and Button so far: an application with any other kind ends with an error. Applications in Rust also run on Linux, on Windows and in a browser, those in C++, Python and Go on Linux and on Windows.
+- macOS and the browser have only Rust. Applications in C++, Python and Go run on Linux and on Windows.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
 
 ## How an application is written

@@ -1,7 +1,7 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Rust
 
-The API of Nativane for applications in Rust, on Linux with GTK4, on Windows with its own controls, in a browser as WebAssembly, and with the first kinds of nodes on macOS. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -23,7 +23,7 @@ nativane = { path = "../nativane/crates/nativane", features = ["inspect"] }
 
 Or name the repository, without a checkout: `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`.
 
-It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Windows needs nothing else. Put the code into `src/main.rs` and start it, here with the inspection switched on:
+It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Windows and macOS need nothing else. Put the code into `src/main.rs` and start it, here with the inspection switched on:
 
 ```sh
 NATIVANE_INSPECT=1 cargo run
@@ -294,7 +294,7 @@ let quit = ui.button().text("Quit").on_click(move || ui.quit());
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND` or a `web_sys::Element`. Use the `gtk4`, `windows` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
 
 ```rust
 use nativane::web::HostContent;
@@ -322,6 +322,21 @@ let host = ui
     .accessible_label("Calendar")
     .content(calendar);
 ```
+
+On macOS, any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+```rust
+use nativane::appkit::HostContent;
+use nativane::appkit::objc2::MainThreadMarker;
+use nativane::appkit::objc2_app_kit::NSDatePicker;
+
+// The interface is built on the main thread, the only one with views.
+let main = MainThreadMarker::new().ok_or("not on the main thread")?;
+let picker = NSDatePicker::new(main);
+let host = ui.native_host().accessible_label("Date").content(&picker);
+```
+
+A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. For it, add `objc2-app-kit` in the same version to the dependencies of the application, with that feature.
 
 ## Node kinds
 
