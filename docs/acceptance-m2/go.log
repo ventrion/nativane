@@ -1,0 +1,543 @@
+03:19:23 start [exit 0]
+03:19:27 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 520x252
+  'main/column[0]'  Column  0,0 520x252
+    'main/column[0]/row[0]'  Row  16,16 488x34
+      what  TextInput  value=""  0,0 289x34  focused
+      amount  TextInput  value=""  297,0 120x34
+      add  Button  "Add"  425,0 63x34  disabled
+    list  Column  16,60 488x0
+    'main/column[0]/row[1]'  Row  16,70 488x34
+      total  Label  "Total: 0.00"  0,8 356x18
+      undo  Button  "Undo delete"  364,0 124x34  disabled
+    'main/column[0]/row[2]'  Row  16,114 488x34
+      fewer  Button  "Fewer"  128,0 78x34
+      people  Label  "People: 2"  214,8 68x18
+      more  Button  "More"  290,0 71x34
+    'main/column[0]/row[3]'  Row  16,158 488x34
+      each  Label  "Each pays: 0.00"  0,8 370x18
+      convert  Button  "In dollars"  378,0 102x34
+      dollars  Label  488,8 0x18
+    'main/column[0]/row[4]'  Row  16,202 488x34
+      warning  Label  "Close again to discard 0 expenses"  hidden
+      quit  Button  "Quit"  0,0 65x34
+03:19:27 nativane issues [exit 0]
+nativane: no issues
+03:19:31 nativane set-value what Dinner [exit 0]
+what  TextInput  value="Dinner"  0,0 289x34  focused
+03:19:31 nativane set-value amount 42.50 [exit 0]
+amount  TextInput  value="42.50"  297,0 120x34
+03:19:31 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:19:31 nativane set-value what Taxi [exit 0]
+what  TextInput  value="Taxi"  0,0 289x34  focused
+03:19:31 nativane set-value amount 7 [exit 0]
+amount  TextInput  value="7"  297,0 120x34
+03:19:31 nativane submit amount [exit 0]
+amount  TextInput  value=""  297,0 120x34
+03:19:31 nativane set-value what Hotel [exit 0]
+what  TextInput  value="Hotel"  0,0 289x34  focused
+03:19:31 nativane set-value amount 0.01 [exit 0]
+amount  TextInput  value="0.01"  297,0 120x34
+03:19:31 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:19:31 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 520x362
+  'main/column[0]'  Column  0,0 520x362
+    'main/column[0]/row[0]'  Row  16,16 488x34
+      what  TextInput  value=""  0,0 289x34  focused
+      amount  TextInput  value=""  297,0 120x34
+      add  Button  "Add"  425,0 63x34  disabled
+    list  Column  16,60 488x110
+      row-1  Row  0,0 488x34
+        text-1  Label  "Dinner: 42.50"  0,8 309x18
+        shared-1  Checkbox  "Shared"  317,4 80x26  checked
+        delete-1  Button  "Delete"  405,0 83x34
+      row-2  Row  0,38 488x34
+        text-2  Label  "Taxi: 7.00"  0,8 309x18
+        shared-2  Checkbox  "Shared"  317,4 80x26  checked
+        delete-2  Button  "Delete"  405,0 83x34
+      row-3  Row  0,76 488x34
+        text-3  Label  "Hotel: 0.01"  0,8 309x18
+        shared-3  Checkbox  "Shared"  317,4 80x26  checked
+        delete-3  Button  "Delete"  405,0 83x34
+    'main/column[0]/row[1]'  Row  16,180 488x34
+      total  Label  "Total: 49.51"  0,8 356x18
+      undo  Button  "Undo delete"  364,0 124x34  disabled
+    'main/column[0]/row[2]'  Row  16,224 488x34
+      fewer  Button  "Fewer"  128,0 78x34
+      people  Label  "People: 2"  214,8 68x18
+      more  Button  "More"  290,0 71x34
+    'main/column[0]/row[3]'  Row  16,268 488x34
+      each  Label  "Each pays: 24.76"  0,8 370x18
+      convert  Button  "In dollars"  378,0 102x34
+      dollars  Label  488,8 0x18
+    'main/column[0]/row[4]'  Row  16,312 488x34
+      warning  Label  "Close again to discard 3 expenses"  hidden
+      quit  Button  "Quit"  0,0 65x34
+03:19:31 nativane issues [exit 0]
+nativane: no issues
+03:19:35 nativane toggle shared-2 [exit 0]
+shared-2  Checkbox  "Shared"  317,4 80x26
+03:19:35 nativane click delete-1 [exit 0]
+nativane: delete-1 is gone
+03:19:35 nativane click delete-3 [exit 0]
+nativane: delete-3 is gone
+03:19:35 nativane node each [exit 0]
+each  Label  "Each pays: 0.00"  grow=1  0,8 370x18
+03:19:35 nativane node total [exit 0]
+total  Label  "Total: 7.00"  grow=1  0,8 356x18
+03:19:35 nativane click undo [exit 0]
+undo  Button  "Undo delete"  364,0 124x34
+03:19:35 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 520x362
+  'main/column[0]'  Column  0,0 520x362
+    'main/column[0]/row[0]'  Row  16,16 488x34
+      what  TextInput  value=""  0,0 289x34  focused
+      amount  TextInput  value=""  297,0 120x34
+      add  Button  "Add"  425,0 63x34  disabled
+    list  Column  16,60 488x72
+      row-2  Row  0,0 488x34
+        text-2  Label  "Taxi: 7.00"  0,8 309x18
+        shared-2  Checkbox  "Shared"  317,4 80x26
+        delete-2  Button  "Delete"  405,0 83x34
+      row-3  Row  0,38 488x34
+        text-3  Label  "Hotel: 0.01"  0,8 309x18
+        shared-3  Checkbox  "Shared"  317,4 80x26  checked
+        delete-3  Button  "Delete"  405,0 83x34
+    'main/column[0]/row[1]'  Row  16,142 488x34
+      total  Label  "Total: 7.01"  0,8 356x18
+      undo  Button  "Undo delete"  364,0 124x34
+    'main/column[0]/row[2]'  Row  16,186 488x34
+      fewer  Button  "Fewer"  128,0 78x34
+      people  Label  "People: 2"  214,8 68x18
+      more  Button  "More"  290,0 71x34
+    'main/column[0]/row[3]'  Row  16,230 488x34
+      each  Label  "Each pays: 0.01"  0,8 370x18
+      convert  Button  "In dollars"  378,0 102x34
+      dollars  Label  488,8 0x18
+    'main/column[0]/row[4]'  Row  16,274 488x34
+      warning  Label  "Close again to discard 2 expenses"  hidden
+      quit  Button  "Quit"  0,0 65x34
+03:19:35 nativane click undo [exit 0]
+undo  Button  "Undo delete"  364,0 124x34  disabled
+03:19:35 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 520x362
+  'main/column[0]'  Column  0,0 520x362
+    'main/column[0]/row[0]'  Row  16,16 488x34
+      what  TextInput  value=""  0,0 289x34  focused
+      amount  TextInput  value=""  297,0 120x34
+      add  Button  "Add"  425,0 63x34  disabled
+    list  Column  16,60 488x110
+      row-1  Row  0,0 488x34
+        text-1  Label  "Dinner: 42.50"  0,8 309x18
+        shared-1  Checkbox  "Shared"  317,4 80x26  checked
+        delete-1  Button  "Delete"  405,0 83x34
+      row-2  Row  0,38 488x34
+        text-2  Label  "Taxi: 7.00"  0,8 309x18
+        shared-2  Checkbox  "Shared"  317,4 80x26
+        delete-2  Button  "Delete"  405,0 83x34
+      row-3  Row  0,76 488x34
+        text-3  Label  "Hotel: 0.01"  0,8 309x18
+        shared-3  Checkbox  "Shared"  317,4 80x26  checked
+        delete-3  Button  "Delete"  405,0 83x34
+    'main/column[0]/row[1]'  Row  16,180 488x34
+      total  Label  "Total: 49.51"  0,8 356x18
+      undo  Button  "Undo delete"  364,0 124x34  disabled
+    'main/column[0]/row[2]'  Row  16,224 488x34
+      fewer  Button  "Fewer"  128,0 78x34
+      people  Label  "People: 2"  214,8 68x18
+      more  Button  "More"  290,0 71x34
+    'main/column[0]/row[3]'  Row  16,268 488x34
+      each  Label  "Each pays: 21.26"  0,8 370x18
+      convert  Button  "In dollars"  378,0 102x34
+      dollars  Label  488,8 0x18
+    'main/column[0]/row[4]'  Row  16,312 488x34
+      warning  Label  "Close again to discard 3 expenses"  hidden
+      quit  Button  "Quit"  0,0 65x34
+03:19:35 nativane node undo [exit 0]
+undo  Button  "Undo delete"  enabled=false  364,0 124x34  disabled
+03:19:35 nativane issues [exit 0]
+nativane: no issues
+03:19:39 nativane node dollars [exit 0]
+dollars  Label  488,8 0x18
+03:19:39 nativane click convert [exit 0]
+convert  Button  "In dollars"  233,0 102x34  disabled
+03:19:39 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  343,8 145x18
+03:19:39 nativane node convert [exit 0]
+convert  Button  "In dollars"  enabled=false  233,0 102x34  disabled
+03:19:39 nativane click fewer [exit 0]
+fewer  Button  "Fewer"  128,0 78x34  disabled
+03:19:39 nativane click fewer [exit 3]
+nativane: refused (disabled): fewer: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+03:19:39 nativane node fewer [exit 0]
+fewer  Button  "Fewer"  enabled=false  128,0 78x34  disabled
+03:19:39 nativane node people [exit 0]
+people  Label  "People: 1"  214,8 68x18
+03:19:39 nativane node each [exit 0]
+each  Label  "Each pays: 42.51"  grow=1  0,8 225x18
+03:19:39 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  343,8 145x18
+03:19:39 nativane node convert [exit 0]
+convert  Button  "In dollars"  enabled=false  233,0 102x34  disabled
+03:19:45 nativane node dollars [exit 0]
+dollars  Label  "54.46 USD"  410,8 78x18
+03:19:45 nativane node convert [exit 0]
+convert  Button  "In dollars"  300,0 102x34
+03:19:45 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:19:45 nativane node people [exit 0]
+people  Label  "People: 2"  214,8 68x18
+03:19:45 nativane node each [exit 0]
+each  Label  "Each pays: 21.26"  grow=1  0,8 292x18
+03:19:45 nativane node dollars [exit 0]
+dollars  Label  "54.46 USD"  410,8 78x18
+03:19:46 nativane node convert [exit 0]
+convert  Button  "In dollars"  300,0 102x34
+03:19:46 nativane node total [exit 0]
+total  Label  "Total: 49.51"  grow=1  0,8 356x18
+03:19:48 nativane set-value what Fuel [exit 0]
+what  TextInput  value="Fuel"  0,0 289x34  focused
+03:19:48 nativane set-value amount 10 [exit 0]
+amount  TextInput  value="10"  297,0 120x34
+03:19:48 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:19:48 nativane node dollars [exit 0]
+dollars  Label  "65.46 USD"  410,8 78x18
+03:19:48 nativane node total [exit 0]
+total  Label  "Total: 59.51"  grow=1  0,8 356x18
+03:19:48 nativane close main [exit 0]
+main  Window  "Trip expenses"  0,0 520x400
+03:19:48 nativane node warning [exit 0]
+warning  Label  "Close again to discard 4 expenses"  grow=1  0,8 415x18
+03:19:48 nativane issues [exit 0]
+nativane: no issues
+03:19:48 nativane node what [exit 0]
+what  TextInput  value=""  accessible_label="What was paid"  grow=1  placeholder="What was paid"  0,0 289x34  focused
+03:19:48 nativane click delete-4 [exit 0]
+nativane: delete-4 is gone
+03:19:49 nativane node warning [exit 0]
+warning  Label  "Close again to discard 3 expenses"  grow=1  visible=false  hidden
+03:19:49 nativane close main [exit 0]
+main  Window  "Trip expenses"  0,0 520x400
+03:19:49 nativane node warning [exit 0]
+warning  Label  "Close again to discard 3 expenses"  grow=1  0,8 415x18
+03:19:53 nativane close main [exit 0]
+nativane: main is gone
+03:19:53 nativane tree [exit 3]
+nativane: no application with pid 2374717 answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.
+A restarted application has another process id: leave out --pid to find it.
+03:19:58 start [exit 0]
+03:19:58 nativane set-value amount 12 [exit 0]
+amount  TextInput  value="12"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 12.5 [exit 0]
+amount  TextInput  value="12.5"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 0.01 [exit 0]
+amount  TextInput  value="0.01"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 12\,5 [exit 0]
+amount  TextInput  value="12,5"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 1.234 [exit 0]
+amount  TextInput  value="1.234"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 1e3 [exit 0]
+amount  TextInput  value="1e3"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount -3 [exit 0]
+amount  TextInput  value="-3"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 0 [exit 0]
+amount  TextInput  value="0"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount abc [exit 0]
+amount  TextInput  value="abc"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount '' [exit 0]
+amount  TextInput  value=""  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 12. [exit 0]
+amount  TextInput  value="12."  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount .5 [exit 0]
+amount  TextInput  value=".5"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 00.10 [exit 0]
+amount  TextInput  value="00.10"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value amount 99999999999999999999 [exit 0]
+amount  TextInput  value="99999999999999999999"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value what \ \ \  [exit 0]
+what  TextInput  value="   "  0,0 289x34  focused
+03:19:59 nativane set-value amount 5 [exit 0]
+amount  TextInput  value="5"  297,0 120x34
+03:19:59 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:19:59 nativane set-value what Tea [exit 0]
+what  TextInput  value="Tea"  0,0 289x34  focused
+03:20:00 nativane node add [exit 0]
+add  Button  "Add"  425,0 63x34
+03:20:03 nativane set-value what T [exit 0]
+what  TextInput  value="T"  0,0 289x34  focused
+03:20:03 nativane set-value amount 12 [exit 0]
+amount  TextInput  value="12"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  425,0 63x34
+03:20:03 nativane set-value amount 12.5 [exit 0]
+amount  TextInput  value="12.5"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  425,0 63x34
+03:20:03 nativane set-value amount 0.01 [exit 0]
+amount  TextInput  value="0.01"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  425,0 63x34
+03:20:03 nativane set-value amount 12\,5 [exit 0]
+amount  TextInput  value="12,5"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:03 nativane set-value amount 1.234 [exit 0]
+amount  TextInput  value="1.234"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:03 nativane set-value amount 1e3 [exit 0]
+amount  TextInput  value="1e3"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:03 nativane set-value amount -3 [exit 0]
+amount  TextInput  value="-3"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:03 nativane set-value amount 0 [exit 0]
+amount  TextInput  value="0"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:03 nativane set-value amount abc [exit 0]
+amount  TextInput  value="abc"  297,0 120x34
+03:20:03 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:04 nativane set-value amount '' [exit 0]
+amount  TextInput  value=""  297,0 120x34
+03:20:04 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:04 nativane set-value amount 12. [exit 0]
+amount  TextInput  value="12."  297,0 120x34
+03:20:04 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:04 nativane set-value amount .5 [exit 0]
+amount  TextInput  value=".5"  297,0 120x34
+03:20:04 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:04 nativane set-value amount 00.10 [exit 0]
+amount  TextInput  value="00.10"  297,0 120x34
+03:20:04 nativane node add [exit 0]
+add  Button  "Add"  425,0 63x34
+03:20:04 nativane set-value amount 0.00 [exit 0]
+amount  TextInput  value="0.00"  297,0 120x34
+03:20:04 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:04 nativane set-value amount 99999999999999999999 [exit 0]
+amount  TextInput  value="99999999999999999999"  297,0 120x34
+03:20:04 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  425,0 63x34  disabled
+03:20:07 nativane submit amount [exit 0]
+amount  TextInput  value="99999999999999999999"  297,0 120x34
+03:20:07 nativane node text-1 [exit 3]
+nativane: no node has the id or path "text-1"; "tree" lists all nodes
+03:20:07 nativane set-value amount 3.5 [exit 0]
+amount  TextInput  value="3.5"  297,0 120x34
+03:20:07 nativane set-value what Snack [exit 0]
+what  TextInput  value="Snack"  0,0 289x34  focused
+03:20:07 nativane submit amount [exit 0]
+amount  TextInput  value=""  297,0 120x34
+03:20:07 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 520x286
+  'main/column[0]'  Column  0,0 520x286
+    'main/column[0]/row[0]'  Row  16,16 488x34
+      what  TextInput  value=""  0,0 289x34  focused
+      amount  TextInput  value=""  297,0 120x34
+      add  Button  "Add"  425,0 63x34  disabled
+    list  Column  16,60 488x34
+      row-1  Row  0,0 488x34
+        text-1  Label  "Snack: 3.50"  0,8 309x18
+        shared-1  Checkbox  "Shared"  317,4 80x26  checked
+        delete-1  Button  "Delete"  405,0 83x34
+    'main/column[0]/row[1]'  Row  16,104 488x34
+      total  Label  "Total: 3.50"  0,8 356x18
+      undo  Button  "Undo delete"  364,0 124x34  disabled
+    'main/column[0]/row[2]'  Row  16,148 488x34
+      fewer  Button  "Fewer"  128,0 78x34
+      people  Label  "People: 2"  214,8 68x18
+      more  Button  "More"  290,0 71x34
+    'main/column[0]/row[3]'  Row  16,192 488x34
+      each  Label  "Each pays: 1.75"  0,8 370x18
+      convert  Button  "In dollars"  378,0 102x34
+      dollars  Label  488,8 0x18
+    'main/column[0]/row[4]'  Row  16,236 488x34
+      warning  Label  "Close again to discard 1 expense"  hidden
+      quit  Button  "Quit"  0,0 65x34
+03:20:07 nativane issues [exit 0]
+nativane: no issues
+03:20:11 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:20:11 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:20:11 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:20:11 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:20:11 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:20:12 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34
+03:20:12 nativane click more [exit 0]
+more  Button  "More"  290,0 71x34  disabled
+03:20:12 nativane click more [exit 3]
+nativane: refused (disabled): more: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+03:20:12 nativane node people [exit 0]
+people  Label  "People: 9"  214,8 68x18
+03:20:12 nativane node more [exit 0]
+more  Button  "More"  enabled=false  290,0 71x34  disabled
+03:20:12 nativane node each [exit 0]
+each  Label  "Each pays: 0.39"  grow=1  0,8 370x18
+03:20:12 nativane click fewer [exit 0]
+fewer  Button  "Fewer"  128,0 78x34
+03:20:12 nativane node people [exit 0]
+people  Label  "People: 8"  214,8 68x18
+03:20:12 nativane node convert [exit 0]
+convert  Button  "In dollars"  378,0 102x34
+03:20:12 nativane click convert [exit 0]
+convert  Button  "In dollars"  233,0 102x34  disabled
+03:20:12 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  343,8 145x18
+03:20:14 nativane node dollars [exit 0]
+dollars  Label  "3.85 USD"  419,8 69x18
+03:20:14 nativane issues [exit 0]
+nativane: no issues
+03:20:19 nativane click delete-1 [exit 0]
+nativane: delete-1 is gone
+03:20:19 nativane node warning [exit 0]
+warning  Label  "Close again to discard 0 expenses"  grow=1  visible=false  hidden
+03:20:19 nativane close main [exit 0]
+nativane: main is gone
+03:20:19 nativane tree [exit 3]
+nativane: no application with pid 2378838 answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.
+A restarted application has another process id: leave out --pid to find it.
+03:20:20 start [exit 0]
+03:20:20 nativane issues [exit 0]
+nativane: no issues
+03:20:20 nativane set-value what A [exit 0]
+what  TextInput  value="A"  0,0 289x34  focused
+03:20:20 nativane set-value amount 1 [exit 0]
+amount  TextInput  value="1"  297,0 120x34
+03:20:20 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:20:20 nativane set-value what B [exit 0]
+what  TextInput  value="B"  0,0 289x34  focused
+03:20:20 nativane set-value amount 2 [exit 0]
+amount  TextInput  value="2"  297,0 120x34
+03:20:20 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:20:20 nativane set-value what C [exit 0]
+what  TextInput  value="C"  0,0 289x34  focused
+03:20:20 nativane set-value amount 3 [exit 0]
+amount  TextInput  value="3"  297,0 120x34
+03:20:20 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:20:20 nativane click delete-2 [exit 0]
+nativane: delete-2 is gone
+03:20:20 nativane set-value what D [exit 0]
+what  TextInput  value="D"  0,0 289x34  focused
+03:20:20 nativane set-value amount 4 [exit 0]
+amount  TextInput  value="4"  297,0 120x34
+03:20:20 nativane click add [exit 0]
+add  Button  "Add"  425,0 63x34  disabled
+03:20:20 nativane click delete-1 [exit 0]
+nativane: delete-1 is gone
+03:20:20 nativane click undo [exit 0]
+undo  Button  "Undo delete"  364,0 124x34
+03:20:20 nativane click undo [exit 0]
+undo  Button  "Undo delete"  364,0 124x34  disabled
+03:20:20 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 520x400
+  'main/column[0]'  Column  0,0 520x400
+    'main/column[0]/row[0]'  Row  16,16 488x34
+      what  TextInput  value=""  0,0 289x34  focused
+      amount  TextInput  value=""  297,0 120x34
+      add  Button  "Add"  425,0 63x34  disabled
+    list  Column  16,60 488x148
+      row-1  Row  0,0 488x34
+        text-1  Label  "A: 1.00"  0,8 309x18
+        shared-1  Checkbox  "Shared"  317,4 80x26  checked
+        delete-1  Button  "Delete"  405,0 83x34
+      row-2  Row  0,38 488x34
+        text-2  Label  "B: 2.00"  0,8 309x18
+        shared-2  Checkbox  "Shared"  317,4 80x26  checked
+        delete-2  Button  "Delete"  405,0 83x34
+      row-3  Row  0,76 488x34
+        text-3  Label  "C: 3.00"  0,8 309x18
+        shared-3  Checkbox  "Shared"  317,4 80x26  checked
+        delete-3  Button  "Delete"  405,0 83x34
+      row-4  Row  0,114 488x34
+        text-4  Label  "D: 4.00"  0,8 309x18
+        shared-4  Checkbox  "Shared"  317,4 80x26  checked
+        delete-4  Button  "Delete"  405,0 83x34
+    'main/column[0]/row[1]'  Row  16,218 488x34
+      total  Label  "Total: 10.00"  0,8 356x18
+      undo  Button  "Undo delete"  364,0 124x34  disabled
+    'main/column[0]/row[2]'  Row  16,262 488x34
+      fewer  Button  "Fewer"  128,0 78x34
+      people  Label  "People: 2"  214,8 68x18
+      more  Button  "More"  290,0 71x34
+    'main/column[0]/row[3]'  Row  16,306 488x34
+      each  Label  "Each pays: 5.00"  0,8 370x18
+      convert  Button  "In dollars"  378,0 102x34
+      dollars  Label  488,8 0x18
+    'main/column[0]/row[4]'  Row  16,350 488x34
+      warning  Label  "Close again to discard 4 expenses"  hidden
+      quit  Button  "Quit"  0,0 65x34
+03:20:20 nativane node undo [exit 0]
+undo  Button  "Undo delete"  enabled=false  364,0 124x34  disabled
+03:20:25 nativane toggle shared-2 [exit 0]
+shared-2  Checkbox  "Shared"  317,4 80x26
+03:20:25 nativane click delete-2 [exit 0]
+nativane: delete-2 is gone
+03:20:25 nativane click undo [exit 0]
+undo  Button  "Undo delete"  364,0 124x34  disabled
+03:20:25 nativane node shared-2 [exit 0]
+shared-2  Checkbox  "Shared"  317,4 80x26
+03:20:25 nativane node each [exit 0]
+each  Label  "Each pays: 4.00"  grow=1  0,8 370x18
+03:20:25 nativane node total [exit 0]
+total  Label  "Total: 10.00"  grow=1  0,8 356x18
+03:20:25 nativane click quit [exit 0]
+nativane: quit is gone
+03:20:26 nativane tree [exit 3]
+nativane: no application with pid 2382249 answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.
+A restarted application has another process id: leave out --pid to find it.
+03:20:35 stop
+03:20:35 nativane tree [exit 3]
+nativane: no application answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.

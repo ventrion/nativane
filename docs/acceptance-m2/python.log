@@ -1,0 +1,882 @@
+03:19:05 start [exit 0]
+03:19:08 nativane issues [exit 0]
+nativane: no issues
+03:19:08 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x308
+  'main/column[0]'  Column  0,0 447x308
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x0
+    total  Label  "Total: 0.00"  16,70 415x18
+    'main/column[0]/row[1]'  Row  16,98 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 0.00"  16,142 415x18
+    'main/column[0]/row[2]'  Row  16,170 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,214 415x34  disabled
+    warning  Label  "Close again to discard 0 expenses"  hidden
+    quit  Button  "Quit"  16,258 415x34
+03:19:11 nativane set-value what Dinner [exit 0]
+what  TextInput  value="Dinner"  0,0 168x34  focused
+03:19:11 nativane set-value amount 42.50 [exit 0]
+amount  TextInput  value="42.50"  176,0 168x34
+03:19:11 nativane node add [exit 0]
+add  Button  "Add"  352,0 63x34
+03:19:11 nativane click add [exit 0]
+add  Button  "Add"  352,0 63x34  disabled
+03:19:11 nativane node add [exit 0]
+add  Button  "Add"  enabled=false  352,0 63x34  disabled
+03:19:11 nativane set-value what Taxi [exit 0]
+what  TextInput  value="Taxi"  0,0 168x34  focused
+03:19:11 nativane set-value amount 7 [exit 0]
+amount  TextInput  value="7"  176,0 168x34
+03:19:11 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:11 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x380
+  'main/column[0]'  Column  0,0 447x380
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x72
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26  checked
+        delete-2  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 49.50"  16,142 415x18
+    'main/column[0]/row[1]'  Row  16,170 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 24.75"  16,214 415x18
+    'main/column[0]/row[2]'  Row  16,242 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,286 415x34  disabled
+    warning  Label  "Close again to discard 2 expenses"  hidden
+    quit  Button  "Quit"  16,330 415x34
+03:19:11 nativane node total [exit 0]
+total  Label  "Total: 49.50"  16,142 415x18
+03:19:11 nativane node each [exit 0]
+each  Label  "Each pays: 24.75"  16,214 415x18
+03:19:11 nativane node text-1 [exit 0]
+text-1  Label  "Dinner: 42.50"  grow=1  0,8 236x18
+03:19:11 nativane node text-2 [exit 0]
+text-2  Label  "Taxi: 7.00"  grow=1  0,8 236x18
+03:19:11 nativane node people [exit 0]
+people  Label  "People: 2"  86,8 68x18
+03:19:11 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x380
+  'main/column[0]'  Column  0,0 447x380
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x72
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26  checked
+        delete-2  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 49.50"  16,142 415x18
+    'main/column[0]/row[1]'  Row  16,170 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 24.75"  16,214 415x18
+    'main/column[0]/row[2]'  Row  16,242 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,286 415x34  disabled
+    warning  Label  "Close again to discard 2 expenses"  hidden
+    quit  Button  "Quit"  16,330 415x34
+03:19:15 nativane set-value amount 12\,5 [exit 0]
+amount  TextInput  value="12,5"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:15 nativane set-value amount 1.234 [exit 0]
+amount  TextInput  value="1.234"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:15 nativane set-value amount 1e3 [exit 0]
+amount  TextInput  value="1e3"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:15 nativane set-value amount -3 [exit 0]
+amount  TextInput  value="-3"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:15 nativane set-value amount 0 [exit 0]
+amount  TextInput  value="0"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:15 nativane set-value amount abc [exit 0]
+amount  TextInput  value="abc"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:15 nativane set-value amount 0.01 [exit 0]
+amount  TextInput  value="0.01"  176,0 168x34
+03:19:15 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:16 nativane set-value amount 12. [exit 0]
+amount  TextInput  value="12."  176,0 168x34
+03:19:16 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:16 nativane set-value amount .5 [exit 0]
+amount  TextInput  value=".5"  176,0 168x34
+03:19:16 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:16 nativane set-value amount 0.5 [exit 0]
+amount  TextInput  value="0.5"  176,0 168x34
+03:19:16 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:16 nativane set-value amount 007 [exit 0]
+amount  TextInput  value="007"  176,0 168x34
+03:19:16 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:16 nativane set-value amount 12\,5 [exit 0]
+amount  TextInput  value="12,5"  176,0 168x34
+03:19:16 nativane submit amount [exit 0]
+amount  TextInput  value="12,5"  176,0 168x34
+03:19:16 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x380
+  'main/column[0]'  Column  0,0 447x380
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value="12,5"  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x72
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26  checked
+        delete-2  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 49.50"  16,142 415x18
+    'main/column[0]/row[1]'  Row  16,170 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 24.75"  16,214 415x18
+    'main/column[0]/row[2]'  Row  16,242 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,286 415x34  disabled
+    warning  Label  "Close again to discard 2 expenses"  hidden
+    quit  Button  "Quit"  16,330 415x34
+03:19:16 nativane set-value what \ \ \  [exit 0]
+what  TextInput  value="   "  0,0 168x34  focused
+03:19:16 nativane set-value amount 3 [exit 0]
+amount  TextInput  value="3"  176,0 168x34
+03:19:16 nativane click add [exit 3]
+nativane: refused (disabled): add: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+03:19:16 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x380
+  'main/column[0]'  Column  0,0 447x380
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value="   "  0,0 168x34  focused
+      amount  TextInput  value="3"  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x72
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26  checked
+        delete-2  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 49.50"  16,142 415x18
+    'main/column[0]/row[1]'  Row  16,170 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 24.75"  16,214 415x18
+    'main/column[0]/row[2]'  Row  16,242 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,286 415x34  disabled
+    warning  Label  "Close again to discard 2 expenses"  hidden
+    quit  Button  "Quit"  16,330 415x34
+03:19:20 nativane set-value what X [exit 0]
+what  TextInput  value="X"  0,0 168x34  focused
+03:19:20 nativane set-value amount 12\,5 [exit 0]
+amount  TextInput  value="12,5"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 1.234 [exit 0]
+amount  TextInput  value="1.234"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 1e3 [exit 0]
+amount  TextInput  value="1e3"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount -3 [exit 0]
+amount  TextInput  value="-3"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 0 [exit 0]
+amount  TextInput  value="0"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount abc [exit 0]
+amount  TextInput  value="abc"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 0.01 [exit 0]
+amount  TextInput  value="0.01"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":true,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 12. [exit 0]
+amount  TextInput  value="12."  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount .5 [exit 0]
+amount  TextInput  value=".5"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 0.5 [exit 0]
+amount  TextInput  value="0.5"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":true,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 007 [exit 0]
+amount  TextInput  value="007"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":true,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 12.50 [exit 0]
+amount  TextInput  value="12.50"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":true,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount 0.00 [exit 0]
+amount  TextInput  value="0.00"  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value amount '' [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:20 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:20 nativane set-value what '' [exit 0]
+what  TextInput  value=""  0,0 168x34  focused
+03:19:21 nativane set-value amount 5 [exit 0]
+amount  TextInput  value="5"  176,0 168x34
+03:19:21 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:21 nativane set-value what \ \ \  [exit 0]
+what  TextInput  value="   "  0,0 168x34  focused
+03:19:21 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":false,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"enabled":false,"text":"Add"},"issues":[],"children":[]}
+03:19:21 nativane set-value what Y [exit 0]
+what  TextInput  value="Y"  0,0 168x34  focused
+03:19:21 nativane node add --json [exit 0]
+{"id":"add","path":"main/column[0]/row[0]/button[0]","kind":"Button","visible":true,"enabled":true,"focused":false,"frame":[352,0,63,34],"window_frame":[368,16,63,34],"properties":{"text":"Add"},"issues":[],"children":[]}
+03:19:21 nativane set-value what '' [exit 0]
+what  TextInput  value=""  0,0 168x34  focused
+03:19:21 nativane set-value amount '' [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:26 nativane set-value what Hotel [exit 0]
+what  TextInput  value="Hotel"  0,0 168x34  focused
+03:19:26 nativane set-value amount 100 [exit 0]
+amount  TextInput  value="100"  176,0 168x34
+03:19:26 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:26 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x418
+  'main/column[0]'  Column  0,0 447x418
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x110
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26  checked
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,76 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 149.50"  16,180 415x18
+    'main/column[0]/row[1]'  Row  16,208 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 74.75"  16,252 415x18
+    'main/column[0]/row[2]'  Row  16,280 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,324 415x34  disabled
+    warning  Label  "Close again to discard 3 expenses"  hidden
+    quit  Button  "Quit"  16,368 415x34
+03:19:26 nativane set-value what Bad [exit 0]
+what  TextInput  value="Bad"  0,0 168x34  focused
+03:19:26 nativane set-value amount 1\,5 [exit 0]
+amount  TextInput  value="1,5"  176,0 168x34
+03:19:26 nativane submit amount [exit 0]
+amount  TextInput  value="1,5"  176,0 168x34
+03:19:26 nativane node total [exit 0]
+total  Label  "Total: 149.50"  16,180 415x18
+03:19:26 nativane node row-4 [exit 3]
+nativane: no node has the id or path "row-4"; "tree" lists all nodes
+03:19:26 nativane set-value amount '' [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:26 nativane set-value what '' [exit 0]
+what  TextInput  value=""  0,0 168x34  focused
+03:19:26 nativane toggle shared-2 [exit 0]
+shared-2  Checkbox  "Shared"  244,4 80x26
+03:19:26 nativane node shared-2 [exit 0]
+shared-2  Checkbox  "Shared"  244,4 80x26
+03:19:26 nativane node each [exit 0]
+each  Label  "Each pays: 71.25"  16,252 415x18
+03:19:26 nativane click delete-2 [exit 0]
+nativane: delete-2 is gone
+03:19:26 nativane node undo [exit 0]
+undo  Button  "Undo delete"  16,286 415x34
+03:19:27 nativane node total [exit 0]
+total  Label  "Total: 142.50"  16,142 415x18
+03:19:27 nativane node each [exit 0]
+each  Label  "Each pays: 71.25"  16,214 415x18
+03:19:27 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x418
+  'main/column[0]'  Column  0,0 447x418
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x72
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-3  Row  0,38 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 142.50"  16,142 415x18
+    'main/column[0]/row[1]'  Row  16,170 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 71.25"  16,214 415x18
+    'main/column[0]/row[2]'  Row  16,242 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,286 415x34
+    warning  Label  "Close again to discard 2 expenses"  hidden
+    quit  Button  "Quit"  16,330 415x34
+03:19:27 nativane click undo [exit 0]
+undo  Button  "Undo delete"  16,324 415x34  disabled
+03:19:27 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x418
+  'main/column[0]'  Column  0,0 447x418
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x110
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,76 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 149.50"  16,180 415x18
+    'main/column[0]/row[1]'  Row  16,208 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 71.25"  16,252 415x18
+    'main/column[0]/row[2]'  Row  16,280 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,324 415x34  disabled
+    warning  Label  "Close again to discard 3 expenses"  hidden
+    quit  Button  "Quit"  16,368 415x34
+03:19:27 nativane node total [exit 0]
+total  Label  "Total: 149.50"  16,180 415x18
+03:19:27 nativane node each [exit 0]
+each  Label  "Each pays: 71.25"  16,252 415x18
+03:19:32 nativane click delete-1 [exit 0]
+nativane: delete-1 is gone
+03:19:32 nativane click delete-3 [exit 0]
+nativane: delete-3 is gone
+03:19:32 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x418
+  'main/column[0]'  Column  0,0 447x418
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x34
+      row-2  Row  0,0 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 7.00"  16,104 415x18
+    'main/column[0]/row[1]'  Row  16,132 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 0.00"  16,176 415x18
+    'main/column[0]/row[2]'  Row  16,204 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,248 415x34
+    warning  Label  "Close again to discard 1 expense"  hidden
+    quit  Button  "Quit"  16,292 415x34
+03:19:32 nativane click undo [exit 0]
+undo  Button  "Undo delete"  16,286 415x34
+03:19:32 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x418
+  'main/column[0]'  Column  0,0 447x418
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x72
+      row-2  Row  0,0 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,38 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 107.00"  16,142 415x18
+    'main/column[0]/row[1]'  Row  16,170 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 50.00"  16,214 415x18
+    'main/column[0]/row[2]'  Row  16,242 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,286 415x34
+    warning  Label  "Close again to discard 2 expenses"  hidden
+    quit  Button  "Quit"  16,330 415x34
+03:19:32 nativane set-value what Museum [exit 0]
+what  TextInput  value="Museum"  0,0 168x34  focused
+03:19:32 nativane set-value amount 12 [exit 0]
+amount  TextInput  value="12"  176,0 168x34
+03:19:32 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:32 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x418
+  'main/column[0]'  Column  0,0 447x418
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x110
+      row-2  Row  0,0 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,38 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+      row-4  Row  0,76 415x34
+        text-4  Label  "Museum: 12.00"  0,8 236x18
+        shared-4  Checkbox  "Shared"  244,4 80x26  checked
+        delete-4  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 119.00"  16,180 415x18
+    'main/column[0]/row[1]'  Row  16,208 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 56.00"  16,252 415x18
+    'main/column[0]/row[2]'  Row  16,280 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,324 415x34
+    warning  Label  "Close again to discard 3 expenses"  hidden
+    quit  Button  "Quit"  16,368 415x34
+03:19:32 nativane click undo [exit 0]
+undo  Button  "Undo delete"  16,362 415x34  disabled
+03:19:32 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x456
+  'main/column[0]'  Column  0,0 447x456
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x148
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,76 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+      row-4  Row  0,114 415x34
+        text-4  Label  "Museum: 12.00"  0,8 236x18
+        shared-4  Checkbox  "Shared"  244,4 80x26  checked
+        delete-4  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 161.50"  16,218 415x18
+    'main/column[0]/row[1]'  Row  16,246 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 77.25"  16,290 415x18
+    'main/column[0]/row[2]'  Row  16,318 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,362 415x34  disabled
+    warning  Label  "Close again to discard 4 expenses"  hidden
+    quit  Button  "Quit"  16,406 415x34
+03:19:32 nativane node undo [exit 0]
+undo  Button  "Undo delete"  enabled=false  16,362 415x34  disabled
+03:19:32 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x456
+  'main/column[0]'  Column  0,0 447x456
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x148
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,76 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+      row-4  Row  0,114 415x34
+        text-4  Label  "Museum: 12.00"  0,8 236x18
+        shared-4  Checkbox  "Shared"  244,4 80x26  checked
+        delete-4  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 161.50"  16,218 415x18
+    'main/column[0]/row[1]'  Row  16,246 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 77.25"  16,290 415x18
+    'main/column[0]/row[2]'  Row  16,318 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,362 415x34  disabled
+    warning  Label  "Close again to discard 4 expenses"  hidden
+    quit  Button  "Quit"  16,406 415x34
+03:19:37 nativane click fewer [exit 0]
+fewer  Button  "Fewer"  0,0 78x34  disabled
+03:19:37 nativane click fewer [exit 3]
+nativane: refused (disabled): fewer: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+03:19:37 nativane node people [exit 0]
+people  Label  "People: 1"  86,8 68x18
+03:19:37 nativane node fewer [exit 0]
+fewer  Button  "Fewer"  enabled=false  0,0 78x34  disabled
+03:19:37 nativane node more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane node each [exit 0]
+each  Label  "Each pays: 154.50"  16,290 415x18
+03:19:37 nativane click fewer [exit 3]
+nativane: refused (disabled): fewer: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34
+03:19:37 nativane click more [exit 0]
+more  Button  "More"  162,0 71x34  disabled
+03:19:37 nativane node people [exit 0]
+people  Label  "People: 9"  86,8 68x18
+03:19:37 nativane node more [exit 0]
+more  Button  "More"  enabled=false  162,0 71x34  disabled
+03:19:37 nativane node each [exit 0]
+each  Label  "Each pays: 17.17"  16,290 415x18
+03:19:37 nativane click more [exit 3]
+nativane: refused (disabled): more: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+03:19:37 nativane click convert [exit 0]
+convert  Button  "In dollars"  0,0 102x34  disabled
+03:19:37 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  grow=1  110,8 305x18
+03:19:37 nativane node convert [exit 0]
+convert  Button  "In dollars"  enabled=false  0,0 102x34  disabled
+03:19:38 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  grow=1  110,8 305x18
+03:19:38 nativane node convert [exit 0]
+convert  Button  "In dollars"  enabled=false  0,0 102x34  disabled
+03:19:40 nativane node dollars [exit 0]
+dollars  Label  "177.65 USD"  grow=1  110,8 305x18
+03:19:40 nativane node convert [exit 0]
+convert  Button  "In dollars"  0,0 102x34
+03:19:40 nativane node each [exit 0]
+each  Label  "Each pays: 17.17"  16,290 415x18
+03:19:44 nativane set-value what Fuel [exit 0]
+what  TextInput  value="Fuel"  0,0 168x34  focused
+03:19:44 nativane set-value amount 0.01 [exit 0]
+amount  TextInput  value="0.01"  176,0 168x34
+03:19:44 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:44 nativane node dollars [exit 0]
+dollars  Label  "177.66 USD"  grow=1  110,8 305x18
+03:19:45 nativane node total [exit 0]
+total  Label  "Total: 161.51"  16,256 415x18
+03:19:45 nativane close main [exit 0]
+main  Window  "Trip expenses"  0,0 447x522
+03:19:45 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x522
+  'main/column[0]'  Column  0,0 447x522
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x186
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,76 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+      row-4  Row  0,114 415x34
+        text-4  Label  "Museum: 12.00"  0,8 236x18
+        shared-4  Checkbox  "Shared"  244,4 80x26  checked
+        delete-4  Button  "Delete"  332,0 83x34
+      row-5  Row  0,152 415x34
+        text-5  Label  "Fuel: 0.01"  0,8 236x18
+        shared-5  Checkbox  "Shared"  244,4 80x26  checked
+        delete-5  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 161.51"  16,256 415x18
+    'main/column[0]/row[1]'  Row  16,284 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 9"  86,8 68x18
+      more  Button  "More"  162,0 71x34  disabled
+    each  Label  "Each pays: 17.17"  16,328 415x18
+    'main/column[0]/row[2]'  Row  16,356 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  "177.66 USD"  110,8 305x18
+    undo  Button  "Undo delete"  16,400 415x34  disabled
+    warning  Label  "Close again to discard 5 expenses"  16,444 415x18
+    quit  Button  "Quit"  16,472 415x34
+03:19:45 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x522
+  'main/column[0]'  Column  0,0 447x522
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x186
+      row-1  Row  0,0 415x34
+        text-1  Label  "Dinner: 42.50"  0,8 236x18
+        shared-1  Checkbox  "Shared"  244,4 80x26  checked
+        delete-1  Button  "Delete"  332,0 83x34
+      row-2  Row  0,38 415x34
+        text-2  Label  "Taxi: 7.00"  0,8 236x18
+        shared-2  Checkbox  "Shared"  244,4 80x26
+        delete-2  Button  "Delete"  332,0 83x34
+      row-3  Row  0,76 415x34
+        text-3  Label  "Hotel: 100.00"  0,8 236x18
+        shared-3  Checkbox  "Shared"  244,4 80x26  checked
+        delete-3  Button  "Delete"  332,0 83x34
+      row-4  Row  0,114 415x34
+        text-4  Label  "Museum: 12.00"  0,8 236x18
+        shared-4  Checkbox  "Shared"  244,4 80x26  checked
+        delete-4  Button  "Delete"  332,0 83x34
+      row-5  Row  0,152 415x34
+        text-5  Label  "Fuel: 0.01"  0,8 236x18
+        shared-5  Checkbox  "Shared"  244,4 80x26  checked
+        delete-5  Button  "Delete"  332,0 83x34
+    total  Label  "Total: 161.51"  16,256 415x18
+    'main/column[0]/row[1]'  Row  16,284 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 9"  86,8 68x18
+      more  Button  "More"  162,0 71x34  disabled
+    each  Label  "Each pays: 17.17"  16,328 415x18
+    'main/column[0]/row[2]'  Row  16,356 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  "177.66 USD"  110,8 305x18
+    undo  Button  "Undo delete"  16,400 415x34  disabled
+    warning  Label  "Close again to discard 5 expenses"  16,444 415x18
+    quit  Button  "Quit"  16,472 415x34
+03:19:45 nativane node warning [exit 0]
+warning  Label  "Close again to discard 5 expenses"  16,444 415x18
+03:19:50 nativane set-value what Tip [exit 0]
+what  TextInput  value="Tip"  0,0 168x34  focused
+03:19:50 nativane set-value amount 1 [exit 0]
+amount  TextInput  value="1"  176,0 168x34
+03:19:50 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:50 nativane node warning [exit 0]
+warning  Label  "Close again to discard 6 expenses"  visible=false  hidden
+03:19:50 nativane close main [exit 0]
+main  Window  "Trip expenses"  0,0 447x560
+03:19:50 nativane node warning [exit 0]
+warning  Label  "Close again to discard 6 expenses"  16,482 415x18
+03:19:50 nativane set-value what Tip2 [exit 0]
+what  TextInput  value="Tip2"  0,0 168x34  focused
+03:19:50 nativane set-value amount 1 [exit 0]
+amount  TextInput  value="1"  176,0 168x34
+03:19:50 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:19:50 nativane close main [exit 0]
+main  Window  "Trip expenses"  0,0 447x598
+03:19:50 nativane node warning [exit 0]
+warning  Label  "Close again to discard 7 expenses"  16,520 415x18
+03:19:50 nativane close main [exit 0]
+nativane: main is gone
+03:19:50 nativane tree [exit 3]
+nativane: no application with pid 2372955 answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.
+A restarted application has another process id: leave out --pid to find it.
+03:19:57 start [exit 0]
+03:19:57 nativane issues [exit 0]
+nativane: no issues
+03:19:57 nativane node warning [exit 0]
+warning  Label  "Close again to discard 0 expenses"  visible=false  hidden
+03:19:57 nativane close main [exit 0]
+nativane: main is gone
+03:19:58 start [exit 0]
+03:19:58 nativane node quit [exit 0]
+quit  Button  "Quit"  16,258 415x34
+03:19:58 nativane click quit [exit 0]
+nativane: quit is gone
+03:19:59 nativane tree [exit 3]
+nativane: no application with pid 2378711 answers in $XDG_RUNTIME_DIR/nativane
+An application can be inspected if it runs with NATIVANE_INSPECT=1 and is built with the inspection feature.
+A restarted application has another process id: leave out --pid to find it.
+03:20:00 start [exit 0]
+03:20:00 nativane node undo [exit 0]
+undo  Button  "Undo delete"  enabled=false  16,214 415x34  disabled
+03:20:00 nativane node warning [exit 0]
+warning  Label  "Close again to discard 0 expenses"  visible=false  hidden
+03:20:00 nativane node convert [exit 0]
+convert  Button  "In dollars"  0,0 102x34
+03:20:05 start [exit 0]
+03:20:05 nativane set-value what Wide [exit 0]
+what  TextInput  value="Wide"  0,0 295x34  focused
+03:20:05 nativane set-value amount 5 [exit 0]
+amount  TextInput  value="5"  303,0 294x34
+03:20:05 nativane submit amount [exit 0]
+amount  TextInput  value=""  303,0 294x34
+03:20:05 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 700x342
+  'main/column[0]'  Column  0,0 700x342
+    'main/column[0]/row[0]'  Row  16,16 668x34
+      what  TextInput  value=""  0,0 295x34  focused
+      amount  TextInput  value=""  303,0 294x34
+      add  Button  "Add"  605,0 63x34  disabled
+    list  Column  16,60 668x34
+      row-1  Row  0,0 668x34
+        text-1  Label  "Wide: 5.00"  0,8 489x18
+        shared-1  Checkbox  "Shared"  497,4 80x26  checked
+        delete-1  Button  "Delete"  585,0 83x34
+    total  Label  "Total: 5.00"  16,104 668x18
+    'main/column[0]/row[1]'  Row  16,132 668x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 2.50"  16,176 668x18
+    'main/column[0]/row[2]'  Row  16,204 668x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 558x18
+    undo  Button  "Undo delete"  16,248 668x34  disabled
+    warning  Label  "Close again to discard 1 expense"  hidden
+    quit  Button  "Quit"  16,292 668x34
+03:20:05 stop
+03:20:07 start [exit 0]
+03:20:07 nativane issues [exit 0]
+nativane: no issues
+03:20:07 nativane tree [exit 0]
+main  Window  "Trip expenses"  0,0 447x308
+  'main/column[0]'  Column  0,0 447x308
+    'main/column[0]/row[0]'  Row  16,16 415x34
+      what  TextInput  value=""  0,0 168x34  focused
+      amount  TextInput  value=""  176,0 168x34
+      add  Button  "Add"  352,0 63x34  disabled
+    list  Column  16,60 415x0
+    total  Label  "Total: 0.00"  16,70 415x18
+    'main/column[0]/row[1]'  Row  16,98 415x34
+      fewer  Button  "Fewer"  0,0 78x34
+      people  Label  "People: 2"  86,8 68x18
+      more  Button  "More"  162,0 71x34
+    each  Label  "Each pays: 0.00"  16,142 415x18
+    'main/column[0]/row[2]'  Row  16,170 415x34
+      convert  Button  "In dollars"  0,0 102x34
+      dollars  Label  110,8 305x18
+    undo  Button  "Undo delete"  16,214 415x34  disabled
+    warning  Label  "Close again to discard 0 expenses"  hidden
+    quit  Button  "Quit"  16,258 415x34
+03:20:11 nativane click convert [exit 0]
+convert  Button  "In dollars"  0,0 102x34  disabled
+03:20:11 nativane set-value what During [exit 0]
+what  TextInput  value="During"  0,0 168x34  focused
+03:20:11 nativane set-value amount 2 [exit 0]
+amount  TextInput  value="2"  176,0 168x34
+03:20:11 nativane submit amount [exit 0]
+amount  TextInput  value=""  176,0 168x34
+03:20:12 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  grow=1  110,8 305x18
+03:20:12 nativane node convert [exit 0]
+convert  Button  "In dollars"  enabled=false  0,0 102x34  disabled
+03:20:14 nativane node dollars [exit 0]
+dollars  Label  "2.20 USD"  grow=1  110,8 305x18
+03:20:14 nativane node total [exit 0]
+total  Label  "Total: 2.00"  16,104 415x18
+03:20:14 nativane click convert [exit 0]
+convert  Button  "In dollars"  0,0 102x34  disabled
+03:20:14 nativane node dollars [exit 0]
+dollars  Label  "Fetching the rate ..."  grow=1  110,8 305x18
+03:20:17 nativane node dollars [exit 0]
+dollars  Label  "2.20 USD"  grow=1  110,8 305x18
+03:20:17 nativane issues [exit 0]
+nativane: no issues
+03:20:20 stop
+03:20:20 nativane tree [exit 2]
+nativane: several applications are running, choose one with --pid <PID>:
+  2381841  app  "Trip expenses"
+  2382249  app  "Trip expenses"
