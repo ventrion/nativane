@@ -8,7 +8,6 @@
 use std::io::{ErrorKind, Result as IoResult};
 use std::net::Shutdown;
 use std::ops::ControlFlow;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -20,6 +19,7 @@ use nativane_core::{Application, Poster, TurnError};
 use rustix::event::{PollFd, PollFlags, Timespec};
 
 use super::directory::{Directory, DirectoryError, Socket};
+use super::system::{UnixListener, UnixStream};
 use super::{Line, Lines, is_own_user};
 use crate::limits::{
     ANSWER_TIMEOUT, DRAWING_TIMEOUT, ENDING_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS,
@@ -136,15 +136,24 @@ fn ending(id: Id) -> Response {
     Response::new(Some(id), Err(handle::ending()))
 }
 
+/// Whether a client can still read what it was sent when this side has closed
+/// the connection without having read all that the client has sent. Windows
+/// throws it away.
+const KEEPS_WHAT_WAS_SENT: bool = !cfg!(windows);
+
+/// Whether the system tells a client that has left from one that has only
+/// stopped sending.
+const TELLS_WHO_LEFT: bool = cfg!(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple"
+));
+
 /// Whether the other side has closed the connection, and not only stopped
 /// sending, as `nc` does at the end of its input. `false` where the system does
 /// not tell the two apart.
 fn has_left(client: &UnixStream) -> bool {
-    if !cfg!(any(
-        target_os = "linux",
-        target_os = "android",
-        target_vendor = "apple"
-    )) {
+    if !TELLS_WHO_LEFT {
         return false;
     }
     // Only for output: asked for input, Apple's systems report a hang-up also
@@ -162,6 +171,8 @@ struct Shared {
     drawing: Mutex<Vec<Waiting>>,
     ended: AtomicBool,
     connections: AtomicUsize,
+    /// The clients that are told that there are too many.
+    refused: AtomicUsize,
     unsent: Unsent,
 }
 
@@ -178,7 +189,7 @@ impl Server {
         let prepare = || -> IoResult<_> {
             // A client may be gone between being announced and accepted.
             listener.set_nonblocking(true)?;
-            UnixStream::pair()
+            socket.pair()
         };
         let (end, ended) = prepare().map_err(|source| DirectoryError::Io {
             path: socket.path(),
@@ -190,6 +201,7 @@ impl Server {
             drawing: Mutex::default(),
             ended: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
+            refused: AtomicUsize::new(0),
             unsent: Unsent::default(),
         });
         let server = Server {
@@ -276,11 +288,47 @@ impl Shared {
             }
             let connection = Connection(Arc::clone(self));
             if self.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                refuse(stream);
+                drop(connection);
+                self.refuse(stream);
                 continue;
             }
             // Without a thread, the connection closes.
             let _ = spawn(move || connection.serve(stream, IDLE_TIMEOUT));
+        }
+    }
+
+    /// Tells one client too many why it is not served. The message fits into the
+    /// socket's empty buffer, so this does not wait.
+    fn refuse(self: &Arc<Self>, stream: UnixStream) {
+        let message = format!("the application serves only {MAX_CONNECTIONS} clients at a time");
+        let error = Error::new(codes::TOO_MANY_CONNECTIONS, message);
+        let response = Response::new(None, Err(error)).to_json();
+        let deadline = Instant::now() + WRITE_TIMEOUT;
+        let is_nonblocking = stream.set_nonblocking(true).is_ok();
+        let mut lines = Lines::new(stream);
+        if !is_nonblocking || lines.write(&response, deadline).is_err() {
+            return;
+        }
+        if !KEEPS_WHAT_WAS_SENT && lines.stream.set_nonblocking(false).is_ok() {
+            self.see_off(lines, deadline);
+        }
+    }
+
+    /// Closes a connection once the client has done so, which has then read what
+    /// it was sent, but at `deadline` at the latest.
+    fn see_off(self: &Arc<Self>, mut lines: Lines, deadline: Instant) {
+        let shared = Arc::clone(self);
+        let is_full = self.refused.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS;
+        let wait = move || {
+            let _ = lines.stream.shutdown(Shutdown::Write);
+            while matches!(
+                lines.read(0, deadline),
+                Ok(Line::Message(_) | Line::TooLong)
+            ) {}
+            shared.refused.fetch_sub(1, Ordering::SeqCst);
+        };
+        if is_full || spawn(wait).is_err() {
+            self.refused.fetch_sub(1, Ordering::SeqCst);
         }
     }
 
@@ -416,18 +464,6 @@ fn carry_out(
     move |app, turn| handling.go_on(app, turn)
 }
 
-/// Tells one client too many why it is not served. The message fits into the
-/// socket's empty buffer, so this does not wait.
-fn refuse(stream: UnixStream) {
-    let message = format!("the application serves only {MAX_CONNECTIONS} clients at a time");
-    let error = Error::new(codes::TOO_MANY_CONNECTIONS, message);
-    let response = Response::new(None, Err(error)).to_json();
-    if stream.set_nonblocking(true).is_ok() {
-        let deadline = Instant::now() + WRITE_TIMEOUT;
-        let _ = Lines::new(stream).write(&response, deadline);
-    }
-}
-
 /// Counts as a connection until it is dropped.
 struct Connection(Arc<Shared>);
 
@@ -451,7 +487,10 @@ impl Connection {
                         let id = request.id.clone();
                         let work = |reply| carry_out(request, SETTLING_TIMEOUT, reply);
                         // Without a second handle the request simply stays.
-                        let client = lines.stream.try_clone().ok();
+                        let client = match TELLS_WHO_LEFT {
+                            true => lines.stream.try_clone().ok(),
+                            false => None,
+                        };
                         self.0
                             .ask(id, client, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
                     }

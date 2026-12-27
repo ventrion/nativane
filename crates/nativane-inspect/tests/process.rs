@@ -1,6 +1,5 @@
 //! An application in a process of its own: when it opens a socket, where, and
 //! what is left of it.
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::{BufRead, BufReader};
@@ -14,6 +13,13 @@ use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, PropertyValue, Scalar,
 };
 use nativane_inspect::{client, limits};
+
+/// The variable that says where the directory of the sockets is.
+const PLACE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_RUNTIME_DIR"
+};
 
 struct App {
     process: Child,
@@ -39,7 +45,7 @@ fn start_in(directory: &Path, environment: &[(&str, &Path)]) -> App {
     let mut process = Command::new(target.join("examples/sign_up"))
         .current_dir(directory)
         .env_remove("NATIVANE_INSPECT")
-        .env_remove("XDG_RUNTIME_DIR")
+        .env_remove(PLACE)
         .envs(environment.iter().copied())
         .stdout(Stdio::piped())
         .spawn()
@@ -57,7 +63,7 @@ fn start_in(directory: &Path, environment: &[(&str, &Path)]) -> App {
 fn an_application_is_silent_unless_the_variable_is_1() {
     let place = tempfile::tempdir().unwrap();
     for value in [None, Some(""), Some("0"), Some("true"), Some("11")] {
-        let mut environment = vec![("XDG_RUNTIME_DIR", place.path())];
+        let mut environment = vec![(PLACE, place.path())];
         environment.extend(value.map(|value| ("NATIVANE_INSPECT", Path::new(value))));
         assert_eq!(start(&environment).says, "off", "{value:?}");
         assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 0);
@@ -68,19 +74,34 @@ fn an_application_is_silent_unless_the_variable_is_1() {
 fn another_process_operates_the_application() {
     let place = tempfile::tempdir().unwrap();
     let on = ("NATIVANE_INSPECT", Path::new("1"));
-    let user = rustix::process::geteuid().as_raw();
-    for (variable, directory) in [
-        ("XDG_RUNTIME_DIR", "nativane".to_string()),
-        ("TMPDIR", format!("nativane-{user}")),
-    ] {
+    // The second counts if there is no first.
+    #[cfg(unix)]
+    let variables = {
+        let user = rustix::process::geteuid().as_raw();
+        let own = format!("nativane-{user}");
+        [(PLACE, "nativane".to_string()), ("TMPDIR", own)]
+    };
+    #[cfg(windows)]
+    let variables = {
+        let local = r"AppData\Local";
+        std::fs::create_dir_all(place.path().join(local)).unwrap();
+        let own = format!(r"{local}\nativane");
+        [(PLACE, "nativane".to_string()), ("USERPROFILE", own)]
+    };
+    for (variable, directory) in variables {
         let directory = place.path().join(directory);
         // One that was killed leaves its socket to the next one.
         let killed = PathBuf::from(&start(&[on, (variable, place.path())]).says);
         assert!(killed.exists());
         let mut app = start(&[on, (variable, place.path())]);
         assert!(!killed.exists());
-        let socket = directory.join(format!("{}.sock", app.process.id()));
-        assert_eq!(Path::new(&app.says), socket);
+        let socket = PathBuf::from(&app.says);
+        // On Windows what an administrator runs has the directory next to it.
+        let elevated = directory.with_file_name("nativane-elevated");
+        let is_elevated = cfg!(windows) && socket.parent() == Some(&elevated);
+        let expected = if is_elevated { &elevated } else { &directory };
+        let name = format!("{}.sock", app.process.id());
+        assert_eq!(socket, expected.join(name));
 
         let mut client = client::connect(&directory, None).unwrap();
         let mut act = |target: &str, action, value| {
@@ -117,7 +138,7 @@ fn clients_that_never_pause_do_not_disturb_the_application() {
     const REQUESTS: usize = 3000;
     let place = tempfile::tempdir().unwrap();
     let on = ("NATIVANE_INSPECT", Path::new("1"));
-    let mut app = start(&[on, ("XDG_RUNTIME_DIR", place.path())]);
+    let mut app = start(&[on, (PLACE, place.path())]);
     let directory = place.path().join("nativane");
     let answered = Arc::new(AtomicUsize::new(0));
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -166,8 +187,13 @@ fn a_temporary_directory_without_an_absolute_path_is_refused() {
     let place = tempfile::tempdir().unwrap();
     std::fs::create_dir(place.path().join("relative")).unwrap();
     let on = ("NATIVANE_INSPECT", Path::new("1"));
-    for temporary in ["", ".", "relative"] {
-        let mut app = start_in(place.path(), &[on, ("TMPDIR", Path::new(temporary))]);
+    // Windows knows the profile of the user if the variable is empty.
+    let (variable, paths) = match cfg!(windows) {
+        true => ("USERPROFILE", &[".", "relative"][..]),
+        false => ("TMPDIR", &["", ".", "relative"][..]),
+    };
+    for temporary in paths {
+        let mut app = start_in(place.path(), &[on, (variable, Path::new(temporary))]);
         assert_eq!(app.says, "", "{temporary:?}");
         assert!(!app.process.wait().unwrap().success());
         let entries = std::fs::read_dir(place.path()).unwrap();

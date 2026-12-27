@@ -106,28 +106,39 @@ pub fn connect(directory: &Path, pid: Option<u32>) -> Result<Client, ClientError
 type Connected = (u32, Result<Client, IoError>);
 
 fn connect_all(path: &Path, only: Option<u32>) -> Result<Vec<Connected>, ClientError> {
-    let Some(directory) = Directory::open(path)? else {
-        return Ok(Vec::new());
+    // A process has one socket. What another directory has under the number of one
+    // with more rights was put there by somebody else.
+    let mut seen = Vec::new();
+    let mut clients = Vec::new();
+    for directory in Directory::open_all(path)? {
+        for pid in directory.tidy()? {
+            if !seen.contains(&pid) {
+                seen.push(pid);
+                if only.is_none_or(|only| only == pid) {
+                    clients.extend(reach(&directory, pid).map(|client| (pid, client)));
+                }
+            }
+        }
+    }
+    clients.sort_unstable_by_key(|(pid, _)| *pid);
+    Ok(clients)
+}
+
+/// Connects to a process. `None` if it is no application.
+fn reach(directory: &Directory, pid: u32) -> Option<Result<Client, IoError>> {
+    let stream = match directory.connect(pid) {
+        Ok(stream) if is_own_user(&stream) => Ok(stream),
+        Ok(_) => return None,
+        // The number belongs to a new process that is no application.
+        Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => return None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => Err(error),
     };
-    let mut processes = directory.tidy()?;
-    processes.retain(|pid| only.is_none_or(|only| only == *pid));
-    let clients = processes.into_iter().filter_map(|pid| {
-        let stream = match directory.connect(pid) {
-            Ok(stream) if is_own_user(&stream) => Ok(stream),
-            Ok(_) => return None,
-            // The number belongs to a new process that is no application.
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => return None,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(error) => Err(error),
-        };
-        let client = stream.map(|stream| Client {
-            pid,
-            lines: Lines::new(stream),
-            last_id: 0,
-        });
-        Some((pid, client))
-    });
-    Ok(clients.collect())
+    Some(stream.map(|stream| Client {
+        pid,
+        lines: Lines::new(stream),
+        last_id: 0,
+    }))
 }
 
 /// Asks all at the same time, so that several that are slow to answer take one

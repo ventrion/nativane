@@ -3,7 +3,7 @@
 //! same test runs with and without a screen. With the variable
 //! `NATIVANE_EXAMPLES` they are the programs in that directory, which were
 //! written with another binding.
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
 #![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
@@ -14,6 +14,13 @@ use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Defect, FoundIssue, Issues, Node, NodeParams,
     PropertyValue, Scalar,
+};
+
+/// The variable that says where the directory of the sockets is.
+const PLACE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_RUNTIME_DIR"
 };
 
 struct Example {
@@ -38,7 +45,7 @@ impl Example {
         });
         let mut process = Command::new(examples.join(name))
             .env("NATIVANE_INSPECT", "1")
-            .env("XDG_RUNTIME_DIR", directory)
+            .env(PLACE, directory)
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -287,7 +294,7 @@ mod session {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use super::Example;
+    use super::{Example, PLACE};
 
     /// A file of lines `$ nativane ...`, each followed by what the command
     /// prints, to stdout or, if that is nothing, to stderr.
@@ -310,7 +317,7 @@ mod session {
             let run = || {
                 let output = Command::new(&nativane)
                     .args(&words)
-                    .env("XDG_RUNTIME_DIR", place.path())
+                    .env(PLACE, place.path())
                     .current_dir(place.path())
                     .output()
                     .unwrap();

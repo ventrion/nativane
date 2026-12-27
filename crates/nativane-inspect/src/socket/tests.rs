@@ -1,11 +1,11 @@
 //! The transport with real sockets and directories. The clients run in
 //! threads, the application on the thread of the test.
 
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
@@ -14,9 +14,6 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Barrier, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-
-use rustix::fs::FlockOperation;
-use rustix::process::geteuid;
 
 use nativane_core::{
     Application, EventKind, MAX_DEPTH, NodeId, POST_BUDGET, PropertyId, WidgetKind,
@@ -32,8 +29,9 @@ use crate::limits::{DRAWING_TIMEOUT, MAX_CONNECTIONS, MAX_REQUEST_BYTES, SETTLIN
 use crate::protocol::{ActionKind, ActionParams, ActionResult, Call, Id, Tree, Version, codes};
 use crate::protocol::{Outcome, Request, Response};
 use crate::socket::client::{self, Client, ClientError};
-use crate::socket::directory::{Directory, DirectoryError, Socket, is_trusted};
-use crate::socket::{Line, Lines, is_same_user};
+use crate::socket::directory::{Directory, DirectoryError, Socket};
+use crate::socket::system::{UnixListener, UnixStream, rights};
+use crate::socket::{Line, Lines};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -164,7 +162,7 @@ fn connect(directory: &Path) -> Client {
 
 /// The stream of a client that does not keep to the protocol.
 fn raw(directory: &Path) -> Lines {
-    let path = directory.join(format!("{}.sock", std::process::id()));
+    let path = own(directory).join(format!("{}.sock", std::process::id()));
     Lines::new(UnixStream::connect(path).unwrap())
 }
 
@@ -183,6 +181,25 @@ fn code(response: &Response) -> Option<i32> {
     }
 }
 
+/// The directory for applications with the rights of the tests, which is another
+/// one on Windows if an administrator runs them. Creates it if needed.
+fn own(directory: &Path) -> PathBuf {
+    let directory = Directory::own(directory).unwrap();
+    directory.place.path().into()
+}
+
+/// Creates a directory that is closed to others, as an application does.
+fn create_private(path: &Path) {
+    fs::create_dir(path).unwrap();
+    #[cfg(unix)]
+    set_mode(path, 0o700);
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
 fn wait_until(mut is_met: impl FnMut() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !is_met() {
@@ -198,9 +215,12 @@ fn a_client_gets_the_answer_to_the_action_that_ends_the_application() {
     let mut ui = Ui::new();
     let directory = ui.directory();
     let socket = ui.server.as_ref().unwrap().path();
-    let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
-    assert_eq!(mode(&directory), 0o700);
-    assert_eq!(mode(&socket), 0o600);
+    #[cfg(unix)]
+    {
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        assert_eq!(mode(&directory), 0o700);
+        assert_eq!(mode(&socket), 0o600);
+    }
     // The same process cannot take its own place.
     let again = Server::open(&ui.app, &directory);
     let in_use = |error| matches!(error, StartError::Socket(DirectoryError::InUse(_)));
@@ -346,12 +366,16 @@ fn what_the_other_side_has_sent_before_it_went_can_be_read() {
     drop(theirs);
     let mut lines = Lines::new(ours);
     let deadline = Instant::now() + PATIENCE;
-    // On macOS a process that another test starts may have a copy of `theirs`
-    // for a moment.
-    let mut write = || lines.write("to nobody", deadline).err();
-    let error = std::iter::repeat_with(&mut write).find_map(|error| error);
-    let kind = error.map(|error| error.kind());
-    assert_eq!(kind, Some(std::io::ErrorKind::BrokenPipe));
+    // Windows throws away what was not read when this side sends more.
+    #[cfg(unix)]
+    {
+        // On macOS a process that another test starts may have a copy of
+        // `theirs` for a moment.
+        let mut write = || lines.write("to nobody", deadline).err();
+        let error = std::iter::repeat_with(&mut write).find_map(|error| error);
+        let kind = error.map(|error| error.kind());
+        assert_eq!(kind, Some(std::io::ErrorKind::BrokenPipe));
+    }
     for expected in ["one", "two"] {
         let line = lines.read(100, deadline);
         assert!(matches!(line, Ok(Line::Message(line)) if line == expected.as_bytes()));
@@ -772,6 +796,7 @@ impl Ui {
 
 /// And so holds up none of those that came later.
 #[test]
+#[cfg_attr(windows, ignore = "Windows does not tell that a client has left")]
 fn a_request_whose_client_has_left_is_dropped_without_its_action() {
     let ui = Ui::new();
     let clicked = ui.button();
@@ -790,6 +815,7 @@ fn a_request_whose_client_has_left_is_dropped_without_its_action() {
 
 /// It has waited for the application as much as the one before it.
 #[test]
+#[cfg_attr(windows, ignore = "Windows does not tell that a client has left")]
 fn a_request_that_waited_behind_another_is_dropped_if_its_client_has_left() {
     let ui = Ui::new();
     let clicked = ui.button();
@@ -902,6 +928,10 @@ fn a_client_that_takes_too_long_to_send_is_disconnected() {
 fn the_end_does_not_need_the_socket_file() {
     let mut ui = Ui::new();
     let shared: Weak<Shared> = Arc::downgrade(&ui.shared());
+    let path = ui.server.as_ref().unwrap().path();
+    fs::remove_file(path).unwrap();
+    // Windows keeps the directory for as long as somebody has opened it.
+    #[cfg(unix)]
     fs::remove_dir_all(ui.directory()).unwrap();
     ui.server = None;
     // The thread that accepts connections has it, and the listener.
@@ -910,7 +940,9 @@ fn the_end_does_not_need_the_socket_file() {
 
 /// A fork has a copy of the server, but another process number. Here the
 /// server gets another number instead, because a fork needs unsafe code.
+/// Windows has no forks.
 #[test]
+#[cfg(unix)]
 fn the_end_of_a_fork_leaves_the_application_alone() {
     let mut ui = Ui::new();
     let mut server = ui.server.take().unwrap();
@@ -929,8 +961,11 @@ fn the_end_of_a_fork_leaves_the_application_alone() {
 
 /// Only another user could show that these are asked.
 #[test]
+#[cfg(unix)]
 fn only_the_own_user_and_root_are_trusted() {
-    let own = geteuid().as_raw();
+    use crate::socket::system::{is_same_user, is_trusted};
+
+    let own = rustix::process::geteuid().as_raw();
     assert!(is_same_user(own) && is_trusted(own) && is_trusted(0));
     for other in [own + 1, own + 1000, u32::MAX] {
         assert!(!is_same_user(other) && !is_trusted(other));
@@ -938,17 +973,29 @@ fn only_the_own_user_and_root_are_trusted() {
 }
 
 #[test]
+fn a_directory_that_is_not_there_or_none_is_told() {
+    let parent = tempfile::tempdir().unwrap();
+    let at = |name: &str| parent.path().join(name);
+    for name in ["", "nativane", "./nativane"] {
+        let relative = Directory::open(Path::new(name));
+        assert!(matches!(relative, Err(DirectoryError::Relative(_))));
+    }
+    assert!(Directory::open(&at("missing")).unwrap().is_none());
+    assert!(Directory::open(&at("missing/nativane")).unwrap().is_none());
+    fs::write(at("file"), "").unwrap();
+    let opened = Directory::open(&at("file"));
+    assert!(matches!(opened, Err(DirectoryError::NoDirectory(_))));
+    let ui = Ui::new();
+    fs::write(rights().unwrap().directory(&at("file")), "").unwrap();
+    assert!(Server::open(&ui.app, &at("file")).is_err());
+}
+
+/// How it is on Windows is in `windows/tests.rs`.
+#[test]
+#[cfg(unix)]
 fn a_directory_that_others_could_use_is_refused() {
     let parent = tempfile::tempdir().unwrap();
     let at = |name: &str| parent.path().join(name);
-    let set_mode = |path: &Path, mode| {
-        fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
-    };
-    let relative = Directory::open(Path::new("nativane"));
-    assert!(matches!(relative, Err(DirectoryError::Relative(_))));
-    assert!(Directory::open(&at("missing")).unwrap().is_none());
-    assert!(Directory::open(&at("missing/nativane")).unwrap().is_none());
-
     for (mode, is_safe) in [
         (0o700, true),
         (0o710, false),
@@ -963,9 +1010,9 @@ fn a_directory_that_others_could_use_is_refused() {
         set_mode(&path, mode);
         match Directory::open(&path) {
             Ok(directory) => assert!(is_safe && directory.is_some()),
-            Err(DirectoryError::Accessible { mode: found, .. }) => {
+            Err(DirectoryError::Accessible { access, .. }) => {
                 assert!(!is_safe);
-                assert_eq!(found, mode);
+                assert_eq!(access, format!("mode {mode:o}"));
             }
             Err(error) => panic!("{error}"),
         }
@@ -975,9 +1022,8 @@ fn a_directory_that_others_could_use_is_refused() {
     set_mode(&at("real"), 0o700);
     symlink(at("real"), at("link")).unwrap();
     symlink(at("nowhere"), at("dangling")).unwrap();
-    fs::write(at("file"), "").unwrap();
     let ui = Ui::new();
-    for name in ["link", "dangling", "file"] {
+    for name in ["link", "dangling"] {
         let opened = Directory::open(&at(name));
         assert!(matches!(opened, Err(DirectoryError::NoDirectory(_))));
         // An application refuses it as well, and repairs nothing.
@@ -991,7 +1037,7 @@ fn a_directory_that_others_could_use_is_refused() {
         let opened = Directory::open(Path::new("/usr"));
         assert!(matches!(
             opened,
-            Err(DirectoryError::ForeignOwner { owner: 0, .. })
+            Err(DirectoryError::ForeignOwner { owner, .. }) if owner == "0"
         ));
     }
 
@@ -1022,9 +1068,27 @@ fn a_directory_that_others_could_use_is_refused() {
 
 /// The number of a process that has ended.
 fn dead_process() -> u32 {
-    let mut child = Command::new("true").spawn().unwrap();
+    let mut command = Command::new(if cfg!(windows) { "cmd" } else { "true" });
+    if cfg!(windows) {
+        command.args(["/C", "exit"]);
+    }
+    let mut child = command.spawn().unwrap();
     child.wait().unwrap();
-    child.id()
+    let pid = child.id();
+    // Windows gives the number to the next process as soon as nobody has a
+    // handle to this one.
+    #[cfg(windows)]
+    std::mem::forget(child);
+    pid
+}
+
+/// The number of a process that runs and is no application.
+fn other_process() -> u32 {
+    #[cfg(unix)]
+    return std::os::unix::process::parent_id();
+    // The system itself.
+    #[cfg(windows)]
+    return 4;
 }
 
 /// Leaves a socket at which nobody listens.
@@ -1038,20 +1102,25 @@ fn leave(path: &Path) {
 fn only_sockets_of_dead_processes_are_removed() {
     let parent = tempfile::tempdir().unwrap();
     let directory = parent.path().join("nativane");
-    fs::create_dir(&directory).unwrap();
-    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
-    let path = |pid: u32| directory.join(format!("{pid}.sock"));
+    let place = own(&directory);
+    let path = |pid: u32| place.join(format!("{pid}.sock"));
     let [dead, answering] = [dead_process(), dead_process()];
     // Such as a process in another container, whose number means nothing here.
     let listener = UnixListener::bind(path(answering)).unwrap();
     // The number is in use again, by a process that is no application, and by
     // the one that starts.
-    leave(&path(std::os::unix::process::parent_id()));
+    leave(&path(other_process()));
     leave(&path(std::process::id()));
-    let own = fs::metadata(path(std::process::id())).unwrap().ino();
+    let own_name = format!("{}.sock", std::process::id());
+    let identity = || {
+        let directory = Directory::own(&directory).unwrap();
+        directory.place.socket(&own_name).unwrap()
+    };
+    let own = identity();
     // Keeps the inode in use, which some file systems give to the next file.
+    #[cfg(unix)]
     fs::hard_link(path(std::process::id()), parent.path().join("own")).unwrap();
-    let others = [directory.join("007.sock"), directory.join("notes.sock")];
+    let others = [place.join("007.sock"), place.join("notes.sock")];
     others.iter().for_each(|path| leave(path));
     fs::write(path(dead_process()), "no socket").unwrap();
 
@@ -1065,8 +1134,9 @@ fn only_sockets_of_dead_processes_are_removed() {
     let server = Server::open(&app, &directory).unwrap();
     assert!(!path(dead).exists());
     assert!(path(answering).exists());
+    assert!(path(other_process()).exists());
     assert!(others.iter().all(|path| path.exists()));
-    assert_ne!(fs::metadata(server.path()).unwrap().ino(), own);
+    assert_ne!(identity(), own);
     drop(listener);
 
     // The end removes only the own socket, not one in its place.
@@ -1081,17 +1151,15 @@ fn only_sockets_of_dead_processes_are_removed() {
 fn nobody_changes_the_directory_while_another_has_the_lock() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("nativane");
-    fs::create_dir(&path).unwrap();
-    fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
-    let dead = path.join(format!("{}.sock", dead_process()));
+    let dead = own(&path).join(format!("{}.sock", dead_process()));
     leave(&dead);
     let listen = |patience| {
-        let directory = Directory::open(&path).unwrap().unwrap();
+        let directory = Directory::own(&path).unwrap();
         Socket::listen_in(directory, patience)
     };
 
-    let other = fs::File::open(&path).unwrap();
-    rustix::fs::flock(&other, FlockOperation::LockExclusive).unwrap();
+    let other = Directory::own(&path).unwrap();
+    let lock = other.lock(Duration::ZERO).unwrap().unwrap();
     let client = client::connect(&path, None);
     assert!(matches!(client, Err(ClientError::NoApplication { .. })));
     let is_locked = |error| {
@@ -1100,9 +1168,9 @@ fn nobody_changes_the_directory_while_another_has_the_lock() {
     };
     assert!(listen(Duration::ZERO).is_err_and(is_locked));
     assert!(dead.exists());
-    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+    assert_eq!(other.processes().unwrap().len(), 1);
 
-    rustix::fs::flock(&other, FlockOperation::Unlock).unwrap();
+    drop(lock);
     let socket = listen(Duration::ZERO).unwrap();
     assert!(!dead.exists());
     // Nor does the application keep it.
@@ -1110,14 +1178,13 @@ fn nobody_changes_the_directory_while_another_has_the_lock() {
     drop(socket);
 }
 
+/// On Windows it cannot be: `windows/tests.rs`.
 #[test]
+#[cfg(unix)]
 fn a_directory_that_was_exchanged_after_the_check_is_not_used() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("nativane");
-    let create = || {
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
-    };
+    let create = || create_private(&path);
     create();
     let directory = Directory::open(&path).unwrap().unwrap();
     fs::rename(&path, parent.path().join("moved")).unwrap();
@@ -1136,7 +1203,7 @@ fn a_directory_that_was_exchanged_after_the_check_is_not_used() {
 #[test]
 fn with_several_applications_the_client_has_to_choose() {
     let mut ui = Ui::new();
-    let path = ui.directory().join(format!("{}.sock", dead_process()));
+    let path = own(&ui.directory()).join(format!("{}.sock", dead_process()));
     let other = UnixListener::bind(&path).unwrap();
     // Answers nobody, but does not let them wait either.
     std::thread::spawn(move || while other.accept().is_ok() {});
@@ -1148,7 +1215,9 @@ fn with_several_applications_the_client_has_to_choose() {
         let own = apps.iter().find(|app| app.answers).unwrap();
         assert_eq!(own.pid, std::process::id());
         assert_eq!(own.titles, ["Main"]);
-        assert!(own.name.as_ref().unwrap().starts_with("nativane_inspect"));
+        let program = std::env::current_exe().unwrap();
+        let program = program.file_stem().unwrap().to_str();
+        assert_eq!(own.name.as_deref(), program);
         assert!(client::connect(&directory, Some(own.pid)).is_ok());
         let missing = client::connect(&directory, Some(1));
         assert!(matches!(
@@ -1169,8 +1238,7 @@ fn an_application_has_as_long_to_introduce_itself_as_an_answer_may_take() {
 fn applications_are_asked_at_the_same_time() {
     let parent = tempfile::tempdir().unwrap();
     let directory = parent.path().join("nativane");
-    fs::create_dir(&directory).unwrap();
-    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+    create_private(&directory);
     // Each answers only when both have been asked.
     let both = Arc::new(Barrier::new(2));
     for _ in 0..2 {
@@ -1200,8 +1268,7 @@ fn applications_are_asked_at_the_same_time() {
 fn a_broken_application_cannot_break_the_client() {
     let parent = tempfile::tempdir().unwrap();
     let directory = parent.path().join("nativane");
-    fs::create_dir(&directory).unwrap();
-    fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+    create_private(&directory);
     let path = directory.join(format!("{}.sock", dead_process()));
     let listener = UnixListener::bind(&path).unwrap();
     let deep = format!(

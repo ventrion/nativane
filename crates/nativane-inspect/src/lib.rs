@@ -23,16 +23,16 @@ pub mod limits;
 pub mod protocol;
 #[cfg(feature = "application")]
 mod snapshot;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod socket;
 
 #[cfg(feature = "application")]
 pub use handle::{Handled, Handling, Progress, Waiting};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use socket::client;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use socket::directory::{Directory, DirectoryError};
-#[cfg(all(unix, feature = "application"))]
+#[cfg(all(any(unix, windows), feature = "application"))]
 pub use socket::server::{Server, StartError, start};
 
 /// The environment variable that turns inspection on. Its value must be `1`.

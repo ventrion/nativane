@@ -10,22 +10,12 @@
 //! that has read it must fail then.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-#[cfg(unix)]
 mod application;
 
-#[cfg(unix)]
 fn main() -> std::process::ExitCode {
     suite::main()
 }
 
-/// The inspection has no transport there yet.
-#[cfg(not(unix))]
-fn main() -> std::process::ExitCode {
-    eprintln!("the conformance suite cannot reach an application on this platform yet");
-    std::process::ExitCode::FAILURE
-}
-
-#[cfg(unix)]
 mod suite {
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};

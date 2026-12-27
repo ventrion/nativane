@@ -17,25 +17,14 @@
 //! check of it must fail then.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-#[cfg(unix)]
 #[allow(dead_code)] // The pages of a browser are for the other test.
 mod application;
-#[cfg(unix)]
 mod binding_checks;
 
-#[cfg(unix)]
 fn main() -> std::process::ExitCode {
     suite::main()
 }
 
-/// The inspection has no transport there yet.
-#[cfg(not(unix))]
-fn main() -> std::process::ExitCode {
-    eprintln!("the suite for bindings cannot reach an application on this platform yet");
-    std::process::ExitCode::FAILURE
-}
-
-#[cfg(unix)]
 mod suite {
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};

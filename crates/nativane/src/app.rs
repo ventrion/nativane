@@ -99,21 +99,20 @@ impl App {
     /// With the feature `inspect`, an application that is started with
     /// `NATIVANE_INSPECT=1` can be inspected and operated by another program. In
     /// a browser the page sets `window.NATIVANE_INSPECT = "1"` before it loads
-    /// the application, which then answers at `window.__nativane__`. The
-    /// feature has no effect on Windows yet.
+    /// the application, which then answers at `window.__nativane__`.
     pub fn run<R: BuildResult>(
         self,
         build: impl FnOnce(Ui) -> R + 'static,
     ) -> Result<(), RunError> {
         check_id(&self.id)?;
-        #[cfg(all(feature = "inspect", unix))]
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
         let (server, slot) = {
             let server = std::rc::Rc::new(std::cell::RefCell::new(None));
             (std::rc::Rc::clone(&server), server)
         };
         let result = platform::run(&self.id, move |app| {
             start(app, self.on_error, build)?;
-            #[cfg(all(feature = "inspect", unix))]
+            #[cfg(all(feature = "inspect", any(unix, windows)))]
             {
                 let started = nativane_inspect::start(app);
                 *slot.borrow_mut() = started.map_err(|error| RunError::Start(error.into()))?;
@@ -121,7 +120,7 @@ impl App {
             Ok(())
         });
         // Only now, as it waits for the last answers to be sent.
-        #[cfg(all(feature = "inspect", unix))]
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
         drop(server.take());
         result
     }
