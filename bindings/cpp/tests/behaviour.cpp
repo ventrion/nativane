@@ -452,8 +452,9 @@ void other_threads_post()
                     return a;
                 }));
                 CHECK_EQUAL(text_of(label), "kept");
+                // Here, because on the other thread it would overtake what waits.
+                ui.quit();
             });
-            ui.quit();
             while (ui.post([] {}))
                 std::this_thread::yield();
         });
