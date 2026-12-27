@@ -1,4 +1,4 @@
-//go:build !gtk
+//go:build !gtk && !win32
 
 package main
 

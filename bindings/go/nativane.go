@@ -91,5 +91,8 @@
 //
 //	export CGO_LDFLAGS="-L/opt/nativane/lib -Wl,-rpath,/opt/nativane/lib"
 //
-// Widgets of the platform are in a package of their own, gtk.
+// On Windows the library is nativane_ffi.dll and cgo needs a GCC, such as MinGW-w64.
+// There is no -rpath: the library has to be next to the program or in PATH.
+//
+// Widgets of the platform are in packages of their own, gtk and win32.
 package nativane

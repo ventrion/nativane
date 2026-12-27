@@ -42,6 +42,12 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **The library is found with `CGO_LDFLAGS`.** The package only says `-lnativane_ffi`. The header is a generated copy in the module, because a module cannot refer to files outside, and `nva_app_new` compares the version. pkg-config would be a further tool for what is one directory. A path into the checkout would be wrong in the module cache.
 
+## On Windows
+
+**cgo wants a GCC, and the library comes from the compiler of Visual Studio.** That fits, as the interface is plain C, and all compilers have the same calling convention for it on 64 bits. The linker of MinGW takes the DLL itself, without an import library. It would take `nativane_ffi.lib` before that, which is the static library with the name that Visual Studio wants, so the documentation has the DLL in a directory of its own. `-l:nativane_ffi.dll` would name the file, but Go does not allow that flag in a package.
+
+**`win32.Content(host, window)`** is like `gtk.Content`. The parameter is any type that is a `uintptr`, as `syscall.Handle` and the `HWND` of `golang.org/x/sys/windows` are. The packages are built only where they are of use, `gtk` not on Windows, so that `./...` works on both.
+
 ## Numbers
 
 A release build without a screen, Go 1.27 on an ARM server, in nanoseconds:
