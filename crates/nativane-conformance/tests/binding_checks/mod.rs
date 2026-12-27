@@ -221,9 +221,12 @@ fn failing_handler(ui: &mut Driver) {
 }
 
 fn content(ui: &mut Driver) {
-    let [drawing, field] = match cfg!(windows) {
-        true => ["Static", "Edit"],
-        false => ["GtkDrawingArea", "GtkEntry"],
+    let [drawing, field] = if cfg!(windows) {
+        ["Static", "Edit"]
+    } else if cfg!(target_os = "macos") {
+        ["NSView", "NSTextField"]
+    } else {
+        ["GtkDrawingArea", "GtkEntry"]
     };
     ui.expect_content_type("host", drawing);
     ui.click("replace", &["replace.click"]);

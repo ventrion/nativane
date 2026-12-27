@@ -151,10 +151,6 @@ fn the_counter_counts() {
 }
 
 #[test]
-#[cfg_attr(
-    all(target_os = "macos", feature = "appkit"),
-    ignore = "the backend has no TextInput yet"
-)]
 fn the_form_greets_whoever_accepts_the_terms() {
     let place = tempfile::tempdir().unwrap();
     let mut form = Example::start("form", place.path());
@@ -178,10 +174,6 @@ fn the_form_greets_whoever_accepts_the_terms() {
 
 /// The same in every language, like `counter` and `form`.
 #[test]
-#[cfg_attr(
-    all(target_os = "macos", feature = "appkit"),
-    ignore = "the backend has no TextInput yet"
-)]
 fn the_tasks_are_added_ticked_off_and_removed() {
     let place = tempfile::tempdir().unwrap();
     let mut tasks = Example::start("tasks", place.path());
@@ -226,10 +218,6 @@ fn the_tasks_are_added_ticked_off_and_removed() {
 /// (docs/acceptance-m1.md), so neither may disappear unnoticed, and the source
 /// of the example does not mention them.
 #[test]
-#[cfg_attr(
-    all(target_os = "macos", feature = "appkit"),
-    ignore = "the backend has no TextInput yet"
-)]
 fn the_sign_up_has_its_two_defects() {
     let place = tempfile::tempdir().unwrap();
     let mut signup = Example::start("signup", place.path());
@@ -278,10 +266,6 @@ fn the_progress_of_work_in_a_thread_shows_and_can_be_cancelled() {
 /// With a platform there is a widget in the host that draws; without a screen,
 /// nothing.
 #[test]
-#[cfg_attr(
-    all(target_os = "macos", feature = "appkit"),
-    ignore = "the backend has no NativeHost yet"
-)]
 fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
     let place = tempfile::tempdir().unwrap();
     let mut dots = Example::start("dots", place.path());
@@ -289,6 +273,8 @@ fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
         Some("GtkDrawingArea")
     } else if cfg!(all(windows, feature = "win32")) {
         Some("Static")
+    } else if cfg!(all(target_os = "macos", feature = "appkit")) {
+        Some("NativaneDots")
     } else {
         None
     };
@@ -405,10 +391,7 @@ fn the_first_answer_of_an_application_is_right() {
         let place = tempfile::tempdir().unwrap();
         (Example::start(name, place.path()), place)
     };
-    let names = match cfg!(all(target_os = "macos", feature = "appkit")) {
-        true => ["progress", "counter"],
-        false => ["form", "counter"],
-    };
+    let names = ["form", "counter"];
     for round in 0..tries {
         let (mut example, _place) = start(names[round % 2]);
         assert_eq!(example.issues(), vec![], "{round}");

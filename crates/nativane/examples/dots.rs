@@ -288,11 +288,131 @@ mod field {
     }
 }
 
+/// On macOS: a class of the application for a view. To define one is `unsafe`.
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[allow(unsafe_code)]
+mod field {
+    use nativane::appkit::HostContent;
+    use nativane::appkit::objc2::rc::{Retained, Weak};
+    use nativane::appkit::objc2::{
+        DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    };
+    use nativane::appkit::objc2_app_kit::{NSBezierPath, NSColor, NSEvent, NSView};
+    use nativane::appkit::objc2_foundation::{
+        NSInsetRect, NSObjectProtocol, NSPoint, NSRect, NSSize,
+    };
+    use nativane::{NativeHost, State};
+
+    define_class!(
+        // SAFETY: `NSView` has no requirements for these methods, and there is no
+        // `Drop`.
+        #[unsafe(super = NSView)]
+        #[thread_kind = MainThreadOnly]
+        #[name = "NativaneDots"]
+        #[ivars = State<u32>]
+        struct Field;
+
+        impl Field {
+            /// It counts from the top.
+            #[unsafe(method(isFlipped))]
+            fn is_flipped(&self) -> bool {
+                true
+            }
+
+            #[unsafe(method(acceptsFirstResponder))]
+            fn accepts_first_responder(&self) -> bool {
+                true
+            }
+
+            #[unsafe(method(becomeFirstResponder))]
+            fn become_first_responder(&self) -> bool {
+                self.setNeedsDisplay(true);
+                true
+            }
+
+            #[unsafe(method(resignFirstResponder))]
+            fn resign_first_responder(&self) -> bool {
+                self.setNeedsDisplay(true);
+                true
+            }
+
+            #[unsafe(method(mouseDown:))]
+            fn mouse_down(&self, _: &NSEvent) {
+                if let Some(window) = self.window() {
+                    window.makeFirstResponder(Some(self));
+                }
+                self.add();
+            }
+
+            #[unsafe(method(keyDown:))]
+            fn key_down(&self, event: &NSEvent) {
+                let is_space = event.characters().is_some_and(|keys| keys.to_string() == " ");
+                if is_space {
+                    self.add();
+                } else {
+                    // SAFETY: with what this method was called with.
+                    let () = unsafe { msg_send![super(self), keyDown: event] };
+                }
+            }
+
+            #[unsafe(method(drawRect:))]
+            fn draw_rect(&self, _: NSRect) {
+                // The colour of a text, also if the window is dark.
+                NSColor::labelColor().set();
+                let area = NSInsetRect(self.bounds(), 1.0, 1.0);
+                let border = NSBezierPath::bezierPathWithRect(area);
+                let has_focus = self.window().and_then(|window| window.firstResponder());
+                let has_focus = has_focus.is_some_and(|focus| focus.isEqual(Some(self)));
+                border.setLineWidth(if has_focus { 2.0 } else { 0.5 });
+                border.stroke();
+                let columns = (area.size.width / 20.0 - 1.0).max(1.0) as u32;
+                for dot in 0..self.ivars().get() {
+                    let (x, y) = (f64::from(dot % columns), f64::from(dot / columns));
+                    let corner = NSPoint::new(20.0 * x + 14.0, 20.0 * y + 14.0);
+                    let place = NSRect::new(corner, NSSize::new(12.0, 12.0));
+                    NSBezierPath::bezierPathWithOvalInRect(place).fill();
+                }
+            }
+        }
+    );
+
+    impl Field {
+        fn new(main: MainThreadMarker, dots: State<u32>) -> Retained<Field> {
+            let this = Field::alloc(main).set_ivars(dots);
+            // SAFETY: the initializer of `NSView`.
+            unsafe { msg_send![super(this), init] }
+        }
+
+        fn add(&self) {
+            self.ivars().update(|dots| *dots += 1);
+            self.setNeedsDisplay(true);
+        }
+    }
+
+    /// Puts the field into the host. Call what it returns after a change of
+    /// the number.
+    pub fn put_into(host: NativeHost, dots: State<u32>) -> impl Fn() + 'static {
+        // The interface is on the main thread, the only one with views.
+        let field = MainThreadMarker::new().map(|main| Field::new(main, dots));
+        if let Some(field) = &field {
+            host.content(field);
+        }
+        // The host has the only strong reference.
+        let field = field.as_deref().map(Weak::new);
+        move || {
+            if let Some(field) = field.as_ref().and_then(Weak::load) {
+                field.setNeedsDisplay(true);
+            }
+        }
+    }
+}
+
 /// Without a screen there is nothing to draw on.
 #[cfg(not(any(
     all(target_os = "linux", feature = "gtk"),
     all(target_arch = "wasm32", feature = "web"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 )))]
 mod field {
     use nativane::{NativeHost, State};

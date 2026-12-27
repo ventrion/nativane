@@ -108,10 +108,48 @@ mod platform {
     }
 }
 
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+mod platform {
+    use nativane::NativeHost;
+    use nativane::appkit::HostContent;
+    use nativane::appkit::objc2::{MainThreadMarker, MainThreadOnly};
+    use nativane::appkit::objc2_app_kit::{NSStackView, NSTextField, NSView};
+    use nativane::appkit::objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+    /// A view that says nothing of its size, so it is the one that it is made with.
+    /// Only the thread of the application may do that, on which this is. Elsewhere
+    /// the host would stay empty, which a check finds.
+    pub(crate) fn put_into(host: NativeHost, width: u16, height: u16) {
+        if let Some(main) = MainThreadMarker::new() {
+            let size = NSSize::new(width.into(), height.into());
+            let frame = NSRect::new(NSPoint::ZERO, size);
+            host.content(&NSView::initWithFrame(NSView::alloc(main), frame));
+        }
+    }
+
+    /// In a stack, so that the view itself takes none.
+    pub(crate) fn put_field_into(host: NativeHost) {
+        if let Some(main) = MainThreadMarker::new() {
+            let around = NSStackView::new(main);
+            let field = NSTextField::textFieldWithString(&NSString::from_str("Field"), main);
+            // It scrolls, so it asks for no width.
+            let width = field.widthAnchor().constraintEqualToConstant(120.0);
+            width.setActive(true);
+            around.addArrangedSubview(&field);
+            host.content(&around);
+        }
+    }
+
+    pub(crate) fn take_out_of(host: NativeHost) {
+        host.remove_content();
+    }
+}
+
 #[cfg(not(any(
     all(target_os = "linux", feature = "gtk"),
     all(target_arch = "wasm32", feature = "web"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 )))]
 mod platform {
     use nativane::NativeHost;
