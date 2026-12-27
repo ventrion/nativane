@@ -3,9 +3,10 @@
 # for bindings of nativane-conformance with its program.
 #
 #   scripts/binding-tests.sh cpp headless|gtk [address]
+#   scripts/binding-tests.sh go headless|gtk [race]
 #
 # With `address` everything runs with AddressSanitizer, which also finds what is
-# not released. `gtk` needs GTK4 and a display, so it runs in the container of
+# not released, and with `race` with the race detector of Go. `gtk` needs GTK4 and a display, so it runs in the container of
 # scripts/check.sh.
 #
 # Every language has its files in bindings/<language>, and here a function
@@ -21,9 +22,13 @@ target=${CARGO_TARGET_DIR:-$root/target}
 
 usage() {
     echo "usage: scripts/binding-tests.sh cpp headless|gtk [address]" >&2
+    echo "       scripts/binding-tests.sh go headless|gtk [race]" >&2
     exit 2
 }
-[[ $sanitizer == "" || $sanitizer == address ]] || usage
+case $language-$sanitizer in
+    *- | cpp-address | go-race) ;;
+    *) usage ;;
+esac
 
 case $backend in
     headless) features=(--no-default-features --features headless) ;;
@@ -130,6 +135,36 @@ cpp_pkg_config() {
             "${flags[@]}"
     fi
     LD_LIBRARY_PATH=$libdir examples "$with" the_counter_counts
+}
+
+test_go() {
+    local programs=$out/programs packages=(.) flags=() flags_of_tests=()
+    [[ $sanitizer == race ]] && flags+=(-race)
+    if [[ $backend == gtk ]]; then
+        flags+=(-tags gtk)
+        packages+=(./gtk)
+    fi
+    export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off
+    export CGO_LDFLAGS="-L$out -Wl,-rpath,$out"
+    # Otherwise each program waits a second at its end for further reports.
+    export GORACE=atexit_sleep_ms=0
+    # The text that everyone reads first is the example that is tested.
+    diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
+        <(sed 1d bindings/go/examples/counter/main.go)
+    local unformatted
+    unformatted=$(gofmt -l bindings/go)
+    [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
+    if [[ -z $sanitizer ]]; then
+        go -C bindings/go vet "${flags[@]}" ./...
+    else
+        # What must not compile is the same here, and takes a build of its own.
+        flags_of_tests=(-skip TestTypesAreCheckedByTheCompiler)
+    fi
+    # -count=1, because Go does not see that the library has changed.
+    run go -C bindings/go test -count=1 "${flags[@]}" "${flags_of_tests[@]}" "${packages[@]}"
+    go -C bindings/go build "${flags[@]}" -o "$programs/" ./examples/... ./conformance
+    examples "$programs"
+    suite "$programs/conformance"
 }
 
 [[ -n $language && $(type -t "test_$language") == function ]] || usage

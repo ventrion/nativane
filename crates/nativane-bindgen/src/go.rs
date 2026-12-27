@@ -107,7 +107,7 @@ fn enums(out: &mut String, spec: &Spec) {
         let ty = name(&e.name);
         let _ = writeln!(
             out,
-            "\n// {ty} is a value of an enum: {}\ntype {ty} int32\n\nconst (",
+            "\n// {ty} is an enum: {}\ntype {ty} int32\n\nconst (",
             lower_first(&e.doc)
         );
         // The list of the C ABI has the same enums, by their names in snake_case.

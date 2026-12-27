@@ -87,13 +87,17 @@ func (a *App) Run(build func(ui UI) error) error {
 		runtime.UnlockOSThread()
 		return err
 	}
+	handle := newHandle(app)
+	before := C.nativane_go_set_current(handle)
 	defer func() {
 		// Frames of C are left on a thread whose goroutine was ended in a
-		// callback, so nothing else may run there. Without this call the thread
-		// ends with the goroutine.
+		// callback, so nothing else may run there. Without unlocking it, the
+		// thread ends with the goroutine.
 		if C.nativane_go_is_in_callback() == 0 {
+			C.nativane_go_set_current(before)
 			runtime.UnlockOSThread()
 		}
+		cgo.Handle(handle).Delete()
 	}()
 	if err := app.build(build); err != nil {
 		return err
@@ -114,6 +118,8 @@ type application struct {
 	isBuilding bool
 	isHandling bool
 	collected  []*Error
+	// The callback that is running, or nil.
+	running *callback
 	// The last panic. The library tells of it when the callback has returned.
 	failed *Error
 
@@ -190,6 +196,9 @@ func (app *application) run() error {
 
 // report collects an error, tells the handler of the application, or prints it.
 func (app *application) report(err *Error) {
+	if err.Line == 0 && err.Type != "" && app.running != nil {
+		err.File, err.Line = app.running.at.position()
+	}
 	if app.isBuilding {
 		app.collected = append(app.collected, err)
 		return
@@ -235,11 +244,16 @@ func (app *application) reportResult(result C.nativane_go_result, from *call) {
 }
 
 // complain reports an error that the binding itself has found, before a call of
-// the library.
+// the library. What belongs to no application, such as a nil signal, is told to
+// the one of this goroutine.
 func (app *application) complain(from *call, message string) {
 	if app == nil || app == nowhere {
-		printError(from.error(message))
-		return
+		current := C.nativane_go_current()
+		if current == 0 {
+			printError(from.error(message))
+			return
+		}
+		app = cgo.Handle(current).Value().(*application)
 	}
 	// Another goroutine gets the error for that, and the present one another way.
 	if result := C.nativane_go_app_check(app.id); result.status < 0 {
@@ -292,7 +306,10 @@ func (c *call) exited() {
 // guard runs a function inside a callback of the library, which no panic may
 // leave.
 func (c *callback) guard(function func()) {
+	before := c.app.running
+	c.app.running = c
 	failed := c.try(function)
+	c.app.running = before
 	if failed == nil {
 		return
 	}

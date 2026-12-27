@@ -34,7 +34,8 @@ This is an early version: the API still changes, and nothing is published on cra
 
 - **Works:** applications in Rust, on Linux with GTK4 and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
 - **Works:** the same in C++20, on Linux with GTK4: [bindings/cpp](bindings/cpp/README.md). It stands on a C ABI, which other languages and programs in C can use too.
-- **In progress:** bindings for Python and Go.
+- **Works:** the same in Go 1.24, on Linux with GTK4: [bindings/go](bindings/go/README.md).
+- **In progress:** a binding for Python.
 - **Planned:** AppKit on macOS and Win32 on Windows, and more widgets.
 
 It is tested with GTK 4.18 on a virtual display and with Chromium. Real window managers, Wayland, input methods and screen readers have not been tried.

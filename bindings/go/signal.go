@@ -175,7 +175,12 @@ func (s *State[T]) Update(change func(value T) T) {
 
 // Handle is the signal in the library, for tools and tests that work below this
 // API. It is 0 if the state could not be made, which is an error of its own.
-func (s *State[T]) Handle() uint64 { return uint64(s.signal.id) }
+func (s *State[T]) Handle() uint64 {
+	if s == nil {
+		return 0
+	}
+	return uint64(s.signal.id)
+}
 
 // isMade is false for a nil pointer and a State that NewState has not made.
 func (s *State[T]) isMade(method string) bool {

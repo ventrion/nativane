@@ -115,12 +115,18 @@ func isOwn(function string) bool {
 	return false
 }
 
-// position is that of the first function that is not of the binding.
+// position is that of the first function that is not of the binding. There is
+// none if the application has given a method as a handler or to a go statement.
 func (at place) position() (file string, line int) {
 	frames := runtime.CallersFrames(at[:])
 	for {
 		frame, more := frames.Next()
-		if frame.Line != 0 && !isOwn(frame.Function) {
+		isBelow := strings.HasPrefix(frame.Function, "runtime.") ||
+			strings.HasPrefix(frame.Function, "_cgoexp_")
+		if frame.Line == 0 || isBelow {
+			return "", 0
+		}
+		if !isOwn(frame.Function) {
 			return frame.File, frame.Line
 		}
 		if !more {

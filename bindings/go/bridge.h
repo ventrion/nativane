@@ -89,6 +89,10 @@ nativane_go_result nativane_go_pass_insets(nva_value out, double top, double rig
 nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value);
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size);
 
+/* The application that runs on this thread, as a cgo.Handle, or 0. Setting it
+   returns the one before. */
+uintptr_t nativane_go_current(void);
+uintptr_t nativane_go_set_current(uintptr_t app);
 /* Whether a callback runs on this thread. */
 int32_t nativane_go_is_in_callback(void);
 /* Notes that this is the thread of the function main, and tells it later. */

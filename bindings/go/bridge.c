@@ -17,6 +17,7 @@ extern void nativaneGoError(uintptr_t callback, nva_status status, char *message
 static _Thread_local int32_t is_told;
 /* How many callbacks are running, one inside the other. */
 static _Thread_local int32_t callbacks;
+static _Thread_local uintptr_t current;
 static _Thread_local int32_t is_main_thread;
 
 static nativane_go_result result_of(nva_status status, uint64_t handle)
@@ -101,6 +102,18 @@ static void on_error(void *callback, nva_status status, nva_bool is_returned)
     ++callbacks;
     nativaneGoError((uintptr_t)callback, status, (char *)nva_last_error_message());
     --callbacks;
+}
+
+uintptr_t nativane_go_current(void)
+{
+    return current;
+}
+
+uintptr_t nativane_go_set_current(uintptr_t app)
+{
+    const uintptr_t before = current;
+    current = app;
+    return before;
 }
 
 int32_t nativane_go_is_in_callback(void)

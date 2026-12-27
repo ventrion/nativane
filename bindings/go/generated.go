@@ -8,7 +8,7 @@ package nativane
 */
 import "C"
 
-// Align is a value of an enum: how a container places its children on the cross axis.
+// Align is an enum: how a container places its children on the cross axis.
 type Align int32
 
 const (
@@ -22,7 +22,7 @@ const (
 	AlignStretch Align = C.NVA_ALIGN_STRETCH
 )
 
-// AlignSelf is a value of an enum: how one node is placed on the cross axis of its container.
+// AlignSelf is an enum: how one node is placed on the cross axis of its container.
 type AlignSelf int32
 
 const (
@@ -38,7 +38,7 @@ const (
 	AlignSelfStretch AlignSelf = C.NVA_ALIGN_SELF_STRETCH
 )
 
-// Justify is a value of an enum: how a container distributes its children on the main axis.
+// Justify is an enum: how a container distributes its children on the main axis.
 type Justify int32
 
 const (

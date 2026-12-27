@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, rust_binding, rust_core};
+use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, go, rust_binding, rust_core};
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
 
@@ -636,6 +636,63 @@ fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
     // A class of C++ cannot have a member of its own name.
     let same = error("name = \"Button\"", "name = \"Gap\"");
     assert!(same.starts_with("kind \"Gap\": "), "{same}");
+}
+
+#[test]
+fn a_name_that_the_binding_for_go_has_itself_is_refused() {
+    let sources = [
+        include_str!("../../../bindings/go/app.go"),
+        include_str!("../../../bindings/go/errors.go"),
+        include_str!("../../../bindings/go/node.go"),
+        include_str!("../../../bindings/go/property.go"),
+        include_str!("../../../bindings/go/signal.go"),
+    ];
+    let lines = sources.iter().flat_map(|source| source.lines());
+    let declared = lines.filter_map(|line| {
+        let mut words = line.split([' ', '(', '[']);
+        let is_one = matches!(words.next(), Some("type" | "func" | "const" | "var"));
+        words.next().filter(|_| is_one)
+    });
+    let public: Vec<_> = declared
+        .filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+        .collect();
+    for expected in ["App", "Auto", "Child", "Map", "NewState", "UI"] {
+        assert!(
+            public.contains(&expected),
+            "{expected} is not in {public:?}"
+        );
+    }
+    for name in public.into_iter().chain(["Post", "Handle"]) {
+        let kind = if name == "UI" { "Ui" } else { name };
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    let property = error("name = \"gap\"", "name = \"bind_gap\"");
+    assert!(
+        property.contains("does not begin with `bind_`"),
+        "{property}"
+    );
+}
+
+/// Go writes `ID` in capitals, and has no keyword that a name could be.
+#[test]
+fn a_name_is_spelled_as_go_does_it() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"group_id\"")
+        .replace("\"gap\"", "\"group_id\"")
+        .replace("name = \"Button\"", "name = \"Switch\"");
+    let source = go::generate(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "func (ui UI) Switch() Switch {",
+        "func (n Switch) GroupID(value float64) Switch {",
+        "func (n Switch) BindGroupID(value Signal[float64]) Switch {",
+        "C.nva_switch_set_group_id",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
 }
 
 #[test]
