@@ -62,6 +62,14 @@ An interface is built once and then changes a little, so this is enough. An exte
 
 **A decorator needs nothing**, since `on_click` returns the node: `@ui.button().text("Save").on_click` before a function names the button after it.
 
+## On Windows
+
+**The library is loaded by its full path,** that of `NATIVANE_LIBRARY` or that next to the package. Python then has Windows look for what the library needs next to it and in the system, and never in `PATH`, where anybody may put a file. Only without both does the name alone go to Windows, which looks in the directories of `os.add_dll_directory`.
+
+**Ctrl-C works in the same way as on Linux.** Windows gives it to a thread of its own, on which Python writes to the same pipe. So the console needs no handler of ours (`SetConsoleCtrlHandler`), and handlers for `signal.SIGINT` and `signal.SIGBREAK` run while the application waits. Python has a pipe that does not block there only from 3.12 on, and it is not needed: who writes is that thread, and it may wait. That a console is closed, or the user logs off, is no signal for Python, and ends the program.
+
+**A window is a number,** as ctypes and pywin32 have it, so `content` cannot tell one from another number. The library asks Windows whether there is such a window.
+
 ## Rejected
 
 - **Keyword arguments**, `ui.button(text="Save")`. A second way for every property, that cannot be used to change it later (ADR 0009).

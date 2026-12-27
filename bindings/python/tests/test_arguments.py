@@ -116,7 +116,11 @@ class EveryMethod(unittest.TestCase):
                     assert isinstance(errors[0], Error)
                     self.assertEqual(errors[0].method, method)
                     self.assertEqual(errors[0].filename, __file__)
-                    self.assertRegex(errors[0].message, "takes|past the end")
+                    # On Windows any number may be a window, which the library knows.
+                    self.assertRegex(
+                        errors[0].message,
+                        "takes|past the end|native_host|cannot be hosted",
+                    )
                     seen.add(f"{receiver}.{method}")
         # It has found those written by hand and those that are generated.
         for method in ("Column.children", "State.update", "Ui.post", "Button.text"):

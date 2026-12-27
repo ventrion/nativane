@@ -5,7 +5,8 @@ Python runs the handler of a signal in its own code only, on the main thread, an
 that waits in the library. So Python writes the number of the signal into a pipe
 (`signal.set_wakeup_fd`), a thread that reads it posts a task, and with that the
 main thread is in Python and runs the handler: that of the application for any
-signal, and for Ctrl-C ours in place of the default one. Nothing is polled.
+signal, and for Ctrl-C ours in place of the default one. Nothing is polled. It is the
+same on Windows, where a console sends Ctrl-C and Ctrl-Break, and only these.
 
 A handler may raise, as `sys.exit()` in one for SIGTERM does. That often happens
 before the first statement of the function that the library has called, where no
@@ -37,6 +38,13 @@ _STOP: Final = b"\0"
 
 # For the applications of the main thread, one inside the loop of the other.
 _running: Final[list[Interrupts]] = []
+
+
+def _set_blocking(descriptor: int, is_blocking: bool) -> None:
+    # Windows gives a signal to a thread of its own, which may wait for the one that
+    # reads the pipe. Python before 3.12 has nothing for it there.
+    if sys.platform != "win32":
+        os.set_blocking(descriptor, is_blocking)
 
 
 def _interrupt(_signal: int, frame: FrameType | None) -> None:
@@ -106,7 +114,7 @@ class Interrupts:
             signal.signal(signal.SIGINT, _interrupt)
         self._hook, sys.unraisablehook = sys.unraisablehook, self._catch
         self._output, self._input = os.pipe()
-        os.set_blocking(self._input, False)
+        _set_blocking(self._input, False)
         self._watcher = threading.Thread(
             target=self._watch, name="nativane-signals", daemon=True
         )
@@ -124,7 +132,7 @@ class Interrupts:
                 signal.set_wakeup_fd(present)
         if self._watcher is not None:
             # It waits if the pipe is full, for the thread to read.
-            os.set_blocking(self._input, True)
+            _set_blocking(self._input, True)
             os.write(self._input, _STOP)
             # Not if a handler has raised before the thread was started.
             if self._watcher.is_alive():
