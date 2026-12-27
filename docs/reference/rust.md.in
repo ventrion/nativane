@@ -1,0 +1,100 @@
+# Nativane in Rust
+
+The API of Nativane for applications in Rust, on Linux with GTK4 and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Depend on it
+
+Nothing is published on crates.io. Take the crate `nativane` from a checkout of the repository:
+
+{{snippet docs/reference/apps/Cargo.toml manifest}}
+
+Or name the repository, without a checkout: `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`.
+
+It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Put the code into `src/main.rs` and start it, here with the inspection switched on:
+
+{{snippet scripts/reference-setup.sh rust-run}}
+
+The feature `inspect` compiles the inspection in, and the variable `NATIVANE_INSPECT=1` switches it on for one run. Leave the feature out of a build that you give to others.
+
+For a browser, build for the target `wasm32-unknown-unknown`, run `wasm-bindgen --target web` (in the version of the `wasm-bindgen` library in your `Cargo.lock`) on the `.wasm` file, and load the module from a page: `await init()` runs `main`. The same source runs there; the controls are HTML elements. `run` returns at once in a browser, so put what belongs to the end into `on_closed` of the window.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+{{snippet crates/nativane/examples/tasks.rs tasks}}
+
+## How it works
+
+- `App::new(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns when the last window has closed.
+- `ui` makes everything: a method for each kind of node, and `ui.state(value)`.
+- A property takes a value, or a state or signal that it follows: that is `impl IntoProperty<T>` in the signatures.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- `Ui`, nodes and states are `Copy`. A `move` closure takes what it needs, and any number of handlers use the same node.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A function that makes a part of an interface returns `impl Child`, or the type of the node if its caller goes on with it.
+- A number is a length in logical pixels, and equal insets on all sides. `Insets::new(top, right, bottom, left)` sets each side, and `Length::AUTO` is no fixed size.
+- A handler replaces the one set before. An event is not heard twice.
+- A text is a `&str` or a `String`. A number is not a text: `format!("{n}")`.
+
+## States and signals
+
+`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+{{snippet crates/nativane/tests/reference.rs states}}
+
+A `State` is `Copy`. A `Signal` is not: give a property `&signal`, and `clone` it for a second closure.
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. A state is never freed, so **do not make a state for each row**: keep the data of all rows in one state, with an id for each, as `Tasks` above. What removes a row changes the state and destroys the row.
+
+{{snippet crates/nativane/tests/reference.rs children}}
+
+## Other threads
+
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread.
+
+{{snippet crates/nativane/tests/reference.rs threads}}
+
+## Errors
+
+The methods of nodes and states return nothing to check. A wrong value or the use of a destroyed node is collected with file, line and method, and never panics. Errors of the build function are returned by `run` as `RunError::Interface`, and nothing is shown. Later ones go to the handler of `App::on_error`, or to stderr, and the application goes on. The build function may return a `Result`; its error comes out of `run` too.
+
+{{snippet crates/nativane/tests/reference.rs errors}}
+
+## Quitting
+
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+
+{{snippet crates/nativane/tests/reference.rs quit}}
+
+`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
+
+## Widgets of the platform
+
+What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget or a `web_sys::Element`. Use the `gtk4` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+
+{{snippet crates/nativane/tests/widget.rs web}}
+
+## Node kinds
+
+The kinds are {{kind_names}}. Signatures are without `&self`, and each method returns the handle.
+
+{{kinds crates/nativane/tests/reference.rs crates/nativane/tests/widget.rs}}
+
+## Shared properties
+
+{{groups}}
+
+## Other methods
+
+{{methods}}
+
+## Enums
+
+{{enums}}

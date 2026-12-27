@@ -34,7 +34,12 @@ impl Application {
         let inner = &self.inner;
         inner.tree.borrow().node(node)?.check_property(property)?;
         let seen = self.bring_up_to_date_all(deps)?;
-        if let Some(value) = value(self) {
+        let first = value(self);
+        // `value` may have destroyed the node or released a signal, and a call
+        // that fails changes nothing.
+        inner.tree.borrow().node(node)?;
+        inner.signals.borrow().check_deps(deps)?;
+        if let Some(value) = first {
             self.change(|tree| tree.set(node, property, value))?;
         }
         // Known only once the effect exists, which does not run before that.

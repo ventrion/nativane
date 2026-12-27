@@ -1,0 +1,11 @@
+# snippet: manifest
+[package]
+name = "notes"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# A checkout of https://github.com/ventrion/nativane next to the application.
+# `inspect` lets the command `nativane` reach it.
+nativane = { path = "../nativane/crates/nativane", features = ["inspect"] }
+# end: manifest

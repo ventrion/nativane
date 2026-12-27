@@ -5,24 +5,57 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use nativane_bindgen::{Spec, rust_binding, rust_core};
+use nativane_bindgen::{
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, python, python_every, reference,
+    rust_binding, rust_core, rust_every, rust_ffi,
+};
 
 const SPEC: &str = "spec/nativane.toml";
 const CORE: &str = "crates/nativane-core/src/generated.rs";
 const RUST: &str = "crates/nativane/src/generated.rs";
+const FFI: &str = "crates/nativane-ffi/src/generated.rs";
+const HEADER: &str = "crates/nativane-ffi/include/nativane.h";
+const GTK_HEADER: &str = "crates/nativane-ffi/include/nativane_gtk.h";
+const C_TESTS: &str = "crates/nativane-ffi/tests/c/every.h";
+const EVERY: &str = "crates/nativane-conformance/src/bin/nativane-binding/every.rs";
+const CPP: &str = "bindings/cpp/include/nativane/generated.hpp";
+const CPP_EVERY: &str = "bindings/cpp/conformance/every.hpp";
+const PYTHON_ABI: &str = "bindings/python/src/nativane/_abi.py";
+const PYTHON: &str = "bindings/python/src/nativane/_widgets.py";
+const PYTHON_EVERY: &str = "bindings/python/conformance/every.py";
+const GO: &str = "bindings/go/generated.go";
+/// A module of Go has only what is in its own directory, so it has a copy.
+const GO_HEADER: &str = "bindings/go/nativane.h";
+const GO_EVERY: &str = "bindings/go/conformance/every.go";
 
 /// Brings the generated files below `root` up to date, or with `check` only
-/// looks at them. Returns the paths that were out of date.
+/// looks at them. Besides the spec, the skill for coding agents takes text and
+/// code from files there. Returns the paths that were out of date.
 pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
     let text = fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
     let spec = Spec::parse(&text).map_err(|e| format!("{SPEC}: {e}"))?;
     let outputs = [
         (CORE, rust_core::generate(&spec)?),
         (RUST, rust_binding::generate(&spec)?),
+        (FFI, rust_ffi::generate(&spec)?),
+        (HEADER, c_header::generate(&spec)),
+        (GTK_HEADER, c_header::generate_gtk()),
+        (C_TESTS, c_tests::generate(&spec)),
+        (EVERY, rust_every::generate(&spec)?),
+        (CPP, cpp::generate(&spec)),
+        (CPP_EVERY, cpp_every::generate(&spec)),
+        (PYTHON_ABI, python::generate_abi(&spec)),
+        (PYTHON, python::generate_widgets(&spec)),
+        (PYTHON_EVERY, python_every::generate(&spec)),
+        (GO, go::generate(&spec)),
+        (GO_HEADER, c_header::generate(&spec)),
+        (GO_EVERY, go_every::generate(&spec)),
     ];
+    let read = |path: &str| fs::read_to_string(root.join(path));
+    let skill = reference::generate(&spec, &read)?;
 
     let mut stale = Vec::new();
-    for (path, content) in outputs {
+    for (path, content) in outputs.into_iter().chain(skill) {
         let file = root.join(path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
@@ -31,6 +64,8 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
             Err(e) => return Err(format!("{path}: {e}").into()),
         }
         if !check {
+            let directory = file.parent().unwrap_or(root);
+            fs::create_dir_all(directory).map_err(|e| format!("{path}: {e}"))?;
             fs::write(&file, content).map_err(|e| format!("{path}: {e}"))?;
         }
         stale.push(path);
@@ -42,17 +77,47 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
+    const ALL: [&str; 20] = [
+        CORE,
+        RUST,
+        FFI,
+        HEADER,
+        GTK_HEADER,
+        C_TESTS,
+        EVERY,
+        CPP,
+        CPP_EVERY,
+        PYTHON_ABI,
+        PYTHON,
+        PYTHON_EVERY,
+        GO,
+        GO_HEADER,
+        GO_EVERY,
+        "skills/nativane/SKILL.md",
+        "skills/nativane/reference/rust.md",
+        "skills/nativane/reference/cpp.md",
+        "skills/nativane/reference/python.md",
+        "skills/nativane/reference/go.md",
+    ];
+
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
-        for file in [CORE, RUST] {
+        for file in ALL {
             fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
         }
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(SPEC),
-            root.path().join(SPEC),
-        )
-        .unwrap();
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let copy = |file: &str| {
+            let to = root.path().join(file);
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(repository.join(file), to).unwrap();
+        };
+        copy(SPEC);
+        for (template, _) in reference::FILES {
+            copy(template);
+            let text = fs::read_to_string(repository.join(template)).unwrap();
+            reference::sources(&text).for_each(copy);
+        }
         root
     }
 
@@ -61,18 +126,18 @@ mod tests {
         let root = workspace();
         let file = root.path().join(CORE);
 
-        assert_eq!(run(root.path(), true).unwrap(), [CORE, RUST]);
+        assert_eq!(run(root.path(), true).unwrap(), ALL);
         assert!(!file.exists());
 
         fs::write(&file, "old").unwrap();
-        assert_eq!(run(root.path(), true).unwrap(), [CORE, RUST]);
+        assert_eq!(run(root.path(), true).unwrap(), ALL);
         assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     }
 
     #[test]
     fn gen_writes_files_that_then_pass_the_check() {
         let root = workspace();
-        assert_eq!(run(root.path(), false).unwrap(), [CORE, RUST]);
+        assert_eq!(run(root.path(), false).unwrap(), ALL);
         assert!(run(root.path(), true).unwrap().is_empty());
         assert!(run(root.path(), false).unwrap().is_empty());
     }

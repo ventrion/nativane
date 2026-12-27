@@ -135,16 +135,18 @@ pub struct ActionParams {
     pub target: String,
     /// What to do.
     pub action: ActionKind,
-    /// The new value, for `set_value` only.
+    /// The new value for `set_value`, the size for `resize`: `400x300`,
+    /// `400x` (keeps the height) or `x300` (keeps the width). No other action
+    /// takes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Scalar>,
 }
 
-/// Says in the schema that `set_value` needs a `value` and that no other
-/// action takes one. A null value is none.
+/// Says in the schema that `set_value` and `resize` need a `value` and that no
+/// other action takes one. A null value is none.
 fn value_for_set_value(schema: &mut Schema) {
     let set_value = json!({
-        "properties": { "action": { "const": "set_value" } },
+        "properties": { "action": { "enum": ["set_value", "resize"] } },
         "required": ["action"]
     });
     let needed = json!({
@@ -184,7 +186,34 @@ pub enum ActionKind {
     Focus,
     /// Ask to close a window, like its close button.
     Close,
+    /// Change the size of the content area of a window, like dragging its
+    /// border.
+    Resize,
 }
+
+/// The width and height in the `value` of `resize`, in logical pixels:
+/// `400x300`, `400x` or `x300`, where `None` keeps what there is. Numbers are
+/// digits, with or without a fraction, and greater than 0.
+pub fn parse_size(value: &str) -> Option<(Option<f64>, Option<f64>)> {
+    let number = |text: &str| {
+        let is_digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let (whole, fraction) = text.split_once('.').unwrap_or((text, "0"));
+        let number: f64 = text.parse().ok()?;
+        let is_size = is_digits(whole) && is_digits(fraction) && number.is_finite();
+        (is_size && number > 0.0).then_some(number)
+    };
+    let side = |text: &str| match text {
+        "" => Some(None),
+        text => number(text).map(Some),
+    };
+    let (width, height) = value.split_once('x')?;
+    let size = (side(width)?, side(height)?);
+    (size != (None, None)).then_some(size)
+}
+
+/// What a size has to look like, for those who have sent something else.
+pub const SIZE_FORMAT: &str = "\"resize\" needs a size as its \"value\": \"400x300\", \"400x\" \
+     (keeps the height) or \"x300\" (keeps the width), in logical pixels above 0";
 
 /// A value to set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -651,7 +680,7 @@ impl Request {
 }
 
 pub(crate) const VALUE_FOR_SET_VALUE: &str =
-    "\"set_value\" needs a \"value\", and no other action takes one";
+    "\"set_value\" and \"resize\" need a \"value\", and no other action takes one";
 
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);
@@ -720,8 +749,8 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
     let name = Json::String(params.string("action")?);
     let action: ActionKind = serde_json::from_value(name.clone()).map_err(|_| {
         invalid_params(format!(
-            "\"action\" must be \"click\", \"set_value\", \"toggle\", \"submit\", \"focus\" or \
-             \"close\", not {name}"
+            "\"action\" must be \"click\", \"set_value\", \"toggle\", \"submit\", \"focus\", \
+             \"close\" or \"resize\", not {name}"
         ))
     })?;
     let value = match params.optional("value") {
@@ -737,7 +766,7 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
             )));
         }
     };
-    if (action == ActionKind::SetValue) != value.is_some() {
+    if matches!(action, ActionKind::SetValue | ActionKind::Resize) != value.is_some() {
         return Err(invalid_params(VALUE_FOR_SET_VALUE.into()));
     }
     Ok(ActionParams {

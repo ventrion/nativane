@@ -1,0 +1,91 @@
+# Nativane in Python
+
+The API of Nativane for applications in Python, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Install it
+
+Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package, and GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+
+{{snippet scripts/reference-setup.sh python-build}}
+
+Then start the application, here with the inspection switched on, which the library has by default:
+
+{{snippet scripts/reference-setup.sh python-run}}
+
+A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+{{snippet bindings/python/examples/tasks.py tasks}}
+
+## How it works
+
+- `App(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface with a `Ui`, shows it, and returns when the last window has closed.
+- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- A node is a handle with a method for each property and event. Each returns the node, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A number is a length in logical pixels, and equal insets on all sides. `Insets(top, right, bottom, left)` sets each side, and `Length.AUTO` is no fixed size.
+- A handler is a function; a method that registers it works as a decorator too: `@button.on_click`. It replaces the handler set before.
+- **In a loop, a `lambda` sees the last value of the variable.** Make each row in a function of its own, or use `functools.partial`.
+- A number is not a text: `f"{n}"`.
+- Everything has type annotations, which mypy and pyright check.
+
+## States and signals
+
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+{{snippet bindings/python/tests/test_reference.py states}}
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
+
+{{snippet bindings/python/tests/test_reference.py children}}
+
+## Other threads
+
+Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. There is no support for `asyncio`: run its loop in a thread and post the results.
+
+{{snippet bindings/python/tests/test_reference.py threads}}
+
+## Errors
+
+A wrong call of a method of nodes and states raises nothing, also if an argument has the wrong type. `App.run` raises all wrong calls of the build function together, as an `InterfaceError`, and shows nothing. Later ones, and exceptions of handlers, go to the handler of `App.on_error`, or to stderr, and the application goes on.
+
+{{snippet bindings/python/tests/test_reference.py errors}}
+
+## Quitting
+
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `on_close_requested`:
+
+{{snippet bindings/python/tests/test_reference.py quit}}
+
+`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
+
+## Widgets of GTK
+
+What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+
+## Node kinds
+
+The kinds are {{kind_names}}. Signatures are without `self`, and each method returns the node.
+
+{{kinds bindings/python/tests/test_reference.py}}
+
+## Shared properties
+
+{{groups}}
+
+## Other methods
+
+{{methods}}
+
+## Enums
+
+{{enums}}

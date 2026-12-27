@@ -1,10 +1,12 @@
 //! The examples as their user meets them: in a process of their own, operated
 //! through the inspection. With the backend that `App::run` chooses, so the
-//! same test runs with and without a screen.
+//! same test runs with and without a screen. With the variable
+//! `NATIVANE_EXAMPLES` they are the programs in that directory, which were
+//! written with another binding.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -27,16 +29,14 @@ impl Drop for Example {
 }
 
 impl Example {
-    /// Starts an example, which `cargo test` has built.
+    /// Starts an example, which `cargo test` has built if it is one in Rust.
     fn start(name: &str, directory: &Path) -> Example {
-        let tests = std::env::current_exe().unwrap();
-        let path = tests
-            .ancestors()
-            .nth(2)
-            .unwrap()
-            .join("examples")
-            .join(name);
-        let mut process = Command::new(path)
+        let examples = std::env::var_os("NATIVANE_EXAMPLES").map(PathBuf::from);
+        let examples = examples.unwrap_or_else(|| {
+            let tests = std::env::current_exe().unwrap();
+            tests.ancestors().nth(2).unwrap().join("examples")
+        });
+        let mut process = Command::new(examples.join(name))
             .env("NATIVANE_INSPECT", "1")
             .env("XDG_RUNTIME_DIR", directory)
             .spawn()
@@ -79,6 +79,12 @@ impl Example {
     fn issues(&mut self) -> Vec<FoundIssue> {
         let ask = || self.client.call(Call::Issues).unwrap().read().unwrap();
         first_drawn(ask, |found: &Issues| found.outdated.is_empty()).issues
+    }
+
+    /// Asks until the text of a node is as expected, which work in a thread
+    /// brings about.
+    fn wait_for_text(&mut self, target: &str, is_expected: impl Fn(&str) -> bool) {
+        first_drawn(|| self.text(target), |text| is_expected(text));
     }
 
     fn text(&mut self, target: &str) -> String {
@@ -148,6 +154,46 @@ fn the_form_greets_whoever_accepts_the_terms() {
     form.close();
 }
 
+/// The same in every language, like `counter` and `form`.
+#[test]
+fn the_tasks_are_added_ticked_off_and_removed() {
+    let place = tempfile::tempdir().unwrap();
+    let mut tasks = Example::start("tasks", place.path());
+    assert!(tasks.node("new").focused);
+    assert!(!tasks.node("add").enabled);
+    // Enter adds nothing while there is no text.
+    tasks.act("new", ActionKind::Submit, None);
+    assert_eq!(tasks.text("count"), "0 open");
+
+    let title = |text: &str| Some(Scalar::String(text.into()));
+    tasks.act("new", ActionKind::SetValue, title(" Buy milk "));
+    tasks.act("new", ActionKind::Submit, None);
+    assert_eq!(tasks.text("done-1"), "Buy milk");
+    let value = tasks.node("new").properties.get("value").cloned();
+    assert_eq!(value, Some(PropertyValue::String(String::new())));
+    tasks.act("new", ActionKind::SetValue, title("Call Ada"));
+    tasks.act("add", ActionKind::Click, None);
+    assert_eq!(tasks.text("done-2"), "Call Ada");
+    assert_eq!(tasks.text("count"), "2 open");
+
+    tasks.act("done-1", ActionKind::Toggle, None);
+    assert_eq!(tasks.text("count"), "1 open");
+    tasks.act("open-only", ActionKind::Toggle, None);
+    assert!(!tasks.node("task-1").visible && tasks.node("task-2").visible);
+    tasks.act("done-2", ActionKind::Toggle, None);
+    assert!(!tasks.node("task-2").visible);
+    assert_eq!(tasks.text("count"), "0 open");
+    tasks.act("open-only", ActionKind::Toggle, None);
+    assert!(tasks.node("task-1").visible && tasks.node("task-2").visible);
+    tasks.act("done-2", ActionKind::Toggle, None);
+
+    tasks.act("remove-2", ActionKind::Click, None);
+    assert_eq!(tasks.text("count"), "0 open");
+    assert_eq!(tasks.node("list").children.len(), 1);
+    assert_eq!(tasks.issues(), vec![]);
+    tasks.close();
+}
+
 /// The example `signup` is `form` with two defects on purpose, a Label that is
 /// too low for its text and an id that two Checkboxes share. The acceptance of
 /// the first milestone lets an agent find and repair them
@@ -179,6 +225,26 @@ fn the_sign_up_has_its_two_defects() {
     signup.close();
 }
 
+#[test]
+fn the_progress_of_work_in_a_thread_shows_and_can_be_cancelled() {
+    let place = tempfile::tempdir().unwrap();
+    let mut progress = Example::start("progress", place.path());
+    assert_eq!(progress.text("status"), "Ready");
+    assert!(!progress.node("cancel").enabled);
+
+    progress.act("start", ActionKind::Click, None);
+    assert!(!progress.node("start").enabled);
+    progress.act("cancel", ActionKind::Click, None);
+    progress.wait_for_text("status", |text| text == "Cancelled");
+    assert!(progress.node("start").enabled && !progress.node("cancel").enabled);
+
+    progress.act("start", ActionKind::Click, None);
+    progress.wait_for_text("status", |text| text.ends_with(" %") && text != "0 %");
+    progress.wait_for_text("status", |text| text == "Done");
+    assert!(progress.node("start").enabled);
+    progress.close();
+}
+
 /// With GTK there is a drawing area in the host; without a screen, nothing.
 #[test]
 fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
@@ -202,6 +268,92 @@ fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
     dots.act("clear", ActionKind::Click, None);
     assert_eq!(dots.text("count"), "Dots: 0");
     dots.close();
+}
+
+/// What the skill for coding agents shows of the command `nativane` is what it
+/// prints with GTK4. With the variable `UPDATE_SESSION` the output in the files
+/// is written anew. Without that backend this checks nothing.
+#[test]
+fn the_sessions_of_the_skill_are_what_the_command_prints() {
+    #[cfg(all(target_os = "linux", feature = "gtk"))]
+    for (example, session) in [("draft", "find.txt"), ("tasks", "operate.txt")] {
+        session::check(example, session);
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+mod session {
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::Example;
+
+    /// A file of lines `$ nativane ...`, each followed by what the command
+    /// prints, to stdout or, if that is nothing, to stderr.
+    pub fn check(example: &str, session: &str) {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/reference/session")
+            .join(session);
+        let expected = std::fs::read_to_string(&file).unwrap();
+        let update = std::env::var_os("UPDATE_SESSION").is_some();
+        // Built before this test, by cargo build -p nativane-cli.
+        let tests = std::env::current_exe().unwrap();
+        let nativane = tests.ancestors().nth(2).unwrap().join("nativane");
+        let place = tempfile::tempdir().unwrap();
+        let _app = Example::start(example, place.path());
+
+        let mut printed = String::new();
+        for command in expected.lines().filter_map(|line| line.strip_prefix("$ ")) {
+            let mut words = words(command);
+            assert_eq!(words.remove(0), "nativane", "{command}");
+            let run = || {
+                let output = Command::new(&nativane)
+                    .args(&words)
+                    .env("XDG_RUNTIME_DIR", place.path())
+                    .current_dir(place.path())
+                    .output()
+                    .unwrap();
+                let text = match output.stdout.is_empty() {
+                    true => output.stderr,
+                    false => output.stdout,
+                };
+                format!("$ {command}\n{}", String::from_utf8(text).unwrap())
+            };
+            let mut answer = run();
+            // A question can be asked again: a picture may be late on a busy
+            // machine.
+            let is_question = ["tree", "node", "issues"].contains(&words[0].as_str());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let after = &expected[printed.len().min(expected.len())..];
+            while is_question && !update && !after.starts_with(&answer) {
+                if Instant::now() > deadline {
+                    break;
+                }
+                answer = run();
+            }
+            printed.push_str(&answer);
+        }
+        if update {
+            std::fs::write(&file, &printed).unwrap();
+        } else {
+            assert_eq!(printed, expected, "{session}: run with UPDATE_SESSION=1");
+        }
+    }
+
+    /// The arguments as a shell reads them, with double quotes only.
+    fn words(command: &str) -> Vec<String> {
+        let mut words = vec![String::new()];
+        let mut is_quoted = false;
+        for c in command.chars() {
+            match c {
+                '"' => is_quoted = !is_quoted,
+                ' ' if !is_quoted => words.push(String::new()),
+                c => words.last_mut().unwrap().push(c),
+            }
+        }
+        words
+    }
 }
 
 /// As often as the variable `NATIVANE_TRIES` says.

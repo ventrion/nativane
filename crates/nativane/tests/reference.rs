@@ -1,0 +1,370 @@
+//! The Rust code of the skill for coding agents (`skills/nativane`): `cargo
+//! xtask gen` copies what stands between the markers into its reference. Here
+//! each part runs without a screen, and the layout rules that the skill states
+//! are checked.
+
+#![allow(clippy::unwrap_used)]
+
+use nativane::headless::Headless;
+use nativane::untyped::{Action, Application, NodeId, Rect};
+use nativane::{
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, Row, RunError,
+    TextInput, Ui, Window,
+};
+
+/// Builds an interface without a wrong call, and shows it.
+fn start<T>(build: impl FnOnce(Ui) -> T) -> (T, Application, Headless) {
+    let mut parts = None;
+    let (app, headless) = App::new("dev.nativane.Reference")
+        .on_error(|error| panic!("{error}"))
+        .start_headless(|ui| parts = Some(build(ui)))
+        .unwrap();
+    headless.run().unwrap();
+    (parts.unwrap(), app, headless)
+}
+
+/// The same for one node, in a window of its own.
+fn show<C: Child>(node: impl FnOnce(Ui) -> C) {
+    start(|ui| {
+        ui.window().child(ui.column().child(node(ui)));
+    });
+}
+
+fn settings_window(ui: Ui) -> Window {
+    // snippet: Window
+    let window = ui.window().id("settings").title("Settings").width(320);
+    let is_asked = ui.state(false);
+    window
+        .child(
+            ui.column().padding(16).child(
+                ui.label()
+                    .text("Close the window again to leave.")
+                    .visible(is_asked),
+            ),
+        )
+        // With this handler the window stays open until `close` is called.
+        .on_close_requested(move || {
+            if is_asked.get() {
+                window.close();
+            }
+            is_asked.set(true);
+        })
+        // Runs when the window is closed. The application ends with its last one.
+        .on_closed(|| println!("closed"));
+    // end: Window
+    window
+}
+
+fn column(ui: Ui) -> Column {
+    // snippet: Column
+    let column = ui
+        .column()
+        .padding(16)
+        .gap(8)
+        .align(Align::Stretch)
+        .justify(Justify::Center)
+        .child(ui.label().text("Name"))
+        .child(ui.text_input().accessible_label("Name"))
+        // One node can leave the `align` of its container.
+        .child(ui.button().text("Save").align_self(AlignSelf::End));
+    // end: Column
+    column
+}
+
+fn row(ui: Ui) -> Row {
+    // snippet: Row
+    let row = ui
+        .row()
+        .gap(8)
+        .align(Align::Center)
+        .child(ui.text_input().accessible_label("Search").grow(1))
+        .child(ui.button().text("Find"));
+    // end: Row
+    row
+}
+
+fn label(ui: Ui) -> Label {
+    // snippet: Label
+    let files = ui.state(3);
+    let status = ui
+        .label()
+        .id("status")
+        .text(files.map(|files| format!("{files} files")));
+    // end: Label
+    status
+}
+
+fn button(ui: Ui) -> Button {
+    // snippet: Button
+    let saved = ui.state(0);
+    let save = ui
+        .button()
+        .id("save")
+        .text("Save")
+        .enabled(saved.map(|saved| *saved < 3))
+        .on_click(move || saved.update(|saved| *saved += 1));
+    // end: Button
+    save
+}
+
+fn text_input(ui: Ui) -> TextInput {
+    // snippet: TextInput
+    let name = ui.state(String::new());
+    let entered = ui.state(String::new());
+    let input = ui
+        .text_input()
+        .id("name")
+        .accessible_label("Name")
+        .placeholder("Your name")
+        .value(name)
+        // The state takes over what the user types. Without this, no edit stays.
+        .on_change(move |text| name.set(text))
+        // Enter.
+        .on_submit(move || entered.set(name.get()));
+    // end: TextInput
+    input
+}
+
+fn checkbox(ui: Ui) -> Checkbox {
+    // snippet: Checkbox
+    let is_accepted = ui.state(false);
+    let terms = ui
+        .checkbox()
+        .id("terms")
+        .text("I accept the terms")
+        .checked(is_accepted)
+        .on_change(move |is_checked| is_accepted.set(is_checked));
+    // end: Checkbox
+    terms
+}
+
+fn states(ui: Ui) -> Column {
+    // snippet: states
+    let name = ui.state(String::new());
+    let is_accepted = ui.state(false);
+
+    // Derived signals are computed, not set. `map` has one input, `combine` two.
+    let greeting = name.map(|name| format!("Hello, {name}"));
+    let is_complete = name.combine(&is_accepted, |name, is_accepted| {
+        !name.is_empty() && *is_accepted
+    });
+
+    let input = ui
+        .text_input()
+        .accessible_label("Name")
+        .value(name)
+        .on_change(move |text| name.set(text));
+    let terms = ui
+        .checkbox()
+        .text("I accept the terms")
+        .checked(is_accepted)
+        .on_change(move |is_checked| is_accepted.set(is_checked));
+    let clear = ui.button().text("Clear").on_click(move || {
+        name.set(String::new());
+        is_accepted.update(|is_accepted| *is_accepted = false);
+    });
+    // `enabled(&is_complete)` leaves the signal for the handler, which takes it.
+    let greet = ui
+        .button()
+        .text("Greet")
+        .enabled(&is_complete)
+        .on_click(move || println!("complete: {}, {}", is_complete.get(), name.get()));
+    let column = ui
+        .column()
+        .child(input)
+        .child(terms)
+        .child(ui.label().text(greeting))
+        .child(clear)
+        .child(greet);
+    // end: states
+    column
+}
+
+fn children(ui: Ui) -> Column {
+    // snippet: children
+    let list = ui.column().gap(4);
+    let first = ui.label().text("First");
+    let second = ui.label().text("Second");
+    // `children` takes several nodes of one kind.
+    list.children([first, second]);
+    list.insert(0, ui.label().text("Before the first"));
+    // Takes a node out. It keeps its state and can be a child again.
+    second.detach();
+    list.child(second);
+    // Destroys a node: using it again is an error.
+    first.destroy();
+    // Destroys all children.
+    list.clear();
+    // end: children
+    list
+}
+
+#[test]
+fn every_kind_of_node_runs() {
+    start(|ui| {
+        settings_window(ui);
+    });
+    show(column);
+    show(row);
+    show(label);
+    show(button);
+    show(text_input);
+    show(checkbox);
+    show(states);
+    show(children);
+}
+
+#[test]
+fn the_window_of_the_example_stays_open_the_first_time() {
+    let (window, app, headless) = start(settings_window);
+    app.perform(window.node_id().unwrap(), &Action::Close)
+        .unwrap();
+    headless.run().unwrap();
+    assert!(!app.is_finished());
+}
+
+#[test]
+fn a_thread_brings_its_result_into_the_interface() {
+    let (status, app, headless) = start(|ui| {
+        // snippet: threads
+        let status = ui.state(String::from("Loading ..."));
+        let label = ui.label().text(status);
+        // The handler runs on the thread of the application, only the values travel.
+        let sender = ui.sender(move |text| status.set(text));
+        let download = std::thread::spawn(move || {
+            // Fails only once the application has ended: then stop working.
+            let _ = sender.send(String::from("Done"));
+        });
+        // end: threads
+        download.join().unwrap();
+        ui.window().child(label);
+        status
+    });
+    headless.run().unwrap();
+    assert_eq!(status.get(), "Done");
+    drop(app);
+}
+
+#[test]
+fn wrong_calls_are_returned_together_or_go_to_the_handler() {
+    // snippet: errors
+    // Two wrong calls: the use of a destroyed node, and a value out of range.
+    let build = |ui: Ui| {
+        let gone = ui.label();
+        gone.destroy();
+        gone.text("too late");
+        ui.window().child(ui.column().gap(-1));
+    };
+    let result = App::new("dev.nativane.Notes")
+        // Gets the errors that arise after the interface was built.
+        .on_error(|error| eprintln!("{error}"))
+        // Those of the build function are returned together: nothing is shown.
+        .run(build);
+    if let Err(RunError::Interface { errors, .. }) = &result {
+        for error in errors {
+            eprintln!("{error}");
+        }
+    }
+    // end: errors
+    let Err(RunError::Interface { errors, .. }) = result else {
+        panic!("it was built");
+    };
+    assert_eq!(errors.len(), 2);
+}
+
+#[test]
+fn quitting_closes_every_window() {
+    let (quit, app, headless) = start(|ui| {
+        // snippet: quit
+        let quit = ui.button().text("Quit").on_click(move || ui.quit());
+        // end: quit
+        ui.window().child(quit);
+        quit
+    });
+    app.perform(quit.node_id().unwrap(), &Action::Click)
+        .unwrap();
+    headless.run().unwrap();
+    assert!(app.is_finished());
+}
+
+// The layout rules of the skill.
+
+fn frame(headless: &Headless, node: Option<NodeId>) -> Rect {
+    headless.control(node.unwrap()).unwrap().frame
+}
+
+#[test]
+fn a_container_does_not_stretch_its_children() {
+    let ((narrow, wide), _app, headless) = start(|ui| {
+        let narrow = ui.text_input();
+        let wide = ui.text_input();
+        ui.window().width(400).child(
+            ui.column().child(narrow).child(
+                ui.column()
+                    .align_self(AlignSelf::Stretch)
+                    .align(Align::Stretch)
+                    .child(wide),
+            ),
+        );
+        (narrow, wide)
+    });
+    assert!(frame(&headless, narrow.node_id()).width < 400.0);
+    assert!((frame(&headless, wide.node_id()).width - 400.0).abs() < 0.5);
+}
+
+#[test]
+fn a_row_has_free_space_only_if_it_is_wider_than_its_children() {
+    let (inputs, _app, headless) = start(|ui| {
+        let inputs = [ui.text_input().grow(1), ui.text_input().grow(1)];
+        let row = |input: TextInput| ui.row().child(input).child(ui.button().text("Go"));
+        ui.window().width(600).child(
+            ui.column()
+                .child(row(inputs[0]))
+                .child(row(inputs[1]).align_self(AlignSelf::Stretch)),
+        );
+        inputs
+    });
+    let [unstretched, stretched] = inputs.map(|input| frame(&headless, input.node_id()).width);
+    assert!(
+        stretched > unstretched + 100.0,
+        "{unstretched}, {stretched}"
+    );
+}
+
+#[test]
+fn a_window_is_never_smaller_than_its_content_and_grows_with_it() {
+    let ((window, add), app, headless) = start(|ui| {
+        let list = ui.column();
+        let add = ui
+            .button()
+            .text("A button that is wider than the window")
+            .on_click(move || {
+                (0..5).for_each(|_| {
+                    list.child(ui.label().text("Row"));
+                });
+            });
+        let column = ui.column().child(add).child(list);
+        let window = ui.window().width(40).height(40).child(column);
+        (window, add)
+    });
+    let before = frame(&headless, window.node_id());
+    assert!(before.width > 40.0 && before.height >= 20.0, "{before:?}");
+    app.perform(add.node_id().unwrap(), &Action::Click).unwrap();
+    headless.run().unwrap();
+    assert!(frame(&headless, window.node_id()).height > before.height);
+}
+
+#[test]
+fn an_invisible_node_takes_no_space_and_no_gap() {
+    let (column, _app, headless) = start(|ui| {
+        let column = ui
+            .column()
+            .gap(10)
+            .child(ui.label().text("a").height(20))
+            .child(ui.label().text("b").height(20).visible(false))
+            .child(ui.label().text("c").height(20));
+        ui.window().child(column);
+        column
+    });
+    assert!((frame(&headless, column.node_id()).height - 50.0).abs() < 0.5);
+}

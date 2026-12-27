@@ -19,6 +19,14 @@ pub enum SpecError {
         /// The offending entry.
         entry: String,
     },
+    /// A code is not above zero, or belongs to another entry already.
+    #[error("{entry}: the code must be above 0 and used only once, not {code}")]
+    InvalidCode {
+        /// The offending entry.
+        entry: String,
+        /// The code.
+        code: i32,
+    },
     /// Two entries have the same name.
     #[error("{entry}: duplicate name")]
     Duplicate {

@@ -1,0 +1,37 @@
+[package]
+name = "nativane-ffi"
+description = "The C ABI of Nativane"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# For C programs and bindings only: `libnativane_ffi.so` and `.a`. Rust
+# applications use the crate `nativane`.
+crate-type = ["cdylib", "staticlib"]
+
+[features]
+# The backend, as in the crate `nativane`.
+default = ["gtk", "inspect"]
+gtk = ["dep:nativane-gtk"]
+headless = ["dep:nativane-headless"]
+# Lets another program inspect an application that is started with
+# NATIVANE_INSPECT=1. ADR 0012 has the reason why it is on by default, and what
+# it costs.
+inspect = ["dep:nativane-inspect"]
+# What the tests in C need to act as the user: tests/c/support.h. Not for a
+# library that is given to others.
+test-support = []
+
+[dependencies]
+nativane-core.workspace = true
+nativane-headless = { path = "../nativane-headless", optional = true }
+nativane-inspect = { path = "../nativane-inspect", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nativane-gtk = { path = "../nativane-gtk", optional = true }

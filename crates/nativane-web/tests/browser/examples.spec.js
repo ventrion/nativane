@@ -82,6 +82,24 @@ test('the first answer after the start and after an action is right', async ({ p
   }
 });
 
+test('work in a future shows its progress and can be cancelled', async ({ page }, info) => {
+  await page.goto('/');
+  await start(page, 'progress');
+  const status = (text) => page.getByText(text, { exact: true });
+  const [begin, cancel] = [page.getByRole('button', { name: 'Start' }), page.getByRole('button', { name: 'Cancel' })];
+  await expect(cancel).toBeDisabled();
+  await begin.click();
+  await expect(begin).toBeDisabled();
+  await cancel.click();
+  await expect(status('Cancelled')).toBeVisible();
+  await expect(begin).toBeEnabled();
+  await begin.click();
+  await expect(page.getByText(/^[1-9]\d* %$/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('progress.png'), clip: { x: 0, y: 0, width: 360, height: 140 } });
+  await expect(status('Done')).toBeVisible();
+  await expect(cancel).toBeDisabled();
+});
+
 test('an application that cannot start says so in the console', async ({ page }) => {
   await page.goto('/');
   const message = page.waitForEvent('console', (message) => message.type() === 'error');

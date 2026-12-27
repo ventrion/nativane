@@ -1,0 +1,582 @@
+<!-- Generated from the API of Nativane. Do not edit. -->
+# Nativane in Go
+
+The API of Nativane for applications in Go, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Depend on it
+
+No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+
+```sh
+(cd ../nativane && cargo build -p nativane-ffi)
+go mod init example.com/notes
+go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
+    -replace github.com/ventrion/nativane/bindings/go=../nativane/bindings/go
+export CGO_LDFLAGS="-L$PWD/../nativane/target/debug -Wl,-rpath,$PWD/../nativane/target/debug"
+```
+
+The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the application, here with the inspection switched on, which the library has by default:
+
+```sh
+NATIVANE_INSPECT=1 go run .
+```
+
+For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+```go
+import (
+	"fmt"
+	"log"
+	"maps"
+	"strings"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+)
+
+// tasks says whether each task is done, by its number.
+type tasks = map[int]bool
+
+func main() {
+	if err := nativane.NewApp("dev.nativane.Tasks").Run(build); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func build(ui nativane.UI) error {
+	made := nativane.NewState(ui, 0)
+	all := nativane.NewState(ui, tasks{})
+	draft := nativane.NewState(ui, "")
+	isOpenOnly := nativane.NewState(ui, false)
+
+	list := ui.Column().ID("list").Gap(4).Align(nativane.AlignStretch)
+	input := ui.TextInput().
+		ID("new").
+		AccessibleLabel("New task").
+		Placeholder("What is to do?").
+		Grow(1).
+		BindValue(draft).
+		OnChange(draft.Set).
+		Focus()
+
+	// The same for Enter in the input and for the button.
+	add := func() {
+		title := strings.TrimSpace(draft.Get())
+		if title == "" {
+			return
+		}
+		number := made.Get() + 1
+		made.Set(number)
+		all.Update(with(number, false))
+		list.Child(row(ui, number, title, all, isOpenOnly))
+		draft.Set("")
+		input.Focus()
+	}
+	input.OnSubmit(add)
+
+	open := nativane.Map(all, func(all tasks) string {
+		count := 0
+		for _, isDone := range all {
+			if !isDone {
+				count++
+			}
+		}
+		return fmt.Sprint(count, " open")
+	})
+	isFilled := nativane.Map(draft, func(text string) bool {
+		return strings.TrimSpace(text) != ""
+	})
+
+	ui.Window().ID("main").Title("Tasks").Width(360).Child(
+		ui.Column().Padding(16).Gap(12).Align(nativane.AlignStretch).Children(
+			ui.Row().Gap(8).Children(
+				input,
+				ui.Button().ID("add").Text("Add").BindEnabled(isFilled).OnClick(add),
+			),
+			list,
+			ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
+				ui.Label().ID("count").Grow(1).BindText(open),
+				ui.Checkbox().ID("open-only").Text("Open only").OnChange(isOpenOnly.Set),
+			),
+		),
+	)
+	return nil
+}
+
+// with returns a copy of the tasks, in which one is as given.
+func with(number int, isDone bool) func(tasks) tasks {
+	return func(all tasks) tasks {
+		all = maps.Clone(all)
+		all[number] = isDone
+		return all
+	}
+}
+
+// row is one row of the list. What removes it takes its data out of the state
+// too.
+func row(
+	ui nativane.UI, number int, title string,
+	all *nativane.State[tasks], isOpenOnly *nativane.State[bool],
+) nativane.Row {
+	node := ui.Row().ID(fmt.Sprint("task-", number)).Gap(8).Align(nativane.AlignCenter)
+	isShown := nativane.Combine(isOpenOnly, all, func(openOnly bool, all tasks) bool {
+		return !(openOnly && all[number])
+	})
+	done := ui.Checkbox().ID(fmt.Sprint("done-", number)).Text(title).Grow(1).
+		OnChange(func(isDone bool) { all.Update(with(number, isDone)) })
+	remove := ui.Button().ID(fmt.Sprint("remove-", number)).Text("Remove").OnClick(func() {
+		all.Update(func(all tasks) tasks {
+			all = maps.Clone(all)
+			delete(all, number)
+			return all
+		})
+		node.Destroy()
+	})
+	return node.BindVisible(isShown).Children(done, remove)
+}
+```
+
+## How it works
+
+- `nativane.NewApp(id)` takes an id with at least two parts, such as `org.example.Notes`. `Run` calls the function that builds the interface with a `nativane.UI`, shows it, and returns when the last window has closed. The function returns an `error`, which `Run` returns too.
+- `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.Text("Done")`.
+- A property has a method for a value, such as `Text`, and one for a signal, `BindText`, which takes a state as well.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A function that makes a part of an interface returns the type of the node, or `nativane.Child`. To give the nodes of a slice to `Children`, the slice has to be a `[]nativane.Child`.
+- A number is a length in logical pixels, and equal insets on all sides. `PaddingInsets(nativane.Insets{Top, Right, Bottom, Left})` sets each side, and `nativane.Auto` is no fixed size.
+- A handler replaces the one set before.
+- A number is not a text: `fmt.Sprint(n)`.
+
+## States and signals
+
+`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+A value that Go cannot compare, such as a map or a slice, always counts as a change. Copy a map before you change it, as the example does with `maps.Clone`.
+
+```go
+name := nativane.NewState(ui, "")
+isAccepted := nativane.NewState(ui, false)
+
+// Derived signals are computed, not set. Map has one input, Combine two.
+// Both are functions of the package, and a property takes a signal with the
+// method that begins with Bind.
+greeting := nativane.Map(name, func(name string) string { return "Hello, " + name })
+isComplete := nativane.Combine(name, isAccepted, func(name string, isAccepted bool) bool {
+	return name != "" && isAccepted
+})
+
+input := ui.TextInput().AccessibleLabel("Name").BindValue(name).OnChange(name.Set)
+terms := ui.Checkbox().
+	Text("I accept the terms").
+	BindChecked(isAccepted).
+	OnChange(isAccepted.Set)
+clear := ui.Button().Text("Clear").OnClick(func() {
+	name.Set("")
+	// Update returns the new value.
+	isAccepted.Update(func(bool) bool { return false })
+})
+greet := ui.Button().Text("Greet").BindEnabled(isComplete).OnClick(func() {
+	fmt.Println("complete:", isComplete.Get(), name.Get())
+})
+column := ui.Column().Children(
+	input, terms, ui.Label().BindText(greeting), clear, greet,
+)
+```
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `Destroy`. Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
+
+```go
+list := ui.Column().Gap(4)
+first := ui.Label().Text("First")
+second := ui.Label().Text("Second")
+list.Children(first, second)
+list.Insert(0, ui.Label().Text("Before the first"))
+// Takes a node out. It keeps its state and can be a child again.
+second.Detach()
+list.Child(second)
+// Destroys a node: using it again is an error.
+first.Destroy()
+// Destroys all children.
+list.Clear()
+```
+
+## Other goroutines
+
+Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface.
+
+```go
+status := nativane.NewState(ui, "Loading ...")
+ui.Label().BindText(status)
+go func() {
+	// Post runs the function on the goroutine of the application. It
+	// returns false once that has ended: then stop working.
+	ui.Post(func() { status.Set("Done") })
+}()
+```
+
+## Errors
+
+No method of a node or state returns an error. `App.Run` returns all wrong calls of the build function together, as a `*nativane.BuildError` with file and line of each, and shows nothing. Later ones, and panics in handlers, go to the handler of `App.OnError`, or to stderr, and the application goes on.
+
+```go
+// Two wrong calls: the use of a destroyed node, and a value out of range.
+build := func(ui nativane.UI) error {
+	gone := ui.Label()
+	gone.Destroy()
+	gone.Text("too late")
+	ui.Window().Child(ui.Column().Gap(-1))
+	return nil
+}
+app := nativane.NewApp("dev.nativane.Notes")
+// Gets the errors that arise after the interface was built.
+app.OnError(func(err *nativane.Error) { log.Print(err) })
+err := app.Run(build)
+// All wrong calls of the build function: nothing was shown.
+var wrong *nativane.BuildError
+if errors.As(err, &wrong) {
+	for _, one := range wrong.Errors {
+		log.Print(one)
+	}
+}
+```
+
+## Quitting
+
+The application ends when its last window closes. `ui.Quit` closes all windows without asking `OnCloseRequested`:
+
+```go
+quit := ui.Button().Text("Quit").OnClick(ui.Quit)
+```
+
+`window.Close()` closes one window. To ask before a window closes, give it `OnCloseRequested`, as in the example of [Window](#window). Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
+
+## Widgets of GTK
+
+What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
+
+## Node kinds
+
+The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`. Each method returns the handle.
+
+### Window
+
+A top-level window of the application.
+
+`ui.Window()` makes one, a `nativane.Window`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window. |
+| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window, the initial content width. |
+| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window, the initial content height. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnCloseRequested(handler)` | `func()` | The user asked to close the window; with a handler the window stays open. |
+| `OnClosed(handler)` | `func()` | The window was closed. |
+
+[Other methods](#other-methods): `Child(node)`, `Close()`.
+
+```go
+window := ui.Window().ID("settings").Title("Settings").Width(320)
+isAsked := nativane.NewState(ui, false)
+window.Child(ui.Column().Padding(16).Children(
+	ui.Label().Text("Close the window again to leave.").BindVisible(isAsked),
+))
+// With this handler the window stays open until Close is called.
+window.OnCloseRequested(func() {
+	if isAsked.Get() {
+		window.Close()
+	}
+	isAsked.Set(true)
+})
+// Runs when the window is closed. The application ends with its last one.
+window.OnClosed(func() { fmt.Println("closed") })
+```
+
+### Column
+
+Lays out its children from top to bottom.
+
+`ui.Column()` makes one, a `nativane.Column`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Gap(value float64)`<br>`BindGap(value Signal[float64])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `Padding(all float64)`<br>`PaddingInsets(value Insets)`<br>`BindPadding(value Signal[Insets])` | `0 on all sides` | Space between the container's edges and its children. Smallest: `0`. |
+| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis. |
+| `Justify(value Justify)`<br>`BindJustify(value Signal[Justify])` | `JustifyStart` | Distribution of the children on the main axis. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Detach()`, `Destroy()`.
+
+```go
+column := ui.Column().
+	Padding(16).
+	Gap(8).
+	Align(nativane.AlignStretch).
+	Justify(nativane.JustifyCenter).
+	Children(
+		ui.Label().Text("Name"),
+		ui.TextInput().AccessibleLabel("Name"),
+		// One node can leave the Align of its container.
+		ui.Button().Text("Save").AlignSelf(nativane.AlignSelfEnd),
+	)
+```
+
+### Row
+
+Lays out its children from left to right.
+
+`ui.Row()` makes one, a `nativane.Row`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Gap(value float64)`<br>`BindGap(value Signal[float64])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `Padding(all float64)`<br>`PaddingInsets(value Insets)`<br>`BindPadding(value Signal[Insets])` | `0 on all sides` | Space between the container's edges and its children. Smallest: `0`. |
+| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis. |
+| `Justify(value Justify)`<br>`BindJustify(value Signal[Justify])` | `JustifyStart` | Distribution of the children on the main axis. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Detach()`, `Destroy()`.
+
+```go
+row := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
+	ui.TextInput().AccessibleLabel("Search").Grow(1),
+	ui.Button().Text("Find"),
+)
+```
+
+### Label
+
+A piece of read-only text.
+
+`ui.Label()` makes one, a `nativane.Label`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Wrap(value bool)`<br>`BindWrap(value Signal[bool])` | `true` | Whether the text breaks into several lines when it does not fit. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Detach()`, `Destroy()`.
+
+```go
+files := nativane.NewState(ui, 3)
+text := nativane.Map(files, func(count int) string { return fmt.Sprint(count, " files") })
+status := ui.Label().ID("status").BindText(text)
+```
+
+### Button
+
+A push button.
+
+`ui.Button()` makes one, a `nativane.Button`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnClick(handler)` | `func()` | The user activated the button. |
+
+[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+
+```go
+saved := nativane.NewState(ui, 0)
+isAllowed := nativane.Map(saved, func(count int) bool { return count < 3 })
+save := ui.Button().
+	ID("save").
+	Text("Save").
+	BindEnabled(isAllowed).
+	OnClick(func() { saved.Update(func(count int) int { return count + 1 }) })
+```
+
+### TextInput
+
+A single-line text field.
+
+`ui.TextInput()` makes one, a `nativane.TextInput`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Value(value string)`<br>`BindValue(value Signal[string])` | `""` | Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `Placeholder(value string)`<br>`BindPlaceholder(value Signal[string])` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnChange(handler)` | `func(value string)` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `OnSubmit(handler)` | `func()` | The user confirmed the text input. |
+
+[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+
+```go
+name := nativane.NewState(ui, "")
+entered := nativane.NewState(ui, "")
+input := ui.TextInput().
+	ID("name").
+	AccessibleLabel("Name").
+	Placeholder("Your name").
+	BindValue(name).
+	// The state takes over what the user types. Without this, no edit stays.
+	OnChange(name.Set).
+	// Enter.
+	OnSubmit(func() { entered.Set(name.Get()) })
+```
+
+### Checkbox
+
+A box the user can check, with a label.
+
+`ui.Checkbox()` makes one, a `nativane.Checkbox`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box is checked. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+
+[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+
+```go
+isAccepted := nativane.NewState(ui, false)
+terms := ui.Checkbox().
+	ID("terms").
+	Text("I accept the terms").
+	BindChecked(isAccepted).
+	OnChange(isAccepted.Set)
+```
+
+### NativeHost
+
+Hosts one platform widget supplied by the application.
+
+`ui.NativeHost()` makes one, a `nativane.NativeHost`. It has no children.
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`.
+
+```go
+// showWidget puts a widget of GTK into the interface, with the package
+// bindings/go/gtk. The pointer is that of a GtkWidget, from any binding of GTK4
+// or from cgo: what gotk4 returns from Native, for example.
+func showWidget(ui nativane.UI, widget unsafe.Pointer) nativane.NativeHost {
+	// A widget asks for little space, so say what it gets.
+	host := ui.NativeHost().ID("chart").AccessibleLabel("Chart").Width(200).Height(100)
+	return gtk.Content(host, widget)
+}
+```
+
+## Shared properties
+
+### Shared: common
+
+Every kind has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `ID(value string)`<br>`BindID(value Signal[string])` | `""` | Application-chosen name of the node for tests and agents; empty means none. |
+| `Visible(value bool)`<br>`BindVisible(value Signal[bool])` | `true` | Whether the node is shown; an invisible node takes no space. |
+| `AccessibleLabel(value string)`<br>`BindAccessibleLabel(value Signal[string])` | `""` | Name of the node for assistive technology. |
+| `AccessibleDescription(value string)`<br>`BindAccessibleDescription(value Signal[string])` | `""` | Longer description of the node for assistive technology. |
+
+### Shared: control
+
+Every kind except `Window` has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Enabled(value bool)`<br>`BindEnabled(value Signal[bool])` | `true` | Whether the user can operate the node. |
+
+### Shared: item
+
+How a node takes part in its container's layout. Every kind except `Window` has these.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window, the initial content width. |
+| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window, the initial content height. |
+| `MinWidth(value Length)`<br>`BindMinWidth(value Signal[Length])` | `Auto` | Smallest width the layout may give the node. |
+| `MinHeight(value Length)`<br>`BindMinHeight(value Signal[Length])` | `Auto` | Smallest height the layout may give the node. |
+| `MaxWidth(value Length)`<br>`BindMaxWidth(value Signal[Length])` | `Auto` | Largest width the layout may give the node. |
+| `MaxHeight(value Length)`<br>`BindMaxHeight(value Signal[Length])` | `Auto` | Largest height the layout may give the node. |
+| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `Shrink(value float64)`<br>`BindShrink(value Signal[float64])` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
+| `AlignSelf(value AlignSelf)`<br>`BindAlignSelf(value Signal[AlignSelf])` | `AlignSelfAuto` | Placement on the cross axis, overriding the container's `align`. |
+
+## Other methods
+
+| Method | Kinds | What it does |
+|---|---|---|
+| `Child(node)` | Window, Column, Row | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window takes one only. |
+| `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
+| `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `Clear()` | Column, Row | Destroys all children. |
+| `Focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
+| `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
+| `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+
+## Enums
+
+### Align
+
+How a container places its children on the cross axis.
+
+| Value | What it means |
+|---|---|
+| `nativane.AlignStart` | At the start of the cross axis. |
+| `nativane.AlignCenter` | Centered on the cross axis. |
+| `nativane.AlignEnd` | At the end of the cross axis. |
+| `nativane.AlignStretch` | Stretched to fill the cross axis. |
+
+### AlignSelf
+
+How one node is placed on the cross axis of its container.
+
+| Value | What it means |
+|---|---|
+| `nativane.AlignSelfAuto` | As the container's `align` says. |
+| `nativane.AlignSelfStart` | At the start of the cross axis. |
+| `nativane.AlignSelfCenter` | Centered on the cross axis. |
+| `nativane.AlignSelfEnd` | At the end of the cross axis. |
+| `nativane.AlignSelfStretch` | Stretched to fill the cross axis. |
+
+### Justify
+
+How a container distributes its children on the main axis.
+
+| Value | What it means |
+|---|---|
+| `nativane.JustifyStart` | Packed at the start of the main axis. |
+| `nativane.JustifyCenter` | Packed in the middle of the main axis. |
+| `nativane.JustifyEnd` | Packed at the end of the main axis. |
+| `nativane.JustifySpaceBetween` | The free space is spread evenly between the children. |

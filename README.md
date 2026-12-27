@@ -26,12 +26,14 @@ fn main() -> Result<(), RunError> {
 }
 ```
 
+What takes time, a download for example, runs in a thread of its own and sends its results into the interface with `ui.sender`; [examples/progress.rs](crates/nativane/examples/progress.rs) shows its progress and cancels it.
+
 ## Where it stands
 
 This is an early version: the API still changes, and nothing is published on crates.io.
 
 - **Works:** applications in Rust, on Linux with GTK4 and as WebAssembly in the browser, where the controls are HTML elements. The widget set is Window, Column, Row, Label, Button, TextInput and Checkbox. A NativeHost takes a widget of the platform, such as a browser view.
-- **In progress:** a C ABI, with bindings for C++, Python and Go.
+- **Works:** the same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
 - **Planned:** AppKit on macOS and Win32 on Windows, and more widgets.
 
 It is tested with GTK 4.18 on a virtual display and with Chromium. Real window managers, Wayland, input methods and screen readers have not been tried.
@@ -52,14 +54,21 @@ cargo run -p nativane-cli -- issues    # clipped text, controls without a name, 
 cargo run -p nativane-cli -- --help
 ```
 
+For a coding agent that speaks the Model Context Protocol, `nativane mcp` offers the same as tools. With the command on the `PATH` (`cargo install --path crates/nativane-cli`), add it to the agent's configuration:
+
+```json
+{ "mcpServers": { "nativane": { "command": "nativane", "args": ["mcp"] } } }
+```
+
 Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a container (rootless podman) on a virtual display, and `scripts/run-example.sh web form` as a page in a headless Chromium. Both print the command that reaches it.
 
 ## Read on
 
+- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). Copy the folder to where your agent looks for skills; people can read it as it is.
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this
-- [docs/acceptance-m1.md](docs/acceptance-m1.md): what the first milestone was measured by
+- [docs/acceptance-m1.md](docs/acceptance-m1.md) and [docs/acceptance-m2.md](docs/acceptance-m2.md): what the first two milestones were measured by
 - [AGENTS.md](AGENTS.md): how to work on it, and the checks
 
 ## Licence

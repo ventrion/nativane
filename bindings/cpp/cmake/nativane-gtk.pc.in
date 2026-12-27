@@ -1,0 +1,5 @@
+Name: nativane-gtk
+Description: Widgets of GTK4 in an interface of Nativane, for C++20
+URL: https://nativane.dev/
+Version: @PROJECT_VERSION@
+Requires: nativane = @PROJECT_VERSION@, gtk4 >= 4.14

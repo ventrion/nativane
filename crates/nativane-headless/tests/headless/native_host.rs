@@ -1,6 +1,6 @@
 //! A NativeHost and the stand-in for a platform widget in it.
 
-use nativane_core::{NodeId, PropertyId, Size, UsageError, WidgetKind};
+use nativane_core::{Action, ActionError, NodeId, PropertyId, Size, UsageError, WidgetKind};
 use nativane_headless::StandIn;
 
 use crate::support::{Ui, length, text};
@@ -10,6 +10,7 @@ fn map(min_width: f64, width: f64, height: f64) -> StandIn {
         type_name: "Map".into(),
         min_width,
         natural: Size { width, height },
+        takes_focus: false,
     }
 }
 
@@ -106,4 +107,39 @@ fn only_a_native_host_of_the_application_takes_content() {
     let error = ui.headless.attach(host, map(0., 1., 1.));
     assert_eq!(error, Err(UsageError::StaleNode(host)));
     assert_eq!(ui.headless.detach(host), Err(UsageError::StaleNode(host)));
+}
+
+#[test]
+fn a_host_takes_the_focus_if_its_content_does() {
+    let (ui, _, host) = host();
+    ui.run();
+    let focused = || ui.app.observe(host).unwrap().unwrap().focused;
+    let empty = ActionError::Failed("the NativeHost is empty".into());
+    assert_eq!(ui.app.perform(host, &Action::Focus), Err(empty));
+    ui.headless.attach(host, map(0., 10., 10.)).unwrap();
+    ui.run();
+    let nothing = ActionError::Failed("nothing in the NativeHost takes the focus".into());
+    assert_eq!(ui.app.perform(host, &Action::Focus), Err(nothing));
+    // For the application it is no error.
+    ui.app.focus(host).unwrap();
+    ui.run();
+    assert!(!focused());
+
+    let field = StandIn {
+        takes_focus: true,
+        ..map(0., 10., 10.)
+    };
+    for goes in [true, false] {
+        ui.headless.attach(host, field.clone()).unwrap();
+        ui.app.focus(host).unwrap();
+        ui.run();
+        assert!(focused());
+        // A content that goes with the focus leaves it to nobody.
+        if goes {
+            ui.headless.detach(host).unwrap();
+        } else {
+            ui.headless.attach(host, map(0., 10., 10.)).unwrap();
+        }
+        assert!(!focused());
+    }
 }

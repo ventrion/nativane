@@ -1,0 +1,93 @@
+# Nativane in Go
+
+The API of Nativane for applications in Go, on Linux with GTK4. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of GTK](#widgets-of-gtk), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Depend on it
+
+No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). With the checkout in `../nativane`:
+
+{{snippet scripts/reference-setup.sh go-build}}
+
+The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the application, here with the inspection switched on, which the library has by default:
+
+{{snippet scripts/reference-setup.sh go-run}}
+
+For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+{{snippet bindings/go/examples/tasks/main.go tasks}}
+
+## How it works
+
+- `nativane.NewApp(id)` takes an id with at least two parts, such as `org.example.Notes`. `Run` calls the function that builds the interface with a `nativane.UI`, shows it, and returns when the last window has closed. The function returns an `error`, which `Run` returns too.
+- `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.Text("Done")`.
+- A property has a method for a value, such as `Text`, and one for a signal, `BindText`, which takes a state as well.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A function that makes a part of an interface returns the type of the node, or `nativane.Child`. To give the nodes of a slice to `Children`, the slice has to be a `[]nativane.Child`.
+- A number is a length in logical pixels, and equal insets on all sides. `PaddingInsets(nativane.Insets{Top, Right, Bottom, Left})` sets each side, and `nativane.Auto` is no fixed size.
+- A handler replaces the one set before.
+- A number is not a text: `fmt.Sprint(n)`.
+
+## States and signals
+
+`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
+
+State goes one way. A text input or check box that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+A value that Go cannot compare, such as a map or a slice, always counts as a change. Copy a map before you change it, as the example does with `maps.Clone`.
+
+{{snippet bindings/go/reference_test.go states}}
+
+## Rows that come and go
+
+A list is a column that gets a row for each entry, made in a handler and removed with `Destroy`. Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
+
+{{snippet bindings/go/reference_test.go children}}
+
+## Other goroutines
+
+Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface.
+
+{{snippet bindings/go/reference_test.go threads}}
+
+## Errors
+
+No method of a node or state returns an error. `App.Run` returns all wrong calls of the build function together, as a `*nativane.BuildError` with file and line of each, and shows nothing. Later ones, and panics in handlers, go to the handler of `App.OnError`, or to stderr, and the application goes on.
+
+{{snippet bindings/go/reference_test.go errors}}
+
+## Quitting
+
+The application ends when its last window closes. `ui.Quit` closes all windows without asking `OnCloseRequested`:
+
+{{snippet bindings/go/reference_test.go quit}}
+
+`window.Close()` closes one window. To ask before a window closes, give it `OnCloseRequested`, as in the example of [Window](#window). Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
+
+## Widgets of GTK
+
+What no kind of node offers, such as a slider or a drawing, is a widget of GTK in a `NativeHost`, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
+
+## Node kinds
+
+The kinds are {{kind_names}}. Each method returns the handle.
+
+{{kinds bindings/go/reference_test.go bindings/go/reference_gtk_test.go}}
+
+## Shared properties
+
+{{groups}}
+
+## Other methods
+
+{{methods}}
+
+## Enums
+
+{{enums}}

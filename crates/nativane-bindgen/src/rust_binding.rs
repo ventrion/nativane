@@ -16,6 +16,7 @@ const CLOSED: &str = "closed";
 /// Types that the binding exports, or that the generated code uses.
 const TYPES: &[&str] = &[
     "App",
+    "ApplicationGone",
     "BuildResult",
     "Child",
     "Clone",
@@ -35,6 +36,7 @@ const TYPES: &[&str] = &[
     "Option",
     "PropertyId",
     "RunError",
+    "Sender",
     "Signal",
     "Some",
     "State",
@@ -53,7 +55,9 @@ const UI_METHODS: &[&str] = &[
     "create",
     "finish",
     "new",
+    "quit",
     "report",
+    "sender",
     "state",
     "upgrade",
 ];
@@ -241,49 +245,73 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
     }
 }
 
-fn setter(out: &mut String, kind: &str, property: &Property) {
-    let Property { name, doc, ty, .. } = property;
-    let default = match &property.default {
+/// The default of a property. `link` writes the name of an item of the binding.
+pub(crate) fn default_text(property: &Property, link: fn(&str) -> String) -> String {
+    match &property.default {
         Default::Bool(value) => format!("`{value}`"),
         Default::F64(value) => format!("`{value}`"),
         Default::String(value) => format!("`{value:?}`"),
-        Default::Length(None) => "[`Length::AUTO`]".to_owned(),
+        Default::Length(None) => link("Length::AUTO"),
         Default::Length(Some(value)) => format!("`{value}`"),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("`{t}` on all sides"),
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
-        Default::Enum(value) => format!("[`{ty}::{}`]", pascal(value), ty = rust_type(ty)),
-    };
+        Default::Enum(value) => link(&enum_value(rust_type(&property.ty), value)),
+    }
+}
+
+/// A value of an enum, such as `Align::Start`.
+pub(crate) fn enum_value(of: &str, value: &str) -> String {
+    format!("{of}::{}", pascal(value))
+}
+
+/// The parameter of the method of a property.
+pub(crate) fn setter_parameter(property: &Property) -> String {
+    let name = &property.name;
+    format!("{name}: impl IntoProperty<{}>", rust_type(&property.ty))
+}
+
+/// The parameter of the method that sets the handler of an event.
+pub(crate) fn handler_parameter(event: &KindEvent) -> String {
+    let argument = event.payload.as_ref();
+    let argument = argument.map_or("", |payload| rust_type(&payload.ty));
+    format!("handler: impl FnMut({argument}) + 'static")
+}
+
+fn setter(out: &mut String, kind: &str, property: &Property) {
+    let Property { name, doc, .. } = property;
+    let default = default_text(property, |item| format!("[`{item}`]"));
     let min = property.min.map(|min| format!(" Smallest: `{min}`."));
     let _ = writeln!(
         out,
         "/// {doc}\n///\n/// Default: {default}.{}\n\
          #[track_caller]\n\
-         pub fn {name}(&self, {name}: impl IntoProperty<{}>) -> {kind} {{\n\
+         pub fn {name}(&self, {}) -> {kind} {{\n\
          self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
         min.unwrap_or_default(),
-        rust_type(ty),
+        setter_parameter(property),
         pascal(name),
     );
 }
 
 fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
     let name = &event.name;
-    let (gets, argument, method) = match &event.payload {
+    let (gets, method) = match &event.payload {
         Some(payload) => {
             let gets = format!(
                 "The handler gets `{}`: {}\n///\n/// ",
                 payload.name, payload.doc
             );
-            (gets, rust_type(&payload.ty), "on_value")
+            (gets, "on_value")
         }
-        None => (String::new(), "", "on"),
+        None => (String::new(), "on"),
     };
     let _ = writeln!(
         out,
         "/// {doc}\n///\n/// {gets}It replaces the handler set before.\n\
          #[track_caller]\n\
-         pub fn {HANDLER}{name}(&self, handler: impl FnMut({argument}) + 'static) -> {kind} {{\n\
+         pub fn {HANDLER}{name}(&self, {}) -> {kind} {{\n\
          self.0.{method}(EventKind::{}, \"{HANDLER}{name}\", handler); *self }}\n",
+        handler_parameter(event),
         pascal(name),
     );
 }

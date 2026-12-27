@@ -237,6 +237,16 @@ test('an iframe with nothing to focus is a stop of its own', async ({ page }) =>
   expect(await focused(page)).toBe('Below');
 });
 
+for (const [kind, sandbox] of kinds) {
+  test(`${kind} can be given the focus`, async ({ page }) => {
+    await start(page, { sandbox });
+    await call(page, 'focus', '@host');
+    expect((await observe(page, 'host')).focused).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await focused(page)).toBe('iframe: Field');
+  });
+}
+
 // A browser loads the document of an iframe again whenever the iframe comes
 // into the page. Taking it out of the host and putting it in again does that.
 test('a detached iframe is loaded again, and one that goes is released', async ({ page }) => {

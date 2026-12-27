@@ -3,15 +3,28 @@
 //! [`Spec::parse`] is the only way from text to a model, so a `Spec` obtained
 //! from it is valid and generators need not check it again.
 
+pub mod c_abi;
+pub mod c_header;
+pub mod c_tests;
+pub mod cpp;
+pub mod cpp_every;
 mod error;
+pub mod go;
+pub mod go_every;
 mod model;
 mod parse;
+pub mod python;
+pub mod python_every;
+pub mod reference;
 mod rust;
 pub mod rust_binding;
 pub mod rust_core;
+pub mod rust_every;
+pub mod rust_ffi;
+pub mod samples;
 
 pub use error::SpecError;
 pub use model::{
-    Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent, Payload,
-    Property, Spec, Type,
+    AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
+    Payload, Property, Spec, Type,
 };

@@ -1,0 +1,289 @@
+// The Go code of the skill for coding agents (skills/nativane): `cargo xtask
+// gen` copies what stands between the markers into its reference. Here each
+// part runs.
+
+package nativane_test
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"testing"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/internal/testsupport"
+)
+
+func settingsWindow(ui nativane.UI) nativane.Window {
+	// snippet: Window
+	window := ui.Window().ID("settings").Title("Settings").Width(320)
+	isAsked := nativane.NewState(ui, false)
+	window.Child(ui.Column().Padding(16).Children(
+		ui.Label().Text("Close the window again to leave.").BindVisible(isAsked),
+	))
+	// With this handler the window stays open until Close is called.
+	window.OnCloseRequested(func() {
+		if isAsked.Get() {
+			window.Close()
+		}
+		isAsked.Set(true)
+	})
+	// Runs when the window is closed. The application ends with its last one.
+	window.OnClosed(func() { fmt.Println("closed") })
+	// end: Window
+	return window
+}
+
+func exampleColumn(ui nativane.UI) nativane.Child {
+	// snippet: Column
+	column := ui.Column().
+		Padding(16).
+		Gap(8).
+		Align(nativane.AlignStretch).
+		Justify(nativane.JustifyCenter).
+		Children(
+			ui.Label().Text("Name"),
+			ui.TextInput().AccessibleLabel("Name"),
+			// One node can leave the Align of its container.
+			ui.Button().Text("Save").AlignSelf(nativane.AlignSelfEnd),
+		)
+	// end: Column
+	return column
+}
+
+func exampleRow(ui nativane.UI) nativane.Child {
+	// snippet: Row
+	row := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
+		ui.TextInput().AccessibleLabel("Search").Grow(1),
+		ui.Button().Text("Find"),
+	)
+	// end: Row
+	return row
+}
+
+func exampleLabel(ui nativane.UI) nativane.Child {
+	// snippet: Label
+	files := nativane.NewState(ui, 3)
+	text := nativane.Map(files, func(count int) string { return fmt.Sprint(count, " files") })
+	status := ui.Label().ID("status").BindText(text)
+	// end: Label
+	return status
+}
+
+func exampleButton(ui nativane.UI) nativane.Child {
+	// snippet: Button
+	saved := nativane.NewState(ui, 0)
+	isAllowed := nativane.Map(saved, func(count int) bool { return count < 3 })
+	save := ui.Button().
+		ID("save").
+		Text("Save").
+		BindEnabled(isAllowed).
+		OnClick(func() { saved.Update(func(count int) int { return count + 1 }) })
+	// end: Button
+	return save
+}
+
+func exampleTextInput(ui nativane.UI) nativane.Child {
+	// snippet: TextInput
+	name := nativane.NewState(ui, "")
+	entered := nativane.NewState(ui, "")
+	input := ui.TextInput().
+		ID("name").
+		AccessibleLabel("Name").
+		Placeholder("Your name").
+		BindValue(name).
+		// The state takes over what the user types. Without this, no edit stays.
+		OnChange(name.Set).
+		// Enter.
+		OnSubmit(func() { entered.Set(name.Get()) })
+	// end: TextInput
+	return input
+}
+
+func exampleCheckbox(ui nativane.UI) nativane.Child {
+	// snippet: Checkbox
+	isAccepted := nativane.NewState(ui, false)
+	terms := ui.Checkbox().
+		ID("terms").
+		Text("I accept the terms").
+		BindChecked(isAccepted).
+		OnChange(isAccepted.Set)
+	// end: Checkbox
+	return terms
+}
+
+func exampleStates(ui nativane.UI) nativane.Child {
+	// snippet: states
+	name := nativane.NewState(ui, "")
+	isAccepted := nativane.NewState(ui, false)
+
+	// Derived signals are computed, not set. Map has one input, Combine two.
+	// Both are functions of the package, and a property takes a signal with the
+	// method that begins with Bind.
+	greeting := nativane.Map(name, func(name string) string { return "Hello, " + name })
+	isComplete := nativane.Combine(name, isAccepted, func(name string, isAccepted bool) bool {
+		return name != "" && isAccepted
+	})
+
+	input := ui.TextInput().AccessibleLabel("Name").BindValue(name).OnChange(name.Set)
+	terms := ui.Checkbox().
+		Text("I accept the terms").
+		BindChecked(isAccepted).
+		OnChange(isAccepted.Set)
+	clear := ui.Button().Text("Clear").OnClick(func() {
+		name.Set("")
+		// Update returns the new value.
+		isAccepted.Update(func(bool) bool { return false })
+	})
+	greet := ui.Button().Text("Greet").BindEnabled(isComplete).OnClick(func() {
+		fmt.Println("complete:", isComplete.Get(), name.Get())
+	})
+	column := ui.Column().Children(
+		input, terms, ui.Label().BindText(greeting), clear, greet,
+	)
+	// end: states
+	return column
+}
+
+func exampleChildren(ui nativane.UI) nativane.Child {
+	// snippet: children
+	list := ui.Column().Gap(4)
+	first := ui.Label().Text("First")
+	second := ui.Label().Text("Second")
+	list.Children(first, second)
+	list.Insert(0, ui.Label().Text("Before the first"))
+	// Takes a node out. It keeps its state and can be a child again.
+	second.Detach()
+	list.Child(second)
+	// Destroys a node: using it again is an error.
+	first.Destroy()
+	// Destroys all children.
+	list.Clear()
+	// end: children
+	return list
+}
+
+func TestReferenceKinds(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		settingsWindow(ui)
+		window(ui,
+			exampleColumn(ui), exampleRow(ui), exampleLabel(ui), exampleButton(ui),
+			exampleTextInput(ui), exampleCheckbox(ui), exampleStates(ui), exampleChildren(ui),
+		)
+		return nil
+	})
+	for _, err := range told {
+		t.Error(err)
+	}
+}
+
+func TestReferenceWindowStaysOpenTheFirstTime(t *testing.T) {
+	isClosed := false
+	run(t, func(ui nativane.UI) []func() {
+		settings := settingsWindow(ui)
+		closeIt := func() {
+			if err := testsupport.Perform(settings.Handle(), "close"); err != nil {
+				t.Error(err)
+			}
+		}
+		return []func(){
+			closeIt,
+			func() { isClosed = testsupport.Property(settings.Handle(), "title") == "" },
+		}
+	})
+	if isClosed {
+		t.Error("the window is gone")
+	}
+}
+
+func TestReferenceThreads(t *testing.T) {
+	last := ""
+	onMain(func() {
+		err := nativane.NewApp("dev.nativane.Reference").Run(func(ui nativane.UI) error {
+			// snippet: threads
+			status := nativane.NewState(ui, "Loading ...")
+			ui.Label().BindText(status)
+			go func() {
+				// Post runs the function on the goroutine of the application. It
+				// returns false once that has ended: then stop working.
+				ui.Post(func() { status.Set("Done") })
+			}()
+			// end: threads
+			seen := nativane.Map(status, func(text string) string {
+				last = text
+				if text == "Done" {
+					ui.Quit()
+				}
+				return text
+			})
+			ui.Window().Child(ui.Label().BindText(seen))
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if last != "Done" {
+		t.Error(last)
+	}
+}
+
+func TestReferenceErrors(t *testing.T) {
+	var result error
+	onMain(func() {
+		// snippet: errors
+		// Two wrong calls: the use of a destroyed node, and a value out of range.
+		build := func(ui nativane.UI) error {
+			gone := ui.Label()
+			gone.Destroy()
+			gone.Text("too late")
+			ui.Window().Child(ui.Column().Gap(-1))
+			return nil
+		}
+		app := nativane.NewApp("dev.nativane.Notes")
+		// Gets the errors that arise after the interface was built.
+		app.OnError(func(err *nativane.Error) { log.Print(err) })
+		err := app.Run(build)
+		// All wrong calls of the build function: nothing was shown.
+		var wrong *nativane.BuildError
+		if errors.As(err, &wrong) {
+			for _, one := range wrong.Errors {
+				log.Print(one)
+			}
+		}
+		// end: errors
+		result = err
+	})
+	var wrong *nativane.BuildError
+	if !errors.As(result, &wrong) || len(wrong.Errors) != 2 {
+		t.Error(result)
+	}
+}
+
+func TestReferenceQuit(t *testing.T) {
+	closed := 0
+	onMain(func() {
+		err := nativane.NewApp("dev.nativane.Reference").Run(func(ui nativane.UI) error {
+			// snippet: quit
+			quit := ui.Button().Text("Quit").OnClick(ui.Quit)
+			// end: quit
+			ui.Window().OnClosed(func() { closed++ }).Child(quit)
+			ui.Window().OnClosed(func() { closed++ })
+			// Refused until the button is shown.
+			var click func()
+			click = func() {
+				if testsupport.Perform(quit.Handle(), "click") != nil {
+					ui.Post(click)
+				}
+			}
+			ui.Post(click)
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if closed != 2 {
+		t.Error(closed)
+	}
+}

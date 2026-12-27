@@ -196,6 +196,30 @@ fn a_value_may_destroy_its_node() {
     harness.turn();
 }
 
+#[test]
+fn a_value_that_releases_a_signal_being_bound_to_changes_nothing() {
+    let (harness, _, label) = form();
+    let app = &harness.app;
+    let old = Text::new(app, "old");
+    old.bind(app, label, PropertyId::Text);
+    let source = app.create_source().unwrap();
+    let release = move |app: &Application| {
+        app.release_signal(source).unwrap();
+        Some("new".into())
+    };
+    assert_eq!(
+        app.bind(label, PropertyId::Text, &[source], release),
+        Err(UsageError::StaleSignal(source))
+    );
+    assert_eq!(harness.value(label, PropertyId::Text), "old".into());
+    old.set(app, "still followed");
+    harness.turn();
+    assert_eq!(
+        harness.value(label, PropertyId::Text),
+        "still followed".into()
+    );
+}
+
 /// Each `value` sets what the other property follows.
 #[test]
 fn two_bound_properties_that_feed_each_other_settle_or_end_with_the_error() {

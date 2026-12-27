@@ -1,0 +1,784 @@
+//! Generator of the skill for coding agents in `skills/nativane`: `SKILL.md` and
+//! a reference of the API for each language.
+//!
+//! Each file comes from a template in `docs/reference`, which is written by hand.
+//! What follows from the spec is put in by the generator, with the spelling of
+//! the generator of each binding. Code is never written into a template: it is
+//! copied from a file that the checks compile and run. A line of a template that
+//! is one of these is replaced:
+//!
+//! | Line | Is replaced by |
+//! |---|---|
+//! | `{{snippet FILE NAME}}` | the lines of the file between `snippet: NAME` and `end: NAME` |
+//! | `{{file FILE}}` | the whole file |
+//! | `{{kinds FILE...}}` | every widget kind, each with the snippet of its name in one of the files |
+//! | `{{groups}}` | the properties that several kinds share |
+//! | `{{methods}}` | the methods that are neither a property nor an event |
+//! | `{{enums}}` | every enum with its values |
+//!
+//! `{{kind_names}}` is replaced anywhere in a line.
+
+use std::fmt::Write as _;
+use std::io;
+
+use thiserror::Error;
+
+use crate::rust::{pascal, snake};
+use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec};
+use crate::{cpp, go, python, rust_binding};
+
+/// Where the templates are.
+pub const TEMPLATES: &str = "docs/reference";
+
+/// The template of each generated file, and the file.
+pub const FILES: [(&str, &str); 5] = [
+    ("docs/reference/skill.md.in", "skills/nativane/SKILL.md"),
+    (
+        "docs/reference/rust.md.in",
+        "skills/nativane/reference/rust.md",
+    ),
+    (
+        "docs/reference/cpp.md.in",
+        "skills/nativane/reference/cpp.md",
+    ),
+    (
+        "docs/reference/python.md.in",
+        "skills/nativane/reference/python.md",
+    ),
+    ("docs/reference/go.md.in", "skills/nativane/reference/go.md"),
+];
+
+/// The line that says that a file is generated.
+const NOTE: &str = "<!-- Generated from the API of Nativane. Do not edit. -->";
+
+/// The kind that takes a widget of the platform.
+const NATIVE_HOST: &str = "NativeHost";
+/// The group whose kinds can be children, and can be taken out again.
+const ITEM: &str = "item";
+/// The event that comes of closing a node.
+const CLOSED: &str = "closed";
+
+/// Why the skill cannot be generated.
+#[derive(Debug, Error)]
+pub enum ReferenceError {
+    /// A file that a template names, or a template.
+    #[error("{path}: {source}")]
+    Read {
+        /// The file, relative to the root of the repository.
+        path: String,
+        /// Why it cannot be read.
+        source: io::Error,
+    },
+    /// A line of a template that cannot be replaced.
+    #[error("{template}: {message}")]
+    Template {
+        /// The template.
+        template: String,
+        /// What is wrong.
+        message: String,
+    },
+}
+
+/// The files that a template takes code from.
+pub fn sources(template: &str) -> impl Iterator<Item = &str> {
+    template.lines().filter_map(directive).flat_map(|words| {
+        let files = match words.first() {
+            Some(&"snippet" | &"file") => 1,
+            Some(&"kinds") => words.len(),
+            _ => 0,
+        };
+        words.into_iter().skip(1).take(files)
+    })
+}
+
+/// Generates the files, each with its path relative to the root of the
+/// repository. `read` gets the content of such a path.
+pub fn generate(
+    spec: &Spec,
+    read: &dyn Fn(&str) -> io::Result<String>,
+) -> Result<Vec<(&'static str, String)>, ReferenceError> {
+    let languages: [Option<&dyn Spelling>; 5] =
+        [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
+    FILES
+        .into_iter()
+        .zip(languages)
+        .map(|((template, path), language)| {
+            let page = Page {
+                spec,
+                read,
+                template,
+                language,
+            };
+            Ok((path, page.fill()?))
+        })
+        .collect()
+}
+
+/// The words of a line such as `{{snippet file name}}`.
+fn directive(line: &str) -> Option<Vec<&str>> {
+    let inner = line.strip_prefix("{{")?.strip_suffix("}}")?;
+    Some(inner.split_whitespace().collect())
+}
+
+/// One file that is generated.
+struct Page<'a> {
+    spec: &'a Spec,
+    read: &'a dyn Fn(&str) -> io::Result<String>,
+    template: &'a str,
+    /// `None` for what says the same for all languages.
+    language: Option<&'a dyn Spelling>,
+}
+
+impl Page<'_> {
+    fn fill(&self) -> Result<String, ReferenceError> {
+        let template = self.file(self.template)?;
+        let names: Vec<_> = self
+            .spec
+            .kinds
+            .iter()
+            .map(|k| format!("`{}`", k.name))
+            .collect();
+        let mut out = String::new();
+        for line in template.lines() {
+            match directive(line).as_deref() {
+                Some(["snippet", file, name]) => self.code(&mut out, file, Some(name))?,
+                Some(["file", file]) => self.code(&mut out, file, None)?,
+                Some(["kinds", files @ ..]) => self.kinds(&mut out, files)?,
+                Some(["groups"]) => self.groups(&mut out)?,
+                Some(["methods"]) => self.methods(&mut out)?,
+                Some(["enums"]) => self.enums(&mut out)?,
+                Some(_) => return Err(self.error(format!("unknown line `{line}`"))),
+                None => {
+                    out.push_str(&line.replace("{{kind_names}}", &names.join(", ")));
+                    out.push('\n');
+                }
+            }
+        }
+        Ok(with_note(&out))
+    }
+
+    fn error(&self, message: String) -> ReferenceError {
+        ReferenceError::Template {
+            template: self.template.to_owned(),
+            message,
+        }
+    }
+
+    fn file(&self, path: &str) -> Result<String, ReferenceError> {
+        (self.read)(path).map_err(|source| ReferenceError::Read {
+            path: path.to_owned(),
+            source,
+        })
+    }
+
+    fn language(&self) -> Result<&dyn Spelling, ReferenceError> {
+        self.language
+            .ok_or_else(|| self.error("this needs a language".to_owned()))
+    }
+
+    /// A block of code from a file.
+    fn code(&self, out: &mut String, path: &str, name: Option<&str>) -> Result<(), ReferenceError> {
+        let text = self.file(path)?;
+        let code = snippet(&text, name).ok_or_else(|| {
+            let name = name.unwrap_or_default();
+            self.error(format!(
+                "{path} has no `snippet: {name}` with its `end: {name}`"
+            ))
+        })?;
+        fence(out, path, &code);
+        Ok(())
+    }
+
+    fn kinds(&self, out: &mut String, files: &[&str]) -> Result<(), ReferenceError> {
+        let language = self.language()?;
+        let texts = files
+            .iter()
+            .map(|path| Ok((*path, self.file(path)?)))
+            .collect::<Result<Vec<_>, ReferenceError>>()?;
+        for kind in &self.spec.kinds {
+            let _ = writeln!(out, "### {}\n\n{}\n", kind.name, kind.doc);
+            let children = match kind.children {
+                Children::None => "It has no children.",
+                Children::One => "It takes one child.",
+                Children::Any => "It takes any number of children.",
+            };
+            let _ = writeln!(
+                out,
+                "`{}` makes one, a `{}`. {children}\n",
+                language.constructor(kind),
+                language.handle(kind)
+            );
+            self.properties(out, language, &kind.properties);
+            let shared: Vec<_> = self
+                .spec
+                .groups
+                .iter()
+                .filter(|group| kind.groups.contains(&group.name))
+                .map(|group| format!("[{}](#{})", group.name, anchor(&group.name)))
+                .collect();
+            let _ = writeln!(out, "Shared properties: {}.\n", shared.join(", "));
+            self.events(out, language, &kind.events)?;
+            let methods = methods_of(kind);
+            if !methods.is_empty() {
+                let names: Vec<_> = methods
+                    .iter()
+                    .map(|method| format!("`{}`", language.method(method)))
+                    .collect();
+                let _ = writeln!(
+                    out,
+                    "[Other methods](#other-methods): {}.\n",
+                    names.join(", ")
+                );
+            }
+            let found = texts
+                .iter()
+                .find_map(|(path, text)| Some((path, snippet(text, Some(&kind.name))?)));
+            let (path, code) = found.ok_or_else(|| {
+                self.error(format!(
+                    "none of {} has a `snippet: {}`",
+                    files.join(", "),
+                    kind.name
+                ))
+            })?;
+            fence(out, path, &code);
+            out.push('\n');
+        }
+        out.pop();
+        Ok(())
+    }
+
+    /// A table of properties.
+    fn properties(&self, out: &mut String, language: &dyn Spelling, names: &[String]) {
+        // `Spec::parse` only accepts names of properties that exist.
+        let properties: Vec<_> = names
+            .iter()
+            .filter_map(|name| self.spec.properties.iter().find(|p| p.name == *name))
+            .collect();
+        if properties.is_empty() {
+            return;
+        }
+        out.push_str("| Property | Default | What it is |\n|---|---|---|\n");
+        for property in properties {
+            let setters: Vec<_> = language
+                .setters(property)
+                .iter()
+                .map(|setter| format!("`{setter}`"))
+                .collect();
+            let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+            row(
+                out,
+                &[
+                    &setters.join("<br>"),
+                    &language.default(property),
+                    &format!("{}{}", property.doc, min.unwrap_or_default()),
+                ],
+            );
+        }
+        out.push('\n');
+    }
+
+    fn events(
+        &self,
+        out: &mut String,
+        language: &dyn Spelling,
+        events: &[KindEvent],
+    ) -> Result<(), ReferenceError> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        out.push_str("| Event | The handler | When |\n|---|---|---|\n");
+        for event in events {
+            let doc = self.spec.events.iter().find(|e| e.name == event.name);
+            let doc = doc.map_or("", |e| e.doc.as_str());
+            let gets = event
+                .payload
+                .as_ref()
+                .map(|payload| format!(" The handler gets `{}`: {}", payload.name, payload.doc));
+            let (method, handler) = language.handler(event);
+            row(
+                out,
+                &[
+                    &format!("`{method}`"),
+                    &format!("`{handler}`"),
+                    &format!("{doc}{}", gets.unwrap_or_default()),
+                ],
+            );
+        }
+        out.push('\n');
+        Ok(())
+    }
+
+    fn groups(&self, out: &mut String) -> Result<(), ReferenceError> {
+        let language = self.language()?;
+        for group in &self.spec.groups {
+            let without: Vec<_> = self
+                .spec
+                .kinds
+                .iter()
+                .filter(|kind| !kind.groups.contains(&group.name))
+                .map(|kind| format!("`{}`", kind.name))
+                .collect();
+            let who = match without.is_empty() {
+                true => "Every kind has these.".to_owned(),
+                false => format!("Every kind except {} has these.", without.join(" and ")),
+            };
+            // A description that only says whose properties they are is left out.
+            let what = match group.doc.starts_with("Properties of") {
+                true => String::new(),
+                false => format!("{} ", group.doc),
+            };
+            let _ = writeln!(out, "### {}\n\n{what}{who}\n", heading(&group.name));
+            self.properties(out, language, &group.properties);
+        }
+        out.pop();
+        Ok(())
+    }
+
+    fn methods(&self, out: &mut String) -> Result<(), ReferenceError> {
+        let language = self.language()?;
+        out.push_str("| Method | Kinds | What it does |\n|---|---|---|\n");
+        for (method, doc) in METHODS {
+            let kinds: Vec<_> = self
+                .spec
+                .kinds
+                .iter()
+                .filter(|kind| methods_of(kind).contains(method))
+                .map(|kind| kind.name.as_str())
+                .collect();
+            let all_but_window = kinds.len() + 1 == self.spec.kinds.len();
+            let kinds = match all_but_window {
+                true => "every kind except Window".to_owned(),
+                false => kinds.join(", "),
+            };
+            row(
+                out,
+                &[&format!("`{}`", language.method(method)), &kinds, doc],
+            );
+        }
+        Ok(())
+    }
+
+    fn enums(&self, out: &mut String) -> Result<(), ReferenceError> {
+        let language = self.language()?;
+        for e in &self.spec.enums {
+            let _ = writeln!(out, "### {}\n\n{}\n", e.name, e.doc);
+            out.push_str("| Value | What it means |\n|---|---|\n");
+            for value in &e.values {
+                let name = format!("`{}`", language.value(e, value));
+                row(out, &[&name, &value.doc]);
+            }
+            out.push('\n');
+        }
+        out.pop();
+        Ok(())
+    }
+}
+
+/// The note after the front matter, if there is one, and else first.
+fn with_note(text: &str) -> String {
+    let after = text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---\n"))
+        .map(|end| end + "---\n".len() + "\n---\n".len());
+    let (front, rest) = text.split_at(after.unwrap_or(0));
+    format!("{front}{NOTE}\n{rest}")
+}
+
+fn row(out: &mut String, cells: &[&str]) {
+    for cell in cells {
+        // Also in code, a `|` would end the cell.
+        let _ = write!(out, "| {} ", cell.replace('|', "\\|"));
+    }
+    out.push_str("|\n");
+}
+
+/// The heading of the section of a group.
+fn heading(group: &str) -> String {
+    format!("Shared: {group}")
+}
+
+/// The link to that heading, as GitHub and others make it.
+fn anchor(group: &str) -> String {
+    format!("shared-{group}")
+}
+
+fn fence(out: &mut String, path: &str, code: &str) {
+    let language = match path.rsplit_once('.').map_or("", |(_, end)| end) {
+        "rs" => "rust",
+        "cpp" | "hpp" => "cpp",
+        "py" => "python",
+        "go" => "go",
+        "sh" => "sh",
+        "toml" => "toml",
+        "json" => "json",
+        _ if path.ends_with("CMakeLists.txt") => "cmake",
+        _ => "text",
+    };
+    let _ = writeln!(out, "```{language}\n{code}```");
+}
+
+/// The lines between `snippet: NAME` and `end: NAME` in a comment, or all of
+/// them without a name, in both cases without such marks and without the
+/// indentation that all of them have.
+fn snippet(text: &str, name: Option<&str>) -> Option<String> {
+    let mark = |line: &str| {
+        let line = line.trim_start();
+        let comment = line.strip_prefix("//").or_else(|| line.strip_prefix('#'))?;
+        let comment = comment.trim();
+        let (kind, name) = comment.split_once(": ")?;
+        matches!(kind, "snippet" | "end").then(|| (kind.to_owned(), name.to_owned()))
+    };
+    let mut inside = name.is_none();
+    let mut is_ended = name.is_none();
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        match mark(line) {
+            Some((kind, found)) if Some(found.as_str()) == name => {
+                inside = kind == "snippet";
+                is_ended = kind == "end";
+            }
+            Some(_) => {}
+            // Without a marker, the blank lines on both its sides would add up.
+            None if inside && !(line.is_empty() && lines.ends_with(&["", ""])) => lines.push(line),
+            None => {}
+        }
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    if lines.is_empty() || !is_ended {
+        return None;
+    }
+    let indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for line in lines {
+        out.push_str(line.get(indent..).unwrap_or_default());
+        out.push('\n');
+    }
+    Some(out)
+}
+
+/// The methods that are neither a property nor an event, with what they do.
+const METHODS: &[(&str, &str)] = &[
+    (
+        "child",
+        "Adds a node after the other children. One that is a child already, here or elsewhere, \
+         is moved. A Window takes one only.",
+    ),
+    ("children", "Adds several nodes, as `child` does."),
+    (
+        "insert",
+        "The same as `child`, but the node is at `index` afterwards, counted from 0.",
+    ),
+    ("clear", "Destroys all children."),
+    (
+        "focus",
+        "Gives it the keyboard focus, when all changes made so far are shown. It may be called \
+         at any time, also in the handler that empties the input and before the window is \
+         shown; of several calls before the next picture, the last one counts. Without effect \
+         if it is not shown or not enabled by then.",
+    ),
+    (
+        "close",
+        "Closes the window: runs the handler of `closed`, and then destroys it with all that \
+         is in it. It does not ask `close_requested`.",
+    ),
+    (
+        "detach",
+        "Takes it out of its parent. It keeps its state and can be a child again.",
+    ),
+    (
+        "destroy",
+        "Destroys it with all that is in it. Its handlers are dropped, and using it again is \
+         an error.",
+    ),
+    (
+        "content",
+        "Shows a widget of the platform in it, in place of the one it has.",
+    ),
+    (
+        "remove_content",
+        "Takes the widget out of it, so that it can be used elsewhere.",
+    ),
+];
+
+/// The names in [`METHODS`] that a kind has.
+fn methods_of(kind: &Kind) -> Vec<&'static str> {
+    let is_item = kind.groups.iter().any(|group| group == ITEM);
+    let is_closable = kind.events.iter().any(|event| event.name == CLOSED);
+    let is_host = kind.name == NATIVE_HOST;
+    METHODS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| match *name {
+            "child" => kind.children != Children::None,
+            "children" | "insert" | "clear" => kind.children == Children::Any,
+            "focus" => kind.focusable,
+            "close" => is_closable,
+            "detach" | "destroy" => is_item,
+            _ => is_host,
+        })
+        .collect()
+}
+
+/// How a binding spells what the spec defines. The names and signatures come
+/// from the generator of the binding.
+trait Spelling {
+    fn constructor(&self, kind: &Kind) -> String;
+    fn handle(&self, kind: &Kind) -> String;
+    /// The methods of a property.
+    fn setters(&self, property: &Property) -> Vec<String>;
+    fn default(&self, property: &Property) -> String;
+    /// The method of an event, and what the handler is.
+    fn handler(&self, event: &KindEvent) -> (String, String);
+    fn value(&self, of: &Enum, value: &EnumValue) -> String;
+    /// A method of [`METHODS`], as a call of it looks.
+    fn method(&self, name: &str) -> &'static str;
+}
+
+struct Rust;
+struct Cpp;
+struct Python;
+struct Go;
+
+impl Spelling for Rust {
+    fn constructor(&self, kind: &Kind) -> String {
+        format!("ui.{}()", snake(&kind.name))
+    }
+
+    fn handle(&self, kind: &Kind) -> String {
+        kind.name.clone()
+    }
+
+    fn setters(&self, property: &Property) -> Vec<String> {
+        let parameter = rust_binding::setter_parameter(property);
+        vec![format!("{}({parameter})", property.name)]
+    }
+
+    fn default(&self, property: &Property) -> String {
+        rust_binding::default_text(property, |item| format!("`{item}`"))
+    }
+
+    fn handler(&self, event: &KindEvent) -> (String, String) {
+        let parameter = rust_binding::handler_parameter(event);
+        let handler = parameter
+            .strip_prefix("handler: impl ")
+            .unwrap_or(&parameter);
+        (format!("on_{}(handler)", event.name), handler.to_owned())
+    }
+
+    fn value(&self, of: &Enum, value: &EnumValue) -> String {
+        rust_binding::enum_value(&of.name, &value.name)
+    }
+
+    fn method(&self, name: &str) -> &'static str {
+        match name {
+            "child" => "child(node)",
+            "children" => "children(nodes_of_one_kind)",
+            "insert" => "insert(index, node)",
+            "clear" => "clear()",
+            "focus" => "focus()",
+            "close" => "close()",
+            "detach" => "detach()",
+            "destroy" => "destroy()",
+            "content" => "content(&widget)",
+            _ => "remove_content()",
+        }
+    }
+}
+
+impl Spelling for Cpp {
+    fn constructor(&self, kind: &Kind) -> String {
+        format!("ui.{}()", cpp::name(&kind.name))
+    }
+
+    fn handle(&self, kind: &Kind) -> String {
+        format!("nativane::{}", cpp::name(&kind.name))
+    }
+
+    fn setters(&self, property: &Property) -> Vec<String> {
+        let parameter = cpp::setter_parameter(property);
+        vec![format!("{}({parameter})", cpp::name(&property.name))]
+    }
+
+    fn default(&self, property: &Property) -> String {
+        cpp::default_text(property)
+    }
+
+    fn handler(&self, event: &KindEvent) -> (String, String) {
+        let arguments = cpp::handler_arguments(event);
+        (
+            format!("on_{}(handler)", event.name),
+            format!("void({arguments})"),
+        )
+    }
+
+    fn value(&self, of: &Enum, value: &EnumValue) -> String {
+        format!(
+            "nativane::{}::{}",
+            cpp::name(&of.name),
+            cpp::name(&value.name)
+        )
+    }
+
+    fn method(&self, name: &str) -> &'static str {
+        match name {
+            "child" => "child(node)",
+            "children" => "children({first, second})",
+            "insert" => "insert(index, node)",
+            "clear" => "clear()",
+            "focus" => "focus()",
+            "close" => "close()",
+            "detach" => "detach()",
+            "destroy" => "destroy()",
+            "content" => "content(widget)",
+            _ => "remove_content()",
+        }
+    }
+}
+
+impl Spelling for Python {
+    fn constructor(&self, kind: &Kind) -> String {
+        format!("ui.{}()", python::method(&kind.name))
+    }
+
+    fn handle(&self, kind: &Kind) -> String {
+        kind.name.clone()
+    }
+
+    fn setters(&self, property: &Property) -> Vec<String> {
+        let parameter = python::setter_parameter(property);
+        vec![format!("{}({parameter})", python::method(&property.name))]
+    }
+
+    fn default(&self, property: &Property) -> String {
+        format!("`{}`", python::default_value(property))
+    }
+
+    fn handler(&self, event: &KindEvent) -> (String, String) {
+        let parameter = python::handler_parameter(event);
+        let handler = parameter.strip_prefix("handler: ").unwrap_or(&parameter);
+        (format!("on_{}(handler)", event.name), handler.to_owned())
+    }
+
+    fn value(&self, of: &Enum, value: &EnumValue) -> String {
+        python::enum_value(&of.name, &value.name)
+    }
+
+    fn method(&self, name: &str) -> &'static str {
+        match name {
+            "child" => "child(node)",
+            "children" => "children([first, second])",
+            "insert" => "insert(index, node)",
+            "clear" => "clear()",
+            "focus" => "focus()",
+            "close" => "close()",
+            "detach" => "detach()",
+            "destroy" => "destroy()",
+            "content" => "content(widget)",
+            _ => "remove_content()",
+        }
+    }
+}
+
+impl Spelling for Go {
+    fn constructor(&self, kind: &Kind) -> String {
+        format!("ui.{}()", go::name(&kind.name))
+    }
+
+    fn handle(&self, kind: &Kind) -> String {
+        format!("nativane.{}", go::name(&kind.name))
+    }
+
+    fn setters(&self, property: &Property) -> Vec<String> {
+        let mut setters = vec![go::set_signature(property)];
+        setters.extend(go::insets_signature(property));
+        setters.push(go::bind_signature(property));
+        setters
+    }
+
+    fn default(&self, property: &Property) -> String {
+        format!("`{}`", go::default_value(property, str::to_owned))
+    }
+
+    fn handler(&self, event: &KindEvent) -> (String, String) {
+        let signature = go::handler_signature(event);
+        let method = format!("On{}", pascal(&event.name));
+        let handler = signature
+            .strip_prefix(&format!("{method}(handler "))
+            .and_then(|rest| rest.strip_suffix(')'))
+            .unwrap_or(&signature);
+        (format!("{method}(handler)"), handler.to_owned())
+    }
+
+    fn value(&self, of: &Enum, value: &EnumValue) -> String {
+        format!("nativane.{}", go::constant(&of.name, &value.name))
+    }
+
+    fn method(&self, name: &str) -> &'static str {
+        match name {
+            "child" => "Child(node)",
+            "children" => "Children(first, second)",
+            "insert" => "Insert(index, node)",
+            "clear" => "Clear()",
+            "focus" => "Focus()",
+            "close" => "Close()",
+            "detach" => "Detach()",
+            "destroy" => "Destroy()",
+            "content" => "gtk.Content(host, widget)",
+            _ => "gtk.RemoveContent(host)",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CODE: &str = "fn f() {\n    // snippet: a\n    let x = 1;\n\n    // snippet: b\n    \
+                        x + 1;\n    // end: b\n    // end: a\n}\n";
+
+    #[test]
+    fn a_snippet_is_what_its_marks_enclose_without_marks_and_indentation() {
+        assert_eq!(snippet(CODE, Some("a")).unwrap(), "let x = 1;\n\nx + 1;\n");
+        assert_eq!(snippet(CODE, Some("b")).unwrap(), "x + 1;\n");
+        assert!(
+            snippet(CODE, None)
+                .unwrap()
+                .starts_with("fn f() {\n    let x")
+        );
+        assert_eq!(
+            snippet("# snippet: c\nx\n# end: c\n", Some("c")).unwrap(),
+            "x\n"
+        );
+        let marked = "# snippet: c\nx\n\n\n# end: d\n\n\ny\n# end: c\n";
+        assert_eq!(snippet(marked, Some("c")).unwrap(), "x\n\n\ny\n");
+    }
+
+    #[test]
+    fn a_snippet_that_is_missing_or_not_ended_is_none() {
+        assert_eq!(snippet(CODE, Some("c")), None);
+        assert_eq!(snippet("// snippet: a\nx\n", Some("a")), None);
+    }
+
+    #[test]
+    fn the_templates_name_their_sources() {
+        let template = "{{snippet a.rs x}}\n{{kinds b.rs c.rs}}\n{{enums}}\n{{file d}}\n";
+        let found: Vec<_> = sources(template).collect();
+        assert_eq!(found, ["a.rs", "b.rs", "c.rs", "d"]);
+    }
+
+    #[test]
+    fn the_note_comes_after_the_front_matter() {
+        assert_eq!(
+            with_note("---\nname: a\n---\n# A\n"),
+            format!("---\nname: a\n---\n{NOTE}\n# A\n")
+        );
+        assert_eq!(with_note("# A\n"), format!("{NOTE}\n# A\n"));
+    }
+}

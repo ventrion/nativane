@@ -1,0 +1,102 @@
+/* What stands between Go and the C ABI.
+ *
+ * A goroutine may move to another thread between two calls, and the library
+ * keeps the message of an error for each thread. So each call here also returns
+ * what was wrong. */
+#ifndef NATIVANE_GO_BRIDGE_H
+#define NATIVANE_GO_BRIDGE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "nativane.h"
+
+typedef struct {
+    /* What the function has returned, if that is a handle. */
+    uint64_t handle;
+    /* NULL if the call has succeeded. Otherwise the caller frees it. */
+    char *message;
+    nva_status status;
+    /* Whether the library has told the application, so that it is one of this
+       thread and has not ended. */
+    int32_t is_told;
+} nativane_go_result;
+
+/* The functions of the library, by what they take. */
+typedef uint64_t (*nativane_go_make_fn)(nva_app);
+typedef nva_status (*nativane_go_node_fn)(nva_node);
+typedef nva_status (*nativane_go_bool_fn)(nva_node, nva_bool);
+typedef nva_status (*nativane_go_number_fn)(nva_node, double);
+typedef nva_status (*nativane_go_insets_fn)(nva_node, double, double, double, double);
+typedef nva_status (*nativane_go_enum_fn)(nva_node, int32_t);
+typedef nva_status (*nativane_go_string_fn)(nva_node, const char *, size_t);
+typedef nva_status (*nativane_go_bind_fn)(nva_node, const nva_signal *, size_t, nva_value_fn,
+        void *, nva_release_fn);
+typedef nva_status (*nativane_go_event_fn)(nva_node, nva_event_fn, void *, nva_release_fn);
+typedef nva_status (*nativane_go_bool_event_fn)(nva_node, nva_bool_event_fn, void *,
+        nva_release_fn);
+typedef nva_status (*nativane_go_string_event_fn)(nva_node, nva_string_event_fn, void *,
+        nva_release_fn);
+typedef nva_status (*nativane_go_pointer_fn)(nva_node, void *);
+
+/* `callback` is a cgo.Handle. The library releases it exactly once. */
+
+nativane_go_result nativane_go_app_new(const char *id, size_t size);
+nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback);
+nativane_go_result nativane_go_app_run(nva_app app);
+nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback);
+/* Whether the application can be used here and now. */
+nativane_go_result nativane_go_app_check(nva_app app);
+
+nativane_go_result nativane_go_make(nativane_go_make_fn function, nva_app app);
+nativane_go_result nativane_go_node(nativane_go_node_fn function, nva_node node);
+nativane_go_result nativane_go_append(nva_node parent, nva_node child);
+nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t index);
+/* `argument` is the address of something that is not of Go. */
+nativane_go_result nativane_go_pointer(nativane_go_pointer_fn function, nva_node node,
+        uintptr_t argument);
+
+nativane_go_result nativane_go_set_bool(nativane_go_bool_fn function, nva_node node, nva_bool value);
+nativane_go_result nativane_go_set_number(nativane_go_number_fn function, nva_node node,
+        double value);
+nativane_go_result nativane_go_set_insets(nativane_go_insets_fn function, nva_node node, double top,
+        double right, double bottom, double left);
+nativane_go_result nativane_go_set_enum(nativane_go_enum_fn function, nva_node node, int32_t value);
+nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_node node,
+        const char *value, size_t size);
+/* A signal that is 0 never changes. */
+nativane_go_result nativane_go_bind(nativane_go_bind_fn function, nva_node node, nva_signal signal,
+        uintptr_t callback);
+
+nativane_go_result nativane_go_on_event(nativane_go_event_fn function, nva_node node,
+        uintptr_t callback);
+nativane_go_result nativane_go_on_bool_event(nativane_go_bool_event_fn function, nva_node node,
+        uintptr_t callback);
+nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn function, nva_node node,
+        uintptr_t callback);
+
+nativane_go_result nativane_go_source_changed(nva_signal source);
+nativane_go_result nativane_go_refresh(nva_signal signal);
+/* Inputs that are 0 are left out. */
+nativane_go_result nativane_go_derived_new(nva_app app, nva_signal first, nva_signal second,
+        uintptr_t callback);
+
+nativane_go_result nativane_go_pass_bool(nva_value out, nva_bool value);
+nativane_go_result nativane_go_pass_f64(nva_value out, double value);
+nativane_go_result nativane_go_pass_length(nva_value out, double value);
+nativane_go_result nativane_go_pass_insets(nva_value out, double top, double right, double bottom,
+        double left);
+nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value);
+nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size);
+
+/* The application that runs on this thread, as a cgo.Handle, or 0. Setting it
+   returns the one before. */
+uintptr_t nativane_go_current(void);
+uintptr_t nativane_go_set_current(uintptr_t app);
+/* Whether a callback runs on this thread. */
+int32_t nativane_go_is_in_callback(void);
+/* Notes that this is the thread of the function main, and tells it later. */
+void nativane_go_note_main_thread(void);
+int32_t nativane_go_is_main_thread(void);
+
+#endif

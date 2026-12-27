@@ -20,7 +20,7 @@ mod tree;
 mod turn;
 mod value;
 
-pub use application::{Application, Moment};
+pub use application::{Application, Moment, is_application_id};
 pub use backend::{
     Action, ActionError, Backend, BackendError, BackendInfo, CaptureError, Image, LayoutMode,
     MeasureRequest, Observed, Op,
@@ -28,6 +28,7 @@ pub use backend::{
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
+pub use layout::MAX_LENGTH;
 pub use post::Poster;
 pub use signals::{EffectId, SignalId, WeakApplication};
 pub use tree::MAX_DEPTH;

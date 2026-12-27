@@ -75,8 +75,8 @@ use std::thread::{self, Thread};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
+    Children, Image, InputEvent, InputSink, LayoutMode, MAX_LENGTH, MeasureRequest, NodeId,
+    Observed, Op, PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
 };
 
 use drawing::Drawing;
@@ -153,6 +153,8 @@ pub struct StandIn {
     /// The size it has if nothing says otherwise. The height is the same at
     /// every width.
     pub natural: Size,
+    /// Whether it takes the focus, or something in it does.
+    pub takes_focus: bool,
 }
 
 /// The state of one control.
@@ -284,6 +286,10 @@ impl Headless {
     /// node is no NativeHost of this application.
     pub fn attach(&self, host: NodeId, content: StandIn) -> Result<(), UsageError> {
         self.0.sink.check_host(host)?;
+        let same = self.0.contents.borrow().get(&host) == Some(&content);
+        if !same {
+            self.drop_focus_of(host);
+        }
         self.0.contents.borrow_mut().insert(host, content);
         self.0.sink.invalidate_measurement(host);
         Ok(())
@@ -292,6 +298,7 @@ impl Headless {
     /// Takes the stand-in out of a NativeHost and returns it, if it has one.
     pub fn detach(&self, host: NodeId) -> Result<Option<StandIn>, UsageError> {
         self.0.sink.check_host(host)?;
+        self.drop_focus_of(host);
         let content = self.0.contents.borrow_mut().remove(&host);
         self.0.sink.invalidate_measurement(host);
         Ok(content)
@@ -554,6 +561,13 @@ impl Headless {
         })
     }
 
+    /// A content that goes takes the focus with it.
+    fn drop_focus_of(&self, host: NodeId) {
+        if self.0.focus.get() == Some(host) {
+            self.0.focus.set(None);
+        }
+    }
+
     /// Takes the focus from a control that cannot have it any more.
     fn check_focus(&self) {
         let Some(node) = self.0.focus.get() else {
@@ -696,6 +710,11 @@ impl Backend for HeadlessBackend {
     }
 
     fn request_drawing(&mut self, root: NodeId) {
+        // A platform settles the sizes of its windows with a picture. The core
+        // names a minimum size only when it changes, so this is where a window
+        // that was widened grows to the one it has had. Fails only for a size
+        // that is none, which the core does not give as a minimum.
+        let _ = self.0.keep_minimum_sizes();
         self.0.want(root);
     }
 
@@ -706,7 +725,7 @@ impl Backend for HeadlessBackend {
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let headless = &self.0;
-        let (kind, checked) = {
+        let (kind, checked, frame) = {
             let controls = headless.0.controls.borrow();
             let control = controls.get(&node).ok_or(ActionError::StaleNode(node))?;
             if !is_shown(&controls, node) {
@@ -716,7 +735,11 @@ impl Backend for HeadlessBackend {
                 return Err(ActionError::Disabled);
             }
             let checked = control.properties.get(&PropertyId::Checked);
-            (control.kind, checked == Some(&Value::Bool(true)))
+            (
+                control.kind,
+                checked == Some(&Value::Bool(true)),
+                control.frame,
+            )
         };
         headless.outdate(node);
         let push = |event| headless.0.sink.push(event);
@@ -731,14 +754,35 @@ impl Backend for HeadlessBackend {
                 headless.write(node, PropertyId::Value, value.clone());
             }
             (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
-            (
-                Action::Focus,
-                WidgetKind::Button
-                | WidgetKind::TextInput
-                | WidgetKind::Checkbox
-                | WidgetKind::NativeHost,
-            ) => headless.0.focus.set(Some(node)),
+            (Action::Focus, WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox) => {
+                headless.0.focus.set(Some(node))
+            }
+            (Action::Focus, WidgetKind::NativeHost) => {
+                let contents = headless.0.contents.borrow();
+                let reason = match contents.get(&node) {
+                    None => "the NativeHost is empty",
+                    Some(content) if !content.takes_focus => {
+                        "nothing in the NativeHost takes the focus"
+                    }
+                    Some(_) => {
+                        headless.0.focus.set(Some(node));
+                        return Ok(());
+                    }
+                };
+                return Err(ActionError::Failed(reason.into()));
+            }
             (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
+            (&Action::Resize { width, height }, WidgetKind::Window) => {
+                let wanted = |length: Option<f64>, current| {
+                    length.map_or(current, |length| length.min(MAX_LENGTH))
+                };
+                let size = Size {
+                    width: wanted(width, frame.width),
+                    height: wanted(height, frame.height),
+                };
+                let resized = headless.resize(node, size);
+                resized.map_err(|error| ActionError::Failed(error.to_string()))?;
+            }
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())

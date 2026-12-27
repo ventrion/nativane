@@ -60,8 +60,19 @@ pub(crate) struct Inner {
     pub focus: Cell<Option<NodeId>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
+    pub quit: Cell<Quit>,
     /// From [`Application::watch`].
     watchers: RefCell<Vec<Watcher>>,
+}
+
+/// How far [`Application::quit`] has got.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Quit {
+    No,
+    /// The work for it is in the queue.
+    Asked,
+    /// The windows have closed, so nothing may be shown any more.
+    Done,
 }
 
 type Watcher = Box<dyn FnMut(&Application, Moment) -> ControlFlow<()>>;
@@ -111,6 +122,7 @@ impl Application {
             in_backend: Cell::new(None),
             focus: Cell::new(None),
             refused: Cell::new(false),
+            quit: Cell::new(Quit::No),
             watchers: RefCell::default(),
         });
         sink.connect(&inner);
@@ -191,6 +203,18 @@ impl Application {
         Ok(())
     }
 
+    /// Destroys the children of a node.
+    pub fn clear(&self, node: NodeId) -> Result<(), UsageError> {
+        for child in self.children(node)? {
+            // What the handlers of one drop may have destroyed another, or moved
+            // it to a place of its own.
+            if self.parent(child) == Ok(Some(node)) {
+                self.destroy(child)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Closes a Window: its `closed` handler runs in the current or next turn,
     /// and then the window is destroyed with its subtree. Until then
     /// everything in it can still be used, and closing it again does nothing.
@@ -201,12 +225,34 @@ impl Application {
         Ok(())
     }
 
+    /// Ends the application: closes every Window in the current or next turn, one
+    /// after the other in the order of their creation, and runs their `closed`
+    /// handlers, but not those for `close_requested`. Then the application is
+    /// finished. Calling it again does nothing.
+    ///
+    /// A handler finds its own window and those whose turn is still to come.
+    /// What it opens is not shown and does not keep the application: it is
+    /// destroyed with the other roots, without a `closed`, in the same turn. So
+    /// a handler that opens the next window when the user has closed one need
+    /// not know why its window closes.
+    ///
+    /// Another thread posts a callback that calls this, see
+    /// [`poster`](Self::poster).
+    pub fn quit(&self) {
+        if self.inner.quit.get() == Quit::No {
+            self.inner.quit.set(Quit::Asked);
+            self.inner.enqueue(Work::Quit);
+        }
+    }
+
     /// Gives a node the keyboard focus at the end of the current or next turn,
     /// when its control shows all changes. So a node that was just created can
     /// be focused at once. The last call before that counts.
     ///
     /// Without effect if the user could not focus the node either by then,
     /// because it is gone, not shown or not enabled, or if the platform refuses.
+    /// A NativeHost passes the focus on to its widget, and refuses it if it is
+    /// empty or nothing in it takes the focus.
     pub fn focus(&self, node: NodeId) -> Result<(), UsageError> {
         let kind = self.kind(node)?;
         if !kind.is_focusable() {
@@ -277,10 +323,15 @@ impl Application {
         Ok(node.handler(event).is_some())
     }
 
-    /// Whether the last root is gone. An application that never had one is not
-    /// finished.
+    /// Whether the last root is gone, or [`quit`](Self::quit) has closed the
+    /// windows. An application that never had a root is not finished.
     pub fn is_finished(&self) -> bool {
-        self.inner.tree.borrow().is_finished()
+        self.inner.quit.get() == Quit::Done || self.inner.tree.borrow().is_finished()
+    }
+
+    /// Whether a turn is under way.
+    pub fn is_in_turn(&self) -> bool {
+        self.inner.in_turn.get()
     }
 
     /// Whether a turn has been requested and has not started yet. `false` after
@@ -385,6 +436,14 @@ impl Application {
     /// user could not perform is an error, and so is any action while changes
     /// wait for a turn, because the control does not show them yet.
     pub fn perform(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        if let Action::Resize { width, height } = *action {
+            let is_length = |length: f64| length.is_finite() && length > 0.0;
+            let given = [width, height];
+            if given == [None, None] || !given.into_iter().flatten().all(is_length) {
+                let reason = "a size needs a width or a height, finite and greater than 0";
+                return Err(ActionError::Failed(reason.into()));
+            }
+        }
         {
             let tree = self.inner.tree.borrow();
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
@@ -428,6 +487,19 @@ impl Application {
         }
         result
     }
+}
+
+/// Whether `id` can be the id of an application, such as `org.example.Notes`,
+/// by which the platform knows it. The rule is that of GLib, for every platform:
+/// at least two parts with a `.` between them, each of ASCII letters, digits,
+/// `_` and `-` and without a digit at its beginning.
+pub fn is_application_id(id: &str) -> bool {
+    let is_allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let is_part = |part: &str| {
+        part.starts_with(|c: char| is_allowed(c) && !c.is_ascii_digit())
+            && part.chars().all(is_allowed)
+    };
+    id.len() <= 255 && id.contains('.') && id.split('.').all(is_part)
 }
 
 impl Inner {

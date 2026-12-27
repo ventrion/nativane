@@ -367,6 +367,92 @@ test('Tab enters and leaves the element in both directions', async ({ page }) =>
   expect(await tour('Shift+Tab', 2)).toEqual(['One', 'Before']);
 });
 
+test('a host gives the focus to its element, or to the first thing in it that takes one', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => {
+    customElements.define('delegating-element', class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open', delegatesFocus: true });
+        root.innerHTML = '<p>text</p><button>Delegated</button>';
+      }
+    });
+    customElements.define('shadow-element', class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open' });
+        root.innerHTML = '<p>text</p><slot></slot><button>Shadowed</button>';
+      }
+    });
+  });
+  const give = async () => {
+    await call(page, 'perform', '@before', 'focus');
+    const result = await call(page, 'perform', '@host', 'focus');
+    return [result, await focused(page), (await observe(page, 'host')).focused];
+  };
+  const cases = [
+    ['<div tabindex="0" title="Own"><button>One</button></div>', 'Own'],
+    // Not what is hidden, disabled or inert.
+    ['<div><p>text</p><button hidden>a</button><button disabled>b</button>'
+      + '<div inert><button>c</button></div><button>One</button><button>Two</button></div>', 'One'],
+    // Script can focus what Tab does not reach.
+    ['<div><span tabindex="-1">Listed</span></div>', 'Listed'],
+    ['<delegating-element></delegating-element>', 'Delegated'],
+    ['<div><delegating-element></delegating-element></div>', 'Delegated'],
+    ['<canvas tabindex="0" title="Drawn"></canvas>', 'Drawn'],
+    ['<div><svg width="9" height="9"><a href="#x" title="Drawn"></a></svg></div>', 'a'],
+    ['<iframe title="Framed" srcdoc="<p>text</p>"></iframe>', 'Framed'],
+    ['<div><iframe title="Framed"></iframe></div>', 'Framed'],
+    // In the order of what is shown.
+    ['<shadow-element></shadow-element>', 'Shadowed'],
+    ['<div><shadow-element><button>Slotted</button></shadow-element></div>', 'Slotted'],
+  ];
+  for (const [html, name] of cases) {
+    await attach(page, html);
+    expect(await give(), html).toEqual(['ok', name, true]);
+  }
+
+  // It stays where it is.
+  await attach(page, '<div><button>One</button><button>Two</button></div>');
+  await page.getByRole('button', { name: 'Two' }).focus();
+  expect(await call(page, 'perform', '@host', 'focus')).toBe('ok');
+  expect(await focused(page)).toBe('Two');
+});
+
+test('a host with nothing to focus refuses it', async ({ page }) => {
+  await start(page);
+  await call(page, 'perform', '@before', 'focus');
+  const refused = async (reason) => {
+    expect(await call(page, 'perform', '@host', 'focus')).toContain(reason);
+    // For the application it is no error.
+    await call(page, 'focus', '@host');
+    expect(await log(page)).toEqual([]);
+    expect(await focused(page)).toBe('Before');
+  };
+  await refused('the NativeHost is empty');
+  for (const html of ['<p>text</p>', '<div><button disabled>a</button></div>',
+    '<div style="display: none"><button>One</button></div>']) {
+    await attach(page, html);
+    await refused('nothing in the NativeHost takes the focus');
+  }
+  await attach(page, '<button>One</button>');
+  await set(page, 'host', 'enabled', false);
+  await refused('disabled');
+  await set(page, 'host', 'enabled', true);
+  await set(page, 'host', 'visible', false);
+  await refused('not shown');
+});
+
+test('the application gives the focus to an element it attaches in the same turn', async ({ page }) => {
+  await start(page);
+  await page.evaluate(async () => {
+    app.attach(ids.host, make('<div><button>One</button></div>'));
+    app.focus(ids.host);
+    await turns();
+  });
+  expect(await focused(page)).toBe('One');
+});
+
 test('events inside the element belong to the application', async ({ page }) => {
   await start(page);
   await call(page, 'on', '@before', 'click');

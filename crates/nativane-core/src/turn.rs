@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::application::{Inner, OnDrop};
+use crate::application::{Inner, OnDrop, Quit};
 use crate::event::Handler;
 use crate::post::Callback;
 use crate::{
@@ -20,6 +20,8 @@ pub(crate) enum Work {
     Input { event: InputEvent, echo: bool },
     /// `close` was called for the window.
     Closed(NodeId),
+    /// `quit` was called.
+    Quit,
     /// A callback from [`Poster::post`](crate::Poster::post).
     Posted(Callback),
 }
@@ -31,6 +33,8 @@ impl Inner {
             || self.signals.borrow().is_pending()
             || self.tree.borrow().has_unsent()
             || self.has_stale_layout()
+            // A release function has opened a window while `quit` took one.
+            || (self.quit.get() == Quit::Done && !self.tree.borrow().roots().is_empty())
     }
 
     /// The last step of a turn that has settled: `focus` was called.
@@ -120,6 +124,10 @@ impl Application {
                 self.handle(work)?;
             }
             self.settle_signals();
+            if inner.quit.get() == Quit::Done {
+                // Opened by the handlers, or by an effect just now.
+                self.destroy_roots();
+            }
             // An effect created while settling runs in the next round, and
             // its node should not be sent without its value.
             if rounds_left == 1 || !inner.signals.borrow().has_new_effects() {
@@ -150,9 +158,34 @@ impl Application {
                 // Fails if the handler has destroyed the window itself.
                 let _ = self.destroy(window);
             }
+            Work::Quit => self.close_windows(),
             Work::Posted(callback) => callback(self),
         }
         Ok(())
+    }
+
+    /// Carries out [`quit`](Self::quit), in one piece: the number of windows is
+    /// not limited by that of the rounds, and what a handler opens is not sent.
+    fn close_windows(&self) {
+        // Also when a panic of a handler unwinds that a binding catches.
+        let _done = OnDrop(|| self.inner.quit.set(Quit::Done));
+        let roots = self.roots();
+        for &root in &roots {
+            // So that `close` does nothing in the handlers. Fails for a root that
+            // is no Window.
+            let _ = self.change(|tree| tree.start_closing(root));
+        }
+        for root in roots {
+            // Nothing if the handler of another window has destroyed it.
+            self.emit(root, EventKind::Closed, None);
+            let _ = self.destroy(root);
+        }
+    }
+
+    fn destroy_roots(&self) {
+        for root in self.roots() {
+            let _ = self.destroy(root);
+        }
     }
 
     /// Step 3 of a round.
@@ -161,7 +194,8 @@ impl Application {
             return Ok(());
         }
         let edited = self.waiting_edits();
-        let ops = self.inner.tree.borrow_mut().take_ops(&edited);
+        let finished = self.inner.quit.get() == Quit::Done;
+        let ops = self.inner.tree.borrow_mut().take_ops(&edited, finished);
         if ops.is_empty() {
             return Ok(());
         }

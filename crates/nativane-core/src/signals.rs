@@ -134,7 +134,7 @@ impl Graph {
             .ok_or(UsageError::StaleSignal(id))
     }
 
-    fn check_deps(&self, deps: &[SignalId]) -> Result<(), UsageError> {
+    pub(crate) fn check_deps(&self, deps: &[SignalId]) -> Result<(), UsageError> {
         deps.iter().try_for_each(|&dep| self.live(dep).map(drop))
     }
 

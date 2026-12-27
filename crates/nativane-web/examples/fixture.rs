@@ -140,6 +140,10 @@ impl Fixture {
     }
 
     /// Puts an element into a NativeHost.
+    pub fn focus(&self, node: f64) -> Result<(), JsError> {
+        Ok(self.app()?.focus(id(node)?)?)
+    }
+
     pub fn attach(&self, node: f64, element: &Element) -> Result<(), JsError> {
         Ok(nativane_web::attach(&self.app()?, id(node)?, element)?)
     }

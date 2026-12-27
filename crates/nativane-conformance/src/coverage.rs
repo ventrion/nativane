@@ -120,6 +120,7 @@ pub(crate) fn action_name(action: ActionKind) -> &'static str {
         ActionKind::Submit => "submit",
         ActionKind::Focus => "focus",
         ActionKind::Close => "close",
+        ActionKind::Resize => "resize",
     }
 }
 
@@ -143,13 +144,22 @@ fn spec(capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
                 entries.action(name, *action);
             }
         }
-        if kind.is_focusable() {
-            entries.action(name, ActionKind::Focus);
-        }
     }
+    let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
     let mut impossible = Coverage::default();
+    for kind in WidgetKind::ALL.iter().filter(|kind| kind.is_focusable()) {
+        // A NativeHost takes the focus only with something in it.
+        let can = *kind != WidgetKind::NativeHost || has(Capability::NativeHost);
+        let list = if can { &mut entries } else { &mut impossible };
+        list.action(kind.name(), ActionKind::Focus);
+    }
+    // No event stands for it, as it changes nothing in the application. Where
+    // one window is shown inside something else, that decides its size.
+    let can = has(Capability::MultipleWindows);
+    let list = if can { &mut entries } else { &mut impossible };
+    list.action(WidgetKind::Window.name(), ActionKind::Resize);
     for capability in Capability::ALL {
-        let is_there = capabilities.iter().any(|name| name == capability.name());
+        let is_there = has(*capability);
         let list = if is_there {
             &mut entries
         } else {
@@ -224,6 +234,18 @@ mod tests {
         assert!(is_there("action Button.focus") && !is_there("action Label.focus"));
         assert!(is_there("value align.center") && !is_there("value align.start"));
         assert!(!is_there("capability screenshot"));
+        assert!(!is_there("action NativeHost.focus"));
+        assert!(!is_there("action Window.resize"));
+        assert!(
+            spec(&["multiple_windows".into()])
+                .0
+                .contains("action Window.resize")
+        );
+        assert!(
+            spec(&["native_host".into()])
+                .0
+                .contains("action NativeHost.focus")
+        );
         assert!(
             spec(&["screenshot".into()])
                 .0

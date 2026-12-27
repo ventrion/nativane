@@ -206,6 +206,11 @@ pub struct Rect {
 pub struct NodeId(NonZeroU64);
 
 impl NodeId {
+    /// How many bits the slot has at most, and as many the generation, in every
+    /// handle that an application gives out. So the C ABI has room in 64 bits to
+    /// say which application a handle belongs to.
+    pub const PART_BITS: u32 = 22;
+
     /// The handle for a slot. Returns `None` if both parts are zero.
     pub const fn new(index: u32, generation: u32) -> Option<NodeId> {
         NodeId::from_u64((generation as u64) << 32 | index as u64)

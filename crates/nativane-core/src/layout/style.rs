@@ -6,9 +6,10 @@ use taffy::{MaybeResolve, ResolveOrZero};
 
 use crate::{Align, AlignSelf, EnumValue, Justify, Length, PropertyId, Value, WidgetKind};
 
-/// No length is larger, so that no sum of lengths leaves the range of `f32`.
-/// Browsers have such a limit too, of the same magnitude.
-pub(super) const MAX_LENGTH: f64 = 33_554_432.0;
+/// The largest length in logical pixels, a larger one counts as this. No sum of
+/// lengths then leaves the range of `f32`. Browsers have such a limit too, of
+/// the same magnitude.
+pub const MAX_LENGTH: f64 = 33_554_432.0;
 
 /// The same for `grow` and `shrink`, which are multiplied with lengths.
 const MAX_FACTOR: f64 = 1e20;

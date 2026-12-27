@@ -11,7 +11,8 @@ use nativane_core::{
 
 use crate::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Error, ErrorData, MethodResult, Refusal, Request,
-    Response, Scalar, Screenshot, ScreenshotParams, Tree, VALUE_FOR_SET_VALUE, codes,
+    Response, SIZE_FORMAT, Scalar, Screenshot, ScreenshotParams, Tree, VALUE_FOR_SET_VALUE, codes,
+    parse_size,
 };
 use crate::snapshot::Snapshot;
 
@@ -302,6 +303,12 @@ fn settle(app: &Application) -> Settled {
 }
 
 impl Settled {
+    /// Adds what came of the turns that have run since.
+    fn add(&mut self, later: Settled) {
+        self.error = self.error.take().or(later.error);
+        self.gave_up |= later.gave_up;
+    }
+
     fn message(&self) -> Option<String> {
         if let Some(error) = &self.error {
             return Some(with_causes(error));
@@ -357,7 +364,17 @@ fn act(
         (ActionKind::Submit, None) => Action::Submit,
         (ActionKind::Focus, None) => Action::Focus,
         (ActionKind::Close, None) => Action::Close,
-        (ActionKind::SetValue, None) | (_, Some(_)) => {
+        (ActionKind::Resize, Some(value)) => {
+            let size = match &value {
+                Scalar::String(value) => parse_size(value),
+                _ => None,
+            };
+            let Some((width, height)) = size else {
+                return Err(Error::new(codes::INVALID_PARAMS, SIZE_FORMAT));
+            };
+            Action::Resize { width, height }
+        }
+        (ActionKind::SetValue | ActionKind::Resize, None) | (_, Some(_)) => {
             return Err(Error::new(codes::INVALID_PARAMS, VALUE_FOR_SET_VALUE));
         }
     };
@@ -400,11 +417,21 @@ fn act(
                 params.target,
                 kind.name()
             ),
+            _ if reason == Refusal::Unsupported && matches!(action, Action::Resize { .. }) => {
+                format!("{}: {}", params.target, no_resize(app, kind))
+            }
             _ => format!("{}: {error}", params.target),
         };
         refused(reason, message)
     })?;
     *after = settle(app);
+    if matches!(action, Action::Resize { .. }) {
+        // The height that a window needs at its new width is known only after
+        // the layout, and a platform may give it that with its next picture.
+        // Fails only for a node that is gone.
+        let _ = app.request_drawing(node);
+        after.add(settle(app));
+    }
     let failures: Vec<_> = before
         .pending_failure()
         .into_iter()
@@ -414,6 +441,19 @@ fn act(
         node,
         turn_error: (!failures.is_empty()).then(|| failures.join("; ")),
     })
+}
+
+/// Why `resize` is not for a node of this kind here, and what to do.
+fn no_resize(app: &Application, kind: WidgetKind) -> String {
+    let capabilities = &app.backend_info().capabilities;
+    // A platform that shows one window inside something else decides its size.
+    if kind == WidgetKind::Window && !capabilities.contains(&Capability::MultipleWindows) {
+        let message = "the page decides the size of a Window; whoever controls the page should \
+                       change the size of its viewport or of the element with the application \
+                       instead, for example with Playwright's setViewportSize";
+        return message.into();
+    }
+    format!("only a Window can be resized, not a {}", kind.name())
 }
 
 /// The node of which `screenshot` wants a picture.

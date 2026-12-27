@@ -1,0 +1,15 @@
+$ nativane tree
+main  Window  "Tasks"  0,0 360x190
+  'main/column[0]'  Column  0,0 360x190
+    hint  Label  "Type a task and press Enter. Tick it off when you have done it."  16,16 328x20
+    new  TextInput  value=""  16,48 328x34  focused
+    'main/column[0]/row[0]'  Row  16,94 328x34
+      'main/column[0]/row[0]/checkbox[0]'  Checkbox  "Buy milk"  0,4 226x26
+      'main/column[0]/row[0]/button[0]'  Button  "Remove"  234,0 94x34
+    'main/column[0]/row[1]'  Row  16,140 328x34
+      'main/column[0]/row[1]/checkbox[0]'  Checkbox  "Call Ada"  0,4 226x26
+      'main/column[0]/row[1]/button[0]'  Button  "Remove"  234,0 94x34
+$ nativane issues
+hint  text_clipped  At its width of 328 the text needs a height of 35 but the Label is only 20 high: make it at least 35 high or shorten the text.
+new  missing_accessible_name  The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name.
+'main/column[0]/row[0]/button[0]'  duplicate_id  The id "remove" belongs to 2 nodes: give each of them its own id (main/column[0]/row[0]/button[0], main/column[0]/row[1]/button[0]).

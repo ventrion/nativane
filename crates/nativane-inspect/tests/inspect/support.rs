@@ -18,6 +18,8 @@ use nativane_inspect::{Handled, handle};
 pub struct Tamper {
     pub shows: RefCell<HashMap<NodeId, Observed>>,
     pub picture: Cell<Option<&'static [u8]>>,
+    /// Without `multiple_windows`, as in a page, which refuses `resize`.
+    pub in_a_page: Cell<bool>,
 }
 
 struct Tampered(HeadlessBackend, Rc<Tamper>);
@@ -27,6 +29,9 @@ impl Backend for Tampered {
         let mut info = self.0.info();
         if self.1.picture.get().is_some() {
             info.capabilities = &[Capability::MultipleWindows, Capability::Screenshot];
+        }
+        if self.1.in_a_page.get() {
+            info.capabilities = &[];
         }
         info
     }
@@ -61,6 +66,9 @@ impl Backend for Tampered {
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        if self.1.in_a_page.get() && matches!(action, Action::Resize { .. }) {
+            return Err(ActionError::Unsupported);
+        }
         self.0.perform(node, action)
     }
 
@@ -116,6 +124,17 @@ impl Ui {
     pub fn with_picture(picture: Option<&'static [u8]>) -> Ui {
         let tamper = Rc::new(Tamper::default());
         tamper.picture.set(picture);
+        Ui::tampered(tamper)
+    }
+
+    /// Like the web backend, which shows one window inside a page.
+    pub fn in_a_page() -> Ui {
+        let tamper = Rc::new(Tamper::default());
+        tamper.in_a_page.set(true);
+        Ui::tampered(tamper)
+    }
+
+    fn tampered(tamper: Rc<Tamper>) -> Ui {
         let mut handle = None;
         let app = Application::new(|sink| {
             let (backend, headless) = HeadlessBackend::new(sink);

@@ -69,6 +69,7 @@ fn content(width: f64) -> StandIn {
         type_name: width.to_string(),
         min_width: 16.,
         natural: Size { width, height: 32. },
+        takes_focus: false,
     }
 }
 

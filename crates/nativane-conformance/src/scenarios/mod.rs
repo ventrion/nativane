@@ -9,6 +9,8 @@ mod closing;
 mod containers;
 mod items;
 mod native_host;
+mod quit;
+mod resizing;
 mod row;
 mod rows;
 mod screenshot;
@@ -26,6 +28,8 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
     closing::CLOSING,
+    quit::QUIT,
+    resizing::RESIZING,
     containers::CONTAINERS,
     items::COLUMN,
     items::ROW,
@@ -36,6 +40,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::NATIVE_HOST,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,
+    native_host::FOCUSED_HOST,
     row::ROW,
     rows::ROWS,
     screenshot::SCREENSHOT,

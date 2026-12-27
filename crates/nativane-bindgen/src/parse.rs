@@ -7,9 +7,10 @@ use toml::Value;
 
 use crate::rust_binding::{self, NOT_USED};
 use crate::{
-    Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent, Payload,
-    Property, Spec, SpecError, Type,
+    AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
+    Payload, Property, Spec, SpecError, Type,
 };
+use crate::{cpp, go, python};
 
 /// Enum names that would collide with another type of `nativane-core` (a test
 /// compares this list with the crate's exports) or with a standard name the
@@ -78,8 +79,10 @@ fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecErr
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSpec {
+    #[serde(default)]
+    abi: AbiVersion,
     #[serde(default, rename = "capability")]
-    capabilities: Vec<RawNamed>,
+    capabilities: Vec<RawCoded>,
     #[serde(default, rename = "enum")]
     enums: Vec<RawEnum>,
     #[serde(default, rename = "property")]
@@ -101,10 +104,18 @@ struct RawNamed {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawCoded {
+    name: String,
+    code: i32,
+    doc: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawEnum {
     name: String,
     doc: String,
-    values: Vec<RawNamed>,
+    values: Vec<RawCoded>,
 }
 
 #[derive(Deserialize)]
@@ -166,20 +177,23 @@ impl Spec {
     pub fn parse(text: &str) -> Result<Spec, SpecError> {
         let raw: RawSpec = toml::from_str(text)?;
 
+        let mut codes = HashSet::new();
         let mut names = Names::new("capability", Case::Snake);
         let capabilities = raw
             .capabilities
             .into_iter()
             .map(|c| {
-                names.add(&c.name, &c.doc)?;
+                let entry = names.add(&c.name, &c.doc)?;
+                check_code(entry, c.code, &mut codes)?;
                 Ok(Capability {
                     name: c.name,
+                    code: c.code,
                     doc: c.doc,
                 })
             })
             .collect::<Result<_, SpecError>>()?;
 
-        let enums = enums(raw.enums)?;
+        let enums = enums(raw.enums, &mut codes)?;
 
         let mut names = Names::new("property", Case::Snake);
         let properties: Vec<Property> = raw
@@ -187,7 +201,11 @@ impl Spec {
             .into_iter()
             .map(|p| {
                 let entry = names.add(&p.name, &p.doc)?;
-                check_name(&entry, rust_binding::expected_property(&p.name))?;
+                let expected = rust_binding::expected_property(&p.name);
+                let expected = expected.or_else(|| cpp::expected_property(&p.name));
+                let expected = expected.or_else(|| python::expected_property(&p.name));
+                let expected = expected.or_else(|| go::expected_property(&p.name));
+                check_name(&entry, expected)?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
@@ -242,6 +260,7 @@ impl Spec {
             .collect::<Result<_, SpecError>>()?;
 
         Ok(Spec {
+            abi: raw.abi,
             capabilities,
             enums,
             properties,
@@ -252,13 +271,25 @@ impl Spec {
     }
 }
 
-fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
+/// The C ABI tells every value from zero and from all others by its code.
+fn check_code(entry: String, code: i32, codes: &mut HashSet<i32>) -> Result<(), SpecError> {
+    match code > 0 && codes.insert(code) {
+        true => Ok(()),
+        false => Err(SpecError::InvalidCode { entry, code }),
+    }
+}
+
+fn enums(raw: Vec<RawEnum>, codes: &mut HashSet<i32>) -> Result<Vec<Enum>, SpecError> {
     let mut names = Names::new("enum", Case::Pascal);
     raw.into_iter()
         .map(|e| {
             let entry = names.add(&e.name, &e.doc)?;
             let of_core = RESERVED.contains(&e.name.as_str()).then_some(NOT_USED);
-            let expected = of_core.or_else(|| rust_binding::expected_type(&e.name));
+            let expected = of_core
+                .or_else(|| rust_binding::expected_type(&e.name))
+                .or_else(|| cpp::expected_type(&e.name))
+                .or_else(|| python::expected_type(&e.name))
+                .or_else(|| go::expected_type(&e.name));
             check_name(&entry, expected)?;
             if e.values.is_empty() {
                 return Err(SpecError::EmptyEnum { entry });
@@ -268,9 +299,11 @@ fn enums(raw: Vec<RawEnum>) -> Result<Vec<Enum>, SpecError> {
                 .values
                 .into_iter()
                 .map(|v| {
-                    values.add(&v.name, &v.doc)?;
+                    let entry = values.add(&v.name, &v.doc)?;
+                    check_code(entry, v.code, codes)?;
                     Ok(EnumValue {
                         name: v.name,
+                        code: v.code,
                         doc: v.doc,
                     })
                 })
@@ -297,7 +330,9 @@ fn kind(
     let expected = of_enum.then_some("one that no enum has");
     check_name(
         entry,
-        expected.or_else(|| rust_binding::expected_kind(&raw.name)),
+        expected
+            .or_else(|| rust_binding::expected_kind(&raw.name))
+            .or_else(|| python::expected_kind(&raw.name)),
     )?;
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;
@@ -317,6 +352,8 @@ fn kind(
             });
         }
     }
+    let expected = cpp::expected_kind(&raw.name, own.iter().copied());
+    check_name(entry, expected.or_else(|| go::expected_kind(&raw.name)))?;
 
     let mut seen = HashSet::new();
     let kind_events = raw

@@ -575,7 +575,7 @@ impl WidgetKind {
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
             WidgetKind::Checkbox => true,
-            WidgetKind::NativeHost => false,
+            WidgetKind::NativeHost => true,
         }
     }
 

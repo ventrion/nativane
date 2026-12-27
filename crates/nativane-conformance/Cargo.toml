@@ -22,6 +22,11 @@ headless = ["nativane/headless", "dep:nativane-headless"]
 name = "conformance"
 harness = false
 
+# The same for a program written with a binding, in any language.
+[[test]]
+name = "bindings"
+harness = false
+
 [dependencies]
 nativane = { path = "../nativane", default-features = false, features = ["inspect"] }
 nativane-headless = { path = "../nativane-headless", features = ["fault"], optional = true }
@@ -36,4 +41,6 @@ web-sys = { version = "0.3.108", features = ["Location", "UrlSearchParams", "con
 # Not for wasm32, where only the application under test is built.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 libtest-mimic = "0.8.2"
+# The samples that the program of a binding sets, and the spec they come from.
+nativane-bindgen.workspace = true
 tempfile.workspace = true

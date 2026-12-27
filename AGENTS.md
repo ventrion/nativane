@@ -7,6 +7,7 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 - The architecture document is the source of truth for behaviour, `spec/nativane.toml` for the API. A change to either is made on purpose, in the same change as the code, and named in the hand-back. Do not invent platform-specific behaviour.
 - `nativane-core` has no OS, GUI or browser dependency and builds for `wasm32-unknown-unknown`.
 - Never edit generated files. Change the spec or the generator and run `cargo xtask gen`.
+- The skill and the API references in `skills/nativane/` are generated from the spec and the templates in `docs/reference/`, whose code blocks come from files that the checks compile and run. Change those, not the Markdown. After a change of what the command `nativane` prints, `UPDATE_SESSION=1 scripts/check.sh gtk` writes the transcripts in `docs/reference/session/` again; run `cargo xtask gen` after it.
 - Use the terms from CONTEXT.md in code, documentation and messages, not the ones listed under _Avoid_.
 - Invalid use of the API returns an error. Library code does not panic, and does not use `unwrap` or `expect` outside tests except where a comment proves it cannot fail.
 - `unsafe` needs a `// SAFETY:` comment and belongs in `nativane-ffi` or a backend.
@@ -18,7 +19,7 @@ Read before changing code: [CONTEXT.md](CONTEXT.md) for the terms, [docs/archite
 
 `scripts/check.sh` runs everything. `scripts/check.sh <part>` runs one part: `core`, `gtk` or `web`. GTK builds and tests run in the container that the script starts, because GTK4 is not expected on the host.
 
-The host needs Rust with the targets `wasm32-unknown-unknown`, `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`, Node with npm, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
+The host needs Rust with the targets `wasm32-unknown-unknown`, `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`, Node with npm, [uv](https://docs.astral.sh/uv/) for Python, a compiler for C11 and C++20, CMake 3.25 or later, Go 1.24 or later, and rootless podman. A part whose crate does not exist yet is skipped and passes. A failing step prints the end of its log; all logs are under `target/check/`.
 
 A `gtk` or `web` part that runs no test fails, and so does one whose sources declare a test that is not built. The `#[test]`s of `nativane-web` run natively, on the host: a test that only makes sense in a browser is a Playwright spec, not a `#[wasm_bindgen_test]`. Cargo runs with `--locked`, so commit `Cargo.lock` with every dependency change.
 
@@ -27,6 +28,14 @@ The browser tests of `nativane-web` are Playwright specs in `crates/nativane-web
 `scripts/run-example.sh gtk|web <example>` builds an example of `nativane`, starts it in the GTK container under the virtual display or as a page in headless Chromium, and prints the `nativane` command that reaches it. `scripts/run-example.sh stop` ends it, and starting it again shows a change of the source.
 
 The crate `nativane` takes the backend of the target by default, so on the host cargo needs `-p nativane --no-default-features --features "headless inspect"` for it. `core` runs it like this on the host, and type-checks it with all features for macOS and Windows together with `nativane-core`, `nativane-headless`, `nativane-inspect` and `nativane-cli`; `gtk` and `web` run its examples with the real backends.
+
+`scripts/c-tests.sh headless` builds the library of `nativane-ffi`, compiles the programs in `crates/nativane-ffi/tests/c` as C11 and runs them; `core` does this on the host, and `gtk` in the container, there also with AddressSanitizer. The library for them has the feature `test-support`, with which a program can act as the user. `every.c` and `misuse.c` go through the generated list `every.h`, so a new kind, property or enum value needs no test in C; a new event needs a line in `action_for`, and a function that is not of one kind a call in both. Programs in `gtk/` are only for that backend, and test the functions of `nativane_gtk.h`. On the host cargo needs `-p nativane-ffi --no-default-features --features headless`.
+
+A binding of another language is in `bindings/<language>/`, and the generators of its files are in `nativane-bindgen`. `scripts/binding-tests.sh <language> headless|gtk` runs all that it has: its own tests, its examples, operated by the test of the Rust examples, and the suite for bindings with its program. `core` does this on the host, and `gtk` in the container. A new kind, property or value needs no test there.
+
+- **C++:** `scripts/binding-tests.sh cpp gtk address` runs it with AddressSanitizer, as `gtk` does too. `tests/types.cpp` says what must not compile, and `tests/behaviour.cpp` who owns what and where errors go.
+- **Python:** `core` runs it with several versions of Python, and also checks the look and the types of the files, for which uv installs the tools once; `gtk` uses the Python of the container. `tests/types_rejected.py` says what the type checkers must refuse. With `NATIVANE_LIBRARY=$PWD/target/bindings/python/headless/libnativane_ffi.so PYTHONPATH=bindings/python/src`, one test runs with `uv run --no-project --python 3.14 python bindings/python/tests/test_signals.py`.
+- **Go:** `scripts/binding-tests.sh go headless|gtk [race]` can run it with the race detector, as `gtk` does. `testdata/wrong/wrong.go` says what must not compile, and `behaviour_test.go` who owns what and where errors go.
 
 The conformance suite, `nativane-conformance`, runs in all three parts with the backend of each; section 9 of the architecture document says how to add a scenario. Without a screen, `cargo test -p nativane-conformance --no-default-features --features headless` runs it in a second, and `-- <name>` runs one scenario. A new entry of the API spec fails the suite until a scenario covers it.
 

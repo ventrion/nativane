@@ -20,7 +20,7 @@ use nativane_core::{
 
 use crate::container::{Container, Role};
 use crate::controls;
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 
 /// The name in [`BackendInfo`].
@@ -39,6 +39,12 @@ const FONT_SETTINGS: [&str; 6] = [
 thread_local! {
     /// The backends of this thread, for the turn requests to find.
     static BACKENDS: RefCell<HashMap<u64, Weak<Shared>>> = RefCell::default();
+    /// What takes the controls apart of applications that have ended.
+    static LEFT: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::default();
+    /// Whether the last loop that has run a turn here was one of
+    /// [`run_application`](crate::run_application) and has ended, so that none
+    /// may come any more.
+    static IS_WITHOUT_LOOP: Cell<bool> = const { Cell::new(false) };
 }
 
 /// What a control tells.
@@ -57,7 +63,7 @@ pub(crate) struct Node {
     pub host: Option<Container>,
     pub parent: Option<NodeId>,
     children: Vec<NodeId>,
-    frame: Rect,
+    pub frame: Rect,
     has_frame: bool,
     min_size: Size,
     padding: [f64; 4],
@@ -84,6 +90,8 @@ pub(crate) struct Shared {
     /// How many methods of [`Backend`] are running, `perform` not counted, and
     /// how many NativeHosts are being settled.
     busy: Cell<u32>,
+    /// A NativeHost that gets the focus once GTK has its content.
+    awaited_focus: RefCell<Option<AwaitedFocus>>,
     /// NativeHosts whose content has changed, see [`Host::settle`].
     pub unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
@@ -94,6 +102,7 @@ pub(crate) struct Shared {
     /// How many containers are being allocated.
     allocating: Cell<u32>,
     errors: RefCell<Vec<TurnError>>,
+    on_error: RefCell<Option<ErrorHandler>>,
     /// Whether the loop of [`run`](crate::run) has ended.
     is_loop_over: Cell<bool>,
     /// Ends the loop of [`run`](crate::run).
@@ -101,6 +110,8 @@ pub(crate) struct Shared {
     application: RefCell<Option<glib::WeakRef<gtk4::Application>>>,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
+
+type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 
 /// The backend to give to [`Application::new`](nativane_core::Application::new).
 /// GTK must be initialized on the calling thread.
@@ -124,8 +135,23 @@ impl Gtk {
         shared.map_or_else(Vec::new, |shared| shared.errors.take())
     }
 
-    pub(crate) fn attach(&self, application: &gtk4::Application, quit: impl Fn() + 'static) {
+    /// Calls `handler` for each of these errors when it happens. Without one it
+    /// is printed to stderr.
+    pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
         if let Some(shared) = self.0.upgrade() {
+            *shared.on_error.borrow_mut() = Some(Rc::new(handler));
+        }
+    }
+
+    pub(crate) fn attach(&self, application: &gtk4::Application, quit: impl Fn() + 'static) {
+        IS_WITHOUT_LOOP.set(false);
+        if let Some(shared) = self.0.upgrade() {
+            // Those of turns that ran before the loop did.
+            for node in shared.nodes.borrow().values() {
+                if let Some(window) = node.widget.downcast_ref::<gtk4::Window>() {
+                    window.set_application(Some(application));
+                }
+            }
             *shared.application.borrow_mut() = Some(application.downgrade());
             *shared.quit.borrow_mut() = Some(Rc::new(quit));
         }
@@ -135,6 +161,11 @@ impl Gtk {
     pub(crate) fn loop_is_over(&self) {
         if let Some(shared) = self.0.upgrade() {
             shared.is_loop_over.set(true);
+        }
+        // This was the loop that others may have counted on.
+        if glib::main_depth() == 0 {
+            IS_WITHOUT_LOOP.set(true);
+            take_left_apart();
         }
     }
 }
@@ -157,11 +188,13 @@ impl GtkBackend {
             nodes: RefCell::default(),
             prepared: RefCell::default(),
             busy: Cell::new(0),
+            awaited_focus: RefCell::default(),
             unsettled: RefCell::default(),
             held: RefCell::default(),
             writing: Cell::new(None),
             allocating: Cell::new(0),
             errors: RefCell::default(),
+            on_error: RefCell::default(),
             is_loop_over: Cell::new(false),
             quit: RefCell::default(),
             application: RefCell::default(),
@@ -199,8 +232,6 @@ impl Drop for GtkBackend {
         // Whoever else has a reference to a host, its content is free.
         let hosts = shared.hosts();
         hosts.iter().for_each(|host| host.set_content(None));
-        // The application may end in a signal of GTK too.
-        let has_loop = !shared.is_loop_over.get();
         let shared = Rc::clone(shared);
         let take_apart = move || {
             shared.busy(|| {
@@ -214,11 +245,20 @@ impl Drop for GtkBackend {
                 hosts.iter().for_each(Host::take_out);
             });
         };
-        if has_loop {
-            glib::idle_add_local_once(take_apart);
-        } else {
+        if self.0.is_loop_over.get() || IS_WITHOUT_LOOP.get() {
             take_apart();
+        } else {
+            // The application may end in a signal of GTK too.
+            LEFT.with_borrow_mut(|left| left.push(Box::new(take_apart)));
+            glib::idle_add_local_once(take_left_apart);
         }
+    }
+}
+
+/// Takes the controls apart that an application has left to the main loop.
+fn take_left_apart() {
+    for take_apart in LEFT.take() {
+        take_apart();
     }
 }
 
@@ -251,6 +291,7 @@ fn run_turn(id: u64) {
     let Some(shared) = find(id) else {
         return;
     };
+    IS_WITHOUT_LOOP.set(false);
     // First, for the turn to measure it.
     shared.settle();
     shared.flush();
@@ -267,6 +308,54 @@ fn run_turn(id: u64) {
     }
 }
 
+/// The focus that waits for the widget of a NativeHost.
+struct AwaitedFocus {
+    node: NodeId,
+    /// What had the focus when it was asked for, in a window that the user had
+    /// seen.
+    before: Option<Option<glib::WeakRef<gtk4::Widget>>>,
+}
+
+/// Puts the focus into the content of a NativeHost, or leaves it if it is there.
+fn give_focus_into(host: &Host) -> Result<(), ActionError> {
+    let content = host.shown();
+    let window = host.root().and_downcast::<gtk4::Window>();
+    let focus = window.and_then(|window| gtk4::prelude::GtkWindowExt::focus(&window));
+    let is_focused = content.as_ref().is_some_and(|content| {
+        focus.is_some_and(|focus| focus == *content || focus.is_ancestor(content))
+    });
+    if is_focused || content.is_some_and(|content| grab_focus_in(&content)) {
+        return Ok(());
+    }
+    let reason = "nothing in the NativeHost takes the focus";
+    Err(ActionError::Failed(reason.into()))
+}
+
+/// Gives the focus to a widget, or to the first one in it that takes it. GTK
+/// does not look into a container such as a `GtkBox` by itself, and moving the
+/// focus as Tab does needs a layout, which there is none yet in the first turn.
+fn grab_focus_in(widget: &gtk4::Widget) -> bool {
+    // What Tab passes over, with all that is in it.
+    let is_reachable = widget.is_visible()
+        && widget.is_child_visible()
+        && widget.is_sensitive()
+        && widget.can_focus();
+    if !is_reachable {
+        return false;
+    }
+    if widget.grab_focus() {
+        return true;
+    }
+    let mut next = widget.first_child();
+    while let Some(child) = next {
+        if grab_focus_in(&child) {
+            return true;
+        }
+        next = child.next_sibling();
+    }
+    false
+}
+
 /// The largest width and height given to GTK, in logical pixels (architecture,
 /// section 5). GTK does not check what X11 can take, and an X11 error ends the
 /// process: a window addresses at most 65,535 device pixels, cairo 32,767, and
@@ -274,7 +363,7 @@ fn run_turn(id: u64) {
 pub(crate) const MAX_SIZE: i32 = 8_192;
 
 /// An edge in whole pixels, within what GTK's arithmetic can take.
-fn round(edge: f64) -> i32 {
+pub(crate) fn round(edge: f64) -> i32 {
     const LIMIT: f64 = (1 << 26) as f64;
     edge.round().clamp(-LIMIT, LIMIT) as i32
 }
@@ -368,6 +457,58 @@ impl Shared {
             // The content could not be measured before.
             self.sink.invalidate_measurement(node);
         }
+        self.give_awaited_focus();
+    }
+
+    /// Gives the focus to the content of a NativeHost, unless it is inside it
+    /// already. It waits for a widget that GTK does not have yet.
+    fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
+        if host.content().is_none() {
+            return Err(ActionError::Failed("the NativeHost is empty".into()));
+        }
+        if host.shown().is_some() {
+            return give_focus_into(host);
+        }
+        let window = host.root().and_downcast::<gtk4::Window>();
+        // One that has not been laid out is not shown to the user yet, and GTK
+        // gives it a focus by itself.
+        let before = window.filter(|window| window.width() > 0).map(|window| {
+            let focus = gtk4::prelude::GtkWindowExt::focus(&window);
+            focus.map(|focus| focus.downgrade())
+        });
+        self.awaited_focus
+            .replace(Some(AwaitedFocus { node, before }));
+        Ok(())
+    }
+
+    /// The focus that was asked for before GTK had the widget, unless the user
+    /// has moved it meanwhile.
+    fn give_awaited_focus(&self) {
+        let Some(awaited) = self.awaited_focus.take() else {
+            return;
+        };
+        let Some(host) = self.content_host(awaited.node) else {
+            return;
+        };
+        if host.content().is_some() && host.shown().is_none() {
+            self.awaited_focus.replace(Some(awaited));
+            return;
+        }
+        let Some(window) = host.root().and_downcast::<gtk4::Window>() else {
+            return;
+        };
+        let now = gtk4::prelude::GtkWindowExt::focus(&window);
+        let has_moved = awaited.before.is_some_and(|before| {
+            // To nobody is what happens to a widget that goes.
+            now.is_some() && now != before.and_then(|before| before.upgrade())
+        });
+        if has_moved || !host.is_mapped() || !host.is_sensitive() {
+            return;
+        }
+        // There may be nothing in it to focus, which is no error.
+        let _ = self.busy(|| give_focus_into(&host));
+        self.outdate(awaited.node);
+        self.draw_if_wanted(awaited.node);
     }
 
     /// Does something from the main loop, if the backend still exists then.
@@ -529,8 +670,14 @@ impl Shared {
     }
 
     fn report(&self, error: TurnError) {
-        // Not `eprintln!`, which panics if stderr is broken.
-        let _ = writeln!(std::io::stderr(), "nativane-gtk: {error}");
+        let handler = self.on_error.borrow().clone();
+        match handler {
+            Some(handler) => handler(&error),
+            // Not `eprintln!`, which panics if stderr is broken.
+            None => {
+                let _ = writeln!(std::io::stderr(), "nativane-gtk: {error}");
+            }
+        }
         let is_fatal = matches!(error, TurnError::Apply(_));
         self.errors.borrow_mut().push(error);
         if is_fatal {
@@ -583,7 +730,11 @@ impl Shared {
             // width. At a greater one it may need less, so this is no limit
             // there: else a window that is widened and flattened in one step
             // would keep the old height. The core then says the new minimum.
-            if orientation == gtk4::Orientation::Vertical && for_size > minimum_holds_to(entry) {
+            // Without a width (-1), GTK asks for the least height at any
+            // width, which the core does not know, and warns of a window that
+            // is lower than the answer.
+            let is_another_width = for_size < 0 || for_size > minimum_holds_to(entry);
+            if orientation == gtk4::Orientation::Vertical && is_another_width {
                 min = 0;
             }
             (min, frame.max(min))
@@ -946,8 +1097,6 @@ impl Shared {
             (entry.parent, window, is_first)
         };
         if let Some(window) = window {
-            let limit = |length: f64| round(length).min(MAX_SIZE);
-            self.set_asked(node, (limit(frame.width), limit(frame.height)));
             self.size_window(&window, node, frame, is_first);
         } else if let Some(parent) = parent {
             if let Some(host) = self.host(parent) {
@@ -963,27 +1112,76 @@ impl Shared {
         let Some(content) = self.host(node) else {
             return;
         };
-        let (width, height) = (content.width(), content.height());
-        // A window that has been hidden has no size until GTK has laid it out
-        // again, while its content still has the old one: no difference to
-        // take the decoration from.
-        if is_first || window.width() == 0 || width == 0 || height == 0 {
+        let size = (
+            round(frame.width).min(MAX_SIZE),
+            round(frame.height).min(MAX_SIZE),
+        );
+        // Without a layout there is no difference to take the decoration from.
+        if is_first || !is_laid_out(window, &content) {
             // The natural size of the window then is the frame, plus the
             // title bar if GTK draws one.
-            window.set_default_size(-1, -1);
+            self.ask(node, window, size, (-1, -1));
             content.queue_resize();
         } else {
-            let decoration = (window.width() - width, window.height() - height);
-            window.set_default_size(
-                round(frame.width).min(MAX_SIZE) + decoration.0,
-                round(frame.height).min(MAX_SIZE) + decoration.1,
+            let decoration = (
+                window.width() - content.width(),
+                window.height() - content.height(),
             );
+            let default = (size.0 + decoration.0, size.1 + decoration.1);
+            self.ask(node, window, size, default);
             content.queue_allocate();
         }
         // A window that the application keeps invisible gets no frame.
         if is_first {
             window.present();
         }
+    }
+
+    /// Does what a user does who drags the border of a window: asks GTK for
+    /// another size of the content area, not below what the window needs. What
+    /// GTK gives it is reported like any size; the core is asked for nothing,
+    /// and the properties stay as they are.
+    fn drag_border(
+        &self,
+        window: &gtk4::Window,
+        node: NodeId,
+        width: Option<f64>,
+        height: Option<f64>,
+    ) {
+        // Such a window has no border to drag. A size asked for now would
+        // only show once the user has restored it.
+        if window.is_maximized() || window.is_fullscreen() {
+            return;
+        }
+        let (Some(content), Some(current)) = (self.host(node), self.coming_size(node)) else {
+            return;
+        };
+        let wanted = |length: Option<f64>, current| {
+            length.map_or(current, |length| round(length).clamp(1, MAX_SIZE))
+        };
+        let (width, height) = (wanted(width, current.0), wanted(height, current.1));
+        // What the window has besides its content is a title bar that GTK
+        // draws itself. It adds to the height, which the measures tell also
+        // before the first layout.
+        let around_width = if is_laid_out(window, &content) {
+            window.width() - content.width()
+        } else {
+            0
+        };
+        // GTK would give a window that is asked to be smaller than its minimum
+        // that minimum. Asking for it at once leaves nothing to wait for. The
+        // width first, as GTK warns of a height asked for a narrower one.
+        let least_width = window.measure(gtk4::Orientation::Horizontal, -1).0;
+        let width = (width + around_width).max(least_width);
+        let (least_height, natural, ..) = window.measure(gtk4::Orientation::Vertical, width);
+        let content_natural = content
+            .measure(gtk4::Orientation::Vertical, width - around_width)
+            .1;
+        let around_height = natural - content_natural;
+        let height = (height + around_height).max(least_height);
+        let size = (width - around_width, height - around_height);
+        self.ask(node, window, size, (width, height));
+        content.queue_allocate();
     }
 
     fn observed(&self, node: NodeId) -> Option<Observed> {
@@ -1097,6 +1295,11 @@ impl Shared {
                     entry.emit_activate();
                 });
             }
+            Action::Focus if widget.is::<Host>() => {
+                if let Some(host) = widget.downcast_ref::<Host>() {
+                    self.focus_host(node, host)?;
+                }
+            }
             Action::Focus if button.is_some() || check.is_some() || entry.is_some() => {
                 if !widget.grab_focus() {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
@@ -1104,6 +1307,11 @@ impl Shared {
             }
             Action::Close if window.is_some() => {
                 window.into_iter().for_each(GtkWindowExt::close);
+            }
+            &Action::Resize { width, height } if window.is_some() => {
+                window
+                    .into_iter()
+                    .for_each(|window| self.drag_border(window, node, width, height));
             }
             _ => return Err(ActionError::Unsupported),
         }
@@ -1241,6 +1449,10 @@ impl Backend for GtkBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         // Not busy: what the control says now is what the user would say.
         self.0.flush();
+        // The last one counts.
+        if matches!(action, Action::Focus) {
+            self.0.awaited_focus.take();
+        }
         self.0.act(node, action)?;
         self.0.outdate(node);
         Ok(())

@@ -1,0 +1,148 @@
+//! What a test in C needs besides the ABI: to do what a user does, and to see
+//! what has arrived. Declared in `tests/c/support.h`.
+
+use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_char};
+
+use nativane_core::{Action, Application, NodeId};
+
+use crate::application;
+use crate::error::{Failure, Outcome, export};
+use crate::generated::status;
+use crate::node::with_node;
+use crate::text::Text;
+
+/// Does what a user does, through the control of the platform. The effect is
+/// there after the next turn.
+///
+/// # Safety
+///
+/// `action` is a string that ends with a NUL.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
+    // SAFETY: the caller has promised a string.
+    let action = unsafe { Text::new(action, usize::MAX) };
+    export(c"nva_test_perform", node, move || {
+        let action = match action.read()? {
+            "click" => Action::Click,
+            "toggle" => Action::Toggle,
+            "submit" => Action::Submit,
+            "focus" => Action::Focus,
+            "close" => Action::Close,
+            text => match text.strip_prefix("type ") {
+                Some(text) => Action::SetValue(text.into()),
+                None => return Err(Failure::new(status::VALUE, format!("no action {text:?}"))),
+            },
+        };
+        with_node(node, |app, node| {
+            let result = app.core.perform(node, &action);
+            result.map_err(|error| Failure::new(status::STATE, error.to_string()))
+        })
+    })
+}
+
+/// The value of a property as Rust shows it, until the next call on this thread.
+///
+/// # Safety
+///
+/// `name` is a string that ends with a NUL.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_test_property(node: u64, name: *const c_char) -> *const c_char {
+    // SAFETY: the caller has promised a string.
+    let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
+    shown(with_node(node, |app, node| {
+        let properties = app.core.kind(node)?.properties();
+        let property = properties.iter().find(|property| property.name() == name);
+        Ok(match property {
+            Some(property) => format!("{:?}", app.core.property(node, *property)?),
+            None => "no such property".to_owned(),
+        })
+    }))
+}
+
+/// A node and all that is in it, in the same way: the kind, the properties that
+/// do not have their default, the events that have a handler, the children.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_describe(node: u64) -> *const c_char {
+    shown(with_node(node, |app, node| {
+        let mut out = String::new();
+        describe(&app.core, node, &mut out)?;
+        Ok(out)
+    }))
+}
+
+fn describe(app: &Application, node: NodeId, out: &mut String) -> Outcome<()> {
+    let kind = app.kind(node)?;
+    out.push_str(kind.name());
+    for property in kind.properties() {
+        let value = app.property(node, *property)?;
+        if value != property.default_value() {
+            out.push_str(&format!(" {}={value:?}", property.name()));
+        }
+    }
+    for event in kind.events() {
+        if app.has_handler(node, event.kind)? {
+            out.push_str(&format!(" +{}", event.kind.name()));
+        }
+    }
+    let children = app.children(node)?;
+    if !children.is_empty() {
+        out.push('(');
+        for (index, child) in children.into_iter().enumerate() {
+            if index > 0 {
+                out.push_str(", ");
+            }
+            describe(app, child, out)?;
+        }
+        out.push(')');
+    }
+    Ok(())
+}
+
+/// The capabilities of the platform, in the same way.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_capabilities(app: u64) -> *const c_char {
+    let app = application::of_handle(app);
+    shown(app.map(|app| format!("{:?}", app.core.backend_info().capabilities)))
+}
+
+/// Whether the platform has given a node the keyboard focus.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_is_focused(node: u64) -> i32 {
+    export(c"nva_test_is_focused", node, move || {
+        with_node(node, |app, node| {
+            Ok(app.core.observe(node)?.is_some_and(|seen| seen.focused))
+        })
+    })
+}
+
+/// A bug in the library.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_panic(node: u64) -> i32 {
+    export(c"nva_test_panic", node, move || {
+        with_node(node, |_, _| -> Outcome<()> {
+            panic!("as the test wants it")
+        })
+    })
+}
+
+/// The same in the next turn.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_panic_in_turn(app: u64) -> i32 {
+    export(c"nva_test_panic_in_turn", app, move || {
+        let poster = application::poster(app)?;
+        let posted = poster.post(|_| panic!("as the test wants it"));
+        posted.map_err(|_| application::ended())
+    })
+}
+
+fn shown(text: Outcome<String>) -> *const c_char {
+    thread_local! {
+        static LAST: RefCell<CString> = RefCell::default();
+    }
+    let text = text.unwrap_or_else(|failure| failure.message);
+    LAST.with_borrow_mut(|last| {
+        *last = CString::new(text).unwrap_or_default();
+        last.as_ptr()
+    })
+}

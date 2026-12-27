@@ -91,7 +91,7 @@ conformance_headless=(-p nativane-conformance --no-default-features --features h
 check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
-        -p nativane-cli -p nativane --all-targets --all-features --target "$target" \
+        -p nativane-cli -p nativane -p nativane-ffi --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -112,7 +112,7 @@ skip_without_crate() {
 steps_core() {
     skip_without_crate nativane-core
     local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-        --exclude nativane-conformance)
+        --exclude nativane-conformance --exclude nativane-ffi)
     # By default the binding needs the backend of the target, so GTK4 on Linux.
     local binding=(-p nativane --no-default-features --features "headless inspect")
     step lock-file check_lock_file
@@ -123,10 +123,20 @@ steps_core() {
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    local ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
+    step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
+    step ffi-test cargo test --locked "${ffi[@]}"
+    step ffi-c-tests scripts/c-tests.sh headless
+    step ffi-without-inspect cargo check --locked -p nativane-ffi --no-default-features \
+        --features headless
     step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
         --all-targets -- -D warnings
     step conformance cargo test --locked "${conformance_headless[@]}"
     step conformance-ran some_tests_ran "$logs/core/conformance.log"
+    # Each binding: its tests, its examples and the suite for bindings.
+    step cpp-binding scripts/binding-tests.sh cpp headless
+    step python-binding scripts/binding-tests.sh python headless
+    step go-binding scripts/binding-tests.sh go headless
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
     step macos-check check_target aarch64-apple-darwin
@@ -136,6 +146,7 @@ steps_core() {
     # Alone and without its tests, the command gets no more of that crate than
     # it asks for, so it does not compile if it uses the application's side.
     step cli-client cargo check --locked -p nativane-cli
+    step cli-without-mcp cargo check --locked -p nativane-cli --no-default-features
     step generated cargo --locked xtask gen --check
 }
 
@@ -188,6 +199,7 @@ steps_gtk() {
         --volume "$build:/target" \
         --env CARGO_HOME=/cargo \
         --env CARGO_TARGET_DIR=/target \
+        ${UPDATE_SESSION:+--env UPDATE_SESSION=1} \
         ${CARGO_BUILD_JOBS:+--env CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         --workdir /work \
         "$image" \
@@ -210,16 +222,43 @@ steps_gtk_inside() {
     # The examples of the binding, each started and operated once.
     step binding-clippy cargo clippy --locked -p nativane --features inspect \
         --all-targets -- -D warnings
+    # The command, for the sessions that the skill for agents shows.
+    step cli-build cargo build --locked -p nativane-cli
     step binding-test-build cargo test --locked -p nativane --features inspect --no-run
     step binding-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test examples
+    # The widget of GTK that the skill for agents shows.
+    step widget-test timeout --kill-after=10 60 \
+        cargo test --locked -p nativane --features inspect --test widget
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
+    step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
+        --all-targets -- -D warnings
+    step ffi-c-tests scripts/c-tests.sh gtk
+    # Here, because the compiler of the container has AddressSanitizer.
+    step ffi-c-tests-address scripts/c-tests.sh gtk address
+    step ffi-c-tests-headless-address scripts/c-tests.sh headless address
     step conformance-clippy cargo clippy --locked -p nativane-conformance \
         --all-targets -- -D warnings
     step conformance-build cargo test --locked -p nativane-conformance --no-run
     step conformance timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test conformance
     step conformance-ran some_tests_ran "$logs/gtk/conformance.log"
+    # The program in Rust, the reference for those of the bindings.
+    step bindings timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-conformance --test bindings
+    step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
+    # Each binding: its tests, its examples and the suite for bindings.
+    step cpp-binding scripts/binding-tests.sh cpp gtk
+    step cpp-binding-address scripts/binding-tests.sh cpp gtk address
+    step python-binding scripts/binding-tests.sh python gtk
+    # With the race detector, which also checks the use of pointers.
+    step go-binding-race scripts/binding-tests.sh go gtk race
+    # The skill says how to depend on Nativane from a checkout: follow it, one
+    # language after the other, until the application is on the screen.
+    local language
+    for language in rust cpp python go; do
+        step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
+    done
 }
 
 wasm_bindgen_version() {
@@ -340,7 +379,7 @@ steps_web() {
     step clippy cargo clippy --locked -p nativane-web --target wasm32-unknown-unknown \
         --all-targets -- -D warnings
     step binding-clippy cargo clippy --locked -p nativane --features inspect \
-        --target wasm32-unknown-unknown --lib --examples -- -D warnings
+        --target wasm32-unknown-unknown --lib --examples --test widget -- -D warnings
     step test cargo test --locked -p nativane-web
     step tests-built all_tests_built "$logs/web/test.log" crates/nativane-web
     step wasm-build build_wasm

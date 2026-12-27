@@ -9,48 +9,61 @@
 # a leaf, so that the layout measures it again.
 # An event that reports a user edit names the property it updates.
 # `focusable = true` marks a kind whose control can take the keyboard focus.
+#
+# `code` is the number of a capability or an enum value in the C ABI, unique
+# among all of them, so that a value of another enum is noticed. A code that was
+# released stays with its value for good. The hundreds stand for the enum.
+
+# The version of the C ABI: section 8 of docs/architecture.md says when to raise
+# which part.
+[abi]
+major = 0
+minor = 3
 
 [[capability]]
 name = "multiple_windows"
+code = 1
 doc = "The backend can show more than one window at a time."
 
 [[capability]]
 name = "screenshot"
+code = 2
 doc = "The backend can capture the UI as an image."
 
 [[capability]]
 name = "native_host"
+code = 3
 doc = "The backend can place a platform widget in a NativeHost."
 
 [[enum]]
 name = "Align"
 doc = "How a container places its children on the cross axis."
 values = [
-  { name = "start", doc = "At the start of the cross axis." },
-  { name = "center", doc = "Centered on the cross axis." },
-  { name = "end", doc = "At the end of the cross axis." },
-  { name = "stretch", doc = "Stretched to fill the cross axis." },
+  { name = "start", code = 101, doc = "At the start of the cross axis." },
+  { name = "center", code = 102, doc = "Centered on the cross axis." },
+  { name = "end", code = 103, doc = "At the end of the cross axis." },
+  { name = "stretch", code = 104, doc = "Stretched to fill the cross axis." },
 ]
 
 [[enum]]
 name = "AlignSelf"
 doc = "How one node is placed on the cross axis of its container."
 values = [
-  { name = "auto", doc = "As the container's `align` says." },
-  { name = "start", doc = "At the start of the cross axis." },
-  { name = "center", doc = "Centered on the cross axis." },
-  { name = "end", doc = "At the end of the cross axis." },
-  { name = "stretch", doc = "Stretched to fill the cross axis." },
+  { name = "auto", code = 201, doc = "As the container's `align` says." },
+  { name = "start", code = 202, doc = "At the start of the cross axis." },
+  { name = "center", code = 203, doc = "Centered on the cross axis." },
+  { name = "end", code = 204, doc = "At the end of the cross axis." },
+  { name = "stretch", code = 205, doc = "Stretched to fill the cross axis." },
 ]
 
 [[enum]]
 name = "Justify"
 doc = "How a container distributes its children on the main axis."
 values = [
-  { name = "start", doc = "Packed at the start of the main axis." },
-  { name = "center", doc = "Packed in the middle of the main axis." },
-  { name = "end", doc = "Packed at the end of the main axis." },
-  { name = "space_between", doc = "The free space is spread evenly between the children." },
+  { name = "start", code = 301, doc = "Packed at the start of the main axis." },
+  { name = "center", code = 302, doc = "Packed in the middle of the main axis." },
+  { name = "end", code = 303, doc = "Packed at the end of the main axis." },
+  { name = "space_between", code = 304, doc = "The free space is spread evenly between the children." },
 ]
 
 [[property]]
@@ -325,4 +338,5 @@ events = [
 name = "NativeHost"
 doc = "Hosts one platform widget supplied by the application."
 children = "none"
+focusable = true
 groups = ["common", "control", "item"]

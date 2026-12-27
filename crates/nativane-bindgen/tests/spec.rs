@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use nativane_bindgen::{Default, Spec, SpecError, Type, rust_binding, rust_core};
+use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, go, python, rust_binding, rust_core};
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
 
@@ -10,7 +10,7 @@ const SMALL: &str = r#"
 [[enum]]
 name = "Align"
 doc = "d"
-values = [{ name = "start", doc = "d" }]
+values = [{ name = "start", code = 1, doc = "d" }]
 
 [[property]]
 name = "gap"
@@ -53,7 +53,7 @@ fn error(from: &str, to: &str) -> String {
 /// The default of a property of type `ty` written as `default`.
 fn default_of(ty: &str, default: &str) -> Result<Default, SpecError> {
     let text = format!(
-        "[[enum]]\nname = \"Align\"\ndoc = \"d\"\nvalues = [{{ name = \"start\", doc = \"d\" }}]\n\
+        "[[enum]]\nname = \"Align\"\ndoc = \"d\"\nvalues = [{{ name = \"start\", code = 1, doc = \"d\" }}]\n\
          [[property]]\nname = \"p\"\ndoc = \"d\"\ntype = \"{ty}\"\ndefault = {default}\n"
     );
     Spec::parse(&text).map(|spec| spec.properties[0].default.clone())
@@ -117,8 +117,9 @@ fn duplicate_names_are_errors_that_name_the_entry() {
     );
     assert_eq!(
         error(
-            "values = [{ name = \"start\", doc = \"d\" }]",
-            "values = [{ name = \"start\", doc = \"d\" }, { name = \"start\", doc = \"d\" }]"
+            "values = [{ name = \"start\", code = 1, doc = \"d\" }]",
+            "values = [{ name = \"start\", code = 1, doc = \"d\" }, \
+             { name = \"start\", code = 2, doc = \"d\" }]"
         ),
         "enum \"Align\", value \"start\": duplicate name"
     );
@@ -262,6 +263,21 @@ fn generation_is_deterministic() {
 }
 
 #[test]
+fn a_code_is_above_zero_and_belongs_to_one_entry() {
+    assert_eq!(
+        error("code = 1", "code = 0"),
+        "enum \"Align\", value \"start\": the code must be above 0 and used only once, not 0"
+    );
+    let capability = "[[capability]]\nname = \"c\"\ncode = 1\ndoc = \"d\"\n";
+    assert_eq!(
+        Spec::parse(&format!("{capability}{SMALL}"))
+            .unwrap_err()
+            .to_string(),
+        "enum \"Align\", value \"start\": the code must be above 0 and used only once, not 1"
+    );
+}
+
+#[test]
 fn every_list_refuses_a_duplicate_name() {
     let twice = |entry: &str| {
         Spec::parse(&format!("{entry}{entry}"))
@@ -270,11 +286,11 @@ fn every_list_refuses_a_duplicate_name() {
     };
     for (entry, expected) in [
         (
-            "[[capability]]\nname = \"c\"\ndoc = \"d\"\n",
+            "[[capability]]\nname = \"c\"\ncode = 1\ndoc = \"d\"\n",
             "capability \"c\"",
         ),
         (
-            "[[enum]]\nname = \"E\"\ndoc = \"d\"\nvalues = [{ name = \"v\", doc = \"d\" }]\n",
+            "[[enum]]\nname = \"E\"\ndoc = \"d\"\nvalues = [{ name = \"v\", code = 1, doc = \"d\" }]\n",
             "enum \"E\"",
         ),
         (
@@ -295,7 +311,7 @@ fn every_list_refuses_a_duplicate_name() {
 fn an_empty_enum_and_a_doc_of_several_lines_are_refused() {
     assert_eq!(
         error(
-            "values = [{ name = \"start\", doc = \"d\" }]",
+            "values = [{ name = \"start\", code = 1, doc = \"d\" }]",
             "values = []"
         ),
         "enum \"Align\": an enum needs at least one value"
@@ -566,12 +582,200 @@ fn a_kind_may_not_take_the_name_of_a_fixed_method() {
     }
 }
 
+/// A keyword of C++ gets a `_`, since a name that is none in other languages must
+/// not depend on it.
+#[test]
+fn a_keyword_of_cpp_is_marked() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"double\"")
+        .replace("\"gap\"", "\"double\"")
+        .replace("name = \"Button\"", "name = \"Switch\"");
+    let source = cpp::generate(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "class switch_ : public",
+        "nativane::switch_ switch_(",
+        "nativane::switch_ double_(const property<double>& double_,",
+        "&nva_switch_set_double,",
+        "{\"switch_\", \"double_\", where}",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
+#[test]
+fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
+    let headers = [
+        include_str!("../../../bindings/cpp/include/nativane/app.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/error.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/node.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/property.hpp"),
+        include_str!("../../../bindings/cpp/include/nativane/signal.hpp"),
+    ];
+    // Those in `detail` are not in the way, but there is no need for them either.
+    let types = headers.iter().flat_map(|header| header.lines());
+    let types = types.filter_map(|line| line.strip_prefix("class "));
+    let types: Vec<_> = types
+        .filter_map(|rest| rest.split([' ', ';', '<']).next())
+        .filter(|name| !["node", "reporter", "ui_base"].contains(name))
+        .collect();
+    for expected in ["app", "child", "error", "length", "property", "signal"] {
+        assert!(types.contains(&expected), "{expected} is not in {types:?}");
+    }
+    let methods = ["state", "post", "quit", "handle", "make"];
+    for name in types.into_iter().chain(methods) {
+        let words = name.split('_');
+        let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    let property = error("name = \"gap\"", "name = \"handle\"");
+    assert!(property.starts_with("property \"handle\": "), "{property}");
+    // A class of C++ cannot have a member of its own name.
+    let same = error("name = \"Button\"", "name = \"Gap\"");
+    assert!(same.starts_with("kind \"Gap\": "), "{same}");
+}
+
+/// As in C++: a name that is no keyword in other languages does not depend on it.
+#[test]
+fn a_keyword_of_python_is_marked() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"with\"")
+        .replace("\"gap\"", "\"with\"")
+        .replace("name = \"Button\"", "name = \"Lambda\"");
+    let source = python::generate_widgets(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "def with_(self, with_: float | Signal[float]) -> Lambda:",
+        "\"with_\"",
+        "library.nva_lambda_set_with,",
+        "def lambda_(self) -> Lambda:",
+        "create(self, \"lambda_\", library.nva_lambda_new)",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
+#[test]
+fn a_name_that_the_binding_for_python_has_itself_is_refused() {
+    let files = [
+        include_str!("../../../bindings/python/src/nativane/_app.py"),
+        include_str!("../../../bindings/python/src/nativane/_errors.py"),
+        include_str!("../../../bindings/python/src/nativane/_host.py"),
+        include_str!("../../../bindings/python/src/nativane/_node.py"),
+        include_str!("../../../bindings/python/src/nativane/_signal.py"),
+        include_str!("../../../bindings/python/src/nativane/_ui.py"),
+        include_str!("../../../bindings/python/src/nativane/_values.py"),
+    ];
+    // A class that is only in its file is not in the way of a generated one.
+    let of_the_file = ["Call", "Cell", "Given", "PropertyType", "Refused", "Task"];
+    let mut classes = Vec::new();
+    let mut methods = Vec::new();
+    let mut class = "";
+    let is_public = |name: &&str| !name.starts_with('_');
+    let name_in = |rest: &'static str| rest.split(['(', ':', '[']).next().unwrap();
+    for line in files.iter().flat_map(|file| file.lines()) {
+        if let Some(rest) = line.strip_prefix("class ") {
+            class = name_in(rest);
+            classes.push(class);
+        } else if let Some(rest) = line.strip_prefix("    def ") {
+            methods.push((class, name_in(rest)));
+        }
+    }
+    classes.retain(|name| is_public(name) && !of_the_file.contains(name));
+    assert!(classes.contains(&"Signal") && classes.contains(&"TakesChildren"));
+    for name in classes {
+        let error = error("name = \"Button\"", &format!("name = \"{name}\""));
+        let start = format!("kind \"{name}\": the name must be one");
+        assert!(error.starts_with(&start), "{error}");
+    }
+    let of_nodes = [
+        "Child",
+        "Closable",
+        "Focusable",
+        "HostContent",
+        "Node",
+        "TakesChild",
+        "TakesChildren",
+    ];
+    methods.retain(|(_, name)| is_public(name));
+    assert!(methods.contains(&("UiBase", "post")) && methods.contains(&("Node", "node_id")));
+    for (class, name) in methods {
+        if class == "UiBase" {
+            let kind = name[..1].to_uppercase() + &name[1..];
+            let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+            assert!(error.contains("the name must be one"), "{error}");
+        } else if of_nodes.contains(&class) {
+            let error = error("name = \"gap\"", &format!("name = \"{name}\""));
+            assert!(error.contains("the name must be one"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn a_name_that_the_binding_for_go_has_itself_is_refused() {
+    let sources = [
+        include_str!("../../../bindings/go/app.go"),
+        include_str!("../../../bindings/go/errors.go"),
+        include_str!("../../../bindings/go/node.go"),
+        include_str!("../../../bindings/go/property.go"),
+        include_str!("../../../bindings/go/signal.go"),
+    ];
+    let lines = sources.iter().flat_map(|source| source.lines());
+    let declared = lines.filter_map(|line| {
+        let mut words = line.split([' ', '(', '[']);
+        let is_one = matches!(words.next(), Some("type" | "func" | "const" | "var"));
+        words.next().filter(|_| is_one)
+    });
+    let public: Vec<_> = declared
+        .filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+        .collect();
+    for expected in ["App", "Auto", "Child", "Map", "NewState", "UI"] {
+        assert!(
+            public.contains(&expected),
+            "{expected} is not in {public:?}"
+        );
+    }
+    for name in public.into_iter().chain(["Post", "Handle"]) {
+        let kind = if name == "UI" { "Ui" } else { name };
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    let property = error("name = \"gap\"", "name = \"bind_gap\"");
+    assert!(
+        property.contains("does not begin with `bind_`"),
+        "{property}"
+    );
+}
+
+/// Go writes `ID` in capitals, and has no keyword that a name could be.
+#[test]
+fn a_name_is_spelled_as_go_does_it() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"group_id\"")
+        .replace("\"gap\"", "\"group_id\"")
+        .replace("name = \"Button\"", "name = \"Switch\"");
+    let source = go::generate(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "func (ui UI) Switch() Switch {",
+        "func (n Switch) GroupID(value float64) Switch {",
+        "func (n Switch) BindGroupID(value Signal[float64]) Switch {",
+        "C.nva_switch_set_group_id",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
 #[test]
 fn the_kinds_that_can_take_the_focus_are_marked() {
     let spec = Spec::parse(NATIVANE).unwrap();
     let marked = spec.kinds.iter().filter(|kind| kind.focusable);
     let marked: Vec<_> = marked.map(|kind| kind.name.as_str()).collect();
-    assert_eq!(marked, ["Button", "TextInput", "Checkbox"]);
+    assert_eq!(marked, ["Button", "TextInput", "Checkbox", "NativeHost"]);
 }
 
 /// The compiler checks the rest, and the tests of `nativane` what it does.

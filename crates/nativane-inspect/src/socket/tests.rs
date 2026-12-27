@@ -322,6 +322,26 @@ fn clients_that_do_not_send_or_read_do_not_hold_up_others() {
 }
 
 #[test]
+fn what_the_other_side_has_sent_before_it_went_can_be_read() {
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(b"one\ntwo").unwrap();
+    drop(theirs);
+    let mut lines = Lines::new(ours);
+    let deadline = Instant::now() + PATIENCE;
+    // On macOS a process that another test starts may have a copy of `theirs`
+    // for a moment.
+    let mut write = || lines.write("to nobody", deadline).err();
+    let error = std::iter::repeat_with(&mut write).find_map(|error| error);
+    let kind = error.map(|error| error.kind());
+    assert_eq!(kind, Some(std::io::ErrorKind::BrokenPipe));
+    for expected in ["one", "two"] {
+        let line = lines.read(100, deadline);
+        assert!(matches!(line, Ok(Line::Message(line)) if line == expected.as_bytes()));
+    }
+    assert!(matches!(lines.read(100, deadline), Ok(Line::End)));
+}
+
+#[test]
 fn a_connection_ends_at_its_deadline_however_busy_it_is() {
     let soon = || Instant::now() + Duration::from_millis(50);
     let (ours, mut theirs) = UnixStream::pair().unwrap();

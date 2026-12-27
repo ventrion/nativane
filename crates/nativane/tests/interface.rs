@@ -671,3 +671,32 @@ fn an_application_moves_the_focus_and_closes_its_window() {
         Err(ActionError::StaleNode(id))
     );
 }
+
+#[test]
+fn an_application_quits_from_inside() {
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let names = Rc::clone(&closed);
+    let running = start(move |ui| {
+        for name in ["first", "second"] {
+            let names = Rc::clone(&names);
+            ui.window()
+                .on_close_requested(|| panic!("nobody asks the window"))
+                .on_closed(move || {
+                    names.borrow_mut().push(name);
+                    ui.window().title("The next one");
+                });
+        }
+        let quit = ui.button().text("Quit").on_click(move || ui.quit());
+        ui.window().child(quit);
+        (ui, quit)
+    });
+    let (ui, quit) = &running.parts;
+    running.click(quit);
+    assert_eq!(*closed.borrow(), ["first", "second"]);
+    assert!(running.app.is_finished());
+    assert_eq!(running.errors(), [""; 0]);
+    let ui = *ui;
+    drop(running);
+    // Nothing is left to end, which is no error.
+    ui.quit();
+}

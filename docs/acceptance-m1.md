@@ -117,7 +117,7 @@ Tried on 2026-12-26: a window with a TextInput, a NativeHost with `grow` and a B
 - **Web, size:** an `<iframe>` asks for 300 x 150 and its border. `grow` and `align` `stretch` give it more.
 - **Web, focus:** an `<iframe>` takes the focus itself, also with nothing in it to focus.
 - **Web, detached is loaded again:** a browser loads the document of an `<iframe>` whenever it comes into the page. Moving, hiding and disabling the node do not do that.
-- **Both:** a NativeHost cannot be given the focus through Nativane, by `focus` in the application or through inspection. On GTK4 `grab_focus` on the view puts the focus there.
+- **Both:** when this was tried, a NativeHost could not be given the focus through Nativane. Now `focus` in the application and through inspection does it (section 6 of the [architecture](architecture.md)); with a `WebView` this has not been tried again.
 
 ### What an application needs
 

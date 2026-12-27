@@ -26,6 +26,7 @@ The objective is the same behaviour on every platform, not the same pixels.
 | `nativane-gtk`, `nativane-web` | one platform each | core, that platform's crates |
 | `nativane-inspect` | protocol types, request handling, transports, client | core (the client part: nothing of ours) |
 | `nativane` | the Rust binding, picks the backend for the target | core, backends, inspect |
+| `nativane-ffi` | the C ABI for all other languages (section 8), picks the backend for the target | core, backends |
 | `nativane-conformance` | scenarios, run against each backend | `nativane`, inspect |
 | `nativane-cli` | the `nativane` command | inspect (protocol client) |
 
@@ -39,7 +40,9 @@ Value types: `bool`, `f64`, `string` (UTF-8), `length` (`auto` or a finite numbe
 
 Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
-A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput and Checkbox. A NativeHost is not, because what it contains takes the focus.
+A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
+
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
@@ -116,7 +119,8 @@ It must:
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;
 - compare the text of a text control before it applies one (rule 5);
-- know whether the platform shows a root as the backend has left it. A platform may lay out and draw with its next picture, so after `apply`. `is_current(root)` is false from the change until then, and true for a root of which nothing is shown. After `request_drawing(root)` the backend has the platform draw the root, also if it sees no reason to, and calls `InputSink::drawn()` once the root is current. What it cannot know, such as a change that the widget in a NativeHost makes by itself, it settles by one more picture. It does not wait for the picture, and does not ask the platform again and again. On a platform that lays out when it is asked for a frame, such as a browser, a root is always current;
+- know whether the platform shows a root as the backend has left it. A platform may lay out and draw with its next picture, so after `apply`. `is_current(root)` is false from the change until then, and true for a root of which nothing is shown. After `request_drawing(root)` the backend has the platform draw the root, also if it sees no reason to, and calls `InputSink::drawn()` once the root is current. What it cannot know, such as a change that the widget in a NativeHost makes by itself, it settles by one more picture. It does not wait for the picture, and does not ask the platform again and again. A platform may settle the size of a window with this picture and report it, as the headless one does with the minimum height of a window that was widened. On a platform that lays out when it is asked for a frame, such as a browser, a root is always current;
+- for the action `resize`, do what dragging the border of a Window does: ask the platform for that size of the content area, no smaller than the minimum, leave a maximized window as it is, and report what the platform gives with `resize`, as any size. A node that is no Window, and a platform on which something else decides the size, is `Unsupported`. The core refuses a number that is not finite and above 0 before it asks the backend;
 - hold real input that arrives during one of its methods, except `perform`, and push it after the method has returned. An input method may commit its text because `apply` hides or removes the control, or the platform may run a nested loop. For an edit, it pushes the content the control has by then.
 
 It must not:
@@ -138,13 +142,15 @@ Inserting a node that has a parent moves it. Destroying a node destroys its subt
 
 Hiding or disabling a node covers its subtree. The core drops clicks and submits that were already queued for a node that is no longer shown or enabled, but still stores a user edit, because the control shows it.
 
-A handle consists of a slot and its generation. A slot whose generations have run out is not used again, so an old handle never becomes valid.
+A handle consists of a slot and its generation, of 22 bits each. A slot whose generations have run out is not used again, so an old handle never becomes valid.
 
 **Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
 
 A node that moves within its window keeps the focus. One that is destroyed, detached, hidden or disabled, itself or with a node around it, loses it, and nobody inherits it: no other control may get what the user types next. An application that knows a better place calls `focus`. A platform may remember the focus of a window that is hidden as a whole.
 
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
+
+**Quitting.** `quit` ends the application in the same or the next turn, for a "Quit" in a menu or Ctrl-C. It closes every window, one after the other in the order of their creation, in one piece of work. `closed` runs for each, and nobody is asked with `close_requested`: an application that wants to ask does so before it calls `quit`. A handler finds its own window and those that come after it. Then the application is finished, whatever the handlers do. A window that one of them opens, or an effect after them, is not shown and does not keep the application running; it is destroyed in the same turn, without a `closed` of its own. It is no error either, because the same handler opens the next window for good reason when the user has closed one. Once the windows are closed, the backend gets no `Create` any more. Before the start, `quit` closes the windows in the first turn, and none is shown.
 
 ### Turn
 
@@ -287,7 +293,7 @@ A NativeHost is a leaf in the layout and contains at most one platform widget. A
 
 - **Attaching** works from the moment the node exists, also before the turn that creates its control, and at any time after that: in a handler, or in an event of the widget itself. Each backend has two functions, `attach(application, node, widget)` and `detach(application, node)`, which returns the widget. Whether there is one is the capability `native_host`. Without it, and for an application of another backend, they are an error.
 - **Ownership:** the host holds one strong reference from attach until detach or destruction; the backend has no other. The application may keep one too. Destroying the node, or the end of the application, leaves the widget without a parent, as it came. What was destroyed before a turn is released with the next one.
-- **When:** what the content of a host is changes at once, everywhere. The widgets of the platform may follow a little later. With GTK they always do, with the next iteration of the main loop, because GTK does not bear it inside some of its signals that a widget gets or loses its parent: a widget that `detach` returns, or that the end of the application releases, still has its parent until then. It can already be attached to another host, and an application that needs it free at once can take it out of its parent itself. After `attach`, an `unparent` by the application before that iteration does nothing and the widget still goes in; `detach` takes it back. The web backend does everything at once.
+- **When:** what the content of a host is changes at once, everywhere. The widgets of the platform may follow a little later. With GTK they always do, with the next iteration of the main loop, because GTK does not bear it inside some of its signals that a widget gets or loses its parent: a widget that `detach` returns, or that the end of the application releases, still has its parent until then. It can already be attached to another host, and an application that needs it free at once can take it out of its parent itself. After `attach`, an `unparent` by the application before that iteration does nothing and the widget still goes in; `detach` takes it back. An application that ends after the loop of the last `run` releases its widgets at once. The web backend does everything at once.
 - **Replacing:** attaching while occupied detaches the previous widget first. Attaching the widget that is there already does nothing. If code that runs because a widget comes or goes attaches another one, that one stays.
 - **Refused**, with an error and no change: a widget that already has a parent and one that the host is inside of; with GTK also a window, a popover and the control of a node, on the web an element of another document.
 - **Taken away:** an application that takes the widget out of the host with the means of the platform (`unparent`, `remove()`) has detached it.
@@ -298,11 +304,14 @@ A NativeHost is a leaf in the layout and contains at most one platform widget. A
 - **Styles:** on the web the element stays in the document of the page and is shown through a slot, so the page's style sheets apply to it. What it inherits, such as the font, comes from Nativane. A height in a style sheet, or that of its content, is its natural height and gives way to the frame, unless it is a `min-height` or a `max-height`; a width in a style sheet is its natural width, and stays. An absolute position is one in the frame.
 - **Hidden, disabled, moved:** the host keeps its widget. With `enabled` false, on the host or above it, the user cannot reach the widget with the pointer or the keyboard: GTK makes it insensitive, which also changes how its controls look, and the web makes it `inert`, which does not. Moving does not take the widget out of the host, so a page in it stays; a browser loads an `<iframe>` anew when it is detached and attached again.
 - **Focus:** the host takes part in tab order at its tree position; focus can enter and leave in both directions. The order inside is the widget's. A widget with nothing to focus is passed over. The host counts as focused while the focus is inside it. A widget that goes with the focus leaves it to nobody, and so does one whose host is hidden, disabled or out of the tree (section 3); a browser does not do that for an `<iframe>`, so the web backend does. An `<iframe>` takes the focus itself, so it is not passed over. Letting the focus out again is up to the widget: a WebKitGTK `WebView` needs the application's help ([acceptance-m1.md](acceptance-m1.md)).
+- **Giving the focus:** `focus` and the action `focus` give it to the widget, or, if that takes none, to the first thing in it that does. If the focus is inside the host already, it stays where it is. An empty host and one with nothing to focus cannot take it, nor can one that is hidden or disabled: for the application that is no error and nothing happens, the inspection refuses and says why.
+  - With GTK the order is that of the widget tree. What is hidden, insensitive or `can-focus` false is passed over with all that is in it. A widget goes into the host from the main loop, so a focus given before that, as in the turn that attaches it, follows once GTK has it, also while the interface is built. A `focus` on another node in between wins, and so does the user: in a window that has been shown, nothing happens if the focus has gone to another widget meanwhile.
+  - On the web each element is asked in the order in which it is shown, open shadow roots and slots included, until one takes the focus, also one that Tab does not reach (`tabindex="-1"`). A custom element with `delegatesFocus` passes it on itself, and an `<iframe>` takes it. Not found is what is in a closed shadow root without `delegatesFocus`, and what an element makes only later, such as a custom element that is not defined yet.
 - **Events:** events inside the hosted widget belong to the application, not to Nativane.
 - **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
 - **Inspection:** the host appears in the tree with the platform type name of its content. An extension may add its own details.
 
-The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width and a natural size; it does not report `native_host`.
+The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width, a natural size and whether it takes the focus; it does not report `native_host`.
 
 The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window. It is not built yet.
 
@@ -342,9 +351,11 @@ A picture may not come, because the window is minimized or on another workspace.
 
 **Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
-**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`. They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
 
-**Turns.** Every request first runs the turns that are pending. An action is then performed, and answered when no turn is requested any more, or after 100 turns. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
+`resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every Window on the web, where the page decides the size. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
+
+**Turns.** Every request first runs the turns that are pending. An action is then performed, and answered when no turn is requested any more, or after 100 turns. After `resize` the inspection then asks for a drawing and runs the turns once more, as a platform may find only there that the window has to grow to the height that its content needs at the new width. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
 
 The errors also reach the platform's loop. It gets the first with the turn that the request follows and, if there are two, the second with a turn of its own. A turn has one error, so either is dropped if it arrives with a turn that has already failed by itself, and the loop does not get the second if the application ends first. The client is told all the same.
 
@@ -370,7 +381,7 @@ The errors also reach the platform's loop. It gets the first with the turn that 
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
 
-**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. There is no TCP listener. On the web the transport is a function of the page, below. Elsewhere it is the Unix socket `<pid>.sock`:
+**Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, which the library of the C ABI has by default (section 8), and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. There is no TCP listener. On the web the transport is a function of the page, below. Elsewhere it is the Unix socket `<pid>.sock`:
 
 - It is in `$XDG_RUNTIME_DIR/nativane`, or in `nativane-<user id>` in the temporary directory if that variable is not an absolute path. The directory has mode 0700, the socket 0600. The system limits the path to about 100 bytes; a longer one is an error.
 - Applications and clients refuse a directory whose path is not absolute, as an empty or relative `TMPDIR` gives, that is a symbolic link, belongs to someone else or is open to others, and one whose parent lets others replace it. Everything is checked through an open handle of the directory, and the application listens only once its socket has turned up in there. On Linux both sides also check the user of the other process.
@@ -386,7 +397,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 
 ### The command
 
-`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close` and `screenshot [target] [--output <file>]`. It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
+`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close`, `resize <target> <width>x<height>` and `screenshot [target] [--output <file>]`; `mcp` serves [the same as tools](#the-tools). It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
 
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
@@ -396,6 +407,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
 - `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
 - `set-value` on a Checkbox takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark otherwise; if it is not as asked afterwards, the command fails and does not try again.
+- `resize` prints the line of the window like the other actions; its frame is the size it got. A size that is not written as the protocol takes it is wrong usage.
 - `screenshot` writes the PNG to the file or to stdout, never to a terminal, overwrites a file only with `--force`, and writes it whole or not at all. A file that is overwritten keeps its mode; of a symbolic link, the file that it points to is overwritten and the link stays; what is no regular file, such as a pipe or a device, is written to as it is, and never if it is a terminal. If no node has the target and it looks like a file, the message says how to name the file.
 
 | Exit code | Meaning |
@@ -407,15 +419,148 @@ The transport has a thread for each connection, which hands requests to the UI t
 
 On Windows there is no transport yet; the command says so.
 
+### The tools
+
+`nativane mcp` is a server of the [Model Context Protocol](https://modelcontextprotocol.io/) on stdin and stdout, so that a coding agent uses the inspection without a shell. It is built with the official Rust SDK and the cargo feature `mcp` of `nativane-cli`, which is on by default; without it the command is less than half as big. Nothing but the protocol is written to stdout, and the server ends when stdin closes. Starting and stopping an application is not part of it.
+
+| Tool | Arguments | As the command |
+|---|---|---|
+| `apps` | | the list of the running applications: process id, program, titles |
+| `tree` | `pid?` | `tree` |
+| `node` | `target`, `pid?` | `node` |
+| `issues` | `pid?` | `issues` |
+| `screenshot` | `target?`, `pid?` | the picture, as an image |
+| `action` | `target`, `action`, `value?`, `pid?` | `click`, `set-value`, `toggle`, `submit`, `focus`, `close`, `resize` |
+
+All but `action` are annotated as read-only. The actions are one tool with the names of the protocol, because a tool for each would repeat the same arguments in every conversation; the list of the tools is kept below 3000 bytes.
+
+- A tool answers with one text: what the command prints to stdout and then what it says on stderr, with the same escapes, such as the note about an `outdated` answer. `issues` that finds some is no error. There is no structured content.
+- What makes the command fail with exit code 2 or 3 is a result marked as an error (`isError`), with the same message and advice, which name tools and arguments instead of subcommands and options. Arguments that do not fit are answered as the SDK does, and so is an unknown tool, with a protocol error.
+- A target is not read by a shell, so it is printed as it is, such as `main/column[0]`. One with a space, a quote, a backslash or a character that is written as an escape is printed as a JSON string, which can be copied into the arguments as it is.
+- Calls run one after the other. They take effect and are answered in the order in which they arrive, so that a value is set before the click that follows it, also if both are sent at once. `ping` does not wait. A call that is cancelled while it waits is not run, and an action that has not begun when stdin closes is not run; such a call does not wait for its turn to be answered, as an error.
+- `value` is a string; `true`, `false` and numbers are taken as their text.
+- `set-value` is taken for the action `set_value`, and a `pid` may be written as a float without a fraction.
+- Every call looks for the application anew, since an agent restarts it after each change. `pid` chooses among several, by the same rule as `--pid`.
+- The server has to find the sockets where the application puts them. Some agents give a server only a few environment variables; then `XDG_RUNTIME_DIR`, or `TMPDIR`, has to be in the server's configuration.
+- On Windows the server runs, and every tool says that there is no transport yet.
+
 ## 8. C ABI
 
-To be implemented after the first milestone, but the core must not prevent it (ADR 0006):
+The crate `nativane-ffi` makes a shared and a static library with a C interface. Its users are the generated bindings of the other languages (section 10) and programs in C. The header is `crates/nativane-ffi/include/nativane.h`, and `nativane_gtk.h` next to it for widgets of GTK. The headers and the exported functions are generated from one list, `nativane_bindgen::c_abi`, which follows from the API spec, and which the generator of a binding reads too. The reasons are in ADR 0011 and, for signals and failures, ADR 0012.
 
-- One typed function per property and event, generated, prefix `nva_`.
-- Handles are 64-bit generational numbers. Zero is never valid.
-- Every call returns a status code. Details are available from a last-error call. Panics never cross the boundary.
-- Strings are UTF-8 pointer and length, copied by the callee.
-- A callback is a function pointer, a user-data pointer and a release function, which is called exactly once.
+```c
+nva_app app = nva_app_new(NVA_ABI_VERSION, "org.example.Hello", NVA_STRLEN);
+nva_node window = nva_window_new(app);
+nva_node button = nva_button_new(app);
+nva_button_set_text(button, "Greet", NVA_STRLEN);
+nva_button_on_click(button, greet, NULL, NULL);
+nva_node_append(window, button);
+if (nva_app_run(app) != NVA_OK)
+    fprintf(stderr, "%s\n", nva_last_error_message());
+```
+
+**Types.** A function takes and returns only the types of this table, so that every language can call it: no struct, `enum`, `bool`, `long`, bit field or variable number of arguments.
+
+| In the header | Is | For |
+|---|---|---|
+| `nva_app`, `nva_node`, `nva_signal`, `nva_effect` | `uint64_t` | handles; 0 is never one |
+| `nva_value` | `uint64_t` | the place for the value of a bound property, while its callback runs |
+| `nva_status` | `int32_t` | 0 is `NVA_OK`, every error is negative |
+| `nva_bool` | `int32_t` | 0 is false, anything else true; the library passes 0 or 1 |
+| a number | `double` | `f64` |
+| a `length` | `double` | pixels, or `NVA_AUTO`, which is -1e300; every other negative number is an error |
+| `insets` | four `double` | top, right, bottom, left |
+| `nva_align` and one for each enum, `nva_capability` | `int32_t` | the `code` of the spec, which no two values share, also not of different enums |
+| a string | `const char *`, `size_t` | UTF-8 and its length in bytes, or `NVA_STRLEN` if it ends with a NUL |
+| a list of signals | `const nva_signal *`, `size_t` | handles and their number; it is copied, and may be NULL with the number 0 |
+| a callback | function pointer, `void *`, release function | see below |
+
+**Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>`, `nva_<kind>_bind_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. What exists for one platform only has its name, `nva_gtk_...`. A property has no function that reads it (section 10).
+
+**Handles.** The handle of a node, signal or effect says which application it belongs to, so only the functions that make something without a node take the application. There is one type for nodes of all kinds. Every function checks the handle before anything else: one that is 0, stale, of another kind, of another application or thread, or no handle at all is an error. A number that is a valid handle by accident cannot be noticed. An application holds at most 2^22 nodes at a time, as many signals and as many effects, and a process can make 2^18 - 1 applications in all; one more is an error.
+
+**Start and end.** `nva_app_new` makes an application, which belongs to the thread that calls it. The program then builds the interface with ordinary calls. `nva_app_run` shows it, and returns when the last window has closed. On a platform that owns the loop it will return at once, and the application goes on (section 10). `nva_app_run` does not start the application if a call or a callback has failed while it was built, or if it has no window. If the environment variable `NATIVANE_INSPECT` is `1`, the application can be inspected while it runs (section 7), without any call for it; if that is not possible, `nva_app_run` returns `NVA_ERROR_PLATFORM`. A process has one socket, so of several applications that run at the same time this holds for each but the first.
+
+`nva_app_run` ends the application in every case, unless the call itself is refused. `nva_app_destroy` ends one that is not to run. Both are refused with `NVA_ERROR_STATE` in a callback, whichever application it belongs to, and at any other moment at which the application is in use: while its `nva_app_run` has not returned, or in one of its turns, which the loop of another application on the same thread may run. The program can get there without a callback, for example in a timeout or a signal of GLib. It may run or end another application there. After either, everything of the application is released and all its handles are errors. An application whose thread ends without that is not released, because the language of its callbacks may be gone by then.
+
+**Ending from inside.** `nva_app_quit` ends the application as `quit` in section 3 says, and `nva_app_run` then returns `NVA_OK`. It always takes effect in the next turn, as if a task had been posted that does it, so it may be called in every callback and on every thread; after the end it fails. Calling it again does nothing, and before `nva_app_run` it makes that return after the handlers for `closed` have run. A signal such as that of Ctrl-C is received on another thread, which calls it, because nothing may be called in a signal handler, and a language that defers signals to its own code, as Python does, runs none while the loop waits.
+
+**Errors.** A call that fails changes nothing, except for `nva_app_run`. It returns a negative status, or 0 in place of a handle. The status is for programs. For people, `nva_last_error_message` says what was wrong and `nva_last_error_function` where. They and `nva_last_error` tell of the last call that has failed on this thread; a call that succeeds does not touch them. A text from them is valid until the next call fails on this thread.
+
+A status need not be checked, because each error reaches the program in one more way. A handle of the wrong type or kind counts as one of its application:
+
+| Error | Goes to |
+|---|---|
+| a call with a handle of an application, before `nva_app_run` | the error handler, and `nva_app_run` returns the first one as `NVA_ERROR_INTERFACE` |
+| the same later | the error handler |
+| a turn | the error handler, and `nva_app_run` returns the first one when the application has ended |
+| a callback that has failed, before `nva_app_run` | the error handler, and `nva_app_run` returns the first one as `NVA_ERROR_INTERFACE` |
+| the same later | the error handler |
+| the same without an application that could be told: it has ended, or the callback was released on another thread | stderr |
+| what `nva_app_new` and `nva_app_run` return, also if the call is refused; a call on another thread, after the end, or with a number that is no handle | only the caller |
+| a call with the handle 0 | only the caller; if there is a last error, it stays, because that is the cause |
+
+The error handler is set with `nva_app_on_error`. It runs inside the call that has failed, and is told whether this call returns the error as well. A binding that checks each status, to add its type, method and line, ignores those. Without a handler errors are printed to stderr, and so are those that the handler itself causes. A callback that has failed is the last error of its thread too, and `nva_last_error_function` names the function that was given it. So a binding collects the errors of section 10 itself, and does not call `nva_app_run` if there are any.
+
+**Strings** that the program passes are copied before the call returns. NULL is allowed only with the length 0. A NUL that the length counts is a character like others. The library passes strings to a handler with their length, valid until the handler returns, and ends them with a NUL that the length does not count. Nothing that comes from the library is freed by the program.
+
+**Callbacks.** A callback is a function, a pointer for its own use, which it gets as its first argument, and a release function, which gets the same pointer. Both pointers may be NULL. A handler also gets its node, and then the value of the event.
+
+| Callback | Runs | May call |
+|---|---|---|
+| handler, task, effect | in a turn | everything but `nva_app_run` and `nva_app_destroy` |
+| `value` of a bound property | in the call that binds, and in a turn | the same; but it should only pass a value |
+| `recompute` of a derived signal | in the call that makes it, in a turn, and in calls that need the value: `nva_signal_refresh`, and making a derived signal or binding a property that depends on it | the same without `nva_source_changed`, also where it calls something that calls back |
+| handler for errors | in the call that has failed, or in a turn | what the code may that has caused the error |
+| release function | in any call that gives a callback up, in a turn, and at the end | what the code may that has caused it; at the end nothing of this application |
+
+- The release function runs exactly once, when the callback will not run again: it was replaced or taken away, its node was destroyed, its property was set or bound again, nothing depends on its signal any more, its effect was released, the application has ended, or the task has run. It never runs while its callback does.
+- A call that is refused releases the callback too, before it returns and on its own thread. All other callbacks run and are released on the thread of the application.
+- NULL as a handler takes the present one away. As any other callback it is refused with `NVA_ERROR_VALUE`.
+- What a callback may call it may also call with any effect on itself: on its node, signal, effect or property. While the application ends, all calls with its handles are errors.
+- A callback returns nothing, except for `recompute`. It has to return: an exception of C++ that leaves it ends the process, and a `longjmp` out of it is undefined. A panic inside the library is `NVA_ERROR_INTERNAL`, but in a turn with GTK it ends the process, as it cannot pass through the frames of GLib.
+
+**Failed callbacks.** A callback that has failed, with an exception of C++ or Python or a panic of Go that it has caught, calls `nva_callback_fail` with a message, and then returns. The library tells the error handler after that, as `NVA_ERROR_CALLBACK`. Every callback can do this, also a release function; if the handler for errors does, its message is printed. The call belongs to the innermost callback that runs on its thread. Its first message counts. It fails only if no callback runs: it takes any text, as it would be of no use if the error of an error got lost. What it changes:
+
+- The changes that the callback has made before stay.
+- A derived signal keeps its value, whatever `recompute` returns, and what depends on it does not run for that reason. `recompute` runs again when one of its signals has changed. If the first computation fails, there is no value, so `nva_derived_new` returns 0 with this error.
+- A bound property stays as it is, also if a value was passed before. The call that binds it succeeds even if the first value fails, since the property has one.
+
+**Signals** are as in section 4, with these functions:
+
+| Section 4 | C |
+|---|---|
+| `create_source`, `source_changed` | `nva_source_new`, `nva_source_changed` |
+| `create_derived`, `refresh`, `release_signal` | `nva_derived_new`, `nva_signal_refresh`, `nva_signal_release` |
+| `create_effect`, `release_effect` | `nva_effect_new`, `nva_effect_release` |
+| `bind` | `nva_<kind>_bind_<property>` |
+
+The program keeps the values. To set a state it compares the new value with the old one, calls `nva_source_changed` if they differ, and stores the new one if the call succeeds. To read a derived signal it calls `nva_signal_refresh` first; inside a callback that depends on the signal the value is current already.
+
+`nva_signal_release` gives up the handle, not the signal: a derived signal, an effect or a bound property that depends on it keeps it, with its callback. So a callback finds its inputs up to date for as long as it runs, but their values are in the memory of the program, which has to keep them until the release function of the callback that reads them. Signals that are not released go with the application.
+
+**The value of a bound property.** The callback `value` gets the number `out`, and passes the value to the function for the type of the property, such as `nva_value_set_string(out, text, len)`, which checks and copies it. The last value that was accepted counts. If there is none, the property stays as it is. A function for another type is refused with `NVA_ERROR_KIND`, and a value that the property does not allow with `NVA_ERROR_VALUE`, at once and like every failed call, and what was passed before stays. `out` is valid until the callback returns, and an error after that.
+
+**Widgets of GTK.** `nva_gtk_native_host_set_content(host, widget)` and `nva_gtk_native_host_remove_content(host)` are the two functions of section 6. They are in a header of their own, `nativane_gtk.h`, so that `nativane.h` needs no GTK, and only the library with that backend exports them. In the terms of GObject:
+
+- `widget` is `transfer none`, with the usual rule for a floating reference: the host sinks it. So `set_content(host, gtk_drawing_area_new())` leaves the host as the only owner, and a caller that has a reference of its own, as every binding of GTK has, keeps it.
+- The host holds one reference, and gives it up when it gets another widget, at `remove_content`, when the node is destroyed and when the application ends. A widget that nobody else owns is then finalized, with the next iteration of the main loop where it has a parent by then. So who wants to have the widget back takes a reference before.
+- A call that is refused takes no reference and leaves a floating one floating.
+- An object that is not a `GtkWidget` is refused; a pointer to anything else is undefined.
+
+**Threads.** On another thread than that of the application, only `nva_app_post` and `nva_app_quit` work, and what tells of the last error. `nva_callback_fail` works on the thread of the callback, also for a release function there. If `nva_app_post` succeeds, the task runs in the next turn (section 3), after those posted before it, and may be posted before `nva_app_run`. If the application ends first, the task is released without having run; this is how a program notices. After the end the call fails and releases the task at once. Neither may be called in a signal handler. What releases a signal on another thread, such as a finalizer of Go or C#, posts a task that does it. Several applications may exist on one thread, one after the other or at the same time, and on several threads if the platform allows it. GTK allows one thread for the whole process, and two applications that run at the same time need different ids there, because both appear on the session bus; the second `nva_app_run` returns `NVA_ERROR_PLATFORM` otherwise.
+
+**Versions.** The ABI has a version of its own, `[abi]` in the spec, with a major and a minor part. `nva_app_new` gets that of the header the program was built with, as its first argument, and fails with `NVA_ERROR_VERSION` if the library does not serve it. So a mismatch shows before anything else is called. A library serves its own major version, up to its own minor one. Before 1.0 nothing is promised, so both must be the same, and a change that would raise the major part later raises the minor one.
+
+| Change | Raises |
+|---|---|
+| a new function, kind, property, event, enum value, capability or status | minor |
+| a new cause for an error, another text of a message | nothing |
+| removing or renaming a function; other parameters, another meaning; another number for a constant; a call in a callback that is no longer allowed | major |
+
+So a program treats every negative status as an error, also one it does not know. A function that needs another parameter gets a sibling with a new name.
+
+**The library in a process.** It exports only names that begin with `nva_`. It uses the GTK that is there already, for example that of PyGObject, if that was initialized on the same thread. From `nva_app_new` until the end, `g_application_get_default()` is the `GtkApplication` of the application, unless the program has one of its own; it is registered when the application runs. The library stays loaded once it was loaded, because GTK keeps the types it has registered. A process should hold it only once, and not next to the Rust binding, as both register the same types.
 
 ## 9. Conformance
 
@@ -435,19 +580,41 @@ The suite is the crate `nativane-conformance`. A scenario has a name, the capabi
 | capability | a scenario that needs it has passed |
 | value of an enum, other than the default, once for each property | a check has read it |
 
-A new entry of the spec fails the suite until a scenario covers it. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there.
+A new entry of the spec fails the suite until a scenario covers it. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there. The action `focus` of a NativeHost counts only with `native_host`, as it needs a widget.
 
 **Effects.** Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, the focus or an event. The suite makes sure of it: when all scenarios have passed on the headless backend, it breaks that backend for each covered property of each kind in turn, in two ways: it ignores the property, or it applies it only as it creates the control and ignores every later change. Either way at least one scenario that has read the property must fail. So a property needs a scenario that changes it; all properties can change at runtime. For each covered value of an enum it also breaks the backend so that it ignores a change to this value, which some scenario that has read it must notice. This backend does the layout itself, like the web, so that neither a right frame nor a `frame_mismatch` of the core gives the defect away. A property without an effect that inspection shows on the headless backend is in the list `NO_EFFECT` with the reason, and fails if a scenario notices it after all. An event needs no such test: it is covered only by a line in the `Log` that its handler has written.
 
-**Window size.** A platform that shows one window inside something else, such as a page, decides its size (section 5). So the suite compares `width` and `height` of a Window only in a scenario that needs `multiple_windows`.
+**Window size.** A platform that shows one window inside something else, such as a page, decides its size (section 5). So the suite compares `width` and `height` of a Window only in a scenario that needs `multiple_windows`, and the action `resize` counts only with it.
 
 **Waiting.** An action is answered after its turns, so its events and the properties are compared once. So are frames and issues, because an answer tells of what the platform shows after the last turn (section 7). Only one that is `outdated` does not count: on a busy machine a picture may take longer than an answer waits for it, and the driver then asks again, up to a limit. A `frame_mismatch` that no check has expected fails a check of frames, as they could fit by accident. The scenarios `answers` and `window_answers` ask right after one change after the other, as often as the variable `NATIVANE_TRIES` says.
 
 **A failure** names the backend, the scenario, the line of the check, and what was expected and found.
 
+### Bindings
+
+A second test of the crate, `bindings`, tells whether a binding does what that of Rust does. It takes a program that was written with the binding, starts it once for each scenario and checks it through the inspection, with the same driver. It compares names, values and events, not how an interface looks. The program in Rust, `src/bin/nativane-binding/`, is the reference; the comment in its `main.rs` says what a program does and prints.
+
+**Connecting a language** takes a program with these interfaces:
+
+- `every`, written by a generator of the binding from the spec: one node of each kind, each property set through its method, each event with a handler, each value of each enum. The nodes and the values come from `nativane_bindgen::samples`, from which the driver derives what it expects, so that both agree. `nativane_bindgen::rust_every` is the generator for Rust, `cpp_every` that for C++, and `go_every` that for Go.
+- The others, written by hand like those in Rust: `signals`, `children`, `windows`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
+
+Then run the test with its command line, against the library with the backend that the test is built for:
+
+```sh
+NATIVANE_BINDING="python3 bindings/python/conformance" \
+    cargo test -p nativane-conformance --test bindings
+```
+
+`scripts/binding-tests.sh` does this for each language, next to the tests that only it has, and also operates its examples `counter` and `form` with the test of those in Rust. Several languages run one after the other in the same way, each with its command. The process that is started has to be the one that runs the application, so a script ends with `exec`. A language that cannot tell the line of a call sets `NATIVANE_BINDING_WITHOUT_LINES=1`. A second method for a property that takes a signal, such as `BindGap`, counts as that of the property.
+
+**Coverage** is that of the spec, as recorded from what the checks have read and caused: a new kind, property, event or value of an enum fails a program that does not use it, and nothing has to be listed for it. That the suite notices a wrong binding is tested with the program in Rust, which can break its interface `every` as a wrong method would: without a screen, each property is left unset and confused with another, each enum value and the order of insets are changed, and each handler is left out, one at a time.
+
+The suite does not see a property method that does something besides, if that does not show in the tree; whether the binding releases what it holds; what it does from a wrong thread; nor a wrong line of an error that is still in the order of the calls. The kinds share the methods for children and the focus, so these are not checked for each kind.
+
 ## 10. Bindings
 
-A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`.
+A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`. That for C++ is in `bindings/cpp`, with the generator `nativane_bindgen::cpp` (ADR 0013), and that for Go in `bindings/go`, with `nativane_bindgen::go` (ADR 0015).
 
 **Generated and written by hand.** Everything that follows from the spec is generated: one type for each widget kind, and on it a method or property for each property and event, with the documentation of the spec. Written by hand are the start of an application, signals, the conversion of values, and the few operations below.
 
@@ -458,23 +625,55 @@ A binding is the API of one host language. All have the same shape, so that who 
 | the name of a property | every property; takes a value or a signal |
 | `on_` and the name of an event | every event; the handler gets the payload as its type, or nothing |
 | `child` | kinds with children |
-| `children`, `insert`, `clear` | kinds with any number of children |
+| `children`, `insert`, `clear` | kinds with any number of children; whether `children` takes several kinds at once depends on the language |
 | `focus` | kinds that are `focusable` |
 | `close` | kinds with the event `closed` |
 | `detach`, `destroy` | kinds of the group `item`; only these can be a child |
 
-A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), but not replaced by another. In a typed language, a property, event or child that a kind does not have, and a value of the wrong type, do not compile.
+`ui.quit()` ends the application (section 3), for a "Quit" in a menu.
 
-**Values.** A number stands for a length in pixels and for insets that are equal on all sides. No other conversion guesses: a number is not a text. A language without overloading, such as Go, may need a second name for a property that takes a signal, or a parameter without a type, and the same for the type of `ui.state(value)`.
+A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), but not replaced by another. One that is a keyword gets a `_` after it, such as `align_self::auto_` in C++. In a typed language, a property, event or child that a kind does not have, and a value of the wrong type, do not compile.
+
+**Values.** A number stands for a length in pixels and for insets that are equal on all sides. No other conversion guesses: a number is not a text. A language without overloading may need a second name for a property that takes a signal, or a parameter without a type, and the same for the type of `ui.state(value)`. In Go a property has the methods `Text`, for a value, and `BindText`, for a signal; one of insets also has `PaddingInsets`, for four numbers. States and signals are made by functions there, `nativane.NewState(ui, value)`, `nativane.Map` and `nativane.Combine`, as its methods have no type parameters; an error then names the package in place of the type. A state keeps text as the text type of the language, never as a reference to somebody else's.
 
 **Signals.** `ui.state(value)` makes a state, `set` and `update` change it, and `map` and `combine` derive a signal from it. A property that is given a signal is bound (section 4), and one that is given a value is set, and no longer follows a signal. State goes one way: a property follows its signal, and the handler of `change` sets it. So a text input that is bound needs such a handler, or it cannot be edited.
 
-**Handlers** return nothing. They have no parameter for the application or the node, because they take the handles they need with them. In Rust, `ui`, nodes and states are `Copy` for that reason, and in return every state costs a little memory until the program ends, so the data of rows that come and go belongs in one state for all of them (ADR 0010). In a language that counts references, a handle must not keep the application alive, or handlers form a cycle. A node that is never put into another one, or was taken out with `detach`, keeps its handlers and what they hold until it is destroyed or the application ends.
+**Handlers** return nothing. They have no parameter for the application or the node, because they take the handles they need with them. In Rust, `ui`, nodes and states are `Copy` for that reason, and in return every state costs a little memory until the program ends, so the data of rows that come and go belongs in one state for all of them (ADR 0010). In a language that counts references, a handle must not keep the application alive, or handlers form a cycle. A signal has the same danger: the library holds the callback of a derived signal until the signal is released, so the callback must not hold the object whose finalizer releases it. It holds the values instead: one object has the value and nothing else, the handle that the application gets has this object and the number, and a callback holds the objects with the values that it reads and the one that it writes (ADR 0012). A node that is never put into another one, or was taken out with `detach`, keeps its handlers and what they hold until it is destroyed or the application ends.
 
-**Errors.** The methods of nodes and signals return no error, so that an interface can be written without a check in every line. The errors are collected instead, each with the type and the method (`Column.gap`, `State.set`) and, where the language can tell, the line of the call. While the interface is built, they are all returned at once by `run`, and nothing is shown. Later ones go to the error handler of the application, or are printed. Those of calls that the error handler itself makes, or that come after the end of the application, are always printed. An error comes from a call or from a later value of a signal. A node or signal that could not be made can be used without further errors, as the first one is reported already. Such a signal has the value computed once from its inputs, and never changes; `combine` with a signal of another application gives one.
+**Errors.** The methods of nodes and signals return no error, so that an interface can be written without a check in every line. The errors are collected instead, each with the type and the method (`Column.gap`, `State.set`) and, where the language can tell, the line of the call. While the interface is built, they are all returned at once by `run`, and nothing is shown. Later ones go to the error handler of the application, or are printed. Those of calls that the error handler itself makes, that come after the end of the application, or that are made on another thread, are always printed; in Python, those of another thread go to the error handler in the next turn. An error comes from a call or from a later value of a signal. In a language with exceptions, one that leaves a handler, a posted function, a function given to `map` or `combine`, or the conversion of a value is such an error too: it has the method and the line where the function or the signal was given to the binding, and the text of the exception (section 8 says what happens to the signal or property). One that leaves the function that builds the interface is returned by `run`; in Go, where that function returns an error, a panic in it goes on through `Run` instead. A node or signal that could not be made can be used without further errors, as the first one is reported already. Such a signal has the value computed once from its inputs, and never changes; `combine` with a signal of another application gives one. It has no value at all if it could not be made because of the thread, its own or that of an input: the value is not looked at there, and no function of the application runs.
 
-**Widgets of the platform.** On the handle of a NativeHost, `content` takes a widget and `remove_content` takes it away again (section 6). The first is named and works like a property: it returns the handle, a second call replaces the widget, and an error is collected with its line. It is not called `attach`, because `detach` already takes the node itself out of its parent. The type of the widget is the platform's, so the two are not generated, and they exist only where the backend does: a binding has a module for each platform with them and with the library of the platform that the backend uses, so that both have the same version. In Rust these are `nativane::gtk` and `nativane::web`, each with a trait `HostContent` and a re-export of `gtk4` or `web_sys`. The rest of an interface stays portable.
+**Other threads.** What a binding gives the application belongs to its thread. One thing brings the result of another thread, a download for example, or its progress, into the interface.
 
-**Start.** An application has an id, such as `org.example.Notes`, and a function that builds its interface. `run` takes both. The function may fail with an error of the application, which `run` returns as well. The application does not name the backend: the target decides, and the way the binding is built (in Rust, cargo features). `run` returns when the last window has closed, except where the platform owns the loop, as a browser does. There it returns at once, so code after it is not portable, and the documentation of every binding says so. An interface without a window is an error, since it would never end.
+| In | Is | On the thread of the application |
+|---|---|---|
+| Rust | `ui.sender(handler)` returns a `Sender<T>`, which is `Clone` and `Send`; `send(value)` may be called on any thread | `handler` gets the value |
+| the other languages | `ui.post(function)`, which may be called on any thread; it is `nva_app_post` (section 8) | `function` runs, with the handles that it takes with it |
+
+The handler of a sender stays on the thread of the application and uses signals and nodes as any other handler; only the value travels. Rust has no `post`, because states and nodes are not `Send` there, so a closure that goes to another thread could not take them with it. An application would have to keep them in a place of its own for the closure to find.
+
+- **Order.** What is sent or posted runs in the next turn (section 3): after the start if the interface is not shown yet, and in the turn after the present one if the call is made during a turn, in a handler for example. It runs in the order of the calls, through all senders and from all threads: what one thread hands over keeps its order, and a call that has returned before another began comes first. Each call runs once, and none are merged, so a thread that has much to report does so less often than it could.
+- **End.** If the application ends first, what waits is dropped without running. After the end the call fails and says so, `send` by its result, so that a thread can stop. A call that succeeds says that its work is on the way, not that it will run.
+- **Release.** The handler of a sender is released on the thread of the application when the last clone of the sender is gone, dropped on whatever thread, and what it has sent has arrived, or when the application ends, whichever is first; never while it runs. A handler that holds a sender of itself keeps itself until the application ends.
+- **Errors** of calls that the handler or function makes are collected like all others.
+
+In a browser, which has no threads, a future sends in the same way, for example one given to `wasm_bindgen_futures::spawn_local`.
+
+**Widgets of the platform.** On the handle of a NativeHost, `content` takes a widget and `remove_content` takes it away again (section 6). The first is named and works like a property: it returns the handle, a second call replaces the widget, and an error is collected with its line. It is not called `attach`, because `detach` already takes the node itself out of its parent. The type of the widget is the platform's, so the two are not generated, and they exist only where the backend does: a binding has a module for each platform with them and with the library of the platform that the backend uses, so that both have the same version. In C++ that is the header `<nativane/gtk.hpp>`, which completes the two methods for a `GtkWidget *`. In Go, where no package can add a method to the type of another one, it is the package `gtk` with the functions `gtk.Content(host, widget)`, which returns the host, and `gtk.RemoveContent(host)`; `widget` is the address of a `GtkWidget`. In Rust these are `nativane::gtk` and `nativane::web`, each with a trait `HostContent` and a re-export of `gtk4` or `web_sys`. The rest of an interface stays portable.
+
+**Start.** An application has an id, such as `org.example.Notes`, and a function that builds its interface. `run` takes both. The function may fail with an error of the application, which `run` returns as well. In C++, `run` returns the status for `main` and prints the errors, or gives them to a `run_error` that is passed to it. In Go it returns an `error`, a `*BuildError` with all of them if the interface could not be built. The application does not name the backend: the target decides, and the way the binding is built (in Rust, cargo features). `run` returns when the last window has closed, except where the platform owns the loop, as a browser does. There it returns at once, so code after it is not portable, and the documentation of every binding says so. An interface without a window is an error, since it would never end. In a binding over the C ABI, `run` in a callback is an error too, before an application is made, as it could be neither run nor released there (section 8). A language whose code may move from one thread to another, as a goroutine does, stays on that of `run` until it returns.
+
+**In Python** (ADR 0014) the binding is the package in `bindings/python`; its generators are `nativane_bindgen::python` and, for the interface `every`, `python_every`. It differs where the language does:
+
+- `run` raises instead of returning an error. All wrong calls of the interface are one `InterfaceError`, an `ExceptionGroup`. An exception of the function that builds the interface comes out as it is, and is the last of the group if there are wrong calls as well. A group cannot have `SystemExit` or `KeyboardInterrupt` in it, so these come out alone, and the wrong calls are printed.
+- An argument of the wrong type is an error like any other, also something else than a function, or a function that cannot take the arguments. `map` and `combine` then give a signal without a value. `get` raises if there is none.
+- If the application gives a method of the binding to the binding, as in `ui.post(label.text, "Done")`, an error has the line of that. If no code of the application has made the call, as with `Thread(target=state.set)`, the error has no place.
+- An exception in a handler, a posted function, or a function given to `map` or `combine` goes to the error handler as the cause of an `Error`, which has the place where the function was given to the binding. Only the first exception of a function given to `map` or `combine` leaves that call, because there is no value yet, and every one of a function given to `update`.
+- `SystemExit` and `KeyboardInterrupt` end the application as `quit` does, and `run` raises them afterwards. While the interface is built, they leave `run` without showing it. Ctrl-C does the same at any moment from the start of `run` to its end, also while the application waits, and the program's own handlers of `signal.signal` run, if `run` is called on the main thread.
+- `ui.post(function, *arguments)` takes the arguments of the function, because a `lambda` sees the later value of a variable. It returns `False` once the application has ended.
+- The posted functions that wait run one after the other, and signals settle and the window changes after all of them: a function given to `map` need not see each value that they set, though `get` is always current. What is posted while they run has the next turn. A thread that posts while much is waiting gives up the global interpreter lock for a moment now and then, so that the application catches up.
+- A call on another thread is an error that names `post`. It goes to the error handler in the next turn, on the thread of the application. Only `get` returns something there, the value as it is, which may be out of date.
+- A forked process, such as that of a `ProcessPoolExecutor`, has no application: its copy has ended, and its signals do not reach the parent. An exception that leaves the function that has forked ends that process.
+- A value of another type is a change, even if it is equal (`1` and `True`). So is the same list or object that is set again, as it may have been changed in place.
+- `content` and `remove_content` are always there, and an error where the backend has no `native_host`. The module `nativane.gtk` has the `Gtk` of PyGObject in the right version.
 
 A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.

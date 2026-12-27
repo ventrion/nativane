@@ -1,0 +1,352 @@
+"""The Python code of the skill for coding agents (``skills/nativane``): ``cargo
+xtask gen`` copies what stands between the markers into its reference. Here each
+part runs."""
+
+from __future__ import annotations
+
+import io
+import threading
+import unittest
+from collections.abc import Callable, Iterator
+from contextlib import redirect_stdout
+
+import support
+
+from nativane import (
+    Align,
+    AlignSelf,
+    App,
+    Button,
+    Checkbox,
+    Child,
+    Column,
+    Error,
+    InterfaceError,
+    Justify,
+    Label,
+    Row,
+    TextInput,
+    Ui,
+    Window,
+)
+from nativane._library import library
+
+HAS_GTK = hasattr(library._load()[0], "nva_gtk_native_host_set_content")
+
+
+def settings_window(ui: Ui) -> Window:
+    # snippet: Window
+    window = ui.window().id("settings").title("Settings").width(320)
+    is_asked = ui.state(False)
+
+    # With this handler the window stays open until `close` is called.
+    def ask() -> None:
+        if is_asked.get():
+            window.close()
+        is_asked.set(True)
+
+    window.child(
+        ui.column()
+        .padding(16)
+        .child(ui.label().text("Close the window again to leave.").visible(is_asked))
+    )
+    # `on_closed` runs when the window is closed. The application ends with its
+    # last window.
+    window.on_close_requested(ask).on_closed(lambda: print("closed"))
+    # end: Window
+    return window
+
+
+def column(ui: Ui) -> Column:
+    # snippet: Column
+    column = (
+        ui.column()
+        .padding(16)
+        .gap(8)
+        .align(Align.STRETCH)
+        .justify(Justify.CENTER)
+        .child(ui.label().text("Name"))
+        .child(ui.text_input().accessible_label("Name"))
+        # One node can leave the `align` of its container.
+        .child(ui.button().text("Save").align_self(AlignSelf.END))
+    )
+    # end: Column
+    return column
+
+
+def row(ui: Ui) -> Row:
+    # snippet: Row
+    row = (
+        ui.row()
+        .gap(8)
+        .align(Align.CENTER)
+        .child(ui.text_input().accessible_label("Search").grow(1))
+        .child(ui.button().text("Find"))
+    )
+    # end: Row
+    return row
+
+
+def label(ui: Ui) -> Label:
+    # snippet: Label
+    files = ui.state(3)
+    status = ui.label().id("status").text(files.map(lambda files: f"{files} files"))
+    # end: Label
+    return status
+
+
+def button(ui: Ui) -> Button:
+    # snippet: Button
+    saved = ui.state(0)
+    save = (
+        ui.button()
+        .id("save")
+        .text("Save")
+        .enabled(saved.map(lambda saved: saved < 3))
+        .on_click(lambda: saved.update(lambda saved: saved + 1))
+    )
+    # end: Button
+    return save
+
+
+def text_input(ui: Ui) -> TextInput:
+    # snippet: TextInput
+    name = ui.state("")
+    entered = ui.state("")
+    text_input = (
+        ui.text_input()
+        .id("name")
+        .accessible_label("Name")
+        .placeholder("Your name")
+        .value(name)
+        # The state takes over what the user types. Without this, no edit stays.
+        .on_change(name.set)
+        # Enter.
+        .on_submit(lambda: entered.set(name.get()))
+    )
+    # end: TextInput
+    return text_input
+
+
+def checkbox(ui: Ui) -> Checkbox:
+    # snippet: Checkbox
+    is_accepted = ui.state(False)
+    terms = (
+        ui.checkbox()
+        .id("terms")
+        .text("I accept the terms")
+        .checked(is_accepted)
+        .on_change(is_accepted.set)
+    )
+    # end: Checkbox
+    return terms
+
+
+def states(ui: Ui) -> Column:
+    # snippet: states
+    name = ui.state("")
+    is_accepted = ui.state(False)
+
+    # Derived signals are computed, not set. `map` has one input, `combine` two.
+    greeting = name.map(lambda name: f"Hello, {name}")
+    is_complete = name.combine(
+        is_accepted, lambda name, is_accepted: name != "" and is_accepted
+    )
+
+    text_input = ui.text_input().accessible_label("Name").value(name)
+    text_input.on_change(name.set)
+    terms = ui.checkbox().text("I accept the terms").checked(is_accepted)
+    terms.on_change(is_accepted.set)
+
+    def clear() -> None:
+        name.set("")
+        # `update` makes the new value of the present one.
+        is_accepted.update(lambda _: False)
+
+    greet = (
+        ui.button()
+        .text("Greet")
+        .enabled(is_complete)
+        .on_click(lambda: print("complete:", is_complete.get(), name.get()))
+    )
+    column = (
+        ui.column()
+        .child(text_input)
+        .child(terms)
+        .child(ui.label().text(greeting))
+        .child(ui.button().text("Clear").on_click(clear))
+        .child(greet)
+    )
+    # end: states
+    return column
+
+
+def children(ui: Ui) -> Column:
+    # snippet: children
+    list_ = ui.column().gap(4)
+    first = ui.label().text("First")
+    second = ui.label().text("Second")
+    list_.children([first, second])
+    list_.insert(0, ui.label().text("Before the first"))
+    # Takes a node out. It keeps its state and can be a child again.
+    second.detach()
+    list_.child(second)
+    # Destroys a node: using it again is an error.
+    first.destroy()
+    # Destroys all children.
+    list_.clear()
+    # end: children
+    return list_
+
+
+class Reference(unittest.TestCase):
+    def test_every_kind_of_node_runs(self) -> None:
+        examples: list[Callable[[Ui], Child]] = [
+            column,
+            row,
+            label,
+            button,
+            text_input,
+            checkbox,
+            states,
+            children,
+        ]
+
+        def interface(ui: Ui) -> Iterator[None]:
+            settings_window(ui)
+            column_ = ui.column()
+            ui.window().child(column_)
+            for example in examples:
+                column_.child(example(ui))
+            yield
+
+        errors: list[Error] = []
+        support.run(interface, errors.append)
+        self.assertEqual(errors, [])
+
+    def test_the_window_stays_open_the_first_time(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            window = settings_window(ui)
+            yield
+            support.perform(window, "close")
+            yield
+            self.assertIn("Close the window", support.described(window))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                support.perform(window, "close")
+                yield
+                yield
+            self.assertEqual(output.getvalue(), "closed\n")
+
+        support.run(interface)
+
+    def test_a_thread_brings_its_result_into_the_interface(self) -> None:
+        results: list[str] = []
+
+        def build(ui: Ui) -> None:
+            # snippet: threads
+            status = ui.state("Loading ...")
+            ui.label().text(status)
+
+            def download() -> None:
+                # `post` runs the function on the thread of the application. It
+                # returns False once that has ended: then stop working.
+                ui.post(status.set, "Done")
+
+            threading.Thread(target=download).start()
+            # end: threads
+
+            def seen(text: str) -> str:
+                results.append(text)
+                if text == "Done":
+                    ui.quit()
+                return text
+
+            ui.window().child(ui.label().text(status.map(seen)))
+
+        App("dev.nativane.Reference").run(build)
+        self.assertEqual(results[-1], "Done")
+
+    def test_wrong_calls_are_raised_together_or_go_to_the_handler(self) -> None:
+        # snippet: errors
+        # Two wrong calls: the use of a destroyed node, and a value out of range.
+        def build(ui: Ui) -> None:
+            gone = ui.label()
+            gone.destroy()
+            gone.text("too late")
+            ui.window().child(ui.column().gap(-1))
+
+        app = App("dev.nativane.Notes")
+        # Gets the errors that arise after the interface was built.
+        app.on_error(lambda error: print(error))
+        try:
+            app.run(build)
+        except InterfaceError as wrong:
+            # All wrong calls of the build function: nothing was shown.
+            for error in wrong.exceptions:
+                print(error)
+        # end: errors
+        with self.assertRaises(InterfaceError) as raised:
+            app.run(build)
+        self.assertEqual(len(raised.exception.exceptions), 2)
+
+    def test_quitting_closes_every_window(self) -> None:
+        closed: list[str] = []
+
+        def build(ui: Ui) -> None:
+            # snippet: quit
+            quit_ = ui.button().text("Quit").on_click(ui.quit)
+            # end: quit
+            ui.window().on_closed(lambda: closed.append("first")).child(quit_)
+            ui.window().on_closed(lambda: closed.append("second"))
+
+            def click() -> None:
+                # Refused until the button is shown.
+                try:
+                    support.perform(quit_, "click")
+                except AssertionError:
+                    ui.post(click)
+
+            ui.post(click)
+
+        # It returns only because the click has ended the application.
+        App("dev.nativane.Reference").run(build)
+        self.assertEqual(closed, ["first", "second"])
+
+
+@unittest.skipUnless(HAS_GTK, "the library has no GTK")
+class PlatformWidget(unittest.TestCase):
+    def test_a_widget_of_gtk_is_shown(self) -> None:
+        def volume(ui: Ui) -> Column:
+            # snippet: NativeHost
+            # The GTK of this module, in the version that Nativane uses.
+            from nativane.gtk import Gtk
+
+            volume = ui.state(50.0)
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+            scale.set_value(volume.get())
+            # What happens in the widget comes into the interface through a state.
+            scale.connect("value-changed", lambda scale: volume.set(scale.get_value()))
+            # A widget asks for little space, so say what it gets.
+            host = (
+                ui.native_host()
+                .id("volume")
+                .accessible_label("Volume")
+                .width(200)
+                .content(scale)
+            )
+            # end: NativeHost
+            label = ui.label().text(volume.map(lambda volume: f"{volume:.0f} %"))
+            return ui.column().child(host).child(label)
+
+        def interface(ui: Ui) -> Iterator[None]:
+            ui.window().child(volume(ui))
+            yield
+
+        errors: list[Error] = []
+        support.run(interface, errors.append)
+        self.assertEqual(errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

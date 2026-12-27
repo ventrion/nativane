@@ -75,7 +75,7 @@ pub enum UsageError {
     /// `native_host`.
     #[error("the backend does not have the capability \"{}\"", .0.name())]
     MissingCapability(Capability),
-    /// Handles are 32-bit slots, and all of them are taken.
+    /// A handle has room for 2^22 slots, and all of them are taken.
     #[error("there are too many nodes")]
     TooManyNodes,
     /// The handle's signal was released, or never existed.
@@ -93,10 +93,10 @@ pub enum UsageError {
     /// Signals and nodes of different applications cannot be combined.
     #[error("the signals or nodes belong to different applications")]
     OtherApplication,
-    /// Handles are 32-bit slots, and all of them are taken.
+    /// A handle has room for 2^22 slots, and all of them are taken.
     #[error("there are too many signals")]
     TooManySignals,
-    /// Handles are 32-bit slots, and all of them are taken.
+    /// A handle has room for 2^22 slots, and all of them are taken.
     #[error("there are too many effects")]
     TooManyEffects,
     /// Something that does not keep the application alive was used after it.

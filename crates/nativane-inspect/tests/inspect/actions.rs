@@ -3,13 +3,20 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use nativane_core::{Application, EventKind, InputError, PropertyId, TurnError, WidgetKind};
+use nativane_core::{
+    Action, ActionError, Application, EventKind, InputError, Length, PropertyId, TurnError, Value,
+    WidgetKind,
+};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Error, Id, MethodResult, Outcome, PropertyValue,
     Refusal, Request, Scalar, Version, codes,
 };
 
-use crate::support::{Answer, Ui};
+use crate::support::{Answer, Ui, request};
+
+fn px(pixels: f64) -> Value {
+    Length::px(pixels).unwrap().into()
+}
 
 fn act(ui: &Ui, target: &str, action: &str) -> Result<ActionResult, Error> {
     let params = match action.split_once('=') {
@@ -287,4 +294,174 @@ fn a_picture_needs_a_capable_backend_and_a_shown_node() {
     ui.set(window, PropertyId::Visible, false);
     let error = ui.call("screenshot", r#"{"target":"main"}"#).unwrap_err();
     assert_eq!(error.data.unwrap().reason, Some(Refusal::Hidden));
+}
+
+/// The width and height that `resize` has answered with.
+fn resized(ui: &Ui, value: &str) -> [f64; 2] {
+    let result = act(ui, "main", &format!(r#"resize="{value}""#)).unwrap();
+    assert_eq!(result.turn_error, None);
+    let frame = result.node.unwrap().frame.unwrap();
+    [frame.width, frame.height]
+}
+
+#[test]
+fn resize_answers_with_the_size_that_the_window_got() {
+    let ui = Ui::new();
+    let (window, column) = ui.window("main");
+    ui.set(window, PropertyId::Width, px(300.0));
+    ui.set(window, PropertyId::Height, px(200.0));
+    let words = ui.add(column, WidgetKind::Label, "words", "aaaa bbbb cccc dddd");
+    ui.set(words, PropertyId::Wrap, true);
+    ui.headless.run().unwrap();
+
+    assert_eq!(resized(&ui, "400x250"), [400.0, 250.0]);
+    // One of the two may be left out.
+    assert_eq!(resized(&ui, "350x"), [350.0, 250.0]);
+    assert_eq!(resized(&ui, "x300.5"), [350.0, 300.5]);
+    // Never smaller than the content needs, which here is the longest word and,
+    // at that width, one line for each.
+    assert_eq!(resized(&ui, "1x1"), [32.0, 64.0]);
+    // Widened and flattened at once, it takes the height that the content needs
+    // at the new width.
+    assert_eq!(resized(&ui, "300x1"), [300.0, 16.0]);
+    assert_eq!(ui.issues(), []);
+    // The application has asked for nothing else.
+    assert_eq!(
+        ui.app.property(window, PropertyId::Width).unwrap(),
+        px(300.0)
+    );
+    assert_eq!(
+        ui.app.property(window, PropertyId::Height).unwrap(),
+        px(200.0)
+    );
+}
+
+#[test]
+fn a_size_beyond_the_largest_length_counts_as_that_length() {
+    let ui = Ui::new();
+    ui.window("main");
+    ui.headless.run().unwrap();
+    let huge = "9".repeat(39);
+    let value = format!("{huge}x{huge}");
+    assert_eq!(resized(&ui, &value), [33_554_432.0, 33_554_432.0]);
+    assert_eq!(ui.issues(), []);
+}
+
+#[test]
+fn a_widened_window_grows_to_a_minimum_height_that_has_not_changed() {
+    let ui = Ui::new();
+    let (window, column) = ui.window("main");
+    // Nothing in it changes with the width of the window, so no frame and no
+    // minimum size does.
+    ui.set(column, PropertyId::Width, px(80.0));
+    ui.set(column, PropertyId::Height, px(60.0));
+    ui.set(window, PropertyId::Width, px(100.0));
+    ui.headless.run().unwrap();
+
+    assert_eq!(resized(&ui, "300x10"), [300.0, 60.0]);
+}
+
+#[test]
+fn only_a_window_can_be_resized() {
+    let ui = controls();
+    let detached = ui.app.create(WidgetKind::Column).unwrap();
+    ui.set(detached, PropertyId::Id, "embedded");
+    ui.app.add_root(detached).unwrap();
+    for (target, kind) in [("button", "Button"), ("embedded", "Column")] {
+        let error = act(&ui, target, r#"resize="100x100""#).unwrap_err();
+        assert_eq!(error.code, codes::REFUSED);
+        assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+        let message = format!("{target}: only a Window can be resized, not a {kind}");
+        assert_eq!(error.message, message);
+    }
+}
+
+#[test]
+fn an_invisible_window_is_not_resized() {
+    let ui = controls();
+    ui.set(ui.app.roots()[0], PropertyId::Visible, false);
+    let error = act(&ui, "main", r#"resize="100x100""#).unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Hidden));
+}
+
+#[test]
+fn where_the_page_decides_the_size_resize_says_what_to_do_instead() {
+    let ui = Ui::in_a_page();
+    ui.window("main");
+    let error = act(&ui, "main", r#"resize="100x100""#).unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+    assert_eq!(
+        error.message,
+        "main: the page decides the size of a Window; whoever controls the page should change \
+         the size of its viewport or of the element with the application instead, for example \
+         with Playwright's setViewportSize"
+    );
+}
+
+#[test]
+fn a_size_that_is_none_says_how_to_write_one() {
+    let ui = controls();
+    let format = "\"resize\" needs a size as its \"value\": \"400x300\", \"400x\" (keeps the \
+                  height) or \"x300\" (keeps the width), in logical pixels above 0";
+    for value in [
+        r#""""#,
+        r#""x""#,
+        r#""400""#,
+        r#""400x300x1""#,
+        r#""0x300""#,
+        r#""400x0.0""#,
+        r#""-4x3""#,
+        r#""+4x3""#,
+        r#""4e2x3""#,
+        r#""infx3""#,
+        r#""nanx3""#,
+        r#"".5x3""#,
+        r#""5.x3""#,
+        r#""400X300""#,
+        r#"" 400x300""#,
+        "400",
+        "true",
+    ] {
+        let error = act(&ui, "main", &format!("resize={value}")).unwrap_err();
+        assert_eq!(error.code, codes::INVALID_PARAMS, "{value}");
+        assert_eq!(error.message, format, "{value}");
+    }
+    // Too large for a number.
+    let huge = format!(r#"resize="{}x3""#, "9".repeat(400));
+    assert_eq!(act(&ui, "main", &huge).unwrap_err().message, format);
+    // Without a value the message is about that.
+    let params = r#"{"target":"main","action":"resize"}"#;
+    let message = request("action", params);
+    let error = Request::parse(message.as_bytes()).unwrap_err();
+    let Outcome::Error(error) = error.outcome else {
+        panic!("no error");
+    };
+    assert_eq!(error.code, codes::INVALID_PARAMS);
+    assert_eq!(
+        error.message,
+        "\"set_value\" and \"resize\" need a \"value\", and no other action takes one"
+    );
+}
+
+#[test]
+fn a_size_that_is_no_number_of_pixels_changes_nothing() {
+    let ui = controls();
+    let window = ui.app.roots()[0];
+    ui.headless.run().unwrap();
+    let before = ui.headless.control(window).unwrap().frame;
+    for (width, height) in [
+        (None, None),
+        (Some(0.0), None),
+        (Some(-1.0), Some(100.0)),
+        (Some(100.0), Some(f64::NAN)),
+        (Some(f64::INFINITY), None),
+    ] {
+        let error = ui
+            .app
+            .perform(window, &Action::Resize { width, height })
+            .unwrap_err();
+        assert!(matches!(error, ActionError::Failed(_)), "{error}");
+        ui.headless.run().unwrap();
+        assert_eq!(ui.headless.control(window).unwrap().frame, before);
+    }
 }

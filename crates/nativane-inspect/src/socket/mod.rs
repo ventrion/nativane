@@ -73,7 +73,11 @@ impl Lines {
 
             let mut chunk = [0; CHUNK];
             let timeout = remaining(deadline)?;
-            self.stream.set_read_timeout(Some(timeout))?;
+            match self.stream.set_read_timeout(Some(timeout)) {
+                // What has arrived is still to be read, and nothing waits.
+                Err(error) if is_gone(&error) => {}
+                set => set?,
+            }
             match self.stream.read(&mut chunk) {
                 Ok(0) if self.buffer.is_empty() => return Ok(Line::End),
                 Ok(0) => return Ok(Line::Message(std::mem::take(&mut self.buffer))),
@@ -86,6 +90,14 @@ impl Lines {
 
     /// Sends a line until `deadline`, however slowly the other side reads.
     pub fn write(&mut self, line: &str, deadline: Instant) -> Result<()> {
+        let sent = self.send(line, deadline);
+        sent.map_err(|error| match is_gone(&error) {
+            true => ErrorKind::BrokenPipe.into(),
+            false => error,
+        })
+    }
+
+    fn send(&mut self, line: &str, deadline: Instant) -> Result<()> {
         // A host that is not written in Rust may die of SIGPIPE.
         #[cfg(target_vendor = "apple")]
         let flags = {
@@ -110,6 +122,12 @@ impl Lines {
         }
         Ok(())
     }
+}
+
+/// Whether an option of a socket could not be set because the other side has
+/// closed the connection. Only Apple's systems refuse that.
+fn is_gone(error: &std::io::Error) -> bool {
+    cfg!(target_vendor = "apple") && error.kind() == ErrorKind::InvalidInput
 }
 
 /// The time left, which is never zero.

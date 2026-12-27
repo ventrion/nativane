@@ -332,6 +332,165 @@ fn an_application_is_finished_when_the_last_root_is_gone() {
 }
 
 #[test]
+fn quit_closes_every_window_and_nothing_that_opens_then_is_shown() {
+    // More windows than a turn has rounds.
+    const WINDOWS: usize = 150;
+    let harness = Harness::new();
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let windows: Vec<_> = (0..WINDOWS)
+        .map(|_| harness.create(WidgetKind::Window))
+        .collect();
+    let app = &harness.app;
+    let source = app.create_source().unwrap();
+    for &window in &windows {
+        let (app, closed) = (harness.app.clone(), Rc::clone(&closed));
+        let all = windows.clone();
+        harness.on(window, EventKind::Closed, move |event| {
+            closed.borrow_mut().push(event.node);
+            // Its own and those that come after it are there.
+            let index = all.iter().position(|other| *other == window).unwrap();
+            let alive: Vec<_> = all.iter().map(|other| app.kind(*other).is_ok()).collect();
+            assert!((0..WINDOWS).all(|other| alive[other] == (other >= index)));
+            all.iter().skip(index).for_each(|w| app.close(*w).unwrap());
+            app.quit();
+            let next = app.create(WidgetKind::Window).unwrap();
+            let runs = Rc::clone(&closed);
+            app.set_handler(next, EventKind::Closed, move |event| {
+                runs.borrow_mut().push(event.node);
+            })
+            .unwrap();
+            app.source_changed(source).unwrap();
+        });
+        harness.on(window, EventKind::CloseRequested, |_| panic!("not asked"));
+    }
+    let detached = harness.create(WidgetKind::Label);
+    app.create_effect(detached, &[source], |app| {
+        app.create(WidgetKind::Window).unwrap();
+    })
+    .unwrap();
+    // The effect has opened one more.
+    harness.turn();
+    assert_eq!(app.roots().len(), WINDOWS + 1);
+
+    app.quit();
+    app.quit();
+    assert!(!app.is_finished());
+    let ops = harness.turn();
+    assert!(!ops.iter().any(|op| matches!(op, Op::Create { .. })));
+    assert_eq!(*closed.borrow(), windows);
+    assert!(app.is_finished() && app.roots().is_empty());
+    // Neither does anything after that bring it back.
+    app.create(WidgetKind::Window).unwrap();
+    assert!(app.is_finished());
+    app.quit();
+    harness.turn();
+    assert!(app.roots().is_empty());
+}
+
+#[test]
+fn once_quit_is_done_nothing_is_created_on_the_platform() {
+    /// Runs when the handler that holds it is released.
+    struct OnRelease<F: FnMut()>(F);
+    impl<F: FnMut()> Drop for OnRelease<F> {
+        fn drop(&mut self) {
+            (self.0)();
+        }
+    }
+
+    let harness = Harness::new();
+    let (window, column) = harness.window();
+    let detached = harness.create(WidgetKind::Column);
+    harness.turn();
+    let app = harness.app.clone();
+    harness.on(window, EventKind::Closed, move |_| {
+        // A detached tree that is not shown, and a window.
+        let label = app.create(WidgetKind::Label).unwrap();
+        app.append(detached, label).unwrap();
+        let next = app.create(WidgetKind::Window).unwrap();
+        let other = app.clone();
+        let release = OnRelease(move || {
+            let last = other.create(WidgetKind::Window).unwrap();
+            let third = other.clone();
+            let release = OnRelease(move || {
+                third.create(WidgetKind::Window).unwrap();
+            });
+            other
+                .set_handler(last, EventKind::Closed, move |_| {
+                    let _ = &release;
+                })
+                .unwrap();
+        });
+        app.set_handler(next, EventKind::Closed, move |_| {
+            let _ = &release;
+        })
+        .unwrap();
+    });
+    harness.app.quit();
+    harness.app.run_turn().unwrap();
+    let ops = harness.platform.take_ops();
+    assert!(
+        !ops.iter()
+            .any(|op| matches!(op, Op::Create { .. } | Op::Insert { .. })),
+        "{ops:?}"
+    );
+    assert!(ops.contains(&Op::Destroy { node: column }));
+    assert!(harness.app.roots().is_empty());
+
+    // Nor later, and what the platform never had is not taken from it.
+    let label = harness.app.children(detached).unwrap()[0];
+    harness.app.destroy(label).unwrap();
+    harness.app.create(WidgetKind::Label).unwrap();
+    harness.app.run_turn().unwrap();
+    assert_eq!(harness.platform.take_ops(), []);
+}
+
+#[test]
+fn quit_ends_an_application_whatever_its_handlers_do() {
+    // From the handler of `closed`, after which the window goes only once.
+    let harness = Harness::new();
+    let windows = [(); 2].map(|()| harness.create(WidgetKind::Window));
+    let runs = windows.map(|window| harness.record(window, EventKind::Closed));
+    let app = harness.app.clone();
+    let last = harness.create(WidgetKind::Window);
+    harness.on(last, EventKind::Closed, move |_| app.quit());
+    harness.app.close(last).unwrap();
+    harness.turn();
+    assert!(harness.app.is_finished());
+    assert_eq!(runs.map(|runs| runs.borrow().len()), [1, 1]);
+
+    // One handler destroys the window of another, whose handler then does not run.
+    let harness = Harness::new();
+    let windows = [(); 2].map(|()| harness.create(WidgetKind::Window));
+    let app = harness.app.clone();
+    harness.on(windows[0], EventKind::Closed, move |_| {
+        app.destroy(windows[1]).unwrap();
+    });
+    let runs = harness.record(windows[1], EventKind::Closed);
+    harness.app.quit();
+    harness.turn();
+    assert!(harness.app.is_finished() && runs.borrow().is_empty());
+
+    // A root that is no window goes too, and no event tells of it.
+    let harness = Harness::new();
+    let column = harness.create(WidgetKind::Column);
+    harness.app.add_root(column).unwrap();
+    harness.app.quit();
+    harness.turn();
+    assert!(harness.app.is_finished() && !harness.is_alive(column));
+
+    // One that panics does not leave it running.
+    let harness = Harness::new();
+    let window = harness.create(WidgetKind::Window);
+    harness.on(window, EventKind::Closed, |_| {
+        panic!("as the test wants it")
+    });
+    harness.app.quit();
+    let turn = std::panic::AssertUnwindSafe(|| harness.app.run_turn());
+    assert!(std::panic::catch_unwind(turn).is_err());
+    assert!(harness.app.is_finished());
+}
+
+#[test]
 fn input_that_no_longer_applies_is_dropped_but_edits_are_kept() {
     let (harness, _, column, button) = with_button();
     let app = &harness.app;

@@ -1,0 +1,29 @@
+$ nativane issues
+nativane: no issues
+$ nativane set-value new "Buy milk"
+new  TextInput  value="Buy milk"  0,0 257x34  focused
+$ nativane submit new
+new  TextInput  value=""  0,0 257x34  focused
+$ nativane toggle done-1
+done-1  Checkbox  "Buy milk"  0,4 226x26  checked
+$ nativane tree
+main  Window  "Tasks"  0,0 360x150
+  'main/column[0]'  Column  0,0 360x150
+    'main/column[0]/row[0]'  Row  16,16 328x34
+      new  TextInput  value=""  0,0 257x34  focused
+      add  Button  "Add"  265,0 63x34  disabled
+    list  Column  16,62 328x34
+      task-1  Row  0,0 328x34
+        done-1  Checkbox  "Buy milk"  0,4 226x26  checked
+        remove-1  Button  "Remove"  234,0 94x34
+    'main/column[0]/row[1]'  Row  16,108 328x26
+      count  Label  "0 open"  0,4 217x18
+      open-only  Checkbox  "Open only"  225,0 103x26
+$ nativane node count
+count  Label  "0 open"  grow=1  0,4 217x18
+$ nativane click add
+nativane: refused (disabled): add: the node is disabled
+Do what enables it first, such as filling in what is required; `nativane tree` marks what is disabled.
+$ nativane screenshot --output tasks.png
+$ nativane close main
+nativane: main is gone

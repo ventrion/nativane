@@ -1,0 +1,333 @@
+"""What an interface is built with, apart from the methods for the kinds."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from threading import RLock, get_ident
+from typing import Final, TypeVar, TypeVarTuple
+
+from ._abi import ERROR_ENDED, ERROR_THREAD, OK
+from ._callbacks import Queue, leave_queues_to_parent
+from ._errors import (
+    ENDED,
+    FORKED,
+    WRONG_THREAD,
+    Call,
+    Error,
+    Given,
+    describe,
+    end_process,
+    show,
+    summary,
+    tell,
+    without_our_frames,
+)
+from ._library import last_error, library
+from ._signal import State
+from ._values import shown
+
+T = TypeVar("T")
+Ts = TypeVarTuple("Ts")
+
+# Those that `App.run` has started and not ended, on all threads.
+_alive: Final[set[UiBase]] = set()
+
+
+def leave_to_parent() -> None:
+    """In a process that was just forked: its copies of the applications have
+    ended. They belong to the parent, like their windows and the connection to the
+    display, and another thread may have held a lock of the library."""
+    for ui in _alive:
+        ui._ended = FORKED
+        ui._collected = None
+        ui._lock = RLock()
+    _alive.clear()
+    leave_queues_to_parent()
+
+
+class UiBase:
+    """What `Ui` has besides a method for each kind. Every handle refers to it."""
+
+    __slots__ = (
+        "__weakref__",
+        "_app",
+        "_collected",
+        "_ended",
+        "_is_telling",
+        "_lock",
+        "_on_error",
+        "_outcome",
+        "_posted",
+        "_recomputing",
+        "_thread",
+    )
+
+    def __init__(self, on_error: Given | None) -> None:
+        # 0 until the library has made it.
+        self._app = 0
+        # What other threads hand over to this one.
+        self._posted = Queue()
+        self._thread = get_ident()
+        self._on_error = on_error
+        self._is_telling = False
+        # The errors so far, while the interface is being built. The lock is for
+        # those of other threads.
+        self._collected: list[Error] | None = []
+        self._lock = RLock()
+        # How many functions given to `map` or `combine` are running.
+        self._recomputing = 0
+        # Why it cannot be used any more.
+        self._ended: str | None = None
+        # What `App.run` is to raise, such as the SystemExit of a handler.
+        self._outcome: BaseException | None = None
+        _alive.add(self)
+
+    def __repr__(self) -> str:
+        return "<Ui>"
+
+    @property
+    def application(self) -> int | None:
+        """The ``nva_app`` of the C ABI, for tools and tests that work below this
+        API. ``None`` once the application has ended."""
+        return self._app if self._ended is None else None
+
+    def state(self, value: T) -> State[T]:
+        """Makes a value that changes over time. A property that is given the state,
+        or a signal derived from it, follows it::
+
+            count = ui.state(0)
+            ui.label().text(count.map(lambda n: f"Count: {n}"))
+
+        A type checker learns more than the first value tells from an annotation::
+
+            selected: State[Note | None] = ui.state(None)
+        """
+        signal = 0
+        if not self._is_out_of_reach("Ui", "state"):
+            signal = library.nva_source_new(self._app)
+            if not signal:
+                self._refused(Call("Ui", "state"))
+        return State(self, signal, value)
+
+    def post(self, function: Callable[[*Ts], object], *arguments: *Ts) -> bool:
+        """Runs a function on the thread of the application, with these arguments.
+        This is the one method, besides ``quit``, that works on every thread::
+
+            def download() -> None:
+                for part in parts():
+                    if not ui.post(progress.set, part.number):
+                        return
+
+            threading.Thread(target=download, daemon=True).start()
+
+        Give what changes as an argument. A ``lambda`` that uses a variable of a loop
+        gets the value that it has when the function runs.
+
+        The function runs in the next turn, after those posted before it, and not
+        inside this call. Returns ``False`` if the application has ended, so that a
+        thread can stop, as above. ``True`` means that the function is on its way;
+        if the application ends first, it does not run.
+
+        The functions that wait run one after the other, and the window changes
+        after all of them. A thread that posts while much is waiting gives way to
+        the application for a moment.
+        """
+        call = Call("Ui", "post")
+        if not callable(function):
+            self._report(call.error(f"takes a function, not {shown(function)}"))
+            return self._ended is None
+        if self._ended is not None:
+            return False
+        status = self._posted.post(Task(self, call, function, arguments))
+        if status not in (OK, ERROR_ENDED):
+            self._refused(call)
+        if self._posted.is_behind() and self._is_other_thread:
+            # Gives up the global interpreter lock, which the threads that post
+            # would otherwise have most of the time: the application would fall
+            # further and further behind, with its events and `quit` waiting.
+            time.sleep(0)
+        return bool(status == OK)
+
+    def quit(self) -> None:
+        """Ends the application, for a "Quit" in a menu: closes all windows without
+        asking their ``on_close_requested``, and runs their ``on_closed``. A window
+        that one of these handlers opens is not shown. ``App.run`` then returns.
+
+        It takes effect in the current turn or the next one, so the handler that
+        calls it runs to its end. It works on every thread, and does nothing once
+        the application has ended.
+        """
+        if self._ended is None:
+            library.nva_app_quit(self._app)
+
+    # For the other modules of the package.
+
+    def _open(self, app: int) -> None:
+        """Takes the application that the library has made."""
+        self._app = self._posted.app = app
+
+    @property
+    def _is_other_thread(self) -> bool:
+        return get_ident() != self._thread
+
+    @property
+    def _is_elsewhere(self) -> bool:
+        """Whether this thread must not look at anything of the application, as that
+        is running on another one."""
+        return self._ended is None and get_ident() != self._thread
+
+    def _is_out_of_reach(self, receiver: str, method: str) -> bool:
+        """Whether a call cannot be made at all, on this thread or since the
+        application has ended, which is reported. It comes first in each method,
+        before anything that the application has given is looked at. So the library
+        does not get a callback either that it would release on this thread."""
+        if self._ended is None and get_ident() == self._thread:
+            return False
+        self._report(Call(receiver, method).error(self._ended or WRONG_THREAD))
+        return True
+
+    def _refused(self, call: Call) -> None:
+        """The library has refused the last call of this thread."""
+        if self._ended is not None:
+            message = self._ended
+        elif library.nva_last_error() == ERROR_THREAD:
+            message = WRONG_THREAD
+        else:
+            message = last_error()
+        self._report(call.error(message))
+
+    def _failed(self, call: Call, error: BaseException) -> None:
+        """A function of the application has raised, which the library called."""
+        error = without_our_frames(error)
+        if self._ended == FORKED:
+            # The way to the end of the program goes through the loop, which is the
+            # parent's.
+            end_process(error)
+        if isinstance(error, Exception):
+            message = f"the function has raised {summary(error)}"
+            self._report(call.error(message, error))
+            return
+        # SystemExit or KeyboardInterrupt, which are to end the program.
+        if self._outcome is None or self._outcome.__traceback__ is None:
+            self._outcome = error
+        if self._collected is None:
+            self.quit()
+
+    def _leave_if_asked(self) -> None:
+        """While the interface is built, raises what is to end the program and could
+        not leave a function that the library has called. Later the application has
+        to end in its order."""
+        if self._outcome is None or self._collected is None or self._is_elsewhere:
+            return
+        outcome, self._outcome = self._outcome, None
+        try:
+            raise outcome
+        finally:
+            # Its traceback has this frame, which would keep both.
+            del outcome
+
+    def _report(self, error: Error) -> None:
+        """The one place where the errors of all calls arrive."""
+        if self._ended is not None:
+            show(error)
+            return
+        with self._lock:
+            if self._collected is not None:
+                self._collected.append(error)
+                return
+        if self._is_other_thread or self._recomputing:
+            # The handler may use states, but not on that thread, nor while a
+            # signal is computed. The next turn is soon enough.
+            self._posted.post(_Report(self, error))
+        else:
+            self._tell(error)
+
+    def _tell(self, error: Error) -> None:
+        handler = self._on_error
+        # An error that the handler makes itself is printed.
+        if handler is None or self._is_telling:
+            show(error)
+            return
+        self._is_telling = True
+        try:
+            handler.run(error)
+        except Exception as mistake:
+            show(error)
+            details = describe(without_our_frames(mistake))
+            tell("the handler for errors has failed:", details)
+        except BaseException as end:
+            self._failed(handler.call, end)
+        finally:
+            self._is_telling = False
+
+    def _finish(self) -> list[Error]:
+        """The interface is built. Returns the errors, and hands later ones to the
+        error handler."""
+        with self._lock:
+            collected, self._collected = self._collected, None
+        return collected or []
+
+    def _end(self) -> None:
+        """The end of `App.run`, whether the application has run or not."""
+        _alive.discard(self)
+        self._collected = None
+        # It may hold this object, which would keep both.
+        self._on_error = None
+        if self._ended is not None:
+            return
+        self._ended = ENDED
+        try:
+            # Refused if it has run, as it has ended then.
+            library.nva_app_destroy(self._app)
+        finally:
+            self._posted.drop()
+
+    def _enter_recomputation(self) -> None:
+        self._recomputing += 1
+
+    def _leave_recomputation(self) -> None:
+        self._recomputing -= 1
+
+
+class Task:
+    """A function that was posted."""
+
+    __slots__ = ("_arguments", "_given", "_ui")
+
+    def __init__(
+        self,
+        ui: UiBase,
+        call: Call,
+        function: Callable[..., object],
+        arguments: tuple[object, ...],
+    ) -> None:
+        self._ui = ui
+        self._given = Given(call, function)
+        self._arguments = arguments
+
+    def run(self) -> None:
+        try:
+            self._given.run(*self._arguments)
+        except BaseException as error:
+            self._ui._failed(self._given.call, error)
+
+
+class _Report:
+    """An error on its way to the thread of the application. If that ends before,
+    it is printed."""
+
+    __slots__ = ("_error", "_is_told", "_ui")
+
+    def __init__(self, ui: UiBase, error: Error) -> None:
+        self._ui = ui
+        self._error = error
+        self._is_told = False
+
+    def __del__(self) -> None:
+        if not self._is_told and self._ui._ended != FORKED:
+            show(self._error)
+
+    def run(self) -> None:
+        self._is_told = True
+        self._ui._tell(self._error)

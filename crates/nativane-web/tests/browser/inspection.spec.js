@@ -53,6 +53,21 @@ test('it takes and returns the messages of the protocol', async ({ page }) => {
   expect(none).toMatchObject({ id: null, error: { code: -32700 } });
 });
 
+test('the page decides the size, so resize says what to do instead', async ({ page }) => {
+  await start(page, { scenario: 'window', before: switchOn });
+  const resize = (id, value) => request(id, 'action', { target: 'main', action: 'resize', value });
+  const [refused, wrong] = await ask(page, resize(1, '300x200'), resize(2, '300'));
+  expect(refused.error).toMatchObject({ code: -32003, data: { reason: 'unsupported' } });
+  expect(refused.error.message).toContain('the page decides the size');
+  expect(refused.error.message).toContain('setViewportSize');
+  expect(wrong.error.code).toBe(-32602);
+  // What it says to do does it.
+  const width = async () => (await ask(page, request(3, 'node', { target: 'main' })))[0].result.frame[2];
+  const before = await width();
+  await page.setViewportSize({ width: 320, height: 400 });
+  expect(await width()).toBeLessThan(before);
+});
+
 test('it goes with the application', async ({ page }) => {
   await start(page, { before: switchOn });
   await page.evaluate(() => (window.kept = window.__nativane__));

@@ -25,6 +25,10 @@
 //!   states and nodes, which a `move` closure takes with it: [`Ui`], states and
 //!   nodes are `Copy`, so any number of handlers can use the same one. A handler
 //!   can be replaced but not added to; it lives as long as its node.
+//! - **Other threads send values.** Nodes and states stay on the thread of the
+//!   application. [`Ui::sender`] gives a thread, or a future in a browser, a
+//!   [`Sender`] whose values a handler of the application gets.
+//!   `examples/progress.rs` shows the progress of work and cancels it.
 //! - **Errors need no `?`.** A wrong value, or the use of a node that was
 //!   destroyed, never panics. [`App::run`] returns all [`Error`]s made while
 //!   the interface is built, with file, line and method; [`App::on_error`] gets
@@ -185,6 +189,7 @@ pub mod gtk;
 mod node;
 mod platform;
 mod property;
+mod sender;
 mod signal;
 mod ui;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -197,8 +202,11 @@ pub use nativane_headless as headless;
 pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
-pub use nativane_core::{Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind};
+pub use nativane_core::{
+    ApplicationGone, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
+};
 pub use node::Child;
 pub use property::{IntoProperty, IntoValue};
+pub use sender::Sender;
 pub use signal::{Signal, State};
 pub use ui::Ui;

@@ -9,6 +9,7 @@ use nativane_core::{Application, UsageError, WeakApplication, WidgetKind};
 
 use crate::error::{Call, Error};
 use crate::node::Node;
+use crate::sender::Sender;
 use crate::signal::State;
 
 pub(crate) type ErrorHandler = Box<dyn FnMut(&Error)>;
@@ -101,6 +102,66 @@ impl Ui {
         let result = self.upgrade().and_then(|app| app.create_source());
         let id = result.map_err(|error| self.report(call.error(error))).ok();
         State::from_source(*self, id, value)
+    }
+
+    /// Ends the application, for a "Quit" in a menu: closes all windows without
+    /// asking their [`on_close_requested`](crate::Window::on_close_requested),
+    /// and runs their [`on_closed`](crate::Window::on_closed). A window that one
+    /// of these handlers opens is not shown. [`App::run`](crate::App::run) then
+    /// returns.
+    ///
+    /// Like every change it takes effect in the current turn or the next one, so
+    /// the handler that calls it runs to its end. Once the application has ended
+    /// it does nothing.
+    ///
+    /// ```
+    /// # fn build(ui: nativane::Ui) {
+    /// ui.button().text("Quit").on_click(move || ui.quit());
+    /// # }
+    /// ```
+    pub fn quit(&self) {
+        if let Some(app) = self.application() {
+            app.quit();
+        }
+    }
+
+    /// Makes a way for other threads into the interface: what is
+    /// [sent](Sender::send) through it, `handler` gets on the UI thread. So a
+    /// thread that downloads or computes something reports its result, and its
+    /// progress.
+    ///
+    /// The handler uses states and nodes as any other. It never leaves the UI
+    /// thread, so it need not be `Send`; only the values are sent. Wrong calls
+    /// that it makes are reported like all others.
+    ///
+    /// The handler is released when the last clone of the sender has been
+    /// dropped, on whatever thread, and the values sent before have arrived, or
+    /// when the application ends. A handler that holds a sender of itself keeps
+    /// itself until the application ends.
+    ///
+    /// ```
+    /// # fn download() -> String { String::new() }
+    /// # fn build(ui: nativane::Ui) {
+    /// let result = ui.state(String::from("Loading ..."));
+    /// ui.label().text(result);
+    /// let sender = ui.sender(move |text| result.set(text));
+    /// std::thread::spawn(move || {
+    ///     // Fails only if the application has ended.
+    ///     let _ = sender.send(download());
+    /// });
+    /// # }
+    /// ```
+    ///
+    /// A browser has no threads. There, a future does the work, such as one
+    /// given to `wasm_bindgen_futures::spawn_local`, and sends in the same way.
+    #[track_caller]
+    pub fn sender<T: Send + 'static>(&self, handler: impl FnMut(T) + 'static) -> Sender<T> {
+        let call = self.call("Ui", "sender");
+        let result = self.upgrade().and_then(|app| Sender::open(&app, handler));
+        result.unwrap_or_else(|error| {
+            self.report(call.error(error));
+            Sender::refused()
+        })
     }
 
     /// The application in the core, for tools and tests that work below this

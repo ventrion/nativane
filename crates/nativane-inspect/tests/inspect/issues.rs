@@ -199,6 +199,7 @@ fn a_native_host_says_why_nothing_is_seen() {
         type_name: "Map".into(),
         min_width: 0.0,
         natural: Size { width, height },
+        takes_focus: false,
     };
     ui.headless.attach(host, content(0.0, 0.0)).unwrap();
     assert!(message().starts_with("The NativeHost is shown but only 0 x 0 in size"));
