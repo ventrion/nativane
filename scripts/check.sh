@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the project's checks.
 #
-#   scripts/check.sh                  all parts, at the same time
+#   scripts/check.sh                  core, gtk and web, at the same time
 #   scripts/check.sh core|gtk|web     one part
+#   scripts/check.sh macos            the part for a Mac, on a Mac
 #
 # Environment:
 #   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 900)
@@ -11,6 +12,8 @@
 #   NATIVANE_PLAYWRIGHT_WITH_DEPS
 #                         also install the browser's system packages; needs
 #                         root or passwordless sudo, so only CI sets it
+#
+# The part macos has to work with the Bash of macOS, version 3.2.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -24,14 +27,46 @@ cd "$root"
 export CARGO_INCREMENTAL=0
 
 usage() {
-    echo "usage: scripts/check.sh [core|gtk|web]" >&2
+    echo "usage: scripts/check.sh [core|gtk|web|macos]" >&2
     exit 2
 }
 
+# macOS has no `timeout`. This one knows what is used of it here: the time to wait
+# until it kills what does not end, and the exit status 124.
+if ! command -v timeout > /dev/null; then
+    timeout() {
+        perl -e '
+            use POSIX ":sys_wait_h";
+            my ($grace, $limit) = (shift, shift);
+            $grace =~ s/^--kill-after=//;
+            my $child = fork() // die;
+            if (!$child) { setpgrp(0, 0); exec(@ARGV) or exit 127; }
+            my $stop = sub {
+                kill("TERM", -$child);
+                for (1 .. 10 * $grace) {
+                    last if waitpid($child, WNOHANG);
+                    select(undef, undef, undef, 0.1);
+                }
+                kill("KILL", -$child);
+                exit $_[0];
+            };
+            $SIG{ALRM} = sub { $stop->(124) };
+            $SIG{TERM} = $SIG{INT} = sub { $stop->(143) };
+            alarm($limit);
+            waitpid($child, 0);
+            exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+        ' -- "$@"
+    }
+fi
+
 # ---------------------------------------------------------------- steps -----
 
+# Where a run is expensive, a part goes on after a failure and names all of them.
+goes_on=
+failed=()
+
 # step <name> <command...>: runs a command with its output in a log file and
-# ends the part at the first failure. Reads $part.
+# ends the part at the first failure, or notes it with $goes_on. Reads $part.
 step() {
     local name=$1 log=$logs/$part/$1.log start=$SECONDS
     shift
@@ -41,8 +76,19 @@ step() {
     else
         local status=$?
         echo "[$part] $name: FAILED ($((SECONDS - start))s)"
-        exit "$status"
+        [[ -n $goes_on ]] || exit "$status"
+        failed+=("$name")
+        tail -n 100 "$log"
     fi
+}
+
+# Ends a part with $goes_on.
+end_of_steps() {
+    ((${#failed[@]} > 0)) || return 0
+    echo "[$part] failed: ${failed[*]}"
+    # The one that the report shows.
+    echo "${failed[0]}" > "$logs/$part/current"
+    exit 1
 }
 
 # Fails on a Cargo.lock that does not match the manifests, before any command
@@ -84,6 +130,12 @@ gtk_tests_ran() {
     some_tests_ran "$1" && all_tests_built "$1" crates/nativane-gtk
 }
 
+# The crates that need no backend for the target but their own.
+others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
+    --exclude nativane-conformance --exclude nativane-ffi)
+# Without a screen: by default the binding needs the backend of the target.
+binding=(-p nativane --no-default-features --features "headless inspect")
+ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -112,10 +164,6 @@ skip_without_crate() {
 
 steps_core() {
     skip_without_crate nativane-core
-    local others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-        --exclude nativane-conformance --exclude nativane-ffi)
-    # By default the binding needs the backend of the target, so GTK4 on Linux.
-    local binding=(-p nativane --no-default-features --features "headless inspect")
     step lock-file check_lock_file
     step format cargo fmt --all --check
     step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
@@ -124,7 +172,6 @@ steps_core() {
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
-    local ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless
@@ -408,6 +455,55 @@ steps_web() {
     step conformance-ran some_tests_ran "$logs/web/conformance.log"
 }
 
+# What core does with the crates that need no other backend, with the sockets and
+# processes of macOS, and what gtk does, with the controls of macOS. The windows stay
+# behind those of others.
+steps_macos() {
+    if [[ $(uname) != Darwin ]]; then
+        echo "the part macos needs a Mac" >&2
+        exit 2
+    fi
+    goes_on=1
+    step lock-file check_lock_file
+    step clippy cargo clippy --locked "${others[@]}" --all-targets -- -D warnings
+    # The command alone has only the client's side of the inspection.
+    step cli-clippy cargo clippy --locked -p nativane-cli -- -D warnings
+    step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
+    step conformance-clippy cargo clippy --locked "${conformance_headless[@]}" \
+        --all-targets -- -D warnings
+    step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
+    # With the backend of the target.
+    step appkit-binding-clippy cargo clippy --locked -p nativane --features inspect \
+        --all-targets -- -D warnings
+    step appkit-conformance-clippy cargo clippy --locked -p nativane-conformance \
+        --all-targets -- -D warnings
+
+    # A window that never closes ends here, long before the part's limit.
+    local appkit=(timeout --kill-after=10 300
+        cargo test --locked --no-fail-fast -p nativane-appkit)
+    # Whether Tab goes to all controls or only to those with a text is a setting of the
+    # user, whose Mac keeps it. Only in CI the tests run with both.
+    if [[ -n ${CI:-} ]]; then
+        defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
+        step appkit-test-tab-to-all "${appkit[@]}"
+        defaults write NSGlobalDomain AppleKeyboardUIMode -int 0
+    fi
+    step appkit-test "${appkit[@]}"
+    step appkit-conformance timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-conformance --test conformance
+    # The program in Rust, the reference for those of the bindings.
+    step appkit-bindings timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-conformance --test bindings
+    step appkit-binding-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane --features inspect
+
+    step test cargo test --locked --no-fail-fast "${others[@]}" --exclude nativane-appkit
+    step binding-test cargo test --locked --no-fail-fast "${binding[@]}"
+    step conformance cargo test --locked --no-fail-fast "${conformance_headless[@]}"
+    step ffi-test cargo test --locked --no-fail-fast "${ffi[@]}"
+    end_of_steps
+}
+
 # ---------------------------------------------------------------- parts -----
 
 report_failure() {
@@ -489,10 +585,11 @@ case ${1:-} in
             gtk) part=gtk; steps_gtk ;;
             gtk-inside) part=gtk; steps_gtk_inside ;;
             web) part=web; steps_web ;;
+            macos) part=macos; steps_macos ;;
             *) usage ;;
         esac
         ;;
-    core | gtk | web)
+    core | gtk | web | macos)
         (($# == 1)) || usage
         status=0
         run_part "$1" || status=$?

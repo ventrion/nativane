@@ -1,5 +1,5 @@
-# The three parts of scripts/check.sh as parallel jobs, and Windows, which only
-# this can run.
+# The parts of scripts/check.sh as parallel jobs, and Windows, which only this can
+# run.
 name: check
 
 # Runs only on request, to save CI minutes: start it by hand, or put the label
@@ -264,12 +264,8 @@ jobs:
       # The runner of macOS 15 can be given a screen with two pixels for a point.
       # On that of macOS 26 the screen does not come.
       NATIVANE_TEST_VIRTUAL_SCREEN: ${{ matrix.os == 'macos-15' && '1' || '' }}
-      OTHERS: >-
-        --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-        --exclude nativane-conformance --exclude nativane-ffi
-      BINDING: -p nativane --no-default-features --features headless,inspect
-      CONFORMANCE: -p nativane-conformance --no-default-features --features headless
-      FFI: -p nativane-ffi --no-default-features --features headless,inspect,test-support
+      # Without a cache the script has to build everything first.
+      NATIVANE_CHECK_TIMEOUT: "1500"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -286,50 +282,5 @@ jobs:
             target
           key: macos-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: macos-${{ matrix.os }}-
-      # Each runs also if one before it has failed, as a run is expensive.
-      - name: Clippy
-        if: "!cancelled()"
-        run: |
-          cargo clippy --locked $OTHERS --all-targets -- -D warnings
-          # The command alone has only the client's side of the inspection.
-          cargo clippy --locked -p nativane-cli -- -D warnings
-          cargo clippy --locked $BINDING --all-targets -- -D warnings
-          cargo clippy --locked $CONFORMANCE --all-targets -- -D warnings
-          cargo clippy --locked $FFI --all-targets -- -D warnings
-          # With the backend of the target.
-          cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
-          cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
-      # A window that never closes ends here, long before the limit of the job.
-      - name: Test nativane-appkit
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: |
-          defaults write NSGlobalDomain AppleKeyboardUIMode -int 0
-          cargo test --locked --no-fail-fast -p nativane-appkit
-      # The setting "Keyboard navigation" of a user.
-      - name: Test nativane-appkit with Tab between all controls
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: |
-          defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
-          cargo test --locked --no-fail-fast -p nativane-appkit
-      - name: Test the conformance of nativane-appkit
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-conformance --test conformance
-      - name: Test the examples with nativane-appkit
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane --features inspect
-      - name: Test the portable crates
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-appkit
-      - name: Test nativane
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $BINDING
-      - name: Test the conformance
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $CONFORMANCE
-      - name: Test nativane-ffi
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $FFI
+      # It goes on after a failure, as a run is expensive.
+      - run: scripts/check.sh macos
