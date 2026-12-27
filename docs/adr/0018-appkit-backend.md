@@ -1,6 +1,6 @@
 # AppKit: the controls lie side by side in the content view, and turns run when the loop is about to sleep
 
-The contract is in sections 3, 5 and 7 of the architecture document. What is said here of macOS was tried on macOS 15 and 26, on a screen with one pixel for each point, except where it says otherwise.
+The contract is in sections 3, 5 and 7 of the architecture document. What is said here of macOS was tried on macOS 15 and 26, on a screen with one pixel for each point, and what two pixels change on macOS 15 alone, except where it says otherwise.
 
 ## The controls of a window
 
@@ -41,12 +41,13 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **`NSApplication` runs it**, so everything works that AppKit does there. A turn is not an event but an observer of the run loop, for the moment before it falls asleep, and the last in the order of those: after the timers, after the events, and after Core Animation has brought to the screen what was drawn. A request sets a variable and wakes the loop, from any thread. It cannot get lost, as the loop never sleeps without having asked.
 
+- **A loop of the program itself** may poll: handle what waits and go on at once, as a game does. Core Foundation does not tell its observers then that it falls asleep, because it does not, and no turn ran (tried with `CFRunLoopRunInMode` and with `nextEventMatchingMask`, both without a time to wait). So outside `run` a turn also runs when a run of the loop ends. There it may come before the event that has ended the run is handled, which is why `run` does not do the same.
 - **Work without an end** therefore holds up neither input nor drawing: there is always one round of the loop between two turns. A block for `dispatch_get_main_queue`, or a source of the run loop, would come before the drawing.
 - **While AppKit follows the mouse**, as when the user resizes a window, holds a button or has a menu open, it runs the same loop in another mode. The observer belongs to all the common modes, so turns run there like anywhere, at full speed.
-- **The end:** `stop` and an event for `NSApplication` to notice it, not `terminate`, which ends the process. `run` can be called again, for the next application of the process.
+- **The end:** `stop` and an event for `NSApplication` to notice it, not `terminate`, which ends the process. `run` can be called again, for the next application of the process. Before it returns, the loop goes round once more without waiting: macOS 26 takes the window that was closed last off the screen only then, and it would stay there while the program goes on without a loop.
 - **A panic** is caught where AppKit calls the backend, stops the loop, and goes on behind `run`. If the user is dragging something, that is when they let go. In the loop of a program that runs `NSApplication` itself there is nobody to hand it to; there it is only printed.
 
-**"Quit"** (Command and Q, the Dock, the end of the session) asks each window to close, as if the user had clicked its button, in the order of their creation. So `close_requested` runs, a window may stay, and the application goes on with it. The answer to macOS is always "not now", because "yes" would end the process, and `run` would never return. If all windows close, the application ends by itself a moment later. **What it costs:** macOS takes this for a refusal, so logging out or shutting down stops there, and the user has to ask for it again.
+**"Quit"** (Command and Q, the Dock, the end of the session) asks each window to close, as if the user had clicked its button, in the order of their creation. So `close_requested` runs, a window may stay, and the application goes on with it. If all windows close, the application ends by itself a moment later. Without a window there is nobody to ask, so the application that `run` runs ends as by `quit`: it may be one that opens its first window later. The answer to macOS is "not now" in all these cases, because "yes" would end the process, and `run` would never return. Only a process in which there is no window and no `run`, one that runs `NSApplication` itself and has got its delegate from an earlier `run`, is let go. **What it costs:** macOS takes this for a refusal, so logging out or shutting down stops there, and the user has to ask for it again.
 
 ## The windows
 
@@ -65,7 +66,7 @@ The views draw themselves into the picture (`cacheDisplayInRect`), so nobody has
 ## What was not tried
 
 - VoiceOver itself: only what the controls tell of themselves.
-- A screen with two pixels for each point, and moving a window between two scales.
+- A real screen with two pixels for each point. A test adds a virtual one on macOS 15, moves a window there and back and looks at frames and pictures, with `CGVirtualDisplay`, which is private. On the runner with macOS 26 that screen gets no modes and does not come, so two pixels were not tried there.
 - A window that fills the screen, and logging out.
 - A program with a bundle.
 - Intel processors, and macOS before 15. The calls that the backend makes exist since macOS 11.

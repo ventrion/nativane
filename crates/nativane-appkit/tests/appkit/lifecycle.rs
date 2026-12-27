@@ -8,15 +8,20 @@ use std::time::{Duration, Instant};
 
 use nativane_appkit::RunError;
 use nativane_appkit::objc2_app_kit::{
-    NSApplicationActivationPolicy, NSEventModifierFlags, NSEventType, NSView,
+    NSApplicationActivationPolicy, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
     NSWindowOcclusionState,
 };
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TurnError, WidgetKind};
-use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::NSObject;
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSSize};
 
-use crate::support::{Key, Ui, counter, handled, main_thread, platform, press_in_menu, repeat};
+use crate::support::{
+    Key, Ui, counter, handled, in_its_own_process, is_on_screen, main_thread, platform,
+    press_in_menu, repeat, wait_without_a_loop,
+};
 
 crate::tests![
     one_application_runs_after_the_other,
@@ -31,6 +36,18 @@ crate::tests![
     a_panic_in_a_handler_leaves_run,
     a_kind_without_a_control_is_an_error,
     a_foreign_loop_runs_the_turns,
+    a_loop_that_polls_runs_the_turns,
+    a_loop_that_polls_for_events_runs_the_turns,
+    quit_without_a_window_ends_run_and_not_the_process,
+    an_application_of_a_user_comes_to_the_front,
+    a_closed_window_is_off_the_screen_when_run_returns,
+    what_a_turn_autoreleases_goes_with_it,
+];
+
+/// The functions that need a process of their own.
+pub const CHILDREN: &[crate::support::Test] = &[
+    ("quit_without_a_window", quit_without_a_window),
+    ("come_to_the_front", come_to_the_front),
 ];
 
 /// Closing the last window ends `run` and not the process, as often as one likes.
@@ -346,4 +363,125 @@ fn a_foreign_loop_runs_the_turns() {
         }
     }
     assert_eq!(ui.appkit.take_errors(), []);
+}
+
+/// Runs one application that has a window until turns have run a few times, with
+/// nothing but this.
+fn turns_run_in(poll: impl Fn()) {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "");
+    ui.window(&[label]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut runs = 0;
+    while runs < 5 {
+        assert!(Instant::now() < deadline, "no turn runs: {runs} have");
+        poll();
+        if !ui.app.is_turn_requested() {
+            runs += 1;
+            ui.set(label, PropertyId::Text, runs.to_string());
+        }
+    }
+    assert_eq!(ui.appkit.take_errors(), []);
+}
+
+/// A program that handles what waits and goes on at once, as a game does: its run
+/// loop never sleeps.
+fn a_loop_that_polls_runs_the_turns() {
+    turns_run_in(|| {
+        // SAFETY: a constant of the system.
+        CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.0, false);
+    });
+}
+
+/// The same with the events of `NSApplication`.
+fn a_loop_that_polls_for_events_runs_the_turns() {
+    turns_run_in(|| {
+        let past = NSDate::distantPast();
+        // SAFETY: a constant of the system.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&past),
+            mode,
+            true,
+        );
+        if let Some(event) = event {
+            platform().sendEvent(&event);
+        }
+    });
+}
+
+/// An application may open its first window later. "Quit" meanwhile ends it like
+/// [`Application::quit`], and `run` returns.
+fn quit_without_a_window_ends_run_and_not_the_process() {
+    in_its_own_process("quit_without_a_window", true);
+}
+
+fn quit_without_a_window() {
+    let ui = Ui::new();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    ui.wait_for("the application is over", || false);
+    assert!(ui.app.is_finished());
+}
+
+/// Without `NATIVANE_BACKGROUND`, as a user starts it from a terminal.
+fn an_application_of_a_user_comes_to_the_front() {
+    in_its_own_process("come_to_the_front", false);
+}
+
+fn come_to_the_front() {
+    let ui = Ui::new();
+    let button = ui.text(WidgetKind::Button, "In front");
+    let (window, _) = ui.window(&[button]);
+    ui.settle();
+    let native = ui.native(window);
+    ui.wait_for("the application is active", || platform().isActive());
+    ui.wait_for("the window has the keyboard", || native.isKeyWindow());
+    let policy = platform().activationPolicy();
+    assert_eq!(policy, NSApplicationActivationPolicy::Regular);
+    let bar = platform().mainMenu().expect("a menu bar");
+    let own = bar.itemAtIndex(0).unwrap().submenu().expect("its menu");
+    let last = own.itemAtIndex(own.numberOfItems() - 1).unwrap();
+    assert!(last.title().to_string().starts_with("Quit "));
+    assert_eq!(last.action(), Some(sel!(terminate:)));
+    assert_eq!(last.keyEquivalent().to_string(), "q");
+}
+
+/// Nobody runs the loop after that, so what is still on the screen would stay there.
+fn a_closed_window_is_off_the_screen_when_run_returns() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    ui.settle();
+    let number = ui.native(window).windowNumber();
+    // It gets there with the next picture.
+    ui.wait_for("the window is on the screen", || is_on_screen(number));
+    ui.app.close(window).unwrap();
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    wait_without_a_loop("the window is gone", || !is_on_screen(number));
+}
+
+/// Turns may follow each other for long without an event, after which AppKit empties
+/// its pool, and nothing may pile up.
+fn what_a_turn_autoreleases_goes_with_it() {
+    thread_local! {
+        static OBJECT: Cell<Option<Weak<NSObject>>> = const { Cell::new(None) };
+        static IS_GONE: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+    fn make(app: &Application) {
+        let object = NSObject::new();
+        OBJECT.set(Some(Weak::from_retained(&object)));
+        let _ = Retained::autorelease_ptr(object);
+        app.poster().post(look).unwrap();
+    }
+    fn look(_: &Application) {
+        let object = OBJECT.take().unwrap();
+        IS_GONE.set(Some(object.load().is_none()));
+    }
+    let ui = Ui::new();
+    ui.window(&[]);
+    ui.settle();
+    ui.app.poster().post(make).unwrap();
+    ui.wait_for("the second turn", || IS_GONE.get().is_some());
+    assert_eq!(IS_GONE.get(), Some(true));
 }

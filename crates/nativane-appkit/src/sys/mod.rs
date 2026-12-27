@@ -21,7 +21,7 @@ use objc2_core_foundation::{
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, take_panic};
-pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, stop, wake};
+pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
 
 /// A window with a title bar and a border to resize it with. Nobody sees it yet.
 pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retained<NSWindow> {

@@ -8,6 +8,9 @@
 //! AppKit follows the mouse, as while the user resizes a window or has a menu open,
 //! and in that of a modal window.
 //!
+//! A loop that polls never falls asleep, so in one that is not that of [`run`] a turn
+//! also runs when a run of the loop ends.
+//!
 //! A request only wakes the loop. It cannot get lost: the loop does not fall asleep
 //! without asking the observer, which looks at a variable.
 
@@ -41,22 +44,30 @@ impl Requests {
 thread_local! {
     /// How many times [`run`] is under way.
     static RUNNING: Cell<u32> = const { Cell::new(0) };
+    /// Whether "Quit" waits for the application that runs.
+    static IS_QUIT_ASKED: Cell<bool> = const { Cell::new(false) };
 }
 
 impl Shared {
-    /// The loop is about to sleep.
+    /// The loop is about to sleep, or a run of a foreign one ends.
     pub fn pass(&self) {
-        self.release_the_dead();
-        self.flush();
-        if self.requests.take() {
-            match self.sink.run_turn() {
-                // A handler runs a loop of its own. The core asks again afterwards.
-                Ok(()) | Err(TurnError::Reentrant) => {}
-                Err(error) => self.report(error),
+        // Turns may follow each other without an event, after which AppKit empties
+        // its pool. macOS 15 and 26 empty one between two turns already, which is
+        // nowhere promised.
+        autoreleasepool(|_| {
+            self.release_the_dead();
+            self.flush();
+            if self.requests.take() {
+                match self.sink.run_turn() {
+                    // A handler runs a loop of its own. The core asks again
+                    // afterwards.
+                    Ok(()) | Err(TurnError::Reentrant) => {}
+                    Err(error) => self.report(error),
+                }
+                self.keep_minimum_sizes();
             }
-            self.keep_minimum_sizes();
-        }
-        self.tell_drawn();
+            self.tell_drawn();
+        });
     }
 }
 
@@ -74,12 +85,15 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
     let platform = NSApplication::sharedApplication(main);
     let _running = Running::new();
     let stop = || {
+        if IS_QUIT_ASKED.take() {
+            app.quit();
+        }
         if look() {
             sys::stop(&platform);
         }
     };
     let panic = autoreleasepool(|_| {
-        Observer::during(main, LAST, &stop, || {
+        let panic = Observer::during(main, LAST, &stop, || {
             while !look() {
                 platform.run();
                 if let Some(panic) = sys::take_panic() {
@@ -91,7 +105,11 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
                 }
             }
             None
-        })
+        });
+        // Nobody may run the loop from now on, and macOS 26 takes the window that
+        // was closed last off the screen only when the loop goes round again.
+        sys::pass_once();
+        panic
     });
     if let Some(panic) = panic {
         resume_unwind(panic);
@@ -111,13 +129,22 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         RUNNING.set(RUNNING.get() - 1);
+        // A panic may have ended it before it has seen that.
+        IS_QUIT_ASKED.set(false);
     }
 }
 
-/// Whether somebody goes on with a panic that has reached AppKit: [`run`] does. In a
-/// loop of somebody else nobody could, so there it was only printed.
-pub(crate) fn takes_panics() -> bool {
+/// Whether the loop is that of [`run`]. It goes on with a panic that has reached
+/// AppKit, which nobody else could, so elsewhere that is only printed.
+pub(crate) fn is_running() -> bool {
     RUNNING.get() > 0
+}
+
+/// Ends the application whose loop runs, like [`Application::quit`], the next time
+/// that the loop is about to sleep.
+pub(crate) fn ask_to_quit() {
+    IS_QUIT_ASKED.set(true);
+    sys::wake();
 }
 
 /// Ends the loop because of a panic.

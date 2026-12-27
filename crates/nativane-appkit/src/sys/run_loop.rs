@@ -17,21 +17,44 @@ pub(crate) const TURNS: CFIndex = CFIndex::MAX - 1;
 /// After the turns.
 pub(crate) const LAST: CFIndex = CFIndex::MAX;
 
-/// Calls a function each time the loop of the main thread is about to sleep, as it
-/// has nothing else to do, also in a loop of AppKit that follows the mouse. Not
-/// while the function runs. It ends when this is dropped.
+/// Calls a function at a moment of each round of the loop of the main thread, also
+/// in a loop of AppKit that follows the mouse. Not while the function runs. It ends
+/// when this is dropped.
 pub(crate) struct Observer(Option<CFRetained<CFRunLoopObserver>>);
 
 impl Observer {
-    pub fn new(_: MainThreadMarker, order: CFIndex, call: impl Fn() + 'static) -> Observer {
+    /// Calls it each time the loop is about to sleep, as it has nothing else to do.
+    pub fn before_sleep(
+        main: MainThreadMarker,
+        order: CFIndex,
+        call: impl Fn() + 'static,
+    ) -> Observer {
+        Observer::new(main, CFRunLoopActivity::BeforeWaiting, order, call)
+    }
+
+    /// Calls it each time a run of the loop ends. A loop that polls never sleeps,
+    /// but each of its runs ends.
+    pub fn after_run(
+        main: MainThreadMarker,
+        order: CFIndex,
+        call: impl Fn() + 'static,
+    ) -> Observer {
+        Observer::new(main, CFRunLoopActivity::Exit, order, call)
+    }
+
+    fn new(
+        _: MainThreadMarker,
+        when: CFRunLoopActivity,
+        order: CFIndex,
+        call: impl Fn() + 'static,
+    ) -> Observer {
         let call =
             move |_: *mut CFRunLoopObserver, _: CFRunLoopActivity| super::classes::guard(&call);
         let block = RcBlock::new(call);
-        let when = CFRunLoopActivity::BeforeWaiting.0;
         // SAFETY: the block is called with these two arguments, and only on the main
         // thread, which this is. Core Foundation holds a copy of it.
         let observer =
-            unsafe { CFRunLoopObserver::with_handler(None, when, true, order, Some(&block)) };
+            unsafe { CFRunLoopObserver::with_handler(None, when.0, true, order, Some(&block)) };
         if let Some(main) = CFRunLoop::main() {
             // SAFETY: a constant of the system.
             main.add_observer(observer.as_deref(), unsafe { kCFRunLoopCommonModes });
@@ -39,7 +62,7 @@ impl Observer {
         Observer(observer)
     }
 
-    /// Like [`new`](Self::new), for the time of `work`.
+    /// Like [`before_sleep`](Self::before_sleep), for the time of `work`.
     pub fn during<T>(
         main: MainThreadMarker,
         order: CFIndex,
@@ -51,7 +74,7 @@ impl Observer {
         // pointer, ends before `call` does: with this function.
         let call: NonNull<dyn Fn()> = unsafe { std::mem::transmute(call) };
         // SAFETY: as above.
-        let _observer = Observer::new(main, order, move || unsafe { call.as_ref() }());
+        let _observer = Observer::before_sleep(main, order, move || unsafe { call.as_ref() }());
         work()
     }
 }
@@ -62,6 +85,13 @@ impl Drop for Observer {
             observer.invalidate();
         }
     }
+}
+
+/// Has the loop of the main thread, which this is, go round once without waiting.
+pub(crate) fn pass_once() {
+    // SAFETY: a constant of the system.
+    let usual = unsafe { kCFRunLoopDefaultMode };
+    CFRunLoop::run_in_mode(usual, 0.0, false);
 }
 
 /// Wakes the loop of the main thread, from any thread. If it is not asleep, it does

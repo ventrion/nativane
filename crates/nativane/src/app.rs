@@ -99,6 +99,9 @@ impl App {
     /// AppKit has no TextInput, Checkbox and NativeHost yet: an application with
     /// one of them ends with an error.
     ///
+    /// On macOS, logging out and shutting down stop at a running application: the
+    /// user has to ask for it again once the application has ended.
+    ///
     /// With the feature `inspect`, an application that is started with
     /// `NATIVANE_INSPECT=1` can be inspected and operated by another program. In
     /// a browser the page sets `window.NATIVANE_INSPECT = "1"` before it loads

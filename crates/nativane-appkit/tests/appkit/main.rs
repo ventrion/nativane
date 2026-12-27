@@ -16,6 +16,8 @@ mod looks;
 #[cfg(target_os = "macos")]
 mod resize;
 #[cfg(target_os = "macos")]
+mod scale;
+#[cfg(target_os = "macos")]
 mod support;
 
 #[cfg(not(target_os = "macos"))]
@@ -25,6 +27,23 @@ fn main() {}
 fn main() -> std::process::ExitCode {
     use libtest_mimic::{Arguments, Trial};
 
+    if let Some(name) = std::env::var_os(support::CHILD) {
+        // A function that does not return ends the process.
+        let (_alive, end) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if end.recv_timeout(std::time::Duration::from_secs(30))
+                == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                std::process::abort();
+            }
+        });
+        let name = name.to_str().unwrap();
+        let mut all = lifecycle::CHILDREN.iter().chain(scale::CHILDREN);
+        let (_, run) = all.find(|(found, _)| *found == name).expect("a function");
+        objc2::rc::autoreleasepool(|_| run());
+        println!("{}", support::DONE);
+        return std::process::ExitCode::SUCCESS;
+    }
     // SAFETY: there is no other thread yet.
     unsafe { std::env::set_var("NATIVANE_BACKGROUND", "1") };
     let mut arguments = Arguments::from_args();
@@ -36,12 +55,25 @@ fn main() -> std::process::ExitCode {
         lifecycle::TESTS,
         looks::TESTS,
         resize::TESTS,
+        scale::TESTS,
     ];
+    // These bring a window to the front or add a screen, so they run on their own
+    // only where nobody is disturbed: where `CI` is set, and the one with a screen
+    // where the variable says that macOS gives it one.
+    let is_left_out = |name: &str| {
+        let needs = match name {
+            "an_application_of_a_user_comes_to_the_front" => "CI",
+            "a_screen_with_two_pixels_for_a_point_has_half_points" => scale::VIRTUAL_SCREEN,
+            _ => return false,
+        };
+        !std::env::var(needs).is_ok_and(|value| !value.is_empty())
+    };
     let trials = all.into_iter().flatten().map(|(name, test)| {
         Trial::test(*name, move || {
             objc2::rc::autoreleasepool(|_| test());
             Ok(())
         })
+        .with_ignored_flag(is_left_out(name))
     });
     libtest_mimic::run(&arguments, trials.collect()).exit_code()
 }

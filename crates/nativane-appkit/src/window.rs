@@ -8,7 +8,7 @@ use objc2_app_kit::{
     NSAppearanceCustomization, NSBezierPath, NSColor, NSGraphicsContext, NSView, NSWindow,
     NSWindowStyleMask, NSWindowTabbingMode,
 };
-use objc2_foundation::{NSIntersectionRect, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSIntersectionRect, NSPoint, NSRect, NSSize, NSString};
 
 use crate::backend::{Shared, logical};
 use crate::presence;
@@ -47,6 +47,8 @@ impl Window {
         // Else the size of a window could be that of another one.
         native.setTabbingMode(NSWindowTabbingMode::Disallowed);
         native.setRestorable(false);
+        // The default of the spec. A new one of macOS 15 and 26 has no title either.
+        native.setTitle(&NSString::new());
         let content = sys::new_content_view(main);
         native.setContentView(Some(&content));
         // Tab follows the order of the tree, and begins before the first control.

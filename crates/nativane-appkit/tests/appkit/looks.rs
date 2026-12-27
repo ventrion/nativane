@@ -1,7 +1,8 @@
 //! What the windows show.
 
 use nativane_appkit::objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSButton, NSTextField,
 };
 use nativane_core::{PropertyId, WidgetKind};
 
@@ -11,6 +12,7 @@ crate::tests![
     the_window_follows_light_and_dark,
     the_first_picture_of_a_window_is_complete,
     a_covered_window_can_be_looked_at,
+    what_the_spec_says_by_default_is_so,
 ];
 
 fn brightness(pixel: [u8; 3]) -> u32 {
@@ -109,4 +111,43 @@ fn a_covered_window_can_be_looked_at() {
     ui.set(label, PropertyId::Text, "In the window BEHIND");
     ui.settle();
     assert!(ui.picture(behind) != before);
+}
+
+/// Nothing is set, so every property has the default of the spec, where AppKit may
+/// start with another one.
+fn what_the_spec_says_by_default_is_so() {
+    let ui = Ui::new();
+    let label = ui.node(WidgetKind::Label, &[]);
+    let button = ui.node(WidgetKind::Button, &[]);
+    let (window, _) = ui.window(&[label, button]);
+    ui.settle();
+    let text = |text: Option<objc2::rc::Retained<objc2_foundation::NSString>>| {
+        text.map_or_else(String::new, |text| text.to_string())
+    };
+
+    let native = ui.native(window);
+    assert_eq!(native.title().to_string(), "", "title");
+    assert!(native.isVisible(), "visible");
+    assert_eq!(text(native.accessibilityLabel()), "", "accessible_label");
+    assert_eq!(
+        text(native.accessibilityHelp()),
+        "",
+        "accessible_description"
+    );
+
+    let label = ui.view(label).downcast::<NSTextField>().unwrap();
+    assert_eq!(label.stringValue().to_string(), "", "text");
+    assert!(label.isEnabled() && !label.isHidden());
+    assert!(!label.isEditable() && !label.isSelectable());
+    let cell = label.cell().unwrap();
+    assert!(cell.wraps(), "wrap");
+    assert_eq!(text(cell.accessibilityLabel()), "");
+    assert_eq!(text(cell.accessibilityHelp()), "");
+
+    let button = ui.view(button).downcast::<NSButton>().unwrap();
+    assert_eq!(button.title().to_string(), "", "text");
+    assert!(button.isEnabled() && !button.isHidden());
+    let cell = button.cell().unwrap();
+    assert_eq!(text(cell.accessibilityLabel()), "");
+    assert_eq!(text(cell.accessibilityHelp()), "");
 }

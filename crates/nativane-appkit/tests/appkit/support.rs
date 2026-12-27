@@ -1,6 +1,7 @@
 //! An application in the test itself, and what a test asks AppKit.
 
 use std::cell::Cell;
+use std::process::Command;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -13,9 +14,11 @@ use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_foundation::{
-    NSPoint, NSProcessInfo, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSArray, NSDictionary, NSNumber, NSPoint, NSProcessInfo, NSRect, NSRunLoop,
+    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 
 pub type Test = (&'static str, fn());
@@ -51,6 +54,67 @@ pub fn main_thread() -> MainThreadMarker {
 
 pub fn platform() -> Retained<NSApplication> {
     NSApplication::sharedApplication(main_thread())
+}
+
+/// The variable that has this program run one of the functions for a process of its
+/// own instead of the tests.
+pub const CHILD: &str = "NATIVANE_APPKIT_CHILD";
+/// What such a process prints when its function has returned.
+pub const DONE: &str = "the function has returned";
+
+/// Runs such a function, for what ends a process or can only be seen in a new one.
+#[track_caller]
+pub fn in_its_own_process(name: &str, in_background: bool) {
+    let program = std::env::current_exe().unwrap();
+    let output = Command::new(program)
+        .env(CHILD, name)
+        .env("NATIVANE_BACKGROUND", if in_background { "1" } else { "0" })
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&output.stdout);
+    // `terminate:` ends a process with success, so the status does not say it.
+    assert!(
+        output.status.success() && printed.contains(DONE),
+        "{}\n{printed}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Waits for what comes true without the loop, which the caller does not run.
+#[track_caller]
+pub fn wait_without_a_loop(what: &str, mut is_done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !is_done() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::yield_now();
+    }
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGWindowListCopyWindowInfo(
+        option: u32,
+        relative_to: u32,
+    ) -> *mut NSArray<NSDictionary<NSString, AnyObject>>;
+}
+
+/// Whether the window server has the window with this number on the screen.
+#[track_caller]
+pub fn is_on_screen(number: isize) -> bool {
+    /// `kCGWindowListOptionOnScreenOnly`.
+    const ON_SCREEN_ONLY: u32 = 1;
+    // SAFETY: a new `CFArray` of `CFDictionary` with strings as keys, which are the
+    // same as `NSArray` and `NSDictionary`, and which the caller releases.
+    let list = unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN_ONLY, 0)) };
+    let list = list.expect("the list of the window server");
+    let key = NSString::from_str("kCGWindowNumber");
+    (0..list.count()).any(|index| {
+        let window = list.objectAtIndex(index);
+        let found = window.objectForKey(&key);
+        let found = found.and_then(|found| found.downcast::<NSNumber>().ok());
+        found.is_some_and(|found| found.integerValue() == number)
+    })
 }
 
 /// Calls a function again and again, whatever loop is under way.

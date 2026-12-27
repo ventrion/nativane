@@ -13,6 +13,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSProcessInfo, NSString};
 
 use crate::backend::{Signal, all_backends};
+use crate::event_loop;
 use crate::sys::{self, ProcessListener};
 
 /// With `1`, the windows stay behind those of other applications.
@@ -67,7 +68,8 @@ pub(crate) fn show(main: MainThreadMarker, window: &NSWindow, is_first: bool) {
 }
 
 /// The user wants the application to end. Asks each window to close, as its button
-/// does. Whether there is none, so that the process may end at once.
+/// does, and without one ends the application that runs, which may not have opened
+/// its first. Whether there is neither, so that the process may end at once.
 pub(crate) fn may_terminate() -> bool {
     let mut is_free = true;
     for shared in all_backends() {
@@ -75,6 +77,10 @@ pub(crate) fn may_terminate() -> bool {
             is_free = false;
             shared.signal(node, Signal::Close);
         }
+    }
+    if is_free && event_loop::is_running() {
+        event_loop::ask_to_quit();
+        is_free = false;
     }
     is_free
 }

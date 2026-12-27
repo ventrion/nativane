@@ -38,7 +38,7 @@ pub(super) fn guard<T: Default>(work: impl FnOnce() -> T) -> T {
             Ok(result) => return result,
             Err(panic) => panic,
         };
-        if !event_loop::takes_panics() {
+        if !event_loop::is_running() {
             return T::default();
         }
         PANIC.set(Some(panic));

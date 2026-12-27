@@ -26,7 +26,7 @@ use objc2_app_kit::{NSAccessibility, NSResponder, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
 
 use crate::controls::{self, Control, Look, Native, Rulers, area};
-use crate::event_loop::Requests;
+use crate::event_loop::{self, Requests};
 use crate::scale::Scale;
 use crate::sys::{self, Listener, Observer, TURNS};
 use crate::window::Window;
@@ -97,8 +97,8 @@ type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 /// The backend to give to [`Application::new`], on the main thread.
 pub struct AppKitBackend {
     shared: Rc<Shared>,
-    /// Runs the turns.
-    _observer: Observer,
+    /// Run the turns.
+    _observers: [Observer; 2],
 }
 
 /// The handle to the side of AppKit of a backend: the windows, the controls and the
@@ -184,15 +184,29 @@ impl AppKitBackend {
             all.retain(|shared| shared.strong_count() > 0);
             all.push(Rc::downgrade(&shared));
         });
-        let own = Rc::downgrade(&shared);
-        let pass = move || {
-            if let Some(shared) = own.upgrade() {
-                shared.pass();
+        let pass = || {
+            let own = Rc::downgrade(&shared);
+            move || {
+                if let Some(shared) = own.upgrade() {
+                    shared.pass();
+                }
             }
         };
+        // A loop of the program itself may never sleep, so its turns also run when
+        // a run of it ends. In that of `run` they wait until it sleeps, so that they
+        // come after the event that has ended a run.
+        let (in_any, in_foreign) = (pass(), pass());
+        let observers = [
+            Observer::before_sleep(main, TURNS, in_any),
+            Observer::after_run(main, TURNS, move || {
+                if !event_loop::is_running() {
+                    in_foreign();
+                }
+            }),
+        ];
         Ok(AppKitBackend {
             shared,
-            _observer: Observer::new(main, TURNS, pass),
+            _observers: observers,
         })
     }
 

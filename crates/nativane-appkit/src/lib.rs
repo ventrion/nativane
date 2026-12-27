@@ -90,6 +90,8 @@ pub enum RunError {
 /// while the main run loop runs in one of its common modes: [`run_application`]
 /// does that until the application is finished.
 ///
+/// A program that runs the loop itself has its turns run when the loop is about to
+/// sleep and when a run of it ends, so also if it polls and never sleeps.
 /// A program that runs `NSApplication` itself keeps its own activation policy, menu
 /// and delegate. A panic of a handler does not leave its loop: it is only printed,
 /// as Rust does with every panic.
@@ -127,7 +129,13 @@ pub fn run(
 /// Dock, a menu bar and a delegate. What there is of these stays as it is.
 ///
 /// "Quit" in the menu, in the Dock and at the end of the session asks every window
-/// to close, as the user does with its button. Whoever calls `stop` on
+/// to close, as the user does with its button. Without a window, as before the
+/// first one, it ends the application like [`Application::quit`]. The process is
+/// never ended, so macOS takes a logout or shutdown for refused: it **stops at a
+/// running application**, also at one that closes all its windows for it, and the
+/// user has to ask again.
+///
+/// Whoever calls `stop` on
 /// `NSApplication` ends the application like [`Application::quit`].
 ///
 /// A panic of a handler leaves this function, also if it has happened while AppKit
