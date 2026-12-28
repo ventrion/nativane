@@ -12,6 +12,7 @@ use nativane_core::{NodeId, WidgetKind};
 
 use crate::backend::{Shared, Signal};
 use crate::host::Host;
+use crate::select::Select;
 use crate::toggle::Toggle;
 
 /// A Dialog that is open.
@@ -207,9 +208,11 @@ impl Shared {
         let widget = self.widget(target);
         // A NativeHost has it already.
         if let Some(widget) = widget.filter(|widget| !widget.is::<Host>()) {
-            let toggle = widget.downcast_ref::<Toggle>();
-            let control = toggle.map_or(&widget, |toggle| toggle.switch().upcast_ref());
-            control.grab_focus();
+            let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
+            let select = widget.downcast_ref::<Select>();
+            let inner = switch.map(|switch| switch.upcast_ref());
+            let inner = inner.or(select.map(|select| select.drop_down().upcast_ref()));
+            inner.unwrap_or(&widget).grab_focus();
         }
     }
 
@@ -285,7 +288,8 @@ impl Shared {
             // It reports `submit`, once for a key that is held down.
             Some((_, WidgetKind::TextInput)) if !is_repeat => glib::Propagation::Proceed,
             Some((_, WidgetKind::TextInput)) => glib::Propagation::Stop,
-            // Before GTK, which would toggle a CheckButton.
+            // Before GTK, which would toggle a CheckButton and open the list of
+            // a Select.
             _ => {
                 if !is_repeat {
                     self.signal(root, Signal::Enter);

@@ -188,6 +188,40 @@ test('Enter presses the primary button where no control takes it', async ({ page
   expect(await log(page)).toEqual(['submit input']);
 });
 
+// The list of a `select` is no part of the page, and `:open` says whether it is there.
+test('a Select keeps Enter and Escape while its list is open', async ({ page }) => {
+  await start(page);
+  await open(page, ['choice', { title: 'Choice' }, column(
+    ['Select', { name: 'paper', options: ['A4', 'Letter'], value: 'A4' }], primary('ok'))]);
+  await listen(page, 'ok');
+  await call(page, 'on', '@paper', 'change');
+  await call(page, 'on', '@choice', 'close_requested');
+  expect(await focused(page, 'paper')).toBe(true);
+  const list = page.locator('select:open');
+  // Closed, it takes neither.
+  await page.keyboard.press('Enter');
+  expect(await log(page)).toEqual(['click ok']);
+  await expect(list).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect(await log(page)).toEqual(['close_requested choice']);
+
+  await page.keyboard.press('Space');
+  await expect(list).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  expect(await log(page)).toEqual([]);
+  await page.keyboard.press('Space');
+  await expect(list).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(list).toHaveCount(0);
+  expect(await log(page)).toEqual(['change paper Letter']);
+  // The next ones go to the Dialog again.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  expect(await log(page)).toEqual(['click ok', 'close_requested choice']);
+});
+
 test('a key that is held down counts once', async ({ page }) => {
   await start(page);
   await call(page, 'on', '@note', 'submit');

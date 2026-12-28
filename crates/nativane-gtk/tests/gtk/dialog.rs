@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use gtk4::glib;
 use gtk4::prelude::*;
-use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
+use nativane_core::{EventKind, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::support::{Ui, gtk_test, text, wait_until};
-use crate::x11::{ESCAPE, RETURN, User};
+use crate::x11::{DOWN, ESCAPE, RETURN, SPACE, User};
 
 /// A window with a text input and a button.
 struct Scene {
@@ -220,6 +220,72 @@ fn enter_presses_the_primary_button_where_no_control_takes_it() {
         user.press(RETURN);
         scene.wait_for_click(ok);
     });
+}
+
+#[test]
+fn a_select_keeps_enter_and_escape_while_its_list_is_open() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let (dialog, column) = scene.dialog("choice");
+        let options = Value::Strings(["A4", "Letter"].map(String::from).into());
+        let set = [
+            (PropertyId::Options, options),
+            (PropertyId::Value, text("A4")),
+        ];
+        let select = scene.ui.add(column, WidgetKind::Select, &set);
+        let ok = scene.button(column, "OK", true);
+        scene.ui.listen(select, EventKind::Change);
+        scene.ui.listen(dialog, EventKind::CloseRequested);
+        scene.ui.settle();
+        // The first control, which is one in the widget of the node.
+        assert!(scene.focused(select));
+        let user = User::at(&scene.ui.gtk_window(dialog));
+        let is_open = || is_list_open(&scene.ui, select);
+
+        // Closed, it takes neither.
+        user.press(RETURN);
+        scene.wait_for_click(ok);
+        assert!(!is_open());
+        let asked = [(dialog, EventKind::CloseRequested, None)];
+        let next = || {
+            let mut events = Vec::new();
+            wait_until("an event", || {
+                events.extend(scene.ui.take_events());
+                !events.is_empty()
+            });
+            scene.ui.settle();
+            events.extend(scene.ui.take_events());
+            events
+        };
+        user.press(ESCAPE);
+        assert_eq!(next(), asked);
+
+        // Open, it takes both, and the next key goes to the Dialog again.
+        user.press(SPACE);
+        wait_until("the list", is_open);
+        scene.ui.settle();
+        user.press(ESCAPE);
+        wait_until("the list to close", || !is_open());
+        user.press(ESCAPE);
+        assert_eq!(next(), asked);
+        user.press(SPACE);
+        wait_until("the list", is_open);
+        scene.ui.settle();
+        user.press(DOWN);
+        user.press(RETURN);
+        let choice = Some(Value::from("Letter"));
+        assert_eq!(next(), [(select, EventKind::Change, choice)]);
+        assert!(!is_open());
+        user.press(RETURN);
+        scene.wait_for_click(ok);
+    });
+}
+
+fn is_list_open(ui: &Ui, select: NodeId) -> bool {
+    let widget: gtk4::Widget = ui.widget(select);
+    let button = widget.first_child().unwrap();
+    let list: gtk4::Popover = button.last_child().unwrap().downcast().unwrap();
+    list.is_visible()
 }
 
 #[test]

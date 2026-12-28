@@ -23,6 +23,7 @@ pub const TAB: u32 = 0xff09;
 pub const RETURN: u32 = 0xff0d;
 pub const ESCAPE: u32 = 0xff1b;
 pub const SPACE: u32 = 0x20;
+pub const DOWN: u32 = 0xff54;
 pub const BACKSPACE: u32 = 0xff08;
 pub const LEFT: u32 = 0xff51;
 pub const DEAD_ACUTE: u32 = 0xfe51;
