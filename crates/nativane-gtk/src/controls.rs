@@ -4,7 +4,7 @@
 use std::rc::Weak;
 
 use gtk4::prelude::*;
-use gtk4::{Adjustment, accessible, glib, pango};
+use gtk4::{Adjustment, accessible, gdk, glib, pango};
 use nativane_core::{
     EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
 };
@@ -22,6 +22,46 @@ use crate::toggle::Toggle;
 /// The natural width of a Slider and of a ProgressBar, in logical pixels, as
 /// on every platform. GTK's own are narrow or follow the theme.
 const BAR_WIDTH: i32 = 160;
+
+/// Enter before the controls, and Escape after them, see [`crate::dialog`].
+fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+    let before = gtk4::EventControllerKey::new();
+    before.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let pressed = shared.clone();
+    before.connect_key_pressed(move |keys, key, code, modifiers| {
+        // Shift and the like do not repeat, nor stop another key from it.
+        let event = keys.current_event();
+        let event = event.and_then(|event| event.downcast::<gdk::KeyEvent>().ok());
+        if event.is_some_and(|event| event.is_modifier()) {
+            return glib::Propagation::Proceed;
+        }
+        let window = keys.widget().and_downcast::<gtk4::Window>();
+        match (pressed.upgrade(), window) {
+            (Some(shared), Some(window)) => {
+                let time = keys.current_event_time();
+                shared.key_pressed(node, &window, key, code, time, modifiers)
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    let released = shared.clone();
+    before.connect_key_released(move |_, _, code, _| {
+        if let Some(shared) = released.upgrade() {
+            shared.key_released(code);
+        }
+    });
+    window.add_controller(before);
+    // Escape never closes a Window.
+    if kind == WidgetKind::Dialog {
+        let after = gtk4::EventControllerKey::new();
+        let shared = shared.clone();
+        after.connect_key_pressed(move |_, key, _, modifiers| match shared.upgrade() {
+            Some(shared) => shared.key_left_over(node, key, modifiers),
+            None => glib::Propagation::Proceed,
+        });
+        window.add_controller(after);
+    }
+}
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
@@ -46,9 +86,17 @@ pub(crate) fn create(
         }
     };
     let (widget, children): (gtk4::Widget, _) = match kind {
-        WidgetKind::Window => {
-            let window = gtk4::Window::new();
+        WidgetKind::Window | WidgetKind::Dialog => {
+            let window = if kind == WidgetKind::Dialog {
+                let builder = gtk4::Window::builder();
+                builder
+                    .accessible_role(gtk4::AccessibleRole::Dialog)
+                    .build()
+            } else {
+                gtk4::Window::new()
+            };
             window.set_title(Some(""));
+            listen_to_keys(&shared, node, kind, &window);
             let content = container(true);
             keep_left_to_right(content.upcast_ref());
             // The theme paints the background of a window behind it; with the
@@ -161,7 +209,7 @@ pub(crate) fn create(
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.
-    if kind != WidgetKind::Window {
+    if !kind.is_window() {
         keep_left_to_right(&widget);
     }
     (widget, children)
@@ -399,6 +447,8 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 select.set_options(options);
             }
         }
+        PropertyId::Primary if is_on => widget.add_css_class("suggested-action"),
+        PropertyId::Primary => widget.remove_css_class("suggested-action"),
         PropertyId::Placeholder => {
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
                 let plain = self::text(value);

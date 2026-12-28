@@ -15,7 +15,7 @@ use std::ops::Range;
 
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
-use gtk4::{accessible, gdk, glib};
+use gtk4::{accessible, glib};
 use nativane_core::{ScrollAxis, TableRows, column_widths};
 
 use crate::backend::{MAX_SIZE, round};
@@ -32,7 +32,7 @@ const NATURAL_ROWS: i32 = 10;
 pub enum Heard {
     /// The user has selected other rows.
     Choice,
-    /// The user wants to open what is selected.
+    /// The user wants to open what is selected, with a double click.
     Submit,
     /// Something has been scrolled.
     Scroll,
@@ -82,8 +82,6 @@ mod imp {
         /// Set while the control is written, so that nothing is heard of it.
         pub is_writing: Cell<bool>,
         pub is_allocating: Cell<bool>,
-        /// Whether the user holds Enter.
-        pub is_enter_held: Cell<bool>,
         pub hears: OnceCell<Box<dyn Fn(Heard)>>,
     }
 
@@ -99,7 +97,6 @@ mod imp {
                 told: RefCell::default(),
                 is_writing: Cell::new(false),
                 is_allocating: Cell::new(false),
-                is_enter_held: Cell::new(false),
                 hears: OnceCell::new(),
             }
         }
@@ -166,7 +163,7 @@ impl Table {
                 table.hear(Heard::Choice);
             }
         });
-        // A double click. `listen_to_enter` keeps the key from GTK.
+        // A double click. Enter goes to `Shared::key_pressed`, before GTK.
         let weak = table.downgrade();
         view.connect_activate(move |_, row| {
             if let Some(table) = weak.upgrade() {
@@ -199,7 +196,6 @@ impl Table {
                 }
             });
         }
-        table.listen_to_enter();
         table
     }
 
@@ -366,48 +362,6 @@ impl Table {
         let least = top + f64::from(row) - place.page_size();
         let position = place.value().max(least).min(most);
         Some((f64::from(header) + top - position, f64::from(row)))
-    }
-
-    /// Enter is a Submit of what is selected, wherever the focus is among the rows,
-    /// and only once while it is held.
-    fn listen_to_enter(&self) {
-        let keys = gtk4::EventControllerKey::new();
-        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-        let is_enter = |key| {
-            let all = [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter];
-            all.contains(&key)
-        };
-        let weak = self.downgrade();
-        keys.connect_key_pressed(move |_, key, _, modifiers| {
-            let others = gdk::ModifierType::SHIFT_MASK
-                | gdk::ModifierType::CONTROL_MASK
-                | gdk::ModifierType::ALT_MASK
-                | gdk::ModifierType::SUPER_MASK;
-            let table = weak.upgrade().filter(|_| is_enter(key));
-            let Some(table) = table.filter(|_| !modifiers.intersects(others)) else {
-                return glib::Propagation::Proceed;
-            };
-            if !table.imp().is_enter_held.replace(true) {
-                table.hear(Heard::Submit);
-            }
-            glib::Propagation::Stop
-        });
-        let weak = self.downgrade();
-        keys.connect_key_released(move |_, key, _, _| {
-            if let Some(table) = weak.upgrade().filter(|_| is_enter(key)) {
-                table.imp().is_enter_held.set(false);
-            }
-        });
-        self.view().add_controller(keys);
-        // It may be let go elsewhere.
-        let focus = gtk4::EventControllerFocus::new();
-        let weak = self.downgrade();
-        focus.connect_leave(move |_| {
-            if let Some(table) = weak.upgrade() {
-                table.imp().is_enter_held.set(false);
-            }
-        });
-        self.view().add_controller(focus);
     }
 
     // ------------------------------------------------------------ columns -----

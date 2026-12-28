@@ -7,7 +7,8 @@ use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     BF_LEFT, BF_TOP, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC,
     DeleteObject, DrawEdge, EDGE_ETCHED, GetStockObject, HALFTONE, HDC, NULL_PEN, RoundRect,
-    SRCCOPY, STRETCH_BLT_MODE, SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
+    SRCCOPY, STRETCH_BLT_MODE, SelectObject, SetBkMode, SetBrushOrgEx, SetStretchBltMode,
+    SetTextColor, StretchBlt, TRANSPARENT,
 };
 
 use super::{Area, CheckState, Font, SliderPart, Theme, draw_text, is_checked, text_size};
@@ -160,6 +161,62 @@ fn shapes(is_on: bool, state: CheckState, theme: &Theme, dpi: u32) -> Vec<Shape>
     };
     shapes.extend([track, fill, knob]);
     shapes
+}
+
+/// How round the corners of a button are, in logical pixels.
+const CORNER: i32 = 4;
+
+/// Draws a primary Button: its text in the middle of a face with the accent colour.
+pub(crate) fn draw_primary(
+    context: HDC,
+    area: Area,
+    state: CheckState,
+    text: &str,
+    font: &Font,
+    theme: &Theme,
+    dpi: u32,
+) {
+    // As a switch that is on, whose knob is as light or dark as the text.
+    let colors = theme.colors.switch(true, state);
+    let line = pixels(1, dpi).max(1);
+    let all = Shape {
+        area: Area {
+            width: area.width,
+            height: area.height,
+            ..Area::default()
+        },
+        radius: pixels(CORNER, dpi),
+        color: theme.colors.text(),
+    };
+    // Windows leaves a line free around its buttons.
+    let face = all.inset(line, colors.track);
+    let shapes = if state.shows_focus {
+        let gap = all.inset(line, theme.colors.background());
+        vec![all, gap, face.inset(line, colors.track)]
+    } else {
+        vec![face]
+    };
+    draw_smooth(context, area, theme.colors.background(), &shapes);
+    let height = text_size(font, text, None).1;
+    let lines: Vec<&str> = text.lines().collect();
+    let line_height = height / i32::try_from(lines.len()).unwrap_or(1).max(1);
+    // SAFETY: Windows refuses a context that is none.
+    unsafe {
+        SetTextColor(context, colors.knob);
+        SetBkMode(context, TRANSPARENT);
+    }
+    let mut y = area.y + (area.height - height) / 2;
+    for line in lines {
+        let width = text_size(font, line, None).0;
+        let place = Area {
+            x: area.x + ((area.width - width) / 2).max(0),
+            y,
+            width: width.min(area.width),
+            height: line_height,
+        };
+        draw_text(context, font, line, false, place);
+        y += line_height;
+    }
 }
 
 /// Draws shapes into an area of one colour, with smooth edges.

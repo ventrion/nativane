@@ -34,7 +34,9 @@ use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetActiveWindow, GetFocus, IsWindowEnabled, SetFocus, VK_RETURN,
+    EnableWindow, GetActiveWindow, GetCapture, GetFocus, GetKeyState, IsWindowEnabled,
+    ReleaseCapture, SetActiveWindow, SetFocus, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RETURN,
+    VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PCWSTR;
@@ -44,8 +46,8 @@ use check::is_themed;
 pub(crate) use check::{CheckState, box_size, check_state, draw_check, is_checked, set_checked};
 pub(crate) use class::{
     ASK_FOR_PARTS, Class, Composition, DRAWN, Message, SliderPart, Sort, create_control,
-    create_free_control, create_window, draw_when_disabled, post, start_timer, stop_timer,
-    take_panic,
+    create_free_control, create_window, draw_when_disabled, mark_as_default, post, start_timer,
+    stop_timer, take_panic,
 };
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
@@ -67,7 +69,7 @@ pub(crate) use select::{
     choose, chosen, close_list, draw_option, fill as fill_list, fit_list, is_interrupted, is_open,
     move_list, select_width_around, set_select_height, style_list,
 };
-pub(crate) use switch::{draw_separator, draw_slider_part, draw_toggle, toggle_size};
+pub(crate) use switch::{draw_primary, draw_separator, draw_slider_part, draw_toggle, toggle_size};
 pub(crate) use table::{
     ASK_FOR_HEADINGS, ASK_FOR_ROWS, HEADING_MARGIN, HeaderPart, Heading, NOT_FOUND, Notice,
     click_heading, color_table, draw_behind_headings, draw_heading, dress_table, has_selection,
@@ -175,9 +177,9 @@ pub(crate) fn work_area(window: HWND) -> Option<Area> {
 }
 
 /// What the frame of a window adds to the size of its content area.
-pub(crate) fn decoration(dpi: u32) -> (i32, i32) {
+pub(crate) fn decoration(class: Class, dpi: u32) -> (i32, i32) {
     let mut area = RECT::default();
-    let (style, extended) = class::WINDOW_STYLES;
+    let (style, extended) = class.styles();
     // SAFETY: `area` is there for the call to write into.
     let _ = unsafe { AdjustWindowRectExForDpi(&mut area, style, false, extended, dpi) };
     (area.right - area.left, area.bottom - area.top)
@@ -265,6 +267,67 @@ pub(crate) fn ask_to_close(window: HWND) {
     let how = WPARAM(wm::SC_CLOSE as usize);
     // SAFETY: the message has no pointers.
     unsafe { wm::SendMessageW(window, wm::WM_SYSCOMMAND, Some(how), None) };
+}
+
+/// Makes a window belong to another one: it is above that, and not in the task bar.
+pub(crate) fn set_owner(window: HWND, owner: HWND) {
+    // SAFETY: takes handles, valid or not. For a window that is in no other, this is
+    // its owner.
+    unsafe { wm::SetWindowLongPtrW(window, wm::GWLP_HWNDPARENT, owner.0 as isize) };
+}
+
+/// The window at the end of the owners of one. That of a window without one is itself.
+pub(crate) fn root_owner(window: HWND) -> HWND {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::GetAncestor(window, wm::GA_ROOTOWNER) }
+}
+
+/// Where a window of this size, with its frame, is over the middle of another one, or
+/// of the screen if that is not to be seen, and on the free part of the screen, if it
+/// has room there.
+pub(crate) fn place_over(owner: HWND, (width, height): (i32, i32)) -> (i32, i32) {
+    let below = place_on_screen(owner);
+    let free = work_area(owner).unwrap_or(below);
+    let is_seen = is_visible(owner) && !is_minimized(owner);
+    let around = if is_seen { below } else { free };
+    let place = (
+        around.x + (around.width - width) / 2,
+        around.y + (around.height - height) / 2,
+    );
+    (
+        place.0.min(free.x + free.width - width).max(free.x),
+        place.1.min(free.y + free.height - height).max(free.y),
+    )
+}
+
+/// Shows a window, and leaves the keyboard where it is.
+pub(crate) fn show_behind(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { wm::ShowWindow(window, wm::SW_SHOWNA) };
+}
+
+/// Puts a window directly behind another one.
+pub(crate) fn place_behind(window: HWND, above: HWND) {
+    let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOACTIVATE | wm::SWP_NOOWNERZORDER;
+    // SAFETY: takes handles, valid or not, and numbers.
+    let _ = unsafe { wm::SetWindowPos(window, Some(above), 0, 0, 0, 0, flags) };
+}
+
+/// Gives the keyboard to a window, or has it get that once the user comes back to the
+/// application.
+pub(crate) fn activate(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { SetActiveWindow(window) };
+}
+
+/// Ends what the user does with a mouse button that is held in a control of a window.
+pub(crate) fn end_drag_in(window: HWND) {
+    // SAFETY: take nothing.
+    unsafe {
+        if contains(window, GetCapture()) {
+            let _ = ReleaseCapture();
+        }
+    }
 }
 
 // ------------------------------------------------------------- controls -----
@@ -421,18 +484,6 @@ pub(crate) fn order(window: HWND, controls: &[HWND]) {
     }
 }
 
-/// Gives a push button the mark of the one that Enter presses, or takes it away.
-pub(crate) fn mark_as_default(button: HWND, is_default: bool) {
-    let kind = if is_default {
-        wm::BS_DEFPUSHBUTTON
-    } else {
-        wm::BS_PUSHBUTTON
-    };
-    let (kind, is_drawn) = (WPARAM(kind as usize), LPARAM(1));
-    // SAFETY: the message has no pointers. It changes nothing else of the style.
-    unsafe { wm::SendMessageW(button, wm::BM_SETSTYLE, Some(kind), Some(is_drawn)) };
-}
-
 /// Changes these bits of the style of a control, which looks at them whenever it
 /// draws.
 fn restyle(control: HWND, bits: u32, to: u32) {
@@ -582,6 +633,21 @@ pub(crate) fn is_drawn(window: HWND, is_host: &dyn Fn(HWND) -> bool) -> bool {
 
 // ------------------------------------------------------------- messages -----
 
+/// The keys that a window itself has a use for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Key {
+    Enter,
+    Escape,
+}
+
+/// Whether a key is held that gives others another meaning.
+pub(crate) fn is_modified() -> bool {
+    let keys = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN];
+    // SAFETY: takes a number.
+    keys.iter()
+        .any(|key| unsafe { GetKeyState(key.0.into()) } < 0)
+}
+
 /// What a loop has taken out of the queue of the thread.
 pub(crate) struct Taken(wm::MSG);
 
@@ -616,10 +682,27 @@ impl Taken {
         (keys.contains(&self.0.message) && !self.0.hwnd.is_invalid()).then_some(self.0.hwnd)
     }
 
-    /// Whether Enter was pressed, and not only held.
-    pub fn is_enter(&self) -> Option<bool> {
-        let is_enter = self.0.message == wm::WM_KEYDOWN && self.0.wParam.0 == VK_RETURN.0.into();
-        is_enter.then_some(self.0.lParam.0 & (1 << 30) == 0)
+    /// Which of these keys was pressed, and whether it was up before.
+    pub fn key(&self) -> Option<(Key, bool)> {
+        const ENTER: usize = VK_RETURN.0 as usize;
+        const ESCAPE: usize = VK_ESCAPE.0 as usize;
+        let key = match self.0.wParam.0 {
+            _ if self.0.message != wm::WM_KEYDOWN => return None,
+            ENTER => Key::Enter,
+            ESCAPE => Key::Escape,
+            _ => return None,
+        };
+        Some((key, self.0.lParam.0 & (1 << 30) == 0))
+    }
+
+    /// Whether a control says that it takes this key, as the dialogs of Windows ask.
+    pub fn is_wanted_by(&self, control: HWND) -> bool {
+        let message = LPARAM(&raw const self.0 as isize);
+        let key = Some(self.0.wParam);
+        // SAFETY: the message is there until the call returns.
+        let answer =
+            unsafe { wm::SendMessageW(control, wm::WM_GETDLGCODE, key, Some(message)) }.0 as u32;
+        answer & (wm::DLGC_WANTALLKEYS | wm::DLGC_WANTMESSAGE) != 0
     }
 
     /// Lets Windows do with a key what it does in a dialog: Tab moves the focus.

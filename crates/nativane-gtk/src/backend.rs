@@ -23,6 +23,7 @@ use nativane_core::{
 
 use crate::container::{Container, Role};
 use crate::controls;
+use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 use crate::select::{self, Select};
@@ -62,18 +63,23 @@ pub(crate) enum Signal {
     Change,
     Click,
     Submit,
+    /// Enter in a window, with no control that takes the key.
+    Enter,
     Close,
 }
 
 pub(crate) struct Node {
-    kind: WidgetKind,
+    pub kind: WidgetKind,
     pub widget: gtk4::Widget,
     /// Where the children go; for a Window its content area.
     pub host: Option<Container>,
     pub parent: Option<NodeId>,
-    children: Vec<NodeId>,
+    pub children: Vec<NodeId>,
     pub frame: Rect,
-    has_frame: bool,
+    pub has_frame: bool,
+    /// The `visible` property of a Dialog, whose window follows it and its
+    /// owner.
+    pub is_visible: bool,
     min_size: Size,
     padding: [f64; 4],
     /// The direction in which a ScrollView scrolls.
@@ -121,6 +127,11 @@ pub(crate) struct Shared {
     /// Ends the loop of [`run`](crate::run).
     quit: RefCell<Option<Rc<dyn Fn()>>>,
     application: RefCell<Option<glib::WeakRef<gtk4::Application>>>,
+    /// The Dialogs in the order in which they were opened.
+    pub opened: RefCell<Vec<Opened>>,
+    /// The Windows whose Dialogs are to be put into order.
+    pub changes: RefCell<Vec<Change>>,
+    pub keys: RefCell<Keys>,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
 
@@ -211,6 +222,9 @@ impl GtkBackend {
             is_loop_over: Cell::new(false),
             quit: RefCell::default(),
             application: RefCell::default(),
+            opened: RefCell::default(),
+            changes: RefCell::default(),
+            keys: RefCell::default(),
             settings: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
@@ -493,7 +507,7 @@ impl Shared {
 
     /// Gives the focus to the content of a NativeHost, unless it is inside it
     /// already. It waits for a widget that GTK does not have yet.
-    fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
+    pub fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
         if host.content().is_none() {
             return Err(ActionError::Failed("the NativeHost is empty".into()));
         }
@@ -712,6 +726,7 @@ impl Shared {
                 }
                 Signal::Click => InputEvent::Click { node },
                 Signal::Submit => InputEvent::Submit { node },
+                Signal::Enter => InputEvent::Enter { node },
                 Signal::Close => InputEvent::CloseRequested { node },
             }
         };
@@ -760,9 +775,13 @@ impl Shared {
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
 
-    fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
+    pub fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
         let nodes = self.nodes.borrow();
         nodes.get(&node).map(|entry| entry.widget.clone())
+    }
+
+    pub fn gtk_window(&self, node: NodeId) -> Option<gtk4::Window> {
+        self.widget(node).and_downcast()
     }
 
     fn host(&self, node: NodeId) -> Option<Container> {
@@ -1029,12 +1048,14 @@ impl Shared {
                     self.reallocate(child);
                 }
             }
+            Op::Open { node, owner } => self.open(node, owner),
             Op::Remove { child, .. } => self.unlink(child),
             Op::Destroy { node } => {
                 if let Some(host) = self.content_host(node) {
                     self.release(&host);
                 }
                 self.unlink(node);
+                self.forget_dialog(node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry
                     && let Some(window) = entry.widget.downcast_ref::<gtk4::Window>()
@@ -1123,6 +1144,7 @@ impl Shared {
             children: Vec::new(),
             frame: Rect::default(),
             has_frame: false,
+            is_visible: true,
             min_size: Size::default(),
             padding: [0.0; 4],
             axis: ScrollAxis::Vertical,
@@ -1131,7 +1153,7 @@ impl Shared {
             text: None,
             known_rows: Arc::default(),
             reported: None,
-            drawing: (kind == WidgetKind::Window).then(Drawing::default),
+            drawing: kind.is_window().then(Drawing::default),
         };
         self.nodes.borrow_mut().insert(node, entry);
     }
@@ -1144,6 +1166,7 @@ impl Shared {
             };
             match (property, value) {
                 (PropertyId::Text, _) => entry.text = Some(controls::text(value)),
+                (PropertyId::Visible, _) => entry.is_visible = *value == Value::Bool(true),
                 (PropertyId::Padding, Value::Insets(p)) => {
                     entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
                 }
@@ -1165,6 +1188,10 @@ impl Shared {
             }
             (entry.widget.clone(), entry.kind)
         };
+        // Shown by `follow_dialogs`.
+        if kind == WidgetKind::Dialog && property == PropertyId::Visible {
+            return;
+        }
         // A window is shown with its first frame, not before.
         let waits_for_frame = kind == WidgetKind::Window
             && property == PropertyId::Visible
@@ -1303,8 +1330,9 @@ impl Shared {
             self.ask(node, window, size, default);
             content.queue_allocate();
         }
-        // A window that the application keeps invisible gets no frame.
-        if is_first {
+        // A window that the application keeps invisible gets no frame. A
+        // Dialog is shown once its owner is, see `follow_dialogs`.
+        if is_first && self.kind(node) == Some(WidgetKind::Window) {
             window.present();
         }
     }
@@ -1385,12 +1413,16 @@ impl Shared {
             Some(host) => host.shown(),
             None => Some(widget.clone()),
         };
-        let focused = kind != WidgetKind::Window
+        // The keyboard does not reach what is behind a Dialog, though its
+        // window keeps the focus inside it.
+        let is_covered = self.top(node).is_some_and(|top| self.is_covered(top));
+        let focused = !kind.is_window()
+            && !is_covered
             && host.is_none()
             && gtk4::prelude::GtkWindowExt::focus(&window)
                 .zip(focusable)
                 .is_some_and(|(focus, widget)| focus == widget || focus.is_ancestor(&widget));
-        if kind == WidgetKind::Window {
+        if kind.is_window() {
             let frame = Rect {
                 x: 0.0,
                 y: 0.0,
@@ -1618,7 +1650,7 @@ impl Shared {
             &Action::ScrollToRow(row) if table.is_some() => {
                 table.into_iter().for_each(|table| table.scroll_to(row));
             }
-            Action::Submit if table.is_some() => self.signal(node, Signal::Submit),
+            Action::Submit if table.is_some() => self.signal(node, Signal::Enter),
             Action::Click if column.is_some() => {
                 let table = {
                     let nodes = self.nodes.borrow();
@@ -1733,6 +1765,7 @@ fn node_of(op: &Op) -> NodeId {
         Op::Create { node, .. }
         | Op::Set { node, .. }
         | Op::Destroy { node }
+        | Op::Open { node, .. }
         | Op::SetFrame { node, .. }
         | Op::SetMinSize { node, .. }
         | Op::SetRows { node, .. }
@@ -1786,6 +1819,7 @@ impl Backend for GtkBackend {
                 shared.apply_op(op);
                 shared.outdate(node_of(op));
             }
+            shared.follow_dialogs();
             for (window, focus) in had_focus {
                 // It has only moved, unless it has left the window or the user
                 // can no longer reach it.

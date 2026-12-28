@@ -8,6 +8,7 @@ mod checkbox;
 mod chosen;
 mod closing;
 mod containers;
+mod dialogs;
 mod items;
 mod native_host;
 mod progress_bar;
@@ -49,6 +50,9 @@ pub static SCENARIOS: &[Scenario] = &[
     table::TABLE_REST,
     progress_bar::PROGRESS_BAR,
     closing::CLOSING,
+    dialogs::DIALOGS,
+    dialogs::DIALOG_SCROLLING,
+    dialogs::DIALOG_TABLE,
     quit::QUIT,
     resizing::RESIZING,
     containers::CONTAINERS,

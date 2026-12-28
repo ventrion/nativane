@@ -1,0 +1,21 @@
+# Windows with an owner
+
+A Dialog is a window over another one, and the user cannot operate that one meanwhile. A message and the file dialogs will work the same way.
+
+**Decision.** The core knows the owner. `open(dialog, owner)` makes the Dialog a root and sends the op `Open`. One rule says who can be operated: of a Window and everything that is open over it, only the last one opened that is shown. The core enforces it for actions and for input that waits, and the platform for the user. A window closes the Dialogs over it before itself.
+
+**Why the core, if every platform has modal windows?** The platform only stops what the user does from then on. A second click of a double click is already in the queue, and an action of the inspection does not come from the user at all. Both would reach a window that the application believes to be out of reach.
+
+**Two Dialogs over one window.** Work that was posted may open a message while a Dialog is open. The alternatives were:
+
+- *Refuse it.* Then every message needs a check for whether something is open, and is lost otherwise.
+- *Put it over the Dialog in front.* It would be closed with that one: `message.open(window); progress.close()` would close the message before anybody has seen it.
+- *Wait until the first one is closed,* as AppKit does with two sheets of one window. The application would believe it to be shown.
+
+So both belong to the window that they were opened over, and the later one is in front. A backend whose platform has another order, as AppKit, has to arrange for that ([ADR 0018](0018-appkit-backend.md)).
+
+**`closed` runs for a Dialog that goes with its window,** as it does for every window at `quit`: it is where an application lets go of what it holds for the Dialog. `destroy` on the owner stays without events, as for every node.
+
+**The core also finds the primary button.** The platforms differ: on macOS Enter presses the default button although another one has the focus, on Windows the button with the focus becomes the default one, with GTK a Checkbox takes Enter, and a browser knows this only in a form. A TextInput has the event `submit` besides. With the platforms' own means the same interface would do different things. The backends report only that nothing took the key. The price is that a platform does not show the button as pressed.
+
+**And it has a say in the first focus.** A Button with the focus presses itself, so a Dialog whose first control is "Cancel" would cancel on Enter while "Delete" has the colour, and delete on a Mac where buttons get no focus. The backend says which control its platform would focus first, and the core answers with the primary button where that control is a Button (`InputSink::initial_focus`).

@@ -90,6 +90,7 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		Text("text of Button é🙂").
+		Primary(true).
 		OnClick(func() { log.event("button", "click") }))
 	all.Child(ui.TextInput().ID("text_input").
 		AccessibleLabel("accessible_label of TextInput é🙂").
@@ -149,10 +150,10 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
-		Value(28).
-		Minimum(29).
-		Maximum(30).
-		Step(31).
+		Value(29).
+		Minimum(30).
+		Maximum(31).
+		Step(32).
 		OnChange(func(value float64) { log.eventWith("slider", "change", value) }))
 	all.Child(ui.ProgressBar().ID("progress_bar").
 		AccessibleLabel("accessible_label of ProgressBar é🙂").
@@ -166,8 +167,8 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
-		Value(28).
-		Maximum(30).
+		Value(29).
+		Maximum(31).
 		Indeterminate(true))
 	all.Child(ui.Select().ID("select").
 		AccessibleLabel("accessible_label of Select é🙂").
@@ -313,6 +314,21 @@ func every(ui nativane.UI) error {
 		MaxHeight(nativane.Auto))
 	all.Child(ui.Column().ID("insets_uniform").
 		Padding(18))
+	owner := ui.Window().ID("owner")
+	ui.Dialog().ID("dialog").
+		AccessibleLabel("accessible_label of Dialog é🙂").
+		AccessibleDescription("accessible_description of Dialog é🙂").
+		Title("title of Dialog é🙂").
+		Width(105).
+		Height(106).
+		OnCloseRequested(func() { log.event("dialog", "close_requested") }).
+		Open(owner)
+	ui.Dialog().ID("dialog_visible").
+		Visible(false).
+		Open(owner)
+	ui.Dialog().ID("dialog_closed").
+		OnClosed(func() { log.event("dialog_closed", "closed") }).
+		Open(owner)
 	all.Child(log.label())
 	return nil
 }

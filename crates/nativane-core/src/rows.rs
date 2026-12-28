@@ -704,7 +704,7 @@ impl Application {
         let tree = self.inner.tree.borrow();
         tree.unsent.iter().any(|&id| {
             let rows = tree.node(id).ok().and_then(|node| node.rows.as_ref());
-            rows.is_some_and(|rows| rows.lacks_rows()) && tree.top(id) == root
+            rows.is_some_and(|rows| rows.lacks_rows()) && tree.top(id) == Some(root)
         })
     }
 }

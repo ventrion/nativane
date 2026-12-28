@@ -703,6 +703,13 @@
           "description": "True if the platform has not drawn the window of the node since the last\nchange, because it is minimized or on another workspace for example. The\nframes, the focus and the issues of the node and all those in it may be\nfrom before. Only at a node of `roots` and at the node of `node` and\n`action`; left out if it is false.",
           "type": "boolean"
         },
+        "owner": {
+          "description": "For a root that was opened over another one, such as a Dialog, the path of\nthat one. Left out for any other node.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "path": {
           "description": "Names exactly this node, as long as the tree does not change.",
           "type": "string"
@@ -726,7 +733,7 @@
           ]
         },
         "visible": {
-          "description": "Whether the node and all its ancestors are visible.",
+          "description": "Whether the node and all its ancestors are visible, and for a Dialog and what\nis in it the windows that it is over.",
           "type": "boolean"
         },
         "window_frame": {
@@ -817,6 +824,11 @@
           "description": "The node or an ancestor is invisible.",
           "type": "string",
           "const": "hidden"
+        },
+        {
+          "description": "A Dialog is in front of the window of the node, and has to be closed first.",
+          "type": "string",
+          "const": "covered"
         },
         {
           "description": "The node or an ancestor is disabled.",

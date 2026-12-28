@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 use nativane_core::{
-    Action, Application, EventKind, NodeId, PropertyId, RecordSource, SortOrder, Strings,
+    Action, Application, Event, EventKind, NodeId, PropertyId, RecordSource, SortOrder, Strings,
     TextAlign, Value, WidgetKind,
 };
 
@@ -291,19 +291,19 @@ fn clicks_select_rows_like_everywhere() {
         scene.click(&user, 2);
         scene.expect_change(&["n2"]);
         assert_eq!(scene.selected(), [2]);
-        user.hold(CONTROL, || {
+        user.while_held(CONTROL, || {
             scene.click(&user, 5);
             scene.expect_change(&["n2", "n5"]);
             scene.click(&user, 0);
             scene.expect_change(&["n0", "n2", "n5"]);
         });
-        user.hold(SHIFT, || {
+        user.while_held(SHIFT, || {
             scene.click(&user, 3);
             scene.expect_change(&["n0", "n1", "n2", "n3"]);
         });
         scene.ui.settle();
         assert_eq!(scene.selected(), [0, 1, 2, 3]);
-        user.hold(CONTROL, || {
+        user.while_held(CONTROL, || {
             scene.click(&user, 1);
             scene.expect_change(&["n0", "n2", "n3"]);
         });
@@ -312,11 +312,11 @@ fn clicks_select_rows_like_everywhere() {
         scene.ui.set(scene.table, PropertyId::Multiple, false);
         scene.ui.settle();
         assert_eq!(scene.selected(), [0]);
-        user.hold(SHIFT, || {
+        user.while_held(SHIFT, || {
             scene.click(&user, 4);
             scene.expect_change(&["n4"]);
         });
-        user.hold(CONTROL, || {
+        user.while_held(CONTROL, || {
             scene.click(&user, 6);
             scene.expect_change(&["n6"]);
         });
@@ -345,7 +345,7 @@ fn the_keyboard_selects_all_and_moves_by_pages() {
         };
         assert_ne!(key, "n1");
         scene.ui.take_events();
-        user.hold(CONTROL, || user.type_text("a"));
+        user.while_held(CONTROL, || user.type_text("a"));
         wait_until("all", || scene.selection().len() == 100_000);
         assert_eq!(scene.ui.take_events().len(), 1);
         scene.ui.settle();
@@ -425,7 +425,7 @@ fn a_double_click_and_enter_submit_what_is_selected() {
             gtk4::glib::Propagation::Proceed
         });
         scene.ui.gtk_window(scene.window).add_controller(keys);
-        user.hold(RETURN, || {
+        user.while_held(RETURN, || {
             wait_until("the key to repeat", || presses.get() >= 3);
         });
         scene.ui.settle();
@@ -451,6 +451,63 @@ fn a_double_click_and_enter_submit_what_is_selected() {
         wait_until("Enter at the end", || submits() >= 5);
         scene.ui.settle();
         assert_eq!(submits(), 5);
+    });
+}
+
+#[test]
+fn an_enter_held_on_the_way_into_a_table_submits_nothing() {
+    gtk_test(|| {
+        let scene = scene(100);
+        let (ui, app) = (&scene.ui, &scene.ui.app);
+        let button = |label: &str| {
+            let set = [(PropertyId::Text, text(label))];
+            let button = ui.add(scene.column, WidgetKind::Button, &set);
+            ui.listen(button, EventKind::Click);
+            button
+        };
+        let (before, primary) = (button("Before"), button("Primary"));
+        ui.set(primary, PropertyId::Primary, true);
+        let selected = Value::Strings(["n4".to_owned()].into_iter().collect());
+        ui.set(scene.table, PropertyId::Selection, selected);
+        app.focus(before).unwrap();
+        ui.settle();
+        let count = |node, kind| {
+            let events = ui.events.borrow();
+            let is_it = |e: &&Event| e.node == node && e.kind == kind;
+            events.iter().filter(is_it).count()
+        };
+        let submits = || count(scene.table, EventKind::Submit);
+        let presses = Rc::new(Cell::new(0));
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let pressed = Rc::clone(&presses);
+        keys.connect_key_pressed(move |_, _, _, _| {
+            pressed.set(pressed.get() + 1);
+            gtk4::glib::Propagation::Proceed
+        });
+        ui.gtk_window(scene.window).add_controller(keys);
+        let user = scene.user();
+        user.while_held(RETURN, || {
+            wait_until("the click", || count(before, EventKind::Click) == 1);
+            app.focus(scene.table).unwrap();
+            ui.settle();
+            // X11 repeats a key that is held.
+            let count = presses.get();
+            wait_until("the key to repeat", || presses.get() >= count + 3);
+        });
+        ui.settle();
+        assert_eq!((submits(), count(primary, EventKind::Click)), (0, 0));
+        user.press(RETURN);
+        wait_until("Enter in the Table", || submits() == 1);
+        assert_eq!(count(primary, EventKind::Click), 0);
+
+        // Nobody listens, so the key is for the primary button.
+        app.remove_handler(scene.table, EventKind::Submit).unwrap();
+        user.press(RETURN);
+        wait_until("the primary button", || {
+            count(primary, EventKind::Click) == 1
+        });
+        assert_eq!(submits(), 1);
     });
 }
 

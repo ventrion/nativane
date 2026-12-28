@@ -362,7 +362,10 @@ impl Shared {
                     let only = row..row + 1;
                     self.select_as_user(node, list, std::slice::from_ref(&only));
                 }
-                self.submit_rows(node, list);
+                // A double click alone: what Enter does is for the core to decide.
+                if sys::has_selection(list) {
+                    self.signal(node, Signal::Submit);
+                }
             }
             Notice::Clicked(place) => {
                 let column = self.with_table(node, |table| Some(table.shown.get(place)?.node));
@@ -397,7 +400,6 @@ impl Shared {
             }
             Message::Sized => {}
             Message::Theme => sys::color_table(list, &self.theme()),
-            Message::Entered => self.submit_rows(node, list),
             Message::Widened(place, width) => {
                 let dpi = self.control(node)?.dpi;
                 let mut nodes = self.nodes.borrow_mut();
@@ -484,12 +486,6 @@ impl Shared {
         });
         let selected = sys::selected_rows(list, &known.unwrap_or_default());
         sys::select_rows(list, &selected, rows);
-    }
-
-    fn submit_rows(&self, node: NodeId, list: HWND) {
-        if sys::has_selection(list) {
-            self.signal(node, Signal::Submit);
-        }
     }
 
     // ------------------------------------------------ the inspection -----

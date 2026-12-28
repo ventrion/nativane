@@ -727,7 +727,7 @@ fn by_hand() -> Vec<Section<'static>> {
                     Status,
                     vec![parameter("parent", Node), parameter("child", Node)],
                     "Puts a node into another one, after its other children. A child of another \
-                     node is moved. A Window takes one child, a Column or Row any number.",
+                     node is moved. A Window or Dialog takes one child, a Column or Row any number.",
                 ),
                 function(
                     "node_insert",
@@ -772,15 +772,24 @@ fn by_hand() -> Vec<Section<'static>> {
                     vec![node()],
                     "Scrolls every ScrollView that a node is in, as far as needed to show the node, \
                      when all changes made so far are shown. In each ScrollView the last call before \
-                     that counts. Without effect if the node is not shown by then. A Window, which \
-                     is never in one, is NVA_ERROR_TREE.",
+                     that counts. Without effect if the node is not shown by then. A Window or \
+                     Dialog, which is never in one, is NVA_ERROR_TREE.",
                 ),
                 function(
                     "node_close",
                     Status,
                     vec![node()],
-                    "Closes a Window: its handler for `closed` runs, and then it is destroyed with \
-                     all that is in it.",
+                    "Closes a Window or Dialog: its handler for `closed` runs, and then it is \
+                     destroyed with all that is in it. The Dialogs over it are closed before it.",
+                ),
+                function(
+                    "node_open",
+                    Status,
+                    vec![node(), parameter("owner", Node)],
+                    "Shows a Dialog over a Window or another Dialog, and does not wait for it to be \
+                     closed. While it is shown, the user cannot operate the windows that it is in \
+                     front of, and everything else goes on. Opening one that is open already, or \
+                     over a Dialog that is not, is NVA_ERROR_TREE.",
                 ),
             ],
         },

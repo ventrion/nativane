@@ -51,8 +51,16 @@ A typed, named value on a node, defined in the API spec. Its current value lives
 _Avoid_: Attribute, option
 
 **Root**:
-A node without a parent that a platform surface displays. A Window is a root.
+A node without a parent that a platform surface displays. A Window is a root, and so is a Dialog that is open.
 _Avoid_: Top-level, frame (a frame is a rectangle)
+
+**Owner**:
+The root that a Dialog was opened over: a Window or another Dialog. The user cannot operate it while the Dialog is shown.
+_Avoid_: parent, transient parent
+
+**Primary button**:
+The Button that Enter presses in its Window or Dialog unless the control with the focus takes the key.
+_Avoid_: default button
 
 **Id**:
 The application-chosen string that names a node for tests and agents. Not the handle.

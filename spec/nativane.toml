@@ -13,6 +13,8 @@
 # asks for it again.
 # An event that reports a user edit names the property it updates.
 # `focusable = true` marks a kind whose control can take the keyboard focus.
+# `owned = true` marks a kind that is shown in a window of its own over another
+# one, its owner: not before `open(window)`.
 # `only_in = "Table"` marks a kind that can only be in one of that kind, which then
 # takes nothing else.
 # `unfinished = ["win32"]` names the backends that do not have a kind yet. They
@@ -135,13 +137,13 @@ doc = "Whether the user can operate the node."
 name = "width"
 type = "length"
 default = "auto"
-doc = "Width in logical pixels; for a Window, the initial content width."
+doc = "Width in logical pixels; for a Window or Dialog, the initial content width."
 
 [[property]]
 name = "height"
 type = "length"
 default = "auto"
-doc = "Height in logical pixels; for a Window, the initial content height."
+doc = "Height in logical pixels; for a Window or Dialog, the initial content height."
 
 [[property]]
 name = "min_width"
@@ -241,6 +243,12 @@ affects_size = true
 doc = "Whether the text breaks into several lines when it does not fit."
 
 [[property]]
+name = "primary"
+type = "bool"
+default = false
+doc = "Whether Enter presses this button in its window, unless the control with the focus takes the key."
+
+[[property]]
 name = "value"
 type = "string"
 default = ""
@@ -334,7 +342,7 @@ properties = [
 
 [[group]]
 name = "control"
-doc = "Properties of every widget kind except Window."
+doc = "Properties of every widget kind except Window and Dialog."
 properties = [
   "enabled",
 ]
@@ -386,6 +394,18 @@ events = [
 ]
 
 [[kind]]
+name = "Dialog"
+doc = "A small window over another one, which the user cannot operate meanwhile."
+children = "one"
+owned = true
+groups = ["common"]
+properties = ["title", "width", "height"]
+events = [
+  { name = "close_requested" },
+  { name = "closed" },
+]
+
+[[kind]]
 name = "Column"
 doc = "Lays out its children from top to bottom."
 children = "any"
@@ -419,7 +439,7 @@ doc = "A push button."
 children = "none"
 focusable = true
 groups = ["common", "control", "item"]
-properties = ["text"]
+properties = ["text", "primary"]
 events = [
   { name = "click" },
 ]

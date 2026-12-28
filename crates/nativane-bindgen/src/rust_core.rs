@@ -238,6 +238,14 @@ fn kinds(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "WidgetKind::{} => {},", pascal(&k.name), k.focusable);
     }
     out.push_str(
+        "} }\n\n/// Whether it is shown in a window of its own over another one, its owner, by\n\
+         /// [`Application::open`](crate::Application::open), and is no root before.\n\
+         pub const fn is_owned(self) -> bool { match self {\n",
+    );
+    for k in &spec.kinds {
+        let _ = writeln!(out, "WidgetKind::{} => {},", pascal(&k.name), k.owned);
+    }
+    out.push_str(
         "} }\n\n/// Whether it takes part in the layout of a container, as every kind does that\n\
          /// any container takes as a child.\n\
          pub const fn is_item(self) -> bool { match self {\n",

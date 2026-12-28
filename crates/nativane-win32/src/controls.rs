@@ -18,6 +18,8 @@ pub(crate) struct Look {
     pub text: String,
     pub placeholder: String,
     pub wraps: bool,
+    /// Of a Button.
+    pub is_primary: bool,
     /// Of a Separator: its container puts it upright.
     pub is_upright: bool,
     pub is_enabled: bool,
@@ -243,7 +245,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn => None,
-        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
+        WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
     }
 }
 
@@ -461,6 +463,9 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
             sys::draw_when_disabled(handle);
         }
         sys::enable(handle, new.is_enabled);
+    }
+    if old.is_primary != new.is_primary {
+        sys::mark_as_default(handle, new.is_primary || sys::focus() == handle);
     }
     if kind == WidgetKind::Label && old.wraps != new.wraps {
         sys::style_label(handle, new.wraps);

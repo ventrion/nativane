@@ -9,6 +9,7 @@
 mod common;
 use common::{support, user};
 
+mod dialog;
 mod looks;
 mod resize;
 mod scrolling;

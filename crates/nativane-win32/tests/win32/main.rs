@@ -8,6 +8,7 @@ mod common;
 use common::{support, user};
 
 mod checkbox;
+mod dialog;
 mod input;
 mod layout;
 mod lifecycle;

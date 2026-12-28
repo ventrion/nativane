@@ -16,6 +16,7 @@ const TYPES: &[&str] = &[
     "ApplicationGone",
     "BuildResult",
     "Child",
+    "Owner",
     "Clone",
     "Copy",
     "Error",
@@ -73,6 +74,7 @@ const HANDLE_METHODS: &[&str] = &[
     "focus",
     "insert",
     "node_id",
+    "open",
     "scroll_into_view",
     // Written by hand: of a Table, and of the extension traits for a NativeHost.
     "records",
@@ -141,7 +143,7 @@ fn source(spec: &Spec) -> String {
         "{HEADER}\n//! The widget kinds of the API spec as types.\n\n\
          use nativane_core::{{EventKind, NodeId, PropertyId, WidgetKind}};\n\
          pub use nativane_core::{{{}}};\n\n\
-         use crate::node::{{Child, Node}};\n\
+         use crate::node::{{Child, Node, Owner}};\n\
          use crate::property::{{IntoProperty, enum_values}};\n\
          use crate::ui::Ui;\n\
          use crate::{{Insets, Length}};\n\n\
@@ -153,6 +155,10 @@ fn source(spec: &Spec) -> String {
     for kind in &spec.kinds {
         let name = &kind.name;
         let shown = match kind.is_child() {
+            _ if kind.owned => {
+                "It is not shown until its method `open`. One that never is stays, with its\n\
+                 /// handlers, until it is closed or the application ends."
+            }
             true => {
                 "It is not shown until it is the child of another node. One that never is stays,\n\
                  /// with its handlers, until it is destroyed or the application ends."
@@ -215,6 +221,17 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              pub fn close(&self) { self.0.close(); }\n\n",
         );
     }
+    if kind.owned {
+        out.push_str(
+            "/// Shows it over `owner`, a [`Window`] or another [`Dialog`], and does not wait for it to\n\
+             /// be closed. While it is shown, the user cannot operate the windows that it is in\n\
+             /// front of, and everything else goes on.\n///\n\
+             /// It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening\n\
+             /// it again is an error: make a new one.\n\
+             #[track_caller]\n\
+             pub fn open(&self, owner: impl Owner) { self.0.open(owner.window()); }\n\n",
+        );
+    }
     if kind.is_item() {
         let _ = writeln!(
             out,
@@ -248,6 +265,12 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         let _ = writeln!(
             out,
             "impl Child for {name} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
+        );
+    }
+    if kind.events.iter().any(|event| event.name == CLOSED) {
+        let _ = writeln!(
+            out,
+            "impl Owner for {name} {{ fn window(&self) -> &Node {{ &self.0 }} }}\n"
         );
     }
 }

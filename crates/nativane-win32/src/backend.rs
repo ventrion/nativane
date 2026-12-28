@@ -27,6 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::controls::{self, Control, FontSet, Look, Range};
+use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
 use crate::scale::{MAX_SIZE, Scale};
@@ -57,6 +58,8 @@ pub(crate) enum Signal {
     /// The control has another text or mark, or the user has chosen another option.
     Change,
     Submit,
+    /// Enter in a window, which no control has taken.
+    Enter,
     Close,
 }
 
@@ -72,6 +75,7 @@ pub(crate) struct Node {
     pub text: String,
     placeholder: String,
     wraps: bool,
+    is_primary: bool,
     pub label: String,
     pub description: String,
     padding: [f64; 4],
@@ -97,11 +101,20 @@ pub(crate) struct Node {
     pub column: Column,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
-    /// Of a Window.
+    /// Of a Window or a Dialog.
     pub window: Option<Window>,
 }
 
 impl Node {
+    /// Whether the application would have a Window or Dialog on the screen.
+    pub fn is_wanted(&self) -> bool {
+        self.visible && self.has_frame
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     fn shows_children(&self) -> bool {
         self.visible && !is_unfinished(self.kind)
     }
@@ -116,6 +129,8 @@ pub(crate) struct Shared {
     /// wakes the loop.
     pub hub: HWND,
     pub nodes: RefCell<HashMap<NodeId, Node>>,
+    /// The Dialogs that are open, in this order.
+    pub opened: RefCell<Vec<Opened>>,
     /// The nodes of the controls and windows, by the number of the handle.
     handles: RefCell<HashMap<isize, NodeId>>,
     /// By the scale.
@@ -237,6 +252,7 @@ impl Win32Backend {
             requests: Arc::new(Requests::new(hub)),
             hub,
             nodes: RefCell::default(),
+            opened: RefCell::default(),
             handles: RefCell::default(),
             fonts: RefCell::default(),
             theme: RefCell::new(Rc::new(Theme::new(is_dark()))),
@@ -361,6 +377,8 @@ struct Batch {
     valued: Vec<NodeId>,
     /// Windows that get the size of their frame.
     sized: Vec<(NodeId, bool)>,
+    /// Dialogs that are shown over a window from now on, and which one.
+    opened: Vec<(NodeId, NodeId)>,
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
     destroyed: Vec<HWND>,
@@ -393,11 +411,7 @@ impl Shared {
     }
 
     pub fn has_window(&self, handle: HWND) -> bool {
-        self.kind_of(handle) == Some(WidgetKind::Window)
-    }
-
-    pub fn is_button(&self, handle: HWND) -> bool {
-        self.kind_of(handle) == Some(WidgetKind::Button)
+        self.kind_of(handle).is_some_and(WidgetKind::is_window)
     }
 
     pub fn kind_of(&self, handle: HWND) -> Option<WidgetKind> {
@@ -405,7 +419,7 @@ impl Shared {
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
 
-    /// The handles of all Windows.
+    /// The handles of all Windows and Dialogs.
     pub fn windows(&self) -> Vec<(NodeId, HWND)> {
         let nodes = self.nodes.borrow();
         let windows = nodes.iter();
@@ -423,7 +437,7 @@ impl Shared {
             is_visible: true,
             is_enabled: true,
         };
-        // A Window is around itself.
+        // A Window or Dialog is around itself.
         let is_window = nodes.get(&node).is_some_and(|entry| entry.window.is_some());
         let mut above = if is_window {
             Some(node)
@@ -540,6 +554,7 @@ impl Shared {
                     text: entry.text.clone(),
                     placeholder: entry.placeholder.clone(),
                     wraps: entry.wraps,
+                    is_primary: entry.is_primary,
                     is_upright: parent.is_some_and(|parent| parent.kind == WidgetKind::Row),
                     // One that is disabled scrolls all the same.
                     is_enabled: is_enabled || entry.kind == WidgetKind::ScrollView,
@@ -601,6 +616,9 @@ impl Shared {
                     let hub = self.hub;
                     let made = controls::create(kind, sort, &look, value.as_ref(), hub, &common);
                     let handle = made?;
+                    if look.is_primary {
+                        sys::mark_as_default(handle, true);
+                    }
                     sys::move_into(handle, inside);
                     self.handles.borrow_mut().insert(handle.0 as isize, node);
                     handle
@@ -847,6 +865,7 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
+            Op::Open { node, owner } => batch.opened.push((node, owner)),
             Op::Remove { child, .. } => {
                 self.unlink(child);
                 batch.changed.insert(child);
@@ -855,6 +874,8 @@ impl Shared {
                 self.unlink(node);
                 // Else it would go with the control of the host.
                 self.release(node);
+                self.forget_dialog(node);
+                batch.opened.retain(|(opened, _)| *opened != node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry {
                     self.forget_names(&entry);
@@ -899,15 +920,20 @@ impl Shared {
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
-        let window = (kind == WidgetKind::Window)
+        let window = kind
+            .is_window()
             .then(|| {
-                let made = sys::create_window(Class::Window);
+                let class = match kind {
+                    WidgetKind::Dialog => Class::Dialog,
+                    _ => Class::Window,
+                };
+                let made = sys::create_window(class);
                 let handle = made.map_err(|error| {
                     BackendError::new(format!("Windows cannot make a window: {error}"))
                 })?;
                 sys::darken(handle, self.theme().is_dark);
                 self.handles.borrow_mut().insert(handle.0 as isize, node);
-                Ok(Window::new(handle))
+                Ok(Window::new(handle, class))
             })
             .transpose()?;
         let entry = Node {
@@ -921,6 +947,7 @@ impl Shared {
             text: String::new(),
             placeholder: String::new(),
             wraps: true,
+            is_primary: false,
             label: String::new(),
             description: String::new(),
             padding: [0.0; 4],
@@ -964,6 +991,7 @@ impl Shared {
                     return;
                 }
                 (PropertyId::Wrap, _) => entry.wraps = is_on,
+                (PropertyId::Primary, _) => entry.is_primary = is_on,
                 (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
                 (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,
                 (PropertyId::Maximum, Value::F64(number)) => entry.range.maximum = *number,
@@ -1025,6 +1053,9 @@ impl Shared {
         for op in ops {
             self.change(op, &mut batch)?;
         }
+        for (node, owner) in batch.opened {
+            self.open(node, owner);
+        }
         self.drop_lost_focus();
         let topmost: Vec<NodeId> = {
             let nodes = self.nodes.borrow();
@@ -1045,6 +1076,7 @@ impl Shared {
         for node in batch.valued {
             self.write_value(node);
         }
+        self.hide_dialogs(&batch.destroyed);
         for handle in batch.destroyed {
             sys::destroy(handle);
             self.handles.borrow_mut().remove(&(handle.0 as isize));
@@ -1064,6 +1096,7 @@ impl Shared {
         for (node, is_first) in batch.sized {
             self.size_window(node, is_first);
         }
+        self.show_dialogs();
         // With the windows as they are shown by now.
         self.animate();
         // Not while the core is being told a size: whoever does that sees to it.
@@ -1119,9 +1152,15 @@ impl Shared {
         }
     }
 
+    /// Gives the focus to the control that a window with the keyboard remembers.
+    pub fn restore_focus(&self, window: NodeId) {
+        let focus = self.with_window(window, |window| window.focus.take());
+        focus.flatten().into_iter().for_each(sys::set_focus);
+    }
+
     /// Puts the caret of a TextInput that gets the focus behind the text, unless the
     /// user has put it somewhere.
-    fn settle_caret(&self, node: NodeId, control: HWND) {
+    pub fn settle_caret(&self, node: NodeId, control: HWND) {
         let is_loose = {
             let mut nodes = self.nodes.borrow_mut();
             let entry = nodes.get_mut(&node);
@@ -1247,8 +1286,8 @@ impl Shared {
             }
             // As in a dialog: Enter presses the button with the focus, and the mark
             // of the default button says so.
-            (WidgetKind::Button, BN_SETFOCUS) => sys::mark_as_default(control, true),
-            (WidgetKind::Button, BN_KILLFOCUS) => sys::mark_as_default(control, false),
+            (WidgetKind::Button, BN_SETFOCUS) => self.mark_button(node, control, true),
+            (WidgetKind::Button, BN_KILLFOCUS) => self.mark_button(node, control, false),
             (WidgetKind::TextInput, EN_SETFOCUS) => {
                 if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
                     entry.is_caret_loose = false;
@@ -1480,6 +1519,7 @@ impl Shared {
         let event = match signal {
             Signal::Click => InputEvent::Click { node },
             Signal::Submit => InputEvent::Submit { node },
+            Signal::Enter => InputEvent::Enter { node },
             Signal::Close => InputEvent::CloseRequested { node },
             Signal::Change if kind == WidgetKind::Select => {
                 let mut nodes = self.nodes.borrow_mut();
@@ -1679,11 +1719,13 @@ impl Shared {
         let has_focus = control.is_some() && kind != WidgetKind::ScrollView;
         let focus = has_focus.then(|| self.focus_in(window)).flatten();
         let is_in = |focus| control.is_some_and(|c| sys::contains(c.handle, focus));
+        // A window behind a Dialog remembers its focus, and no key reaches it.
+        let is_covered = self.is_behind_dialog(window);
         Some(Observed {
             frame: frame(area.x - parent.x, area.y - parent.y),
             window_frame: frame(area.x, area.y),
             content_size,
-            focused: focus.is_some_and(is_in),
+            focused: focus.is_some_and(is_in) && !is_covered,
         })
     }
 
@@ -1741,7 +1783,8 @@ impl Shared {
                 sys::show_row(table, row);
                 self.report_rows(node);
             }
-            (Action::Submit, WidgetKind::Table, Some(table)) => sys::press_enter(table),
+            // What Enter says there: the core decides what is done with it.
+            (Action::Submit, WidgetKind::Table, Some(_)) => self.signal(node, Signal::Enter),
             (Action::Submit, WidgetKind::TextInput, Some(input)) => {
                 // Enter would end the composition, and do no more.
                 if self.composition(node) != Composition::None {
@@ -1763,8 +1806,10 @@ impl Shared {
             ) => self.give_focus(node, control)?,
             (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
             (Action::ScrollTo, ..) => self.show_part(node, None),
-            (Action::Close, WidgetKind::Window, Some(window)) => sys::ask_to_close(window),
-            (&Action::Resize { width, height }, WidgetKind::Window, _) => {
+            (Action::Close, WidgetKind::Window | WidgetKind::Dialog, Some(window)) => {
+                sys::ask_to_close(window);
+            }
+            (&Action::Resize { width, height }, WidgetKind::Window | WidgetKind::Dialog, _) => {
                 self.drag_border(node, width, height);
             }
             _ => return Err(ActionError::Unsupported),

@@ -6,16 +6,14 @@ use nativane_core::{Action, EventKind, NodeId, PropertyId, Strings, Value, Widge
 
 use crate::appearance::{has, is_hidden, relation};
 use crate::support::{Ui, gtk_test, px, text, wait_until};
-use crate::x11::User;
+use crate::x11::{DOWN, RETURN, SPACE, User};
 
 // Keys, as X11 names them.
-const RETURN: u32 = 0xff0d;
 const END: u32 = 0xff57;
 const HOME: u32 = 0xff50;
 const PAGE_UP: u32 = 0xff55;
 const ESCAPE: u32 = 0xff1b;
 const UP: u32 = 0xff52;
-const DOWN: u32 = 0xff54;
 
 const LONG: &str = "An option that is much longer than all of the others";
 
@@ -108,7 +106,7 @@ fn select(ui: &Ui, options: &[&str], value: &str) -> (NodeId, NodeId, NodeId) {
 fn open(ui: &Ui, user: &User, node: NodeId) {
     ui.app.perform(node, &Action::Focus).unwrap();
     wait_until("the focus", || button(ui, node).has_focus());
-    user.press(RETURN);
+    user.press(SPACE);
     wait_until("the list", || is_open(ui, node));
     ui.settle();
 }

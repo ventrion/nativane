@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use crate::Spec;
 use crate::python::{HEADER, method, string};
-use crate::samples::{Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, Sample, SampleEvent, SampleNode, WINDOW, every};
 
 /// Generates `every.py` of the program.
 pub fn generate(spec: &Spec) -> String {
@@ -25,7 +25,8 @@ pub fn generate(spec: &Spec) -> String {
     );
     for node in &every(spec) {
         let is_first = node.id == WINDOW;
-        let open = match node.is_window() {
+        let open = match node.is_window {
+            true if node.id == OWNER => "owner = (",
             true => "(",
             false => "everything.child(",
         };
@@ -35,6 +36,9 @@ pub fn generate(spec: &Spec) -> String {
         }
         if is_first {
             out.push_str("        .child(everything)\n");
+        }
+        if node.is_opened {
+            out.push_str("        .open(owner)\n");
         }
         out.push_str("    )\n");
     }

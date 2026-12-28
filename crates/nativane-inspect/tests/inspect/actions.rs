@@ -402,7 +402,7 @@ fn only_a_window_can_be_resized() {
         let error = act(&ui, target, r#"resize="100x100""#).unwrap_err();
         assert_eq!(error.code, codes::REFUSED);
         assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
-        let message = format!("{target}: only a Window can be resized, not a {kind}");
+        let message = format!("{target}: only a Window or Dialog can be resized, not a {kind}");
         assert_eq!(error.message, message);
     }
 }
@@ -496,4 +496,92 @@ fn a_size_that_is_no_number_of_pixels_changes_nothing() {
         ui.headless.run().unwrap();
         assert_eq!(ui.headless.control(window).unwrap().frame, before);
     }
+}
+
+/// The window of [`controls`] with a Dialog "rename" over it.
+fn with_dialog(ui: &Ui) -> nativane_core::NodeId {
+    let window = ui.app.roots()[0];
+    let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+    ui.set(dialog, PropertyId::Id, "rename");
+    ui.add(dialog, WidgetKind::TextInput, "name", "");
+    ui.app.open(dialog, window).unwrap();
+    dialog
+}
+
+#[test]
+fn an_action_behind_a_dialog_is_refused_with_its_name() {
+    let ui = controls();
+    let dialog = with_dialog(&ui);
+    let clicks = Rc::new(Cell::new(0));
+    let count = Rc::clone(&clicks);
+    let button = ui
+        .app
+        .children(ui.app.children(ui.app.roots()[0]).unwrap()[0])
+        .unwrap()[0];
+    let clicked = move |_: &_| count.set(count.get() + 1);
+    ui.app
+        .set_handler(button, EventKind::Click, clicked)
+        .unwrap();
+    for (target, action) in [("button", "click"), ("input", "focus"), ("main", "close")] {
+        let error = act(&ui, target, action).unwrap_err();
+        assert_eq!(error.code, codes::REFUSED);
+        assert_eq!(error.data.unwrap().reason, Some(Refusal::Covered));
+        let front = r#"the Dialog "rename" is in front of its window"#;
+        let message = format!("{target}: {front} and has to be closed first");
+        assert_eq!(error.message, message);
+    }
+    assert_eq!(clicks.get(), 0);
+    let value = act(&ui, "name", r#"set_value="Ada""#)
+        .unwrap()
+        .node
+        .unwrap();
+    assert_eq!(
+        value.properties["value"],
+        PropertyValue::String("Ada".into())
+    );
+    let resized = act(&ui, "rename", r#"resize="300x""#)
+        .unwrap()
+        .node
+        .unwrap();
+    assert_eq!(resized.owner, Some("main".into()));
+    let frame = serde_json::to_value(resized.frame).unwrap();
+    assert_eq!(frame[2], 300.0);
+    assert!(act(&ui, "rename", "close").unwrap().node.is_none());
+    assert!(ui.app.kind(dialog).is_err());
+    act(&ui, "button", "click").unwrap();
+    assert_eq!(clicks.get(), 1);
+}
+
+#[test]
+fn a_dialog_is_a_root_with_an_owner_and_hidden_with_it() {
+    let ui = controls();
+    with_dialog(&ui);
+    let tree = |ui: &Ui| match ui.call("tree", "{}").unwrap() {
+        MethodResult::Tree(tree) => tree,
+        other => panic!("{other:?}"),
+    };
+    let roots = tree(&ui).roots;
+    let shown: Vec<_> = roots
+        .iter()
+        .map(|root| (&*root.path, &root.owner))
+        .collect();
+    assert_eq!(shown, [("main", &None), ("rename", &Some("main".into()))]);
+    ui.set(ui.app.roots()[0], PropertyId::Visible, false);
+    let roots = tree(&ui).roots;
+    assert!(!roots[1].visible && !roots[1].children[0].visible);
+    assert_eq!(roots[1].frame, None);
+}
+
+#[test]
+fn a_dialog_in_a_page_has_the_size_that_the_application_says() {
+    let ui = Ui::in_a_page();
+    ui.window("main");
+    with_dialog(&ui);
+    let error = act(&ui, "rename", r#"resize="300x""#).unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+    assert!(
+        error.message.contains("width and height"),
+        "{}",
+        error.message
+    );
 }

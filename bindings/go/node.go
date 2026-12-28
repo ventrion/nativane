@@ -133,7 +133,7 @@ func (n node) onStringsEvent(function C.nativane_go_strings_event_fn, of, method
 }
 
 // A Child is a node that can be in another one, of whatever kind: every kind but
-// a [Window]. A function that makes a part of an interface can return it.
+// a [Window] and a [Dialog]. A function that makes a part of an interface can return it.
 type Child interface {
 	// Handle is the node in the library, for tools and tests.
 	Handle() uint64
@@ -145,6 +145,37 @@ type Child interface {
 type item struct{ node }
 
 func (i item) asChild() node { return i.node }
+
+// An Owner is what a [Dialog] can be opened over: a [Window] or another Dialog.
+type Owner interface {
+	// Handle is the node in the library, for tools and tests.
+	Handle() uint64
+
+	asOwner() node
+}
+
+// window is what the kinds embed that are an [Owner].
+type window struct{ node }
+
+func (w window) asOwner() node { return w.node }
+
+func (n node) open(of, method string, owner Owner) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	given := nodeOfOwner(owner)
+	if given.app == nil {
+		n.app.complain(&call{of, method, here()}, "the owner is nil")
+	} else if given.id != 0 {
+		n.app.check(C.nativane_go_open(n.id, given.id), of, method)
+	}
+}
+
+// nodeOfOwner is what [nodeOf] is for a child.
+func nodeOfOwner(owner Owner) (of node) {
+	defer func() { _ = recover() }()
+	return owner.asOwner()
+}
 
 func (n node) append(of, method string, children ...Child) {
 	if !n.isUsable(of, method) {

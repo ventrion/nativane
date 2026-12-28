@@ -72,6 +72,17 @@
 //! Fonts are 14 px `system-ui` in lines of 20 px. Controls keep the browser's
 //! look, and colours follow the `color-scheme` of the element.
 //!
+//! # Dialogs
+//!
+//! A Dialog is a `<dialog>` element in the shadow root, shown with
+//! `showModal()`: it is in the middle of the page, over everything, with its
+//! title as a heading and as its name. While one is open the whole page is
+//! inert, also what is around an application that is only a part of it, until
+//! the Dialog closes, the application is unmounted, or the page shows the
+//! application nowhere, with `display: none` or by removing it. It is no wider
+//! and no higher than the page, and scrolls what does not fit. The browser does
+//! not close it: Escape and the back button of a phone ask the application.
+//!
 //! # Scheduling
 //!
 //! A turn runs in a microtask, so its result is on screen with the next paint.
@@ -80,11 +91,13 @@
 //!
 //! # What is missing
 //!
-//! The capabilities `multiple_windows` and `screenshot`: there is one Window. A
+//! The capabilities `multiple_windows` and `screenshot`: there is one Window,
+//! and Dialogs over it. A
 //! root that is no Window has no element to be embedded in yet, and is not
 //! shown.
 
 mod backend;
+mod dialog;
 mod host;
 mod input;
 mod schedule;

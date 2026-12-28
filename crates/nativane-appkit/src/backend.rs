@@ -26,6 +26,7 @@ use objc2_app_kit::{NSAccessibility, NSControl, NSResponder, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
 use crate::controls::{Control, Look, Native, Range, Rulers, area, has_control, whole_area};
+use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
 use crate::host::{self, Content};
 use crate::scale::Scale;
@@ -57,6 +58,8 @@ pub(crate) enum Signal {
     /// option of a Select is another one.
     Change,
     Submit,
+    /// Return in a window, which no control has taken.
+    Enter,
     Close,
 }
 
@@ -69,6 +72,7 @@ pub(crate) struct Node {
     pub has_frame: bool,
     pub visible: bool,
     enabled: bool,
+    is_primary: bool,
     text: String,
     wraps: bool,
     placeholder: String,
@@ -92,11 +96,27 @@ pub(crate) struct Node {
     /// Of a kind that has one, if it is or was in a window. It is away while it
     /// follows the state, when AppKit may call code of the application.
     pub control: Option<Control>,
-    /// Of a Window.
+    /// Of a Window or a Dialog.
     pub window: Option<Window>,
 }
 
 impl Node {
+    /// Whether the application would have a Window or Dialog on the screen.
+    pub fn is_wanted(&self) -> bool {
+        self.visible && self.has_frame
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Whether a Window is there for the user, also behind something else, or a Dialog
+    /// is a sheet that is, as long as its Window is: see [`Shared::is_shown`].
+    pub fn is_shown(&self) -> bool {
+        let is_up = self.window.as_ref().is_some_and(|window| window.is_up);
+        self.is_wanted() && (is_up || self.kind != WidgetKind::Dialog)
+    }
+
     fn shows_children(&self) -> bool {
         self.visible && !is_unfinished(self.kind)
     }
@@ -109,6 +129,12 @@ pub(crate) struct Shared {
     pub sink: InputSink,
     pub requests: Arc<Requests>,
     pub nodes: RefCell<HashMap<NodeId, Node>>,
+    /// The Dialogs that are open, in this order.
+    pub opened: RefCell<Vec<Opened>>,
+    /// Those that are on the screen.
+    pub sheets: RefCell<Vec<Sheets>>,
+    /// Whether the last key that went down in a window is one that repeats.
+    pub is_key_held: Cell<bool>,
     /// The nodes of the controls and windows, by the address of the object.
     objects: RefCell<HashMap<usize, NodeId>>,
     listener: Retained<Listener>,
@@ -161,7 +187,7 @@ pub struct AppKitBackend {
 pub struct AppKit(Weak<Shared>);
 
 impl AppKit {
-    /// The window of a Window.
+    /// The window of a Window or a Dialog.
     pub fn window(&self, node: NodeId) -> Option<Retained<NSWindow>> {
         self.0.upgrade()?.window(node)
     }
@@ -221,6 +247,9 @@ impl AppKitBackend {
                 sink,
                 requests: Arc::default(),
                 nodes: RefCell::default(),
+                opened: RefCell::default(),
+                sheets: RefCell::default(),
+                is_key_held: Cell::new(false),
                 objects: RefCell::default(),
                 listener: Listener::new(main, Weak::clone(shared)),
                 rulers: Rulers::new(main),
@@ -281,6 +310,8 @@ impl Drop for AppKitBackend {
     fn drop(&mut self) {
         autoreleasepool(|_| {
             self.shared.release_all();
+            self.shared.opened.take();
+            self.shared.take_sheets_down();
             let nodes = self.shared.nodes.take();
             for node in nodes.into_values() {
                 self.shared.bury(node);
@@ -339,6 +370,8 @@ struct Batch {
     left: HashSet<NodeId>,
     /// Windows that get the size of their frame.
     sized: Vec<(NodeId, bool)>,
+    /// Windows with another title.
+    retitled: Vec<NodeId>,
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
     destroyed: Vec<(NodeId, Node)>,
@@ -364,7 +397,7 @@ impl Shared {
         self.objects.borrow().get(&sys::number(object)).copied()
     }
 
-    /// All Windows, the oldest first.
+    /// All Windows and Dialogs, the oldest first.
     pub fn windows(&self) -> Vec<(NodeId, Retained<NSWindow>)> {
         let nodes = self.nodes.borrow();
         let windows = nodes.iter();
@@ -387,7 +420,7 @@ impl Shared {
             is_visible: true,
             is_enabled: true,
         };
-        // A Window is around itself.
+        // A Window or Dialog is around itself.
         let is_window = nodes.get(&node).is_some_and(|entry| entry.window.is_some());
         let mut above = if is_window {
             Some(node)
@@ -481,6 +514,7 @@ impl Shared {
                     look: Look {
                         text: entry.text.clone(),
                         wraps: entry.wraps,
+                        is_primary: entry.is_primary,
                         is_upright: entry
                             .parent
                             .and_then(|parent| nodes.get(&parent))
@@ -574,8 +608,8 @@ impl Shared {
         let is_bar = |(_, entry): &(&NodeId, &Node)| entry.kind == WidgetKind::ProgressBar;
         let bars: Vec<NodeId> = nodes.iter().filter(is_bar).map(|(node, _)| *node).collect();
         for bar in bars {
-            let window = Self::top(&nodes, bar).and_then(|window| nodes.get(&window));
-            let is_shown = window.is_some_and(|window| window.visible && window.has_frame);
+            let window = Self::top(&nodes, bar);
+            let is_shown = window.is_some_and(|window| self.is_shown(&nodes, window));
             if let Some(control) = nodes.get_mut(&bar).and_then(|entry| entry.control.as_mut()) {
                 control.animate(is_shown);
             }
@@ -603,8 +637,21 @@ impl Shared {
                 container.setSubviews(&NSArray::from_slice(&views));
             }
         }
+        self.color_buttons(window);
         // In any case, as the view before one that is gone still leads to that.
         self.order_tab(window);
+    }
+
+    /// Gives the primary Buttons of a window their colour again, once they are in it and
+    /// once it is shown: AppKit leaves it to one of them then.
+    pub fn color_buttons(&self, window: NodeId) {
+        let views = self.controls_of(window).map(|(_, views)| views);
+        for (node, _) in views.unwrap_or_default() {
+            let is_primary = self.with_node(node, |entry| entry.is_primary);
+            if let Some((native, is_primary)) = self.native(node).zip(is_primary) {
+                native.color(is_primary);
+            }
+        }
     }
 
     /// The content view of a window and of each ScrollView in it, with the views that
@@ -770,12 +817,16 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
+            Op::Open { node, owner } => self.opened.borrow_mut().push(Opened { node, owner }),
             Op::Remove { child, .. } => {
                 self.unlink(child, batch);
                 batch.changed.insert(child);
             }
             Op::Destroy { node } => {
                 self.unlink(node, batch);
+                self.opened
+                    .borrow_mut()
+                    .retain(|opened| opened.node != node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 batch.destroyed.extend(entry.map(|entry| (node, entry)));
             }
@@ -806,8 +857,9 @@ impl Shared {
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) {
-        let window = (kind == WidgetKind::Window).then(|| {
-            let window = Window::new(self.main, &self.listener, self.windows_made.get());
+        let window = kind.is_window().then(|| {
+            let number = self.windows_made.get();
+            let window = Window::new(self.main, &self.listener, number, kind);
             self.windows_made.set(self.windows_made.get() + 1);
             let number = sys::number(&window.native);
             self.objects.borrow_mut().insert(number, node);
@@ -821,6 +873,7 @@ impl Shared {
             has_frame: false,
             visible: true,
             enabled: true,
+            is_primary: false,
             text: String::new(),
             wraps: true,
             placeholder: String::new(),
@@ -859,6 +912,7 @@ impl Shared {
             (PropertyId::Enabled, _) => entry.enabled = is_on,
             (PropertyId::Text, _) => entry.text = text.to_owned(),
             (PropertyId::Wrap, _) => entry.wraps = is_on,
+            (PropertyId::Primary, _) => entry.is_primary = is_on,
             (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
             (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,
             (PropertyId::Maximum, Value::F64(number)) => entry.range.maximum = *number,
@@ -884,7 +938,7 @@ impl Shared {
             // The others are the business of the core.
             _ => return,
         }
-        let Some(window) = &entry.window else {
+        let Some(window) = &mut entry.window else {
             if matches!(
                 property,
                 PropertyId::AccessibleLabel | PropertyId::AccessibleDescription
@@ -898,8 +952,11 @@ impl Shared {
         let string = NSString::from_str(text);
         let name = (!text.is_empty()).then_some(&*string);
         match property {
-            PropertyId::Title => window.native.setTitle(&string),
-            PropertyId::AccessibleLabel => window.native.setAccessibilityLabel(name),
+            PropertyId::Title => {
+                window.set_title(&string);
+                batch.retitled.push(node);
+            }
+            PropertyId::AccessibleLabel => window.set_name(name),
             PropertyId::AccessibleDescription => window.native.setAccessibilityHelp(name),
             _ => batch.toggled.push(node),
         }
@@ -934,6 +991,7 @@ impl Shared {
         };
         topmost.into_iter().for_each(|node| self.sync(node));
         self.settle_views();
+        self.take_sheets_down();
         // Before a window is chained anew, which leaves out what is gone.
         for (node, entry) in batch.destroyed {
             self.release(node);
@@ -964,9 +1022,13 @@ impl Shared {
         for node in batch.toggled {
             self.toggle(node);
         }
+        for node in batch.retitled {
+            self.retitled(node);
+        }
         for (node, is_first) in batch.sized {
             self.size_window(node, is_first);
         }
+        self.put_sheets_up();
         // With the windows as they are shown by now.
         self.animate();
         // Not while the core is being told a size: whoever does that sees to it.
@@ -1136,6 +1198,7 @@ impl Shared {
             _ if !self.nodes.borrow().contains_key(&node) => return,
             Signal::Click => InputEvent::Click { node },
             Signal::Submit => InputEvent::Submit { node },
+            Signal::Enter => InputEvent::Enter { node },
             Signal::Close => InputEvent::CloseRequested { node },
             Signal::Change if matches!(self.native(node), Some(Native::Select(_))) => {
                 let untold = self.with_node(node, |entry| {
@@ -1273,10 +1336,10 @@ impl Shared {
     fn observed(&self, node: NodeId) -> Option<Observed> {
         let nodes = self.nodes.borrow();
         let entry = nodes.get(&node)?;
-        let top = nodes.get(&Self::top(&nodes, node)?)?;
-        let window = top.window.as_ref()?;
+        let root = Self::top(&nodes, node)?;
+        let window = nodes.get(&root)?.window.as_ref()?;
         let around = Self::surroundings(&nodes, node);
-        let is_shown = top.visible && top.has_frame && entry.visible && around.is_visible;
+        let is_shown = self.is_shown(&nodes, root) && entry.visible && around.is_visible;
         if !is_shown {
             return None;
         }
@@ -1318,8 +1381,11 @@ impl Shared {
                 size
             }
         };
-        // Nobody has it if a ScrollView itself does.
-        let can_have_focus = entry.control.is_some() && entry.kind != WidgetKind::ScrollView;
+        // Nobody has it if a ScrollView itself does. A window behind a Dialog
+        // remembers its focus, and no key reaches it.
+        let can_have_focus = entry.control.is_some()
+            && entry.kind != WidgetKind::ScrollView
+            && !Self::top(&nodes, node).is_some_and(|root| self.is_covered(root));
         let is_focused = can_have_focus && self.focus_in(&window.native) == Some(node);
         Some(Observed {
             frame: frame(place.origin.x - parent.x, place.origin.y - parent.y),
@@ -1397,7 +1463,9 @@ impl Shared {
                     window.performClose(None);
                 }
             }
-            (&Action::Resize { width, height }, WidgetKind::Window, _) => {
+            // A sheet has no button for it.
+            (Action::Close, WidgetKind::Dialog, _) => self.signal(node, Signal::Close),
+            (&Action::Resize { width, height }, WidgetKind::Window | WidgetKind::Dialog, _) => {
                 self.drag_border(node, width, height);
             }
             _ => return Err(ActionError::Unsupported),

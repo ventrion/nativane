@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::go::{HEADER, constant, name};
-use crate::samples::{Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, Sample, SampleEvent, SampleNode, WINDOW, every};
 use crate::{Spec, Type};
 
 /// Generates `every.go` of the program.
@@ -18,8 +18,10 @@ pub fn generate(spec: &Spec) -> String {
     );
     for node in &every(spec) {
         let made = call_chain(node);
-        let _ = match (node.id == WINDOW, node.is_window()) {
+        let _ = match (node.id == WINDOW, node.is_window) {
             (true, _) => writeln!(out, "\t{made}.\n\t\tChild(all)"),
+            (false, true) if node.is_opened => writeln!(out, "\t{made}.\n\t\tOpen(owner)"),
+            (false, true) if node.id == OWNER => writeln!(out, "\towner := {made}"),
             (false, true) => writeln!(out, "\t{made}"),
             // A name for the node keeps the lines as gofmt wants them.
             (false, false) => writeln!(out, "\tall.Child({made})"),

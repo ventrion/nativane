@@ -275,7 +275,8 @@ impl Engine {
                     }
                 }
                 // The engine's own output, and what no size depends on.
-                Op::SetFrame { .. }
+                Op::Open { .. }
+                | Op::SetFrame { .. }
                 | Op::SetMinSize { .. }
                 | Op::SetRows { .. }
                 | Op::SetClickable { .. } => {}
@@ -331,12 +332,12 @@ impl Engine {
         };
         let mut style = entry.style.clone();
         let parent = entry.parent.map(|parent| self.nodes.get(&parent));
-        let is_content = parent
-            .is_none_or(|parent| parent.is_some_and(|parent| parent.kind == WidgetKind::Window));
+        let is_content =
+            parent.is_none_or(|parent| parent.is_some_and(|parent| parent.kind.is_window()));
         let view = parent
             .flatten()
             .filter(|parent| parent.kind == WidgetKind::ScrollView);
-        if entry.kind == WidgetKind::Window {
+        if entry.kind.is_window() {
             // Requests for a size, which `compute_root` handles.
             style.size = tf::Size::auto();
         } else if is_content {
@@ -427,7 +428,7 @@ impl Engine {
         let Some(entry) = self.nodes.get_mut(&node) else {
             return;
         };
-        if entry.parent.is_some() || (entry.kind == WidgetKind::Window && !entry.root.is_open) {
+        if entry.parent.is_some() || (entry.kind.is_window() && !entry.root.is_open) {
             return;
         }
         let size = [size.width, size.height].map(style::pixels);
@@ -540,7 +541,7 @@ impl Engine {
             return;
         }
         let root = entry.root;
-        let is_window = entry.kind == WidgetKind::Window;
+        let is_window = entry.kind.is_window();
         // The properties of a root of another kind are those of its content.
         let asked = if is_window {
             let size = entry.style.size;

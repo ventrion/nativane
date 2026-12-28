@@ -477,7 +477,7 @@ const METHODS: &[(&str, &str)] = &[
     (
         "child",
         "Adds a node after the other children. One that is a child already, here or elsewhere, \
-         is moved. A Window and a ScrollView take one only.",
+         is moved. A Window, a Dialog and a ScrollView take one only.",
     ),
     ("children", "Adds several nodes, as `child` does."),
     (
@@ -500,6 +500,13 @@ const METHODS: &[(&str, &str)] = &[
          counts.",
     ),
     (
+        "open",
+        "Shows it over a Window or another Dialog, its owner, and returns at once. While it is \
+         shown, the user cannot operate the windows that it is in front of; handlers, posted \
+         work and other windows go on. It is open until it is closed, and is closed with its \
+         owner. Opening it again is an error: make a new one.",
+    ),
+    (
         "records",
         "Shows these records, each as a row, in place of those that it has. The function returns \
          the texts of one, in the order of the columns. It is called again when the record has \
@@ -513,7 +520,8 @@ const METHODS: &[(&str, &str)] = &[
     (
         "close",
         "Closes the window: runs the handler of `closed`, and then destroys it with all that \
-         is in it. It does not ask `close_requested`.",
+         is in it. The Dialogs over it are closed before it. It does not ask \
+         `close_requested`.",
     ),
     (
         "detach",
@@ -545,6 +553,7 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "child" => kind.children != Children::None,
             "children" | "insert" | "clear" => kind.children == Children::Any,
             "focus" => kind.focusable,
+            "open" => kind.owned,
             "close" => is_closable,
             "scroll_into_view" => kind.is_item(),
             "records" | "scroll_to" => kind.name == TABLE,
@@ -622,6 +631,7 @@ impl Spelling for Rust {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "open" => "open(window)",
             "records" => "records(records, |record| texts)",
             "scroll_to" => "scroll_to(key)",
             "close" => "close()",
@@ -675,6 +685,7 @@ impl Spelling for Cpp {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "open" => "open(window)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -720,6 +731,7 @@ impl Spelling for Python {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "open" => "open(window)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -771,6 +783,7 @@ impl Spelling for Go {
             "clear" => "Clear()",
             "focus" => "Focus()",
             "scroll_into_view" => "ScrollIntoView()",
+            "open" => "Open(window)",
             "close" => "Close()",
             "detach" => "Detach()",
             "destroy" => "Destroy()",

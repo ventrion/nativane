@@ -3,12 +3,13 @@
 
 use std::cell::OnceCell;
 
+use nativane_core::WidgetKind;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEventModifierFlags, NSMenu, NSMenuItem,
-    NSRunningApplication, NSWindow,
+    NSNormalWindowLevel, NSRunningApplication, NSWindow,
 };
 use objc2_foundation::{NSProcessInfo, NSString};
 
@@ -67,13 +68,41 @@ pub(crate) fn show(main: MainThreadMarker, window: &NSWindow, is_first: bool) {
     }
 }
 
-/// The user wants the application to end. Asks each window to close, as its button
+/// Shows a window as a sheet of `over`, which is `window` or a sheet over that. It gets
+/// the keyboard if that has it. Returns when it has moved into its place.
+pub(crate) fn show_sheet(window: &NSWindow, over: &NSWindow, sheet: &NSWindow) {
+    if is_in_background() {
+        // AppKit brings the window to the front of its level for a sheet, which gets the
+        // same one.
+        window.setLevel(NSNormalWindowLevel - 1);
+    }
+    over.beginSheet_completionHandler(sheet, None);
+}
+
+/// A window has no sheet any more. It gets the level that it had, and stays behind.
+pub(crate) fn sheets_gone(window: &NSWindow) {
+    if is_in_background() {
+        window.setLevel(NSNormalWindowLevel);
+        if window.isVisible() {
+            window.orderBack(None);
+        }
+    }
+}
+
+/// The user wants the application to end. Asks each Window to close, as its button
 /// does, and without one ends the application that runs, which may not have opened
 /// its first. Whether there is neither, so that the process may end at once.
+///
+/// No Dialog is asked: one that is open goes with its Window, one that is not shown
+/// is not what the user means, and one that a handler opens for the question is to
+/// be answered.
 pub(crate) fn may_terminate() -> bool {
     let mut is_free = true;
     for shared in all_backends() {
         for (node, _) in shared.windows() {
+            if shared.with_node(node, |entry| entry.kind) != Some(WidgetKind::Window) {
+                continue;
+            }
             is_free = false;
             shared.signal(node, Signal::Close);
         }

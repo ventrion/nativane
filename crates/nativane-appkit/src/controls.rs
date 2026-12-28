@@ -42,6 +42,8 @@ const LINE: f64 = 1.0;
 pub(crate) struct Look {
     pub text: String,
     pub wraps: bool,
+    /// Of a Button.
+    pub is_primary: bool,
     /// Of a Separator: its container puts it upright.
     pub is_upright: bool,
     pub is_enabled: bool,
@@ -108,6 +110,19 @@ pub(crate) enum Native {
 }
 
 impl Native {
+    /// Gives a primary Button its colour, or takes it away. It has to be in its window:
+    /// AppKit makes a button that comes with this key equivalent the only default button
+    /// of the window, and takes the key from the others.
+    pub fn color(&self, is_primary: bool) {
+        if let Native::Button(button) = self {
+            // It does not press the button, see its class.
+            let key = NSString::from_str(if is_primary { "\r" } else { "" });
+            if button.keyEquivalent() != key {
+                button.setKeyEquivalent(&key);
+            }
+        }
+    }
+
     pub fn view(&self) -> &NSView {
         match self {
             Native::Host(host) => host,
@@ -239,7 +254,7 @@ pub(crate) fn has_control(kind: WidgetKind) -> bool {
     !is_unfinished(kind)
         && !matches!(
             kind,
-            WidgetKind::Window | WidgetKind::Column | WidgetKind::Row
+            WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row
         )
 }
 
@@ -423,6 +438,7 @@ impl Control {
             look: Look {
                 text: String::new(),
                 wraps: false,
+                is_primary: false,
                 is_upright: false,
                 is_enabled: true,
                 range: Range::default(),
@@ -470,6 +486,9 @@ impl Control {
                 | Native::Slider(_)
                 | Native::ProgressBar(_) => {}
             }
+        }
+        if old.is_primary != new.is_primary && self.inside.is_some() {
+            self.native.color(new.is_primary);
         }
         if let Native::Select(select) = &self.native
             && old.options != new.options

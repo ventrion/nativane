@@ -204,6 +204,39 @@ def toggle(ui: Ui) -> Toggle:
     return dark
 
 
+def dialog(ui: Ui, window: Window) -> Button:
+    # snippet: Dialog
+    name = ui.state("notes.txt")
+
+    def rename() -> None:
+        text = ui.state(name.get())
+        dialog = ui.dialog().title("Rename")
+
+        def confirm() -> None:
+            name.set(text.get())
+            dialog.close()
+
+        cancel = ui.button().text("Cancel").on_click(dialog.close)
+        # Enter presses it, also in the text input.
+        ok = ui.button().text("Rename").primary(True).on_click(confirm)
+        dialog.child(
+            ui.column()
+            .padding(16)
+            .gap(12)
+            .align(Align.STRETCH)
+            .child(
+                ui.text_input().accessible_label("Name").value(text).on_change(text.set)
+            )
+            .child(ui.row().gap(8).justify(Justify.END).children([cancel, ok]))
+        )
+        # Returns at once. Until the dialog is closed, the user cannot operate `window`.
+        dialog.open(window)
+
+    button = ui.button().id("rename").text("Rename").on_click(rename)
+    # end: Dialog
+    return button
+
+
 def select(ui: Ui) -> Select:
     # snippet: Select
     paper = ui.state("A4")
@@ -330,7 +363,8 @@ class Reference(unittest.TestCase):
         def interface(ui: Ui) -> Iterator[None]:
             settings_window(ui)
             column_ = ui.column()
-            ui.window().child(column_)
+            window = ui.window().child(column_)
+            column_.child(dialog(ui, window))
             for example in examples:
                 column_.child(example(ui))
             yield

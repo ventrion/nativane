@@ -30,7 +30,7 @@ use windows::Win32::UI::Controls::{
     WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, GetKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
+    GetCapture, GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging as wm;
@@ -763,8 +763,8 @@ fn has_rows_left(list: HWND, wparam: WPARAM) -> (bool, bool) {
     (is_there, first > 0 || !has_last_whole())
 }
 
-/// What a list view does differently than Windows has it: Enter submits, Ctrl+A
-/// selects all, letters search nothing, and the wheel moves nothing else at its end.
+/// What a list view does differently than Windows has it: Ctrl+A selects all, letters
+/// search nothing, and the wheel moves nothing else at its end.
 pub(super) unsafe extern "system" fn table_procedure(
     list: HWND,
     message: u32,
@@ -773,23 +773,11 @@ pub(super) unsafe extern "system" fn table_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
-    const ENTER: usize = VK_RETURN.0 as usize;
     // SAFETY: the calls get what this function was called with, and what a message
     // points to is there until this returns.
     unsafe {
         let default = || DefSubclassProc(list, message, wparam, lparam);
         match message {
-            // In a dialog, Enter is for the default button unless somebody wants it.
-            wm::WM_GETDLGCODE if wparam.0 == ENTER => {
-                return LRESULT(default().0 | wm::DLGC_WANTMESSAGE as isize);
-            }
-            wm::WM_KEYDOWN if wparam.0 == ENTER => {
-                let is_repeated = lparam.0 & (1 << 30) != 0;
-                if !is_repeated {
-                    tell(list, Message::Entered);
-                }
-                return LRESULT(0);
-            }
             wm::WM_KEYDOWN if wparam.0 == usize::from(b'A') => {
                 let is_held = |key: u16| GetKeyState(key.into()) < 0;
                 let others = is_held(VK_SHIFT.0) || is_held(VK_MENU.0);
