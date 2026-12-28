@@ -27,7 +27,7 @@ nativane_win32::run(|app| {
 | Window | a window with a frame and a title bar |
 | Dialog | the same without the buttons to minimize and maximize it, with the window of its owner as its owner |
 | Message | a window with an owner, built like a task dialog: two `STATIC`, and a `BUTTON` for each answer. A text that is higher than the screen is in an `EDIT` that scrolls it |
-| Column, Row | none: the controls in it are in the window itself, or in the ScrollView |
+| Column, Row, Grid | none: the controls in it are in the window itself, or in the ScrollView |
 | Label | `STATIC` |
 | Button | `BUTTON` |
 | TextInput | `EDIT` with one line |

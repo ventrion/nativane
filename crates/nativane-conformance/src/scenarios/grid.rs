@@ -51,6 +51,9 @@ fn build(ui: Ui) {
     let number = move |from: f64, to: f64| {
         changed.map(move |&is_changed| if is_changed { to } else { from })
     };
+    let first = boxed("first", 40, 20);
+    let third = boxed("third", 30, 10);
+    let last = boxed("last", 20, 40);
     let grid: Grid = ui
         .grid()
         .id("grid")
@@ -65,21 +68,42 @@ fn build(ui: Ui) {
             true => Align::End,
             false => Align::Center,
         }))
-        .child(boxed("first", 40, 20))
+        .child(first)
         .child(filling("middle", 30))
         .child(boxed("hidden", 90, 90).visible(false))
-        .child(boxed("third", 30, 10))
+        .child(third)
         // It does not widen the columns that it takes.
         .child(filling("wide", 20).column_span(2))
-        .child(boxed("last", 20, 40));
-    ui.window().id("main").width(500).height(300).child(
-        ui.column().child(grid).child(
-            ui.button()
-                .id("change")
-                .text("Change")
-                .on_click(move || changed.set(true)),
-        ),
-    );
+        .child(last);
+    // Each does one thing to the Grid that there is.
+    let change = ui
+        .button()
+        .id("change")
+        .text("Change")
+        .on_click(move || changed.set(true));
+    let moving = ui.button().id("move").text("Move").on_click(move || {
+        last.detach();
+        grid.insert(1, last);
+    });
+    let add = ui.button().id("add").text("Add").on_click(move || {
+        let new = ui.column().id("new").width(50).height(20);
+        grid.insert(0, new);
+    });
+    let remove = ui
+        .button()
+        .id("remove")
+        .text("Remove")
+        .on_click(move || first.destroy());
+    let hide = ui.button().id("hide").text("Hide").on_click(move || {
+        third.visible(false);
+    });
+    let buttons = ui.row().gap(8);
+    buttons.children([change, moving, add, remove, hide]);
+    ui.window()
+        .id("main")
+        .width(500)
+        .height(300)
+        .child(ui.column().child(grid).child(buttons));
 }
 
 fn check(ui: &mut Driver) {
@@ -139,5 +163,63 @@ fn check(ui: &mut Driver) {
         at.size("wide", [300.0, 20.0]);
         at.equal("left of middle", left("middle"), 60.0);
         at.size("middle", [240.0, 30.0]);
+    });
+
+    // The last box goes between the first and the middle one, whose column is
+    // the first one now.
+    ui.click("move", &[]);
+    ui.expect_children(
+        "grid",
+        &["first", "last", "middle", "hidden", "third", "wide"],
+    );
+    ui.expect_layout(|at| {
+        let left = |id: &str| at.left(id) - at.left("grid");
+        let top = |id: &str| at.top(id) - at.top("grid");
+        at.size("grid", [300.0, 40.0 + 30.0 + 20.0 + 2.0 * 20.0]);
+        at.equal("left of last", left("last"), 270.0);
+        at.equal("top of last", top("last"), 0.0);
+        at.equal("left of third", left("third"), 270.0);
+        at.equal("top of wide", top("wide"), 110.0);
+        at.size("middle", [250.0, 30.0]);
+    });
+
+    // A box before all of them moves each one cell on.
+    ui.click("add", &[]);
+    ui.expect_children(
+        "grid",
+        &["new", "first", "last", "middle", "hidden", "third", "wide"],
+    );
+    ui.expect_layout(|at| {
+        let left = |id: &str| at.left(id) - at.left("grid");
+        let top = |id: &str| at.top(id) - at.top("grid");
+        at.size("new", [50.0, 20.0]);
+        at.equal("left of new", left("new"), 0.0);
+        at.equal("left of first", left("first"), 70.0);
+        at.equal("left of last", left("last"), 0.0);
+        at.equal("top of last", top("last"), 40.0);
+        at.equal("left of middle", left("middle"), 70.0);
+        at.size("middle", [230.0, 30.0]);
+        at.equal("top of third", top("third"), 100.0);
+        at.equal("top of wide", top("wide"), 130.0);
+    });
+
+    ui.click("remove", &[]);
+    ui.expect_children(
+        "grid",
+        &["new", "last", "middle", "hidden", "third", "wide"],
+    );
+    ui.expect_layout(|at| {
+        let left = |id: &str| at.left(id) - at.left("grid");
+        at.equal("left of last", left("last"), 270.0);
+        at.equal("left of third", left("third"), 270.0);
+        at.size("middle", [250.0, 30.0]);
+    });
+
+    // Without the third box, its column is as wide as the last one.
+    ui.click("hide", &[]);
+    ui.expect_shown("third", false);
+    ui.expect_layout(|at| {
+        at.equal("left of last", at.left("last") - at.left("grid"), 280.0);
+        at.size("middle", [260.0, 30.0]);
     });
 }

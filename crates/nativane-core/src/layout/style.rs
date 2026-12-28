@@ -267,7 +267,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Sort
         | PropertyId::Shortcut
         | PropertyId::Role
-        // They say where the children of a Grid lie, see `super::cells`.
+        // They say where the children of a Grid lie, see `Engine::place_cells`.
         | PropertyId::Columns
         | PropertyId::ColumnSpan => {}
     }

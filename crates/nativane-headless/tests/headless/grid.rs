@@ -452,46 +452,115 @@ fn a_horizontal_scroll_view_in_a_column_that_grows() {
 }
 
 /// What changes a Grid: its frames are those of one that is built like that.
+/// What a child of the Grid of the next test is to be.
+struct Wanted {
+    content: &'static str,
+    grow: f64,
+    column_span: f64,
+    is_visible: bool,
+}
+
+/// The frames of the visible children of a Grid that is built as it is wanted,
+/// each with its text.
+fn built_anew(count: f64, align: Align, wanted: &[Wanted]) -> Vec<(&'static str, [f64; 4])> {
+    let (ui, grid) = filling(300., &[columns(count), (Cross, align.into())]);
+    let all: Vec<_> = wanted
+        .iter()
+        .map(|child| {
+            let set = [
+                text(child.content),
+                number(Grow, child.grow),
+                span(child.column_span),
+                (Visible, child.is_visible.into()),
+            ];
+            (child, ui.add(grid, WidgetKind::Label, &set))
+        })
+        .collect();
+    ui.run();
+    all.iter()
+        .filter(|(child, _)| child.is_visible)
+        .map(|(child, node)| (child.content, ui.frame(*node)))
+        .collect()
+}
+
 #[test]
-fn a_changed_grid_has_the_frames_of_a_new_one() {
-    let child =
-        |ui: &Ui, grid: NodeId, content: &str| ui.add(grid, WidgetKind::Label, &[text(content)]);
+fn after_each_change_a_grid_has_the_frames_of_a_new_one() {
     let (ui, grid) = filling(300., &[columns(2.)]);
-    let a = child(&ui, grid, "a");
-    let b = child(&ui, grid, "bb bb");
-    let c = child(&ui, grid, "ccc");
-    let d = child(&ui, grid, "dddd");
-    let e = child(&ui, grid, "e");
+    // The last one is two lines high, so that `align` shows.
+    let contents = ["a", "bb bb", "ccc", "dddd", "e\ne"];
+    let [a, b, c, d, e] = contents.map(|content| ui.add(grid, WidgetKind::Label, &[text(content)]));
+    let mut wanted: Vec<_> = contents
+        .map(|content| Wanted {
+            content,
+            grow: 0.,
+            column_span: 1.,
+            is_visible: true,
+        })
+        .into();
+    let (mut count, mut align) = (2., Align::Start);
     ui.run();
+    let mut before = built_anew(count, align, &wanted);
 
-    let steps: [&dyn Fn(); 7] = [
-        &|| ui.set(grid, Columns, 3.),
-        &|| ui.set(b, Grow, 2.),
-        &|| ui.set(d, ColumnSpan, 2.),
-        &|| ui.set(c, Visible, false),
-        &|| ui.app.detach(a).unwrap(),
-        &|| ui.app.insert(grid, a, 2).unwrap(),
-        &|| {
-            ui.set(e, Grow, 1.);
-            ui.set(grid, Cross, Align::Center);
-            ui.set(b, Grow, 0.);
-        },
-    ];
-    for step in steps {
-        step();
+    for step in 0..9 {
+        match step {
+            0 => {
+                ui.set(grid, Columns, 3.);
+                count = 3.;
+            }
+            1 => {
+                ui.set(b, Grow, 2.);
+                wanted[1].grow = 2.;
+            }
+            2 => {
+                ui.set(d, ColumnSpan, 2.);
+                wanted[3].column_span = 2.;
+            }
+            3 => {
+                ui.set(c, Visible, false);
+                wanted[2].is_visible = false;
+            }
+            4 => {
+                ui.app.detach(a).unwrap();
+                wanted.remove(0);
+            }
+            5 => {
+                ui.app.insert(grid, a, 2).unwrap();
+                let moved = Wanted {
+                    content: "a",
+                    grow: 0.,
+                    column_span: 1.,
+                    is_visible: true,
+                };
+                wanted.insert(2, moved);
+            }
+            6 => {
+                ui.set(grid, Cross, Align::Center);
+                align = Align::Center;
+            }
+            7 => {
+                ui.set(e, Grow, 4.);
+                wanted[4].grow = 4.;
+            }
+            _ => {
+                ui.set(c, Visible, true);
+                // `c` is the second child, after `b`.
+                wanted[1].is_visible = true;
+            }
+        }
         ui.run();
+        let anew = built_anew(count, align, &wanted);
+        let changed: Vec<_> = anew
+            .iter()
+            .map(|(content, _)| {
+                let at = contents.iter().position(|own| own == content);
+                let node = [a, b, c, d, e][at.unwrap_or_default()];
+                (*content, ui.frame(node))
+            })
+            .collect();
+        assert_eq!(changed, anew, "step {step}");
+        assert_ne!(anew, before, "step {step} shows nothing");
+        before = anew;
     }
-    let changed = [a, b, d, e].map(|node| ui.frame(node));
-
-    let (ui, grid) = filling(300., &[columns(3.), (Cross, Align::Center.into())]);
-    let b = child(&ui, grid, "bb bb");
-    let c = child(&ui, grid, "ccc");
-    let a = ui.add(grid, WidgetKind::Label, &[text("a")]);
-    let d = ui.add(grid, WidgetKind::Label, &[text("dddd"), span(2.)]);
-    let e = ui.add(grid, WidgetKind::Label, &[text("e"), number(Grow, 1.)]);
-    ui.set(c, Visible, false);
-    ui.run();
-    assert_eq!([a, b, d, e].map(|node| ui.frame(node)), changed);
 }
 
 /// A node that leaves a Grid is laid out as any other again.
