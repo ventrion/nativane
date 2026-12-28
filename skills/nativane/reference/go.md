@@ -391,7 +391,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -823,6 +823,35 @@ format := ui.Select().
 	OnChange(paper.Set)
 ```
 
+### RadioGroup
+
+Shows several options one below the other, each with a radio button, of which the user chooses one.
+
+`ui.RadioGroup()` makes one, a `nativane.RadioGroup`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Options(texts ...string)`<br>`BindOptions(value Signal[[]string])` | `none` | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
+| `Value(value string)`<br>`BindValue(value Signal[string])` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnChange(handler)` | `func(value string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
+
+```go
+sides := nativane.NewState(ui, "One")
+printed := ui.RadioGroup().
+	ID("sides").
+	AccessibleLabel("Sides").
+	Options("One", "Both").
+	BindValue(sides).
+	OnChange(sides.Set)
+```
+
 ### Table
 
 Shows the texts of many records as rows, which can be selected, below the headers of its columns.
@@ -1050,14 +1079,14 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `Children(first, second)` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row, Table, Menu | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `nativane.TableRecords(table, records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `ScrollTo(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

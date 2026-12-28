@@ -26,6 +26,25 @@ impl Drop for RightToLeft {
     }
 }
 
+/// Scroll bars that stay, for as long as this lives. GTK's indicators fade out once a
+/// view has been scrolled, so that a picture depends on when it is taken.
+struct SteadyBars(gtk4::Settings, bool);
+
+impl SteadyBars {
+    fn new() -> SteadyBars {
+        let settings = gtk4::Settings::default().unwrap();
+        let before = settings.is_gtk_overlay_scrolling();
+        settings.set_gtk_overlay_scrolling(false);
+        SteadyBars(settings, before)
+    }
+}
+
+impl Drop for SteadyBars {
+    fn drop(&mut self) {
+        self.0.set_gtk_overlay_scrolling(self.1);
+    }
+}
+
 /// A window with every kind that GTK could mirror. The texts are set once the
 /// controls are there, which makes GTK build new widgets inside them.
 fn form(ui: &Ui) -> (NodeId, Vec<NodeId>) {
@@ -102,6 +121,7 @@ fn line_starts(label: &gtk4::Label) -> Vec<i32> {
 #[test]
 fn a_right_to_left_locale_mirrors_nothing() {
     gtk_test(|| {
+        let _bars = SteadyBars::new();
         let expected = {
             let ui = Ui::new();
             let (window, _) = form(&ui);

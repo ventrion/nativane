@@ -7,8 +7,8 @@ use nativane_core::{
     MeasureRequest, NodeId, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, Value,
     WidgetKind, progress_shown,
 };
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
+use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAccessibility, NSBezelStyle, NSBox, NSBoxType, NSButton, NSColor, NSControl,
     NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode,
@@ -17,10 +17,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use crate::backend::is_unfinished;
+use crate::backend::{is_unfinished, retain};
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{
-    self, HostView, Listener, ScrollingView, SliderView, TableFrame, TextField, ToggleView,
+    self, HostView, Listener, RadioView, ScrollingView, SliderView, TableFrame, TextField,
+    ToggleView, new_radio,
 };
 use crate::text;
 
@@ -56,7 +57,7 @@ pub(crate) struct Look {
     pub placeholder: String,
     pub label: String,
     pub description: String,
-    /// Of a Select.
+    /// Of a Select or a RadioGroup.
     pub options: Strings,
 }
 
@@ -105,6 +106,7 @@ pub(crate) enum Native {
     ProgressBar(Retained<NSProgressIndicator>),
     TextInput(Retained<TextField>),
     Select(Retained<NSPopUpButton>),
+    RadioGroup(Retained<RadioView>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
     /// The view of a ScrollView.
@@ -136,12 +138,13 @@ impl Native {
             Native::ProgressBar(bar) => bar,
             Native::TextInput(field) => field,
             Native::Select(select) => select,
+            Native::RadioGroup(group) => group,
         }
     }
 
-    /// The view that gets the keys and tells of the user: that of the control, but
-    /// of a Toggle the switch in it, and of a ScrollView or a Table what it scrolls.
-    pub fn keyed(&self) -> &NSView {
+    /// The view by which the backend knows the control: that of the control, but of a
+    /// Toggle the switch in it, and of a ScrollView or a Table what it scrolls.
+    pub fn told(&self) -> &NSView {
         match self {
             Native::Toggle(toggle) => toggle.switch(),
             Native::View(view) => view.content(),
@@ -150,11 +153,54 @@ impl Native {
         }
     }
 
+    /// The view that gets the keys: the same, but of a RadioGroup the button where
+    /// Tab stops in it.
+    pub fn keyed(&self) -> Retained<NSView> {
+        if let Native::RadioGroup(group) = self
+            && let Some(button) = radio_stop(group)
+        {
+            return Retained::into_super(Retained::into_super(button));
+        }
+        retain(self.told())
+    }
+
+    /// Takes all its views out of the order of Tab.
+    pub fn unchain(&self) {
+        sys::chain(self.told(), None);
+        if let Native::RadioGroup(group) = self {
+            for button in group.all() {
+                sys::chain(&button, None);
+            }
+        }
+    }
+
+    /// Has no view of it tell anybody any more.
+    pub fn silence(&self) {
+        if let Some(control) = self.control() {
+            sys::silence(control);
+        }
+        if let Native::RadioGroup(group) = self {
+            for button in group.all() {
+                sys::silence(&button);
+            }
+        }
+    }
+
+    /// Whether the user can operate it.
+    pub fn is_enabled(&self) -> bool {
+        match self {
+            Native::RadioGroup(group) => group.buttons().iter().any(|button| button.isEnabled()),
+            _ => self.control().is_some_and(NSControl::isEnabled),
+        }
+    }
+
     pub fn control(&self) -> Option<&NSControl> {
         match self {
-            Native::Host(_) | Native::View(_) | Native::Separator(_) | Native::ProgressBar(_) => {
-                None
-            }
+            Native::Host(_)
+            | Native::View(_)
+            | Native::Separator(_)
+            | Native::ProgressBar(_)
+            | Native::RadioGroup(_) => None,
             Native::Slider(slider) => Some(slider),
             Native::Label(label) => Some(label),
             Native::Button(button) | Native::Checkbox(button) => Some(button),
@@ -167,6 +213,10 @@ impl Native {
 
     /// Whether `focus` is for it, but for a NativeHost, whose content gets it.
     pub fn takes_focus(&self) -> bool {
+        if let Native::RadioGroup(group) = self {
+            // There is nothing in an empty one that could have it.
+            return !group.buttons().is_empty();
+        }
         matches!(
             self,
             Native::Button(_)
@@ -200,13 +250,17 @@ impl Native {
         }
     }
 
-    /// Writes a value, if the control has another one. That of a Select is looked up
-    /// among its options.
+    /// Writes a value, if the control has another one. That of a Select or a
+    /// RadioGroup is looked up among its options.
     pub fn write(&self, value: &Value, options: &Strings) {
         match (self, value) {
             (Native::Select(select), Value::String(value)) => {
                 let option = options.iter().position(|option| option == value);
                 sys::choose(select, option);
+            }
+            (Native::RadioGroup(group), Value::String(value)) => {
+                let option = options.iter().position(|option| option == value);
+                choose_radio(group, option);
             }
             (Native::TextInput(field), Value::String(new)) => text::write(field, new),
             (Native::Checkbox(button), Value::Bool(is_on)) if is_checked(button) != *is_on => {
@@ -218,6 +272,94 @@ impl Native {
             _ => {}
         }
     }
+}
+
+/// The place of the option that a RadioGroup shows as chosen.
+pub(crate) fn chosen_radio(group: &RadioView) -> Option<usize> {
+    group.buttons().iter().position(|button| is_checked(button))
+}
+
+/// Has a RadioGroup show one option as chosen, or none. It tells nobody.
+fn choose_radio(group: &RadioView, option: Option<usize>) {
+    for (place, button) in group.buttons().iter().enumerate() {
+        let is_chosen = Some(place) == option;
+        if is_checked(button) != is_chosen {
+            button.setState(state(is_chosen));
+        }
+    }
+}
+
+/// The button of a RadioGroup that has the focus of its window.
+pub(crate) fn focused_radio(group: &RadioView) -> Option<Retained<NSButton>> {
+    let focus = group
+        .window()?
+        .firstResponder()?
+        .downcast::<NSButton>()
+        .ok()?;
+    let is_own = |button: &Retained<NSButton>| std::ptr::eq(&**button, &*focus);
+    group.buttons().into_iter().find(is_own)
+}
+
+/// Where Tab enters a RadioGroup: the button of the chosen option, or the first.
+pub(crate) fn radio_target(group: &RadioView) -> Option<Retained<NSButton>> {
+    let mut buttons = group.buttons();
+    let place = chosen_radio(group).unwrap_or(0);
+    (place < buttons.len()).then(|| buttons.swap_remove(place))
+}
+
+/// Where Tab stops in a RadioGroup: at the button with the focus, so that it leaves
+/// the group from there, or else at [`radio_target`].
+fn radio_stop(group: &RadioView) -> Option<Retained<NSButton>> {
+    focused_radio(group).or_else(|| radio_target(group))
+}
+
+/// Gives a RadioGroup a button for each option. Those that it has stay, so that the
+/// one with the focus keeps it.
+fn show_radios(group: &RadioView, options: &Strings, is_enabled: bool, listener: &Listener) {
+    let main = group.mtm();
+    let mut all = group.all();
+    while all.len() < options.len() {
+        let button = new_radio(main, Some(listener));
+        prepare_radio(&button);
+        group.addSubview(&button);
+        all.push(button);
+    }
+    group.set_count(options.len());
+    for (button, option) in all.iter().zip(options.iter()) {
+        button.setTitle(&NSString::from_str(option));
+        button.setEnabled(is_enabled);
+        button.setHidden(false);
+    }
+    for button in all.iter().skip(options.len()) {
+        button.setState(state(false));
+        button.setHidden(true);
+    }
+}
+
+/// Between two radio buttons, as AppKit lays them out.
+const RADIO_SPACING: f64 = 6.0;
+
+/// Puts the buttons of a RadioGroup one below the other, each as wide as the group.
+fn arrange_radios(group: &RadioView, width: f64, height: f64) {
+    for (place, button) in group.buttons().iter().enumerate() {
+        let top = place as f64 * (height + RADIO_SPACING);
+        let area = NSRect::new(NSPoint::new(0.0, top), NSSize::new(width, height));
+        button.setFrame(button.frameForAlignmentRect(area));
+    }
+}
+
+/// A radio button for the buttons of a group to look like.
+fn new_ruler_radio(main: MainThreadMarker) -> Retained<NSButton> {
+    let radio = new_radio(main, None);
+    prepare_radio(&radio);
+    radio
+}
+
+/// What all radio buttons have.
+fn prepare_radio(radio: &NSButton) {
+    prepare(radio);
+    // Like a Checkbox, at no other place than a line break.
+    radio.setLineBreakMode(NSLineBreakMode::ByClipping);
 }
 
 /// Gives a button this key equivalent. It does not press it, see its class: with Return
@@ -306,6 +448,7 @@ pub(crate) struct Rulers {
     slider: Retained<SliderView>,
     progress: Retained<NSProgressIndicator>,
     select: Retained<NSPopUpButton>,
+    radio: Retained<NSButton>,
 }
 
 impl Rulers {
@@ -320,6 +463,7 @@ impl Rulers {
             slider: SliderView::new(main, None),
             progress: new_progress_bar(main),
             select: new_select(main, None),
+            radio: new_ruler_radio(main),
         }
     }
 }
@@ -456,6 +600,7 @@ impl Control {
             WidgetKind::ProgressBar => Native::ProgressBar(new_progress_bar(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
             WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
+            WidgetKind::RadioGroup => Native::RadioGroup(RadioView::new(main)),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             WidgetKind::ScrollView => Native::View(ScrollingView::new(main, listener)),
             WidgetKind::Table => Native::Table(TableFrame::new(main, listener, node)),
@@ -487,12 +632,12 @@ impl Control {
         if let Native::Label(label) = &control.native {
             wrap(label, false);
         }
-        control.update(look);
+        control.update(look, listener);
         control
     }
 
     /// Writes what has changed into the control.
-    pub fn update(&mut self, new: Look) {
+    pub fn update(&mut self, new: Look, listener: &Listener) {
         let old = std::mem::replace(&mut self.look, new);
         let new = &self.look;
         // Each time, as the user moves a Slider without the old look knowing of it.
@@ -514,6 +659,7 @@ impl Control {
                 }
                 Native::TextInput(_)
                 | Native::Select(_)
+                | Native::RadioGroup(_)
                 | Native::Host(_)
                 | Native::View(_)
                 | Native::Table(_)
@@ -531,6 +677,11 @@ impl Control {
             // Its items would change under the pointer.
             sys::close_menu(select);
             sys::fill_menu(select, &new.options);
+        }
+        if let Native::RadioGroup(group) = &self.native
+            && (old.options != new.options || old.is_enabled != new.is_enabled)
+        {
+            show_radios(group, &new.options, new.is_enabled, listener);
         }
         if let Native::TextInput(input) = &self.native
             && old.placeholder != new.placeholder
@@ -583,7 +734,11 @@ impl Control {
                 let help = name(&new.description);
                 toggle.switch().setAccessibilityHelp(help.as_deref());
             }
-        } else if let Native::ProgressBar(_) | Native::View(_) | Native::Table(_) = &self.native {
+        } else if let Native::ProgressBar(_)
+        | Native::View(_)
+        | Native::Table(_)
+        | Native::RadioGroup(_) = &self.native
+        {
             let view = match &self.native {
                 Native::Table(table) => table.table(),
                 _ => self.native.view(),
@@ -654,6 +809,13 @@ impl Control {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
                 button.setBezelStyle(bezel(&self.look, is_high));
             }
+            // What is beyond its frame is not to lie over a neighbour. A group that
+            // has room is not cut, which would take from the ring of the focus.
+            Native::RadioGroup(group) => {
+                let natural = self.natural_size(rulers);
+                let is_cut = natural.width > place.size.width || natural.height > place.size.height;
+                group.setClipsToBounds(is_cut);
+            }
             Native::Select(select) => {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
                 select.setBezelStyle(bezel(&self.look, is_high));
@@ -673,6 +835,9 @@ impl Control {
         }
         if let Native::Toggle(toggle) = &self.native {
             arrange(toggle, shown.size);
+        }
+        if let Native::RadioGroup(group) = &self.native {
+            arrange_radios(group, shown.size.width, radio_height(&rulers.radio));
         }
         self.frame = frame;
     }
@@ -725,9 +890,11 @@ impl Control {
             // It scrolls in both directions.
             Native::Table(_) => logical(self.place.size),
             Native::Host(_) | Native::View(_) | Native::Separator(_) => logical(self.place.size),
-            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::Select(_) => {
-                logical(self.natural_size(rulers))
-            }
+            Native::Button(_)
+            | Native::Checkbox(_)
+            | Native::Toggle(_)
+            | Native::Select(_)
+            | Native::RadioGroup(_) => logical(self.natural_size(rulers)),
         }
     }
 
@@ -772,6 +939,19 @@ impl Control {
                     sys::fill_menu(&rulers.select, &self.look.options);
                     rulers.select.intrinsicContentSize()
                 }
+                // As wide as the widest option, and as high as all.
+                Native::RadioGroup(_) => {
+                    let ruler = &rulers.radio;
+                    let width = self.look.options.iter().map(|option| {
+                        ruler.setTitle(&NSString::from_str(option));
+                        ruler.intrinsicContentSize().width
+                    });
+                    let width = width.fold(0.0, f64::max);
+                    let count = self.look.options.len() as f64;
+                    let height =
+                        count * radio_height(ruler) + (count - 1.0).max(0.0) * RADIO_SPACING;
+                    NSSize::new(width, height)
+                }
                 Native::Toggle(toggle) => {
                     let switch = switch_size(toggle.switch());
                     match self.look.text.is_empty() {
@@ -814,6 +994,12 @@ impl Control {
         self.needs.height.set(Some((width, height)));
         height
     }
+}
+
+/// The height of one radio button, whatever its text.
+fn radio_height(ruler: &NSButton) -> f64 {
+    ruler.setTitle(&NSString::from_str("A"));
+    ruler.intrinsicContentSize().height.ceil()
 }
 
 fn colour(label: &NSTextField, is_enabled: bool) {

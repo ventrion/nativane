@@ -9,10 +9,12 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
 };
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
-    PROPID_ACC_NAME, PROPID_ACC_VALUE,
+    PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
+    ROLE_SYSTEM_GROUPING, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -111,6 +113,44 @@ impl Names {
     pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let answer = self.sliders.borrow().get(&(window.0 as isize))?.answer();
         Some(answer(window, wparam, lparam))
+    }
+
+    /// Says that a window is a group, of which Windows cannot know.
+    pub fn set_group(&self, window: HWND) {
+        // The number of the role is small.
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GROUPING as i32);
+    }
+
+    /// Sets which one of how many a button of a group is, counted from 1.
+    pub fn set_place(&self, button: HWND, place: usize, count: usize) {
+        let number = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
+        self.set_number(button, PositionInSet_Property_GUID, number(place));
+        self.set_number(button, SizeOfSet_Property_GUID, number(count));
+    }
+
+    /// Takes back what [`Names::set_group`] and [`Names::set_place`] have said.
+    pub fn forget_in_group(&self, window: HWND) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let all = [
+            PROPID_ACC_ROLE,
+            PositionInSet_Property_GUID,
+            SizeOfSet_Property_GUID,
+        ];
+        let object = OBJID_CLIENT.0 as u32;
+        // SAFETY: Windows refuses a handle that is none.
+        let _ = unsafe { services.ClearHwndProps(window, object, CHILDID_SELF, &all) };
+    }
+
+    fn set_number(&self, window: HWND, property: GUID, number: i32) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(number));
+        // SAFETY: the value lives until the call returns. Windows refuses a handle
+        // that is none.
+        let _ = unsafe { services.SetHwndProp(window, object, CHILDID_SELF, property, &value) };
     }
 
     /// Takes everything back, which Windows wants before a control goes.

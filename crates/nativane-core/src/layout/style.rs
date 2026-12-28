@@ -55,6 +55,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
         | WidgetKind::Select
+        | WidgetKind::RadioGroup
         | WidgetKind::Table
         | WidgetKind::TableColumn
         | WidgetKind::Separator

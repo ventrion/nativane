@@ -86,12 +86,13 @@ pub(crate) struct Node {
     padding: [f64; 4],
     /// Of a Slider or a ProgressBar.
     range: Range,
-    /// What the user can edit, as the core knows it. Of a Select it is what the user
-    /// has chosen as soon as that is so.
-    value: Option<Value>,
+    /// What the user can edit, as the core knows it. Of a Select or a RadioGroup it
+    /// is what the user has chosen as soon as that is so.
+    pub value: Option<Value>,
     options: Strings,
-    /// Of a Select: the user has chosen the value, and the core does not know yet.
-    is_untold: bool,
+    /// Of a Select or a RadioGroup: the user has chosen the value, and the core
+    /// does not know yet.
+    pub is_untold: bool,
     /// Of a Select whose list closes: the user has taken an option.
     is_taken: bool,
     /// Of a TextInput: whether its text was written since it had the focus last, so
@@ -422,7 +423,7 @@ impl Shared {
         std::iter::successors(Some(node), parent).last()
     }
 
-    fn handle(&self, node: NodeId) -> Option<HWND> {
+    pub fn handle(&self, node: NodeId) -> Option<HWND> {
         let nodes = self.nodes.borrow();
         let entry = nodes.get(&node)?;
         let window = entry.window.as_ref().map(|window| window.handle);
@@ -504,7 +505,9 @@ impl Shared {
             return false;
         };
         let is_enabled = entry.kind == WidgetKind::ScrollView || around.is_enabled && entry.enabled;
-        around.is_visible && entry.visible && is_enabled
+        // There is nothing in it that could have it.
+        let is_empty = entry.kind == WidgetKind::RadioGroup && entry.options.is_empty();
+        around.is_visible && entry.visible && is_enabled && !is_empty
     }
 
     // -------------------------------------------------- the controls -----
@@ -616,6 +619,19 @@ impl Shared {
         let mut hosts = Vec::new();
         let mut selects = Vec::new();
         let mut lists = Vec::new();
+        let mut groups = Vec::new();
+        // The RadioGroups that have the focus and get other options. Before anything
+        // is moved, which takes the focus from where it is.
+        let refocused: Vec<(NodeId, HWND)> = all
+            .iter()
+            .filter(|wanted| wanted.kind == WidgetKind::RadioGroup)
+            .filter_map(|wanted| {
+                let had = wanted.had.as_ref()?;
+                let is_new = had.look.options != wanted.look.options;
+                let has_focus = is_new && self.has_radio_focus(wanted.node, had.handle);
+                has_focus.then_some((wanted.node, had.handle))
+            })
+            .collect();
         let mut focus = None;
         for wanted in all {
             let Wanted {
@@ -633,16 +649,19 @@ impl Shared {
             // That of the ScrollView is there by now, unless both are in no window.
             let view = view.and_then(|view| self.control(view));
             let inside = view.map_or(window, |view| view.handle);
+            let common = controls::Common {
+                styles: &self.styles,
+                theme: &theme,
+                names: &self.names,
+                font: &fonts.font,
+                dpi,
+            };
+            let has_new_options = had
+                .as_ref()
+                .is_some_and(|had| had.look.options != look.options);
             let handle = match &had {
                 None if window == self.hub => continue,
                 None => {
-                    let common = controls::Common {
-                        styles: &self.styles,
-                        theme: &theme,
-                        names: &self.names,
-                        font: &fonts.font,
-                        dpi,
-                    };
                     // A text control tells the window that it was made in, also
                     // when it is in another since. So all are made in the hub,
                     // which lasts.
@@ -684,7 +703,6 @@ impl Shared {
                         // Windows may leave it open.
                         sys::close_list(had.handle);
                     }
-                    let has_new_options = had.look.options != look.options;
                     // What a Select tells of its new options is no choice.
                     let before = self.writing.get();
                     if has_new_options {
@@ -692,6 +710,11 @@ impl Shared {
                         selects.push(node);
                     }
                     controls::update(kind, had.handle, &had.look, &look, &self.names);
+                    if kind == WidgetKind::RadioGroup
+                        && (has_new_options || had.look.is_enabled != look.is_enabled)
+                    {
+                        controls::show_radios(had.handle, &look, &common)?;
+                    }
                     if kind == WidgetKind::Table && had.look.is_enabled != look.is_enabled {
                         controls::dress(had.handle, kind, &theme);
                     }
@@ -707,6 +730,10 @@ impl Shared {
             });
             if kind == WidgetKind::Select && is_resized {
                 sys::set_select_height(handle, place.height);
+            }
+            let is_rescaled = had.as_ref().is_some_and(|had| had.dpi != dpi);
+            if kind == WidgetKind::RadioGroup && (is_resized || has_new_options || is_rescaled) {
+                groups.push(handle);
             }
             if kind == WidgetKind::ScrollView && had.is_some() && is_moved {
                 self.close_lists_in(node);
@@ -747,6 +774,10 @@ impl Shared {
             }
         }
         sys::place(&moves);
+        // As wide as their group is by now.
+        for group in groups {
+            controls::arrange_radios(group, dpi, &fonts);
+        }
         for (select, way) in lists {
             sys::move_list(select, way);
         }
@@ -754,6 +785,10 @@ impl Shared {
         selects.into_iter().for_each(|node| self.write_value(node));
         if let Some(focus) = focus {
             sys::set_focus(focus);
+        }
+        // To the chosen option, or the first one.
+        for (node, group) in refocused {
+            self.focus_radio(node, group, sys::radio_target(group));
         }
         hosts.into_iter().for_each(|host| self.settle(host));
         self.animate();
@@ -841,8 +876,14 @@ impl Shared {
         if has_other_font {
             // They live until all controls have the new ones.
             let _old = self.fonts.take();
-            for (_, control) in self.controls() {
-                self.fonts(control.dpi).font.give_to(control.handle);
+            for (kind, control) in self.controls() {
+                let fonts = self.fonts(control.dpi);
+                if kind == WidgetKind::RadioGroup {
+                    controls::rescale(kind, control.handle, &fonts.font, control.dpi);
+                    controls::arrange_radios(control.handle, control.dpi, &fonts);
+                } else {
+                    fonts.font.give_to(control.handle);
+                }
             }
             self.renew_messages();
             self.renew_menus();
@@ -870,6 +911,13 @@ impl Shared {
         let is_named =
             node.question.is_some() || !node.label.is_empty() || !node.description.is_empty();
         let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
+        let is_group = node.kind == WidgetKind::RadioGroup;
+        if let Some(group) = handle.filter(|_| is_group) {
+            for button in sys::radios(group) {
+                controls::forget_radio(button, &self.names);
+            }
+            self.names.forget_in_group(group);
+        }
         if let Some(handle) = handle.filter(|_| is_known) {
             self.names.forget(handle);
         }
@@ -1052,7 +1100,7 @@ impl Shared {
                 (PropertyId::Value | PropertyId::Checked, _) => {
                     // An option is found by the text that the core has.
                     entry.value = Some(match entry.kind {
-                        WidgetKind::Select => value.clone(),
+                        WidgetKind::Select | WidgetKind::RadioGroup => value.clone(),
                         _ => clean(value),
                     });
                     entry.is_untold = false;
@@ -1291,10 +1339,24 @@ impl Shared {
             let before = self.writing.replace(Some(node));
             let caret = self.write(node, control, &value);
             self.writing.set(before);
+            self.follow_choice(node, control);
             // What an input method does because of this is input.
             if let Some(caret) = caret {
                 sys::move_caret(control, caret);
             }
+        }
+    }
+
+    /// The focus of a RadioGroup follows the option that the application chooses.
+    fn follow_choice(&self, node: NodeId, control: HWND) {
+        if self.kind_of(control) != Some(WidgetKind::RadioGroup) {
+            return;
+        }
+        let chosen = sys::radios(control)
+            .into_iter()
+            .find(|button| sys::is_checked(*button));
+        if chosen.is_some() && self.has_radio_focus(node, control) {
+            self.focus_radio(node, control, chosen);
         }
     }
 
@@ -1303,6 +1365,11 @@ impl Shared {
     /// to be seen.
     fn write(&self, node: NodeId, control: HWND, value: &Value) -> Option<usize> {
         match value {
+            _ if self.kind_of(control) == Some(WidgetKind::RadioGroup) => {
+                let look = self.control(node)?.look;
+                sys::mark_radios(control, look.option(value));
+                None
+            }
             _ if self.kind_of(control) == Some(WidgetKind::Select) => {
                 let look = self.control(node)?.look;
                 sys::choose(control, look.option(value));
@@ -1606,7 +1673,7 @@ impl Shared {
             Signal::Enter => InputEvent::Enter { node },
             Signal::Close => InputEvent::CloseRequested { node },
             Signal::Answer(answer) => InputEvent::Answer { node, answer },
-            Signal::Change if kind == WidgetKind::Select => {
+            Signal::Change if matches!(kind, WidgetKind::Select | WidgetKind::RadioGroup) => {
                 let mut nodes = self.nodes.borrow_mut();
                 let Some(entry) = nodes.get_mut(&node) else {
                     return;
@@ -1852,6 +1919,23 @@ impl Shared {
                 if !sys::take_option(select, option.ok_or_else(missing)?) {
                     return Err(disabled());
                 }
+            }
+            (Action::SetValue(value), WidgetKind::RadioGroup, Some(group)) => {
+                let control = self.control(node);
+                let option = control.and_then(|control| control.look.option(value));
+                let missing = || ActionError::Failed("the control does not have it".into());
+                let button = sys::radios(group)
+                    .into_iter()
+                    .nth(option.ok_or_else(missing)?);
+                if !sys::notify_click(button.ok_or_else(missing)?) {
+                    return Err(disabled());
+                }
+            }
+            (Action::Focus, WidgetKind::RadioGroup, Some(group)) => {
+                let missing = || ActionError::Failed("the RadioGroup has no options".into());
+                let button = sys::radio_stop(group).ok_or_else(missing)?;
+                self.give_focus(node, button)?;
+                self.show_within(node, group, button);
             }
             (Action::SetValue(value), WidgetKind::Slider, Some(slider)) => {
                 let allowed = PropertyId::Number.check(value);

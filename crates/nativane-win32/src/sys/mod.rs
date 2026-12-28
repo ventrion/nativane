@@ -18,6 +18,7 @@ mod looks;
 mod menu;
 mod names;
 mod picture;
+mod radio;
 mod range;
 mod select;
 mod switch;
@@ -44,7 +45,9 @@ use windows::core::PCWSTR;
 
 pub(crate) use automation::Numbers;
 use check::is_themed;
-pub(crate) use check::{CheckState, box_size, check_state, draw_check, is_checked, set_checked};
+pub(crate) use check::{
+    CheckState, box_size, check_state, draw_check, draw_radio, is_checked, set_checked,
+};
 pub(crate) use class::{
     ASK_FOR_PARTS, Class, Composition, DRAWN, Message, SliderPart, Sort, create_control,
     create_free_control, create_window, draw_when_disabled, mark_as_default, post, start_timer,
@@ -68,6 +71,10 @@ pub(crate) use menu::{
 };
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
+pub(crate) use radio::{
+    append_radio, arrange_radios, is_focusing_radio, mark_radios, radio_stop, radio_target, radios,
+    set_radio_stop,
+};
 pub(crate) use range::{
     PROGRESS_STEPS, color_progress, position, run_progress, set_position, set_positions,
     set_progress, set_thumb_length,
@@ -387,7 +394,7 @@ pub(crate) fn move_into(control: HWND, window: HWND) {
 
 /// Whether a control shows the focus follows its window: Windows does not show it
 /// before the user has touched the keyboard.
-fn copy_cues(control: HWND, window: HWND) {
+pub(crate) fn copy_cues(control: HWND, window: HWND) {
     const ALL: usize = (wm::UISF_HIDEFOCUS | wm::UISF_HIDEACCEL) as usize;
     let change = |what: u32, flags: usize| {
         let change = WPARAM(what as usize | flags << 16);

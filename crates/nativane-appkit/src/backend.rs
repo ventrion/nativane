@@ -23,11 +23,12 @@ use nativane_core::{
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObject};
-use objc2_app_kit::{NSAccessibility, NSControl, NSView, NSWindow};
+use objc2_app_kit::{NSAccessibility, NSControl, NSControlStateValueOn, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
 use crate::controls::{
-    Control, Look, Native, Range, Rulers, area, has_control, logical, whole_area,
+    Control, Look, Native, Range, Rulers, area, chosen_radio, focused_radio, has_control, logical,
+    radio_target, whole_area,
 };
 use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
@@ -35,6 +36,7 @@ use crate::host::{self, Content};
 use crate::menu::Entry;
 use crate::menu_bar;
 use crate::message::Question;
+use crate::radio::focus_radio;
 use crate::scale::Scale;
 use crate::scroll::Kept;
 use crate::sys::{self, Group, Listener, Observer, TURNS};
@@ -62,7 +64,8 @@ thread_local! {
 pub(crate) enum Signal {
     Click,
     /// The text of a TextInput, the mark of a Checkbox, the state of a Toggle, the
-    /// option of a Select or what is selected in a Table is another one.
+    /// option of a Select or a RadioGroup or what is selected in a Table is another
+    /// one.
     Change,
     Submit,
     /// Return in a window, which no control has taken.
@@ -91,11 +94,12 @@ pub(crate) struct Node {
     pub is_in_group: bool,
     /// Of a Column or Row with a name, once somebody has asked.
     pub group: Option<Retained<Group>>,
-    /// Of a TextInput, Checkbox or Toggle, as the core knows it. Of a Select it is what
-    /// the user has chosen as soon as that is so.
+    /// Of a TextInput, Checkbox or Toggle, as the core knows it. Of a Select or a
+    /// RadioGroup it is what the user has chosen as soon as that is so.
     value: Option<Value>,
     options: Strings,
-    /// Of a Select: the user has chosen the value, and the core does not know yet.
+    /// Of a Select or a RadioGroup: the user has chosen the value, and the core
+    /// does not know yet.
     is_untold: bool,
     padding: [f64; 4],
     /// Of a Slider or a ProgressBar.
@@ -176,6 +180,8 @@ pub(crate) struct Shared {
     pub resizing: Cell<u32>,
     /// The control whose value the backend is writing.
     pub writing: Cell<Option<NodeId>>,
+    /// The RadioGroups with the focus that have got other options.
+    pub refocused: RefCell<Vec<NodeId>>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// What the application has put into NativeHosts.
@@ -287,6 +293,7 @@ impl AppKitBackend {
                 kept: RefCell::default(),
                 resizing: Cell::new(0),
                 writing: Cell::new(None),
+                refocused: RefCell::default(),
                 held: RefCell::default(),
                 contents: RefCell::default(),
                 is_placing: Cell::new(false),
@@ -504,7 +511,9 @@ impl Shared {
             return false;
         };
         let is_enabled = entry.kind == WidgetKind::ScrollView || around.is_enabled && entry.enabled;
-        around.is_visible && entry.visible && is_enabled
+        // There is nothing in it that could have it.
+        let is_empty = entry.kind == WidgetKind::RadioGroup && entry.options.is_empty();
+        around.is_visible && entry.visible && is_enabled && !is_empty
     }
 
     // -------------------------------------------------- the controls -----
@@ -601,7 +610,7 @@ impl Shared {
                 let control = Control::new(self.main, kind, node, look.clone(), &self.listener);
                 // The same view, but for a Toggle, whose switch tells of the user.
                 // And that with the content of a ScrollView.
-                for view in [control.native.view(), control.native.keyed()] {
+                for view in [control.native.view(), control.native.told()] {
                     self.objects.borrow_mut().insert(sys::number(view), node);
                 }
                 if let Some(value) = &value {
@@ -614,7 +623,20 @@ impl Shared {
                 && control.look.wraps == look.wraps
                 && control.look.is_upright == look.is_upright;
             let has_new_options = control.look.options != look.options;
-            control.update(look);
+            // Before the button with the focus may go.
+            if has_new_options
+                && let Native::RadioGroup(group) = &control.native
+                && focused_radio(group).is_some()
+            {
+                self.refocused.borrow_mut().push(node);
+            }
+            control.update(look, &self.listener);
+            if has_new_options
+                && let Native::RadioGroup(_) = &control.native
+                && let Some(value) = &value
+            {
+                control.native.write(value, &control.look.options);
+            }
             if let Native::Select(select) = &control.native {
                 if has_new_options && let Some(value) = &value {
                     control.native.write(value, &control.look.options);
@@ -629,10 +651,12 @@ impl Shared {
             if control.inside != inside {
                 self.keep_focus(node, &control);
                 control.native.view().removeFromSuperview();
-                sys::chain(control.native.keyed(), None);
+                control.native.unchain();
                 control.inside.clone_from(&inside);
             }
-            if is_new || control.place != wanted.place || !is_same_shape {
+            // Its buttons are arranged as it is placed.
+            let is_rearranged = has_new_options && kind == WidgetKind::RadioGroup;
+            if is_new || control.place != wanted.place || !is_same_shape || is_rearranged {
                 control.place(wanted.place, &self.rulers);
             }
             if control.is_visible != wanted.is_visible {
@@ -773,7 +797,13 @@ impl Shared {
             let view = match self.native(node) {
                 // Tab goes into it. The links of `NSScrollView` itself stay.
                 Some(Native::View(scrolled)) if !scrolled.content().is_stop() => continue,
-                Some(native) => retain(native.keyed()),
+                Some(native) => {
+                    // Tab stops at one button of a RadioGroup only.
+                    if let Native::RadioGroup(_) = native {
+                        native.unchain();
+                    }
+                    native.keyed()
+                }
                 None => view,
             };
             host::link(&last, &view);
@@ -802,17 +832,15 @@ impl Shared {
             // Ends what moves in it.
             control.animate(false);
             let view = control.native.view();
-            for view in [view, control.native.keyed()] {
+            for view in [view, control.native.told()] {
                 self.objects.borrow_mut().remove(&sys::number(view));
             }
-            if let Some(control) = control.native.control() {
-                sys::silence(control);
-            }
+            control.native.silence();
             if let Native::Select(select) = &control.native {
                 sys::close_menu(select);
             }
             view.removeFromSuperview();
-            sys::chain(control.native.keyed(), None);
+            control.native.unchain();
             let view = retain(view).into_super().into_super();
             self.dead.borrow_mut().push(view);
         }
@@ -960,7 +988,9 @@ impl Shared {
             is_in_group: false,
             group: None,
             value: match kind {
-                WidgetKind::TextInput | WidgetKind::Select => Some(Value::String(String::new())),
+                WidgetKind::TextInput | WidgetKind::Select | WidgetKind::RadioGroup => {
+                    Some(Value::String(String::new()))
+                }
                 WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
                 _ => None,
             },
@@ -1125,6 +1155,7 @@ impl Shared {
             .written
             .into_iter()
             .for_each(|node| self.write_value(node));
+        self.refocus_radios();
         named
             .into_iter()
             .for_each(|window| self.arrange_groups(window));
@@ -1193,7 +1224,7 @@ impl Shared {
             let window = Self::top(&nodes, node).and_then(|window| nodes.get(&window));
             let window = window.and_then(|window| Some(window.window.as_ref()?.native.clone()));
             let control = nodes.get(&node).and_then(|entry| entry.control.as_ref());
-            let view = control.map(|control| retain(control.native.keyed()));
+            let view = control.map(|control| control.native.keyed());
             window.zip(view).ok_or(ActionError::Hidden)?
         };
         if self.focus_in(&window) == Some(node) {
@@ -1223,9 +1254,20 @@ impl Shared {
             return;
         }
         let native = self.native(node);
-        if let (true, Some(Native::Select(select))) = (is_edit, &native)
-            && !self.choose(node, sys::chosen(select))
+        let choice = match &native {
+            Some(Native::Select(select)) => Some(sys::chosen(select)),
+            Some(Native::RadioGroup(group)) => Some(chosen_radio(group)),
+            _ => None,
+        };
+        if is_edit
+            && let Some(choice) = choice
+            && !self.choose(node, choice)
         {
+            // A button that the options no longer need may still be clicked, which
+            // takes the mark from the one that is shown.
+            if matches!(native, Some(Native::RadioGroup(_))) {
+                self.write_value(node);
+            }
             return;
         }
         // The core does not send it back, and the next change of anything around the
@@ -1245,8 +1287,8 @@ impl Shared {
         }
     }
 
-    /// The user has chosen this option of a Select. It is the value from now on, also for
-    /// options that come before the core hears of it. Returns whether it is another one.
+    /// The user has chosen this option of a Select or a RadioGroup. It is the value
+    /// from now on, also for options that come before the core hears of it. Returns whether it is another one.
     fn choose(&self, node: NodeId, option: Option<usize>) -> bool {
         let is_new = self.with_node(node, |entry| {
             // Those that the control has.
@@ -1320,7 +1362,12 @@ impl Shared {
             Signal::Enter => InputEvent::Enter { node },
             Signal::Close => InputEvent::CloseRequested { node },
             Signal::Answer(answer) => InputEvent::Answer { node, answer },
-            Signal::Change if matches!(self.native(node), Some(Native::Select(_))) => {
+            Signal::Change
+                if matches!(
+                    self.native(node),
+                    Some(Native::Select(_) | Native::RadioGroup(_))
+                ) =>
+            {
                 let untold = self.with_node(node, |entry| {
                     let is_untold = std::mem::take(&mut entry.is_untold);
                     entry.value.clone().filter(|_| is_untold)
@@ -1396,6 +1443,13 @@ impl Shared {
             let before = self.writing.replace(Some(node));
             native.write(&value, &options);
             self.writing.set(before);
+            // The focus of a RadioGroup follows what the application chooses.
+            if let Native::RadioGroup(group) = &native
+                && chosen_radio(group).is_some()
+                && focused_radio(group).is_some()
+            {
+                focus_radio(group, radio_target(group));
+            }
         }
     }
 
@@ -1569,6 +1623,22 @@ impl Shared {
                     return Err(ActionError::Failed(reason.into()));
                 }
             }
+            (Action::SetValue(value), _, Some(Native::RadioGroup(group))) => {
+                let options = self.with_node(node, |entry| entry.options.clone());
+                let options = options.unwrap_or_default();
+                let option = options
+                    .iter()
+                    .position(|o| Value::from(o.as_str()) == *value);
+                let button = option.and_then(|option| group.buttons().into_iter().nth(option));
+                let missing = || ActionError::Failed("the control does not have it".into());
+                let button = button.ok_or_else(missing)?;
+                if !button.isEnabled() {
+                    return Err(ActionError::Failed("AppKit has it disabled".into()));
+                }
+                // As a click does, which AppKit has mark it before it tells.
+                button.setState(NSControlStateValueOn);
+                send(&button)?;
+            }
             (Action::SetValue(value), _, Some(Native::Slider(slider))) => {
                 let failed = |reason: String| ActionError::Failed(reason);
                 if !slider.isEnabled() {
@@ -1610,6 +1680,17 @@ impl Shared {
                 send(&field)?;
             }
             (Action::Focus, WidgetKind::NativeHost, _) => self.focus_host(node)?,
+            (Action::Focus, WidgetKind::RadioGroup, Some(native)) => {
+                if !native.takes_focus() {
+                    let reason = "the RadioGroup has no options";
+                    return Err(ActionError::Failed(reason.into()));
+                }
+                self.give_focus(node)?;
+                // The core has scrolled to the group, which may be larger than the view.
+                if let Some(window) = native.view().window() {
+                    self.show_focus(&window);
+                }
+            }
             (Action::Focus, _, Some(native)) if native.takes_focus() => self.give_focus(node)?,
             (Action::ScrollTo, WidgetKind::TableColumn, _) => self.show_heading(node),
             (Action::ScrollTo, ..) => self.show_part(node, None),

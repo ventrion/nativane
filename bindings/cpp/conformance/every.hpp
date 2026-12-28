@@ -230,6 +230,21 @@ inline void every(nativane::ui ui)
         .options({"value of Select é🙂", "options of Select é🙂", "last of Select é🙂"})
         .value("value of Select é🙂")
         .on_change([=](const std::string& value) { log.event("select", "change", value); }));
+    all.child(ui.radio_group().id("radio_group")
+        .accessible_label("accessible_label of RadioGroup é🙂")
+        .accessible_description("accessible_description of RadioGroup é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .options({"value of RadioGroup é🙂", "options of RadioGroup é🙂", "last of RadioGroup é🙂"})
+        .value("value of RadioGroup é🙂")
+        .on_change([=](const std::string& value) { log.event("radio_group", "change", value); }));
     all.child(ui.table().id("table")
         .accessible_label("accessible_label of Table é🙂")
         .accessible_description("accessible_description of Table é🙂")
@@ -345,6 +360,10 @@ inline void every(nativane::ui ui)
     all.child(ui.select().id("select_visible")
         .visible(false));
     all.child(ui.select().id("select_enabled")
+        .enabled(false));
+    all.child(ui.radio_group().id("radio_group_visible")
+        .visible(false));
+    all.child(ui.radio_group().id("radio_group_enabled")
         .enabled(false));
     all.child(ui.table().id("table_visible")
         .visible(false));

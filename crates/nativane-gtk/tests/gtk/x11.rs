@@ -1,6 +1,6 @@
 //! A user at the keyboard and the pointer: real X events through XTEST.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -77,15 +77,53 @@ impl Drop for Refusing {
 pub struct User {
     x: RustConnection,
     root: Window,
+    /// The codes of the keys given to [`User::hold`] and not to [`User::release`].
+    held: RefCell<Vec<u8>>,
+}
+
+impl Drop for User {
+    /// Lets go of what is still held, as after a test that has failed: the X server keeps
+    /// a key down, and repeats it into the tests that follow, which then fail as well.
+    fn drop(&mut self) {
+        let held = self.held.take();
+        if held.is_empty() {
+            return;
+        }
+        // Nothing here may panic, as a test that does so already is what this is for.
+        let keymap = self.x.query_keymap().ok().and_then(|c| c.reply().ok());
+        let Some(keymap) = keymap else {
+            return;
+        };
+        for code in held {
+            // Another one may have let go of it.
+            if keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0 {
+                let release = self.x.xtest_fake_input(
+                    KEY_RELEASE,
+                    code,
+                    x11rb::CURRENT_TIME,
+                    self.root,
+                    0,
+                    0,
+                    0,
+                );
+                let _ = release.map(|cookie| cookie.check());
+            }
+        }
+    }
 }
 
 impl User {
+    fn on(x: RustConnection, root: Window) -> User {
+        let held = RefCell::default();
+        User { x, root, held }
+    }
+
     /// Sits down in front of a window: points at it and gives it the input
     /// focus, which no window manager does here.
     pub fn at(window: &gtk4::Window) -> User {
         let (x, screen) = x11rb::connect(None).unwrap();
         let root = x.setup().roots[screen].root;
-        let user = User { x, root };
+        let user = User::on(x, root);
         let target = user.find(window);
         user.send(MOTION, 0, 1, 1);
         user.x
@@ -102,7 +140,7 @@ impl User {
     pub fn minimize(window: &gtk4::Window) -> impl FnOnce() + use<> {
         let (x, screen) = x11rb::connect(None).unwrap();
         let root = x.setup().roots[screen].root;
-        let user = User { x, root };
+        let user = User::on(x, root);
         let target = user.find(window);
         user.x.unmap_window(target).unwrap().check().unwrap();
         let toplevel = window.surface().and_downcast::<gdk::Toplevel>().unwrap();
@@ -119,7 +157,7 @@ impl User {
     pub fn maximize(window: &gtk4::Window) {
         let (x, screen) = x11rb::connect(None).unwrap();
         let root = x.setup().roots[screen].root;
-        let user = User { x, root };
+        let user = User::on(x, root);
         let target = user.find(window);
         let atom = |name: &[u8]| {
             user.x
@@ -378,12 +416,14 @@ impl User {
     /// Presses a key and does not let go. Again, it repeats.
     pub fn hold(&self, symbol: u32) {
         let code = self.key(symbol).0;
+        self.held.borrow_mut().push(code);
         self.send(KEY_PRESS, code, 0, 0);
     }
 
     pub fn release(&self, symbol: u32) {
         let code = self.key(symbol).0;
         self.send(KEY_RELEASE, code, 0, 0);
+        self.held.borrow_mut().retain(|held| *held != code);
     }
 
     /// Turns the wheel down by one step, where the pointer is.

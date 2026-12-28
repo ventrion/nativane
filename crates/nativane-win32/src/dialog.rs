@@ -271,7 +271,11 @@ impl Shared {
             self.settle_caret(first, control);
             return Some(control);
         }
-        self.control(target).map(|control| control.handle)
+        let control = self.control(target)?.handle;
+        match self.kind_of(control) {
+            Some(WidgetKind::RadioGroup) => sys::radio_target(control),
+            _ => Some(control),
+        }
     }
 
     /// The first node below one that takes the focus, in the order of Tab, and which
@@ -290,6 +294,10 @@ impl Shared {
         if kind == WidgetKind::NativeHost {
             let content = self.content(node)?;
             return sys::first_tab_stop(content).map(|target| (node, target));
+        }
+        if kind == WidgetKind::RadioGroup {
+            // Not one without options.
+            return sys::radio_target(control?).map(|target| (node, target));
         }
         if kind.is_focusable() {
             return Some((node, control?));

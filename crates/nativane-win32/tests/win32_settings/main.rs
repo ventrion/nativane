@@ -13,6 +13,7 @@ mod dialog;
 mod looks;
 mod menu;
 mod message;
+mod radio_group;
 mod resize;
 mod scrolling;
 mod select;

@@ -253,6 +253,10 @@ impl Table {
         self.view().update_property(&[property]);
     }
 
+    pub(crate) fn is_multiple(&self) -> bool {
+        self.imp().rows.imp().is_multiple.get()
+    }
+
     /// The rows that the control shows as selected.
     pub(crate) fn selected(&self) -> Ranges {
         self.imp().rows.selected()

@@ -1,7 +1,7 @@
 //! The GTK control of each kind: how it is made, how its properties are
 //! written, what it reports and what it measures.
 
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
 use gtk4::{Adjustment, accessible, gdk, glib, pango};
@@ -15,6 +15,7 @@ use crate::container::{Container, Role};
 use crate::host::Host;
 use crate::message::{self, Message};
 use crate::progress::Progress;
+use crate::radio::RadioGroup;
 use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
@@ -25,8 +26,13 @@ use crate::toggle::Toggle;
 /// on every platform. GTK's own are narrow or follow the theme.
 const BAR_WIDTH: i32 = 160;
 
-/// Enter before the controls, and Escape after them, see [`crate::dialog`].
-fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+/// Hears of the keys of the window of `node` before what they are on their way to, see
+/// [`crate::dialog`]. For the window, and for what gets its keys from GTK without them
+/// passing the window, as the popover of a menu does.
+pub(crate) fn keys_first(
+    shared: impl Fn() -> Option<Rc<Shared>> + Clone + 'static,
+    node: NodeId,
+) -> gtk4::EventControllerKey {
     let before = gtk4::EventControllerKey::new();
     before.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let pressed = shared.clone();
@@ -37,21 +43,26 @@ fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window:
         if event.as_ref().is_some_and(|event| event.is_modifier()) {
             return glib::Propagation::Proceed;
         }
-        let window = keys.widget().and_downcast::<gtk4::Window>();
-        match (pressed.upgrade(), window, event) {
+        let window = keys.widget().and_then(|widget| widget.root());
+        match (pressed(), window.and_downcast::<gtk4::Window>(), event) {
             (Some(shared), Some(window), Some(event)) => {
                 shared.key_pressed(node, &window, &event, key, code, modifiers)
             }
             _ => glib::Propagation::Proceed,
         }
     });
-    let released = shared.clone();
     before.connect_key_released(move |_, _, code, _| {
-        if let Some(shared) = released.upgrade() {
+        if let Some(shared) = shared() {
             shared.key_released(code);
         }
     });
-    window.add_controller(before);
+    before
+}
+
+/// Enter before the controls, and Escape after them, see [`crate::dialog`].
+fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+    let weak = shared.clone();
+    window.add_controller(keys_first(move || weak.upgrade(), node));
     // Escape never closes a Window.
     if kind.is_owned() {
         let after = gtk4::EventControllerKey::new();
@@ -150,6 +161,7 @@ pub(crate) fn create(
             select.connect_choice(report(Signal::Change));
             (select.upcast(), None)
         }
+        WidgetKind::RadioGroup => (RadioGroup::new(report(Signal::Change)).upcast(), None),
         WidgetKind::ScrollView => {
             let content = container(false);
             let viewport = gtk4::Viewport::new(None::<&Adjustment>, None::<&Adjustment>);
@@ -362,6 +374,8 @@ pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
         Some(Value::Bool(toggle.switch().is_active()))
     } else if let Some(select) = widget.downcast_ref::<Select>() {
         Some(Value::String(select.value()))
+    } else if let Some(group) = widget.downcast_ref::<RadioGroup>() {
+        Some(Value::String(group.value()))
     } else if let Some(slider) = widget.downcast_ref::<Slider>() {
         Some(Value::F64(slider.value()))
     } else {
@@ -473,6 +487,10 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 && let Value::String(value) = value
             {
                 select.set_value(value);
+            } else if let Some(group) = widget.downcast_ref::<RadioGroup>()
+                && let Value::String(value) = value
+            {
+                group.set_value(value);
             }
         }
         PropertyId::Options => {
@@ -480,6 +498,10 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 && let Value::Strings(options) = value
             {
                 select.set_options(options);
+            } else if let Some(group) = widget.downcast_ref::<RadioGroup>()
+                && let Value::Strings(options) = value
+            {
+                group.set_options(options);
             }
         }
         PropertyId::Primary if is_on => widget.add_css_class("suggested-action"),
@@ -529,7 +551,7 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
 /// [`left_to_right`] in it. Names it by the text of the application: the
 /// widget, if GTK has named it itself, and the label inside it. A label of the
 /// application is written afterwards, by [`describe`].
-fn name_by_text(widget: &gtk4::Widget, text: &str) {
+pub(crate) fn name_by_text(widget: &gtk4::Widget, text: &str) {
     let name = [accessible::Property::Label(text)];
     let is_check = widget.is::<gtk4::CheckButton>() && !text.is_empty();
     if widget.is::<gtk4::Label>() || is_check {

@@ -26,6 +26,7 @@
     KIND(slider, Slider, 0, 1) \
     KIND(progress_bar, ProgressBar, 0, 0) \
     KIND(select, Select, 0, 1) \
+    KIND(radio_group, RadioGroup, 0, 1) \
     KIND(table, Table, SIZE_MAX, 1) \
     KIND(table_column, TableColumn, 0, 0) \
     KIND(separator, Separator, 0, 0) \
@@ -240,6 +241,22 @@
     ENUM(select, align_self, AlignSelf) \
     STRINGS(select, options) \
     STRING(select, value) \
+    STRING(radio_group, id) \
+    BOOL(radio_group, visible) \
+    STRING(radio_group, accessible_label) \
+    STRING(radio_group, accessible_description) \
+    BOOL(radio_group, enabled) \
+    LENGTH(radio_group, width) \
+    LENGTH(radio_group, height) \
+    LENGTH(radio_group, min_width) \
+    LENGTH(radio_group, min_height) \
+    LENGTH(radio_group, max_width) \
+    LENGTH(radio_group, max_height) \
+    F64(radio_group, grow, 0.0) \
+    F64(radio_group, shrink, 0.0) \
+    ENUM(radio_group, align_self, AlignSelf) \
+    STRINGS(radio_group, options) \
+    STRING(radio_group, value) \
     STRING(table, id) \
     BOOL(table, visible) \
     STRING(table, accessible_label) \
@@ -325,6 +342,7 @@
     BOOL(toggle, change, "checked") \
     F64(slider, change, "value") \
     STRING(select, change, "value") \
+    STRING(radio_group, change, "value") \
     STRINGS(table, change, "selection") \
     PLAIN(table, submit, "") \
     PLAIN(table_column, click, "") \
@@ -847,6 +865,40 @@
     FUNCTION(nva_select_set_value) \
     FUNCTION(nva_select_bind_value) \
     FUNCTION(nva_select_on_change) \
+    FUNCTION(nva_radio_group_new) \
+    FUNCTION(nva_radio_group_set_id) \
+    FUNCTION(nva_radio_group_bind_id) \
+    FUNCTION(nva_radio_group_set_visible) \
+    FUNCTION(nva_radio_group_bind_visible) \
+    FUNCTION(nva_radio_group_set_accessible_label) \
+    FUNCTION(nva_radio_group_bind_accessible_label) \
+    FUNCTION(nva_radio_group_set_accessible_description) \
+    FUNCTION(nva_radio_group_bind_accessible_description) \
+    FUNCTION(nva_radio_group_set_enabled) \
+    FUNCTION(nva_radio_group_bind_enabled) \
+    FUNCTION(nva_radio_group_set_width) \
+    FUNCTION(nva_radio_group_bind_width) \
+    FUNCTION(nva_radio_group_set_height) \
+    FUNCTION(nva_radio_group_bind_height) \
+    FUNCTION(nva_radio_group_set_min_width) \
+    FUNCTION(nva_radio_group_bind_min_width) \
+    FUNCTION(nva_radio_group_set_min_height) \
+    FUNCTION(nva_radio_group_bind_min_height) \
+    FUNCTION(nva_radio_group_set_max_width) \
+    FUNCTION(nva_radio_group_bind_max_width) \
+    FUNCTION(nva_radio_group_set_max_height) \
+    FUNCTION(nva_radio_group_bind_max_height) \
+    FUNCTION(nva_radio_group_set_grow) \
+    FUNCTION(nva_radio_group_bind_grow) \
+    FUNCTION(nva_radio_group_set_shrink) \
+    FUNCTION(nva_radio_group_bind_shrink) \
+    FUNCTION(nva_radio_group_set_align_self) \
+    FUNCTION(nva_radio_group_bind_align_self) \
+    FUNCTION(nva_radio_group_set_options) \
+    FUNCTION(nva_radio_group_bind_options) \
+    FUNCTION(nva_radio_group_set_value) \
+    FUNCTION(nva_radio_group_bind_value) \
+    FUNCTION(nva_radio_group_on_change) \
     FUNCTION(nva_table_new) \
     FUNCTION(nva_table_set_id) \
     FUNCTION(nva_table_bind_id) \

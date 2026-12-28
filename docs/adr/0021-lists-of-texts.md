@@ -69,4 +69,6 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 - **It has one height,** like a Button, and gets the same look in a higher frame. In a lower one it keeps its height and sticks out above and below, as a Button does.
 - **Tab reaches it as it does a Button,** so only with the setting "Keyboard navigation", and `focus` in any case. The wheel does nothing.
 
+**The buttons of a RadioGroup on Windows** are `BS_RADIOBUTTON`, which the backend marks itself: Windows sends the click of a `BS_AUTORADIOBUTTON` also when it gets the focus.
+
 Not tried are browsers on Windows and macOS, a choice with the mouse in the list of Chromium, which the tests without a screen cannot click into, which keys open the menu of macOS, as the screen of the machine was locked, the look of an open menu there, a monitor of Windows with another scale, and screen readers.

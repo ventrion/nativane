@@ -29,6 +29,8 @@ pub(crate) const TABLE_ROW: f64 = 20.0;
 pub(crate) const TABLE_ROWS: f64 = 10.0;
 const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
+/// Between the options of a RadioGroup.
+const RADIO_SPACING: f64 = 4.0;
 const SWITCH_WIDTH: f64 = 32.0;
 const SWITCH_SPACING: f64 = 8.0;
 /// Next to the longest option of a Select.
@@ -100,6 +102,21 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             },
             height: LINE,
         },
+        // Its options one below the other, each like a Checkbox.
+        WidgetKind::RadioGroup => {
+            let options = options(properties);
+            let widest = options.iter().map(|text| line_width(text));
+            let widest = widest.fold(0.0, f64::max);
+            let count = options.len() as f64;
+            Size {
+                width: if options.is_empty() {
+                    0.0
+                } else {
+                    CHECK_BOX + CHECK_SPACING + widest
+                },
+                height: (count * (LINE + RADIO_SPACING) - RADIO_SPACING).max(0.0),
+            }
+        }
         WidgetKind::Toggle => Size {
             width: if text.is_empty() {
                 SWITCH_WIDTH
@@ -157,7 +174,7 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
     }
 }
 
-/// The options of a Select.
+/// The options of a Select or a RadioGroup.
 pub(crate) fn options(properties: &Properties) -> &[String] {
     match properties.get(&PropertyId::Options) {
         Some(Value::Strings(options)) => options,

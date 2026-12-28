@@ -24,6 +24,8 @@ mod message;
 #[cfg(target_os = "macos")]
 mod native_host;
 #[cfg(target_os = "macos")]
+mod radio_group;
+#[cfg(target_os = "macos")]
 mod resize;
 #[cfg(target_os = "macos")]
 mod scale;
@@ -86,6 +88,7 @@ fn main() -> std::process::ExitCode {
         menu::TESTS,
         message::TESTS,
         native_host::TESTS,
+        radio_group::TESTS,
         resize::TESTS,
         scale::TESTS,
         scrolling::TESTS,

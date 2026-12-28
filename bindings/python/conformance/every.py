@@ -322,6 +322,26 @@ def every(ui: Ui) -> None:
         )
     )
     everything.child(
+        ui.radio_group()
+        .id("radio_group")
+        .accessible_label("accessible_label of RadioGroup é🙂")
+        .accessible_description("accessible_description of RadioGroup é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(AlignSelf.START)
+        .options(["value of RadioGroup é🙂", "options of RadioGroup é🙂", "last of RadioGroup é🙂"])
+        .value("value of RadioGroup é🙂")
+        .on_change(
+            lambda value: log.event_with("radio_group", "change", value)
+        )
+    )
+    everything.child(
         ui.table()
         .id("table")
         .accessible_label("accessible_label of Table é🙂")
@@ -542,6 +562,16 @@ def every(ui: Ui) -> None:
     everything.child(
         ui.select()
         .id("select_enabled")
+        .enabled(False)
+    )
+    everything.child(
+        ui.radio_group()
+        .id("radio_group_visible")
+        .visible(False)
+    )
+    everything.child(
+        ui.radio_group()
+        .id("radio_group_enabled")
         .enabled(False)
     )
     everything.child(

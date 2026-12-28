@@ -1,14 +1,10 @@
 //! Dialogs as windows of GTK: what has the keyboard, what is in front, and what
 //! a key does.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
-use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{EventKind, NodeId, PropertyId, Value, WidgetKind};
 
-use crate::support::{Ui, gtk_test, text, wait_until};
+use crate::support::{Ui, gtk_test, key_presses, text, wait_until};
 use crate::x11::{DOWN, ESCAPE, LEFT, RETURN, SPACE, User};
 
 /// A window with a text input and a button.
@@ -216,7 +212,7 @@ fn enter_presses_the_primary_button_where_no_control_takes_it() {
         // With another key it is not Enter.
         scene.ui.app.focus(checkbox).unwrap();
         scene.ui.settle();
-        let seen = presses(&window);
+        let seen = key_presses(&window);
         user.shift_press(RETURN);
         // Shift, and Enter with it.
         wait_until("the keys", || seen.get() >= 2);
@@ -313,20 +309,6 @@ fn a_text_input_with_a_handler_keeps_enter() {
     });
 }
 
-/// How often the window has been told that a key is down.
-fn presses(window: &gtk4::Window) -> Rc<Cell<usize>> {
-    let count = Rc::new(Cell::new(0));
-    let keys = gtk4::EventControllerKey::new();
-    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    let counted = Rc::clone(&count);
-    keys.connect_key_pressed(move |_, _, _, _| {
-        counted.set(counted.get() + 1);
-        glib::Propagation::Proceed
-    });
-    window.add_controller(keys);
-    count
-}
-
 #[test]
 fn a_key_that_is_held_down_counts_once() {
     gtk_test(|| {
@@ -338,7 +320,7 @@ fn a_key_that_is_held_down_counts_once() {
         scene.ui.settle();
         let window = scene.ui.gtk_window(scene.window);
         let user = User::at(&window);
-        let seen = presses(&window);
+        let seen = key_presses(&window);
         for node in [checkbox, scene.input] {
             scene.ui.app.focus(node).unwrap();
             scene.ui.settle();
@@ -376,7 +358,7 @@ fn a_held_key_presses_no_button_again() {
             let user = User::at(&window);
             scene.ui.app.focus(scene.button).unwrap();
             scene.ui.settle();
-            let seen = presses(&window);
+            let seen = key_presses(&window);
             user.hold(key);
             wait_until("the key to repeat for a while", || seen.get() >= 20);
             user.release(key);
@@ -393,7 +375,7 @@ fn a_held_key_presses_no_button_again() {
             assert!(scene.focused(delete));
             let over = scene.ui.gtk_window(dialog);
             let user = User::at(&over);
-            let seen = presses(&over);
+            let seen = key_presses(&over);
             wait_until("the key to repeat there", || seen.get() >= 20);
             user.release(key);
             scene.ui.settle();
@@ -454,7 +436,7 @@ fn escape_asks_to_close_a_dialog_and_never_a_window() {
         scene.ui.settle();
         let window = scene.ui.gtk_window(dialog);
         let user = User::at(&window);
-        let seen = presses(&window);
+        let seen = key_presses(&window);
         for node in [input, checkbox] {
             scene.ui.app.focus(node).unwrap();
             scene.ui.settle();

@@ -28,6 +28,7 @@ from nativane import (
     MenuItem,
     MenuRole,
     ProgressBar,
+    RadioGroup,
     Row,
     Select,
     Separator,
@@ -330,6 +331,21 @@ def select(ui: Ui) -> Select:
     return format
 
 
+def radio_group(ui: Ui) -> RadioGroup:
+    # snippet: RadioGroup
+    sides = ui.state("One")
+    printed = (
+        ui.radio_group()
+        .id("sides")
+        .accessible_label("Sides")
+        .options(["One", "Both"])
+        .value(sides)
+        .on_change(sides.set)
+    )
+    # end: RadioGroup
+    return printed
+
+
 @dataclass(frozen=True)
 class File:
     path: str
@@ -477,6 +493,7 @@ class Reference(unittest.TestCase):
             slider,
             progress_bar,
             select,
+            radio_group,
             table,
             sorted_table,
             separator,

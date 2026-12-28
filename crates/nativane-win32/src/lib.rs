@@ -34,6 +34,7 @@ nativane_win32::run(|app| {
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
 | Toggle | the same, drawn here like the switch in the settings of Windows |
 | Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
+| RadioGroup | a window that UI Automation is told is a group, with a `BUTTON` with `BS_RADIOBUTTON` for each option |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
 | Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
@@ -92,6 +93,7 @@ mod event_loop;
 mod host;
 mod menu;
 mod message;
+mod radio;
 mod ranges;
 mod scale;
 mod scroll;
