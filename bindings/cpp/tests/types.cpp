@@ -80,6 +80,12 @@ void test()
     IMPOSSIBLE(u.ui().window().scroll_into_view());
     IMPOSSIBLE(u.ui().scroll_view().children({u.ui().label(), u.ui().button()}));
 
+    // Owners: a window and a dialog, but no message.
+    POSSIBLE(u.ui().dialog().open(u.ui().window()));
+    POSSIBLE(u.ui().message().open(u.ui().dialog()));
+    IMPOSSIBLE(u.ui().dialog().open(u.ui().message()));
+    IMPOSSIBLE(u.ui().message().open(u.ui().message()));
+
     // Text.
     POSSIBLE(u.ui().label().text("a"s));
     POSSIBLE(u.ui().label().text("a"sv));

@@ -295,10 +295,13 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         name: name(&kind.name),
         of_c: snake(&kind.name),
     };
+    // Only a Window and a Dialog can be opened over, and only they close.
     let base = if kind.is_child() {
         "nativane::child"
-    } else {
+    } else if kind.is_closable() {
         "nativane::owner"
+    } else {
+        "nativane::detail::node"
     };
     let _ = writeln!(
         out,

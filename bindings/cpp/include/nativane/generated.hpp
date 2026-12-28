@@ -359,7 +359,7 @@ private:
 ///
 /// Made by `ui::message`. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-class message : public nativane::owner {
+class message : public nativane::detail::node {
 public:
     /// Application-chosen name of the node for tests and agents; empty means none.
     ///
@@ -520,7 +520,7 @@ public:
 
 private:
     friend class ui;
-    explicit message(nva_node handle) noexcept : nativane::owner(handle) {}
+    explicit message(nva_node handle) noexcept : nativane::detail::node(handle) {}
 };
 
 /// Lays out its children from top to bottom.
