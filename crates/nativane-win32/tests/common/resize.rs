@@ -1,6 +1,7 @@
 //! What the tests of resize.rs share between the two programs.
 
 use crate::support::{Ui, is_dragging, post, thread};
+use crate::user::bring_to_front;
 use nativane_core::{Align, NodeId, PropertyId, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::HWND;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -25,6 +26,9 @@ pub fn wrapping(ui: &Ui) -> (NodeId, NodeId, NodeId) {
 /// sends a key to the window. Afterwards the user lets go.
 pub fn drag(ui: &Ui, window: NodeId, during: impl FnOnce(&dyn Fn(u16)) + Send + 'static) {
     let (own, handle) = (thread(), ui.handle(window));
+    // The size is changed only of a window in front, which an earlier test may or
+    // may not leave to this one.
+    bring_to_front(ui, window);
     // "Size" in the menu of the window: the arrow keys move the border.
     post(handle, wm::WM_SYSCOMMAND, wm::SC_SIZE as usize, 0);
     let handle = handle.0 as isize;

@@ -32,9 +32,11 @@ pub struct Ui {
     /// Wakes the loop for the conditions that a test waits for.
     timer: usize,
     /// What a test has chosen of the settings of the session, taken back with the
-    /// Ui. Only the program `win32_settings` chooses any.
-    pub dark: Option<Chosen>,
+    /// Ui. Only the program `win32_settings` chooses any. The contrast theme goes
+    /// first, as taking it back restores the choice of dark applications that was
+    /// there when it was chosen.
     pub contrast: RefCell<Option<Chosen>>,
+    pub dark: Option<Chosen>,
     _serial: MutexGuard<'static, ()>,
 }
 
@@ -129,9 +131,13 @@ impl Ui {
     pub fn wait_for(&self, what: &str, mut is_done: impl FnMut() -> bool) {
         let deadline = Instant::now() + PATIENCE;
         let mut is_late = false;
+        // The loop may ask again after the answer was yes, and `is_done` may have
+        // taken something then, such as from a channel.
+        let mut has_been = false;
         let result = run_until(&self.app, &self.win32, || {
             is_late = Instant::now() > deadline;
-            is_late || is_done()
+            has_been = has_been || is_late || is_done();
+            has_been
         });
         result.unwrap();
         assert!(!is_late, "never: {what}, {}", desktop());

@@ -84,16 +84,19 @@ struct Contrast {
     _listener: Listener,
 }
 
-/// A window that nobody sees, which is told when the controls have another look.
-/// Windows changes that a moment after the colours, and draws nothing right in
-/// between.
+/// A window that nobody sees, which is told when Windows has done with a contrast
+/// theme. It changes the look of the controls a moment after the colours, draws
+/// nothing right in between, and writes the choice of dark applications that
+/// belongs to the theme. The last it announces, after `WM_THEMECHANGED`, is a new
+/// setting of the name `WindowsThemeElement`. A test that goes on before that has
+/// the rest come in the middle of it.
 struct Listener(HWND);
 
 thread_local! {
-    static NEW_LOOKS: Cell<u32> = const { Cell::new(0) };
+    static ANNOUNCED: Cell<u32> = const { Cell::new(0) };
 }
 
-unsafe extern "system" fn count_looks(
+unsafe extern "system" fn count_announced(
     window: HWND,
     message: u32,
     wparam: WPARAM,
@@ -101,8 +104,13 @@ unsafe extern "system" fn count_looks(
     _: usize,
     _: usize,
 ) -> LRESULT {
-    if message == wm::WM_THEMECHANGED {
-        NEW_LOOKS.set(NEW_LOOKS.get() + 1);
+    if message == wm::WM_SETTINGCHANGE && lparam.0 != 0 {
+        // SAFETY: what is not zero is the name of the setting, which is there
+        // while the message is.
+        let name = unsafe { PCWSTR(lparam.0 as *const u16).to_string() };
+        if name.is_ok_and(|name| name == "WindowsThemeElement") {
+            ANNOUNCED.set(ANNOUNCED.get() + 1);
+        }
     }
     // SAFETY: with what this function was called with.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
@@ -119,7 +127,7 @@ impl Listener {
                 extended, class, None, style, 0, 0, 0, 0, None, None, None, None,
             )
             .unwrap();
-            assert!(SetWindowSubclass(window, Some(count_looks), 1, 0).as_bool());
+            assert!(SetWindowSubclass(window, Some(count_announced), 1, 0).as_bool());
             Listener(window)
         }
     }
@@ -160,10 +168,10 @@ impl Contrast {
             face,
             _listener: Listener::new(),
         };
-        let looks = NEW_LOOKS.get();
+        let announced = ANNOUNCED.get();
         choose(&on);
         wait_for_look("that of the theme", |now| {
-            now != face && NEW_LOOKS.get() != looks
+            now != face && ANNOUNCED.get() != announced
         });
         contrast
     }
@@ -171,10 +179,12 @@ impl Contrast {
 
 impl Drop for Contrast {
     fn drop(&mut self) {
-        let looks = NEW_LOOKS.get();
+        let announced = ANNOUNCED.get();
         choose(&self.before);
         let face = self.face;
-        wait_for_look("as before", |now| now == face && NEW_LOOKS.get() != looks);
+        wait_for_look("as before", |now| {
+            now == face && ANNOUNCED.get() != announced
+        });
     }
 }
 
