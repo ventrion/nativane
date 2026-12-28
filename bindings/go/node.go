@@ -133,7 +133,7 @@ func (n node) onStringsEvent(function C.nativane_go_strings_event_fn, of, method
 }
 
 // A Child is a node that can be in another one, of whatever kind: every kind but
-// a [Window] and a [Dialog]. A function that makes a part of an interface can return it.
+// a [Window], a [Dialog] and a [Message]. A function that makes a part of an interface can return it.
 type Child interface {
 	// Handle is the node in the library, for tools and tests.
 	Handle() uint64
@@ -146,7 +146,7 @@ type item struct{ node }
 
 func (i item) asChild() node { return i.node }
 
-// An Owner is what a [Dialog] can be opened over: a [Window] or another Dialog.
+// An Owner is what a [Dialog] or a [Message] can be opened over: a [Window] or a Dialog.
 type Owner interface {
 	// Handle is the node in the library, for tools and tests.
 	Handle() uint64

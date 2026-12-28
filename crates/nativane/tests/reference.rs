@@ -8,7 +8,7 @@
 #![allow(clippy::single_range_in_vec_init)]
 
 use nativane::headless::Headless;
-use nativane::untyped::{Action, Application, NodeId, Rect};
+use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
     RunError, Select, Separator, Slider, SortOrder, Table, TextAlign, TextInput, Toggle, Ui,
@@ -236,6 +236,28 @@ fn dialog(ui: Ui, window: Window) -> Button {
     button
 }
 
+fn message(ui: Ui, window: Window) {
+    let save = || println!("saved");
+    // snippet: Message
+    window.on_close_requested(move || {
+        ui.message()
+            .title("Save the changes?")
+            .text("They are lost otherwise.")
+            .confirm("Save")
+            .on_confirm(move || {
+                save();
+                window.close();
+            })
+            .reject("Don't save")
+            .on_reject(move || window.close())
+            // Without a handler, all stays as it is.
+            .cancel("Cancel")
+            // Returns at once: what follows the answer is in the handlers.
+            .open(window);
+    });
+    // end: Message
+}
+
 fn select(ui: Ui) -> Select {
     // snippet: Select
     let paper = ui.state(String::from("A4"));
@@ -450,6 +472,7 @@ fn every_kind_of_node_runs() {
     start(|ui| {
         let window = ui.window();
         window.child(dialog(ui, window));
+        message(ui, window);
     });
     show(states);
     show(children);
@@ -462,6 +485,25 @@ fn the_window_of_the_example_stays_open_the_first_time() {
         .unwrap();
     headless.run().unwrap();
     assert!(!app.is_finished());
+}
+
+#[test]
+fn the_window_of_the_example_closes_only_after_an_answer() {
+    let (window, app, headless) = start(|ui| {
+        let window = ui.window();
+        window.child(ui.label());
+        message(ui, window);
+        window
+    });
+    let window = window.node_id().unwrap();
+    for answer in [Answer::Cancel, Answer::Reject] {
+        app.perform(window, &Action::Close).unwrap();
+        headless.run().unwrap();
+        let message = app.roots()[1];
+        app.perform(message, &Action::Answer(answer)).unwrap();
+        headless.run().unwrap();
+        assert_eq!(app.is_finished(), answer == Answer::Reject);
+    }
 }
 
 #[test]

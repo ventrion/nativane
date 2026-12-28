@@ -14,8 +14,6 @@ pub(crate) const HEADER: &str = "\
 // Do not edit; change the spec or the generator and run `cargo xtask gen`.
 ";
 
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
 /// The kind whose content is a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
 
@@ -236,10 +234,11 @@ fn ui(out: &mut String, spec: &Spec) {
     );
     for kind in &spec.kinds {
         let shown = match kind.is_child() {
-            _ if kind.owned => {
+            _ if kind.owned => &format!(
                 "It is not shown until its method `open`. One that never is stays, with its\n    \
-                 /// handlers, until it is closed or the application ends."
-            }
+                     /// handlers, until it is {} or the application ends.",
+                kind.way_out()
+            ),
             true => {
                 "It is not shown until it is the child of another node. One that never is\n    \
                  /// stays, with its handlers, until it is destroyed or the application ends."
@@ -350,7 +349,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     if kind.name == NATIVE_HOST {
         content(out, &class);
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.is_closable() {
         class.plain(
             out,
             "close",
@@ -359,11 +358,22 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if kind.owned {
-        let doc = "Shows it over `below`, a `window` or another `dialog`, and does not wait for it\n\
-             to be closed. While it is shown, the user cannot operate the windows that it is\n\
-             in front of, and everything else goes on.\n\n\
-             It is open until it is closed, by `close` or with `below`. Opening it again is an\n\
-             error: make a new one.";
+        let end = match kind.is_closable() {
+            true => {
+                "It is open until it is closed, by `close` or with `below`. Opening it again is an\n\
+                 error: make a new one."
+            }
+            false => {
+                "The first answer destroys it, after its handler. With `below` or by `destroy` it\n\
+                 goes without one. Opening it again is an error: make a new one."
+            }
+        };
+        let doc = format!(
+            "Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be\n\
+             {}. While it is shown, the user cannot operate the windows that it is in\n\
+             front of, and everything else goes on.\n\n{end}",
+            kind.end()
+        );
         for line in doc.lines() {
             let line = format!("    /// {line}");
             let _ = writeln!(out, "{}", line.trim_end());
@@ -383,6 +393,8 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
              Until then it is alive, with its handlers and what they hold: use `destroy` if\n\
              it is not needed again.",
         );
+    }
+    if kind.is_destroyed() {
         class.plain(
             out,
             "destroy",

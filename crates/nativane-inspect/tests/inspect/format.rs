@@ -211,7 +211,7 @@ fn the_schema_accepts_what_the_application_accepts() {
         Some(params)
     };
     case("action", None, false);
-    for name in ["click", "toggle", "submit", "focus", "close"] {
+    for name in ["toggle", "submit", "focus", "close"] {
         case("action", action(name.into(), None), true);
         case("action", action(name.into(), Some(Json::Null)), true);
         case("action", action(name.into(), Some(json!("x"))), false);
@@ -233,8 +233,10 @@ fn the_schema_accepts_what_the_application_accepts() {
         action("resize".into(), Some(json!("400x300"))),
         true,
     );
-    for value in [None, Some(Json::Null), Some(json!("key"))] {
-        case("action", action("scroll_to".into(), value), true);
+    for name in ["scroll_to", "click"] {
+        for value in [None, Some(Json::Null), Some(json!("key"))] {
+            case("action", action(name.into(), value), true);
+        }
     }
     for value in [None, Some(Json::Null)] {
         case("action", action("resize".into(), value), false);

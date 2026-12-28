@@ -13,6 +13,7 @@ from ._library import library
 from ._node import (
     Child,
     Closable,
+    Destroyable,
     Focusable,
     Openable,
     TakesChild,
@@ -34,6 +35,7 @@ __all__ = [
     "Dialog",
     "Justify",
     "Label",
+    "Message",
     "NativeHost",
     "ProgressBar",
     "Row",
@@ -217,7 +219,8 @@ class Window(TakesChild, Closable):
         return self
 
     def title(self, title: str | Signal[str]) -> Window:
-        """Title of the window.
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words.
 
         Default: ``""``.
         """
@@ -284,7 +287,7 @@ class Window(TakesChild, Closable):
         return self
 
 
-class Dialog(TakesChild, Openable):
+class Dialog(TakesChild, Openable, Closable):
     """A small window over another one, which the user cannot operate meanwhile.
 
     Made by ``Ui.dialog``. This is a handle: every method changes the node at once,
@@ -355,7 +358,8 @@ class Dialog(TakesChild, Openable):
         return self
 
     def title(self, title: str | Signal[str]) -> Dialog:
-        """Title of the window.
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words.
 
         Default: ``""``.
         """
@@ -419,6 +423,188 @@ class Dialog(TakesChild, Openable):
         It replaces the handler set before.
         """
         set_handler(self, "on_closed", run_event, library.nva_dialog_on_closed, handler)
+        return self
+
+
+class Message(Openable, Destroyable):
+    """A question to the user, or something to tell, in the platform's own form, over a
+    window that cannot be operated meanwhile. The first answer destroys it, after its
+    handler.
+
+    Made by ``Ui.message``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Message:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_message_set_id,
+            library.nva_message_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Message:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_message_set_visible,
+            library.nva_message_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Message:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_message_set_accessible_label,
+            library.nva_message_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Message:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_message_set_accessible_description,
+            library.nva_message_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> Message:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_message_set_title,
+            library.nva_message_bind_title,
+            title,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Message:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_message_set_text,
+            library.nva_message_bind_text,
+            text,
+        )
+        return self
+
+    def confirm(self, confirm: str | Signal[str]) -> Message:
+        """Text of the button that confirms, which is always there: an empty text is
+        "OK".
+
+        Default: ``"OK"``.
+        """
+        set_property(
+            self,
+            "confirm",
+            STRING,
+            library.nva_message_set_confirm,
+            library.nva_message_bind_confirm,
+            confirm,
+        )
+        return self
+
+    def reject(self, reject: str | Signal[str]) -> Message:
+        """Text of the button that says no, such as "Don't save"; empty means that there
+        is none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "reject",
+            STRING,
+            library.nva_message_set_reject,
+            library.nva_message_bind_reject,
+            reject,
+        )
+        return self
+
+    def cancel(self, cancel: str | Signal[str]) -> Message:
+        """Text of the button that leaves everything as it is; empty means that there is
+        none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "cancel",
+            STRING,
+            library.nva_message_set_cancel,
+            library.nva_message_bind_cancel,
+            cancel,
+        )
+        return self
+
+    def on_confirm(self, handler: Callable[[], object]) -> Message:
+        """The user confirmed, with the button or with Enter.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_confirm", run_event, library.nva_message_on_confirm, handler
+        )
+        return self
+
+    def on_reject(self, handler: Callable[[], object]) -> Message:
+        """The user chose the button that says no.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_reject", run_event, library.nva_message_on_reject, handler
+        )
+        return self
+
+    def on_cancel(self, handler: Callable[[], object]) -> Message:
+        """The user cancelled, with the button or with Escape.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_cancel", run_event, library.nva_message_on_cancel, handler
+        )
         return self
 
 
@@ -4231,6 +4417,16 @@ class Ui(UiBase):
         handlers, until it is closed or the application ends.
         """
         return Dialog(self, create(self, "dialog", library.nva_dialog_new))
+
+    def message(self) -> Message:
+        """Makes a ``Message``. A question to the user, or something to tell, in the
+        platform's own form, over a window that cannot be operated meanwhile. The first
+        answer destroys it, after its handler.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is destroyed or the application ends.
+        """
+        return Message(self, create(self, "message", library.nva_message_new))
 
     def column(self) -> Column:
         """Makes a ``Column``. Lays out its children from top to bottom.

@@ -14,6 +14,7 @@
 #define EVERY_KIND(KIND) \
     KIND(window, Window, 1, 0) \
     KIND(dialog, Dialog, 1, 0) \
+    KIND(message, Message, 0, 0) \
     KIND(column, Column, SIZE_MAX, 0) \
     KIND(row, Row, SIZE_MAX, 0) \
     KIND(scroll_view, ScrollView, 1, 0) \
@@ -46,6 +47,15 @@
     STRING(dialog, title) \
     LENGTH(dialog, width) \
     LENGTH(dialog, height) \
+    STRING(message, id) \
+    BOOL(message, visible) \
+    STRING(message, accessible_label) \
+    STRING(message, accessible_description) \
+    STRING(message, title) \
+    STRING(message, text) \
+    STRING(message, confirm) \
+    STRING(message, reject) \
+    STRING(message, cancel) \
     STRING(column, id) \
     BOOL(column, visible) \
     STRING(column, accessible_label) \
@@ -288,6 +298,9 @@
     PLAIN(window, closed, "") \
     PLAIN(dialog, close_requested, "") \
     PLAIN(dialog, closed, "") \
+    PLAIN(message, confirm, "") \
+    PLAIN(message, reject, "") \
+    PLAIN(message, cancel, "") \
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
@@ -401,6 +414,28 @@
     FUNCTION(nva_dialog_bind_height) \
     FUNCTION(nva_dialog_on_close_requested) \
     FUNCTION(nva_dialog_on_closed) \
+    FUNCTION(nva_message_new) \
+    FUNCTION(nva_message_set_id) \
+    FUNCTION(nva_message_bind_id) \
+    FUNCTION(nva_message_set_visible) \
+    FUNCTION(nva_message_bind_visible) \
+    FUNCTION(nva_message_set_accessible_label) \
+    FUNCTION(nva_message_bind_accessible_label) \
+    FUNCTION(nva_message_set_accessible_description) \
+    FUNCTION(nva_message_bind_accessible_description) \
+    FUNCTION(nva_message_set_title) \
+    FUNCTION(nva_message_bind_title) \
+    FUNCTION(nva_message_set_text) \
+    FUNCTION(nva_message_bind_text) \
+    FUNCTION(nva_message_set_confirm) \
+    FUNCTION(nva_message_bind_confirm) \
+    FUNCTION(nva_message_set_reject) \
+    FUNCTION(nva_message_bind_reject) \
+    FUNCTION(nva_message_set_cancel) \
+    FUNCTION(nva_message_bind_cancel) \
+    FUNCTION(nva_message_on_confirm) \
+    FUNCTION(nva_message_on_reject) \
+    FUNCTION(nva_message_on_cancel) \
     FUNCTION(nva_column_new) \
     FUNCTION(nva_column_set_id) \
     FUNCTION(nva_column_bind_id) \

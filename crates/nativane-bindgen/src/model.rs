@@ -220,6 +220,33 @@ impl Kind {
     pub(crate) fn is_child(&self) -> bool {
         self.is_item() || self.only_in.is_some()
     }
+
+    /// Whether an application can close it, and may open others over it.
+    pub(crate) fn is_closable(&self) -> bool {
+        self.events.iter().any(|event| event.name == CLOSED)
+    }
+
+    /// Whether it is taken away by destroying it: it can be in another node, or it is
+    /// a question over a window, which the user closes with an answer.
+    pub(crate) fn is_destroyed(&self) -> bool {
+        self.is_child() || (self.owned && !self.is_closable())
+    }
+
+    /// What ends it, as a participle: only one that is opened is ever answered.
+    pub(crate) fn end(&self) -> &'static str {
+        match self.is_closable() {
+            true => "closed",
+            false => "answered",
+        }
+    }
+
+    /// The same for one that was never opened.
+    pub(crate) fn way_out(&self) -> &'static str {
+        match self.is_closable() {
+            true => "closed",
+            false => "destroyed",
+        }
+    }
 }
 
 impl Spec {
@@ -251,6 +278,9 @@ impl Spec {
         spec
     }
 }
+
+/// The event of the kinds that an application can close.
+const CLOSED: &str = "closed";
 
 /// The group of the kinds that every container takes.
 const ITEM: &str = "item";

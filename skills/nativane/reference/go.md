@@ -343,7 +343,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -353,7 +353,7 @@ A top-level window of the application.
 
 | Property | Default | What it is |
 |---|---|---|
-| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window. |
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -391,7 +391,7 @@ A small window over another one, which the user cannot operate meanwhile.
 
 | Property | Default | What it is |
 |---|---|---|
-| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window. |
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -423,6 +423,49 @@ rename := func() {
 	dialog.Open(window)
 }
 button := ui.Button().ID("rename").Text("Rename").OnClick(rename)
+```
+
+### Message
+
+A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.Message()` makes one, a `nativane.Message`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Confirm(value string)`<br>`BindConfirm(value Signal[string])` | `"OK"` | Text of the button that confirms, which is always there: an empty text is "OK". |
+| `Reject(value string)`<br>`BindReject(value Signal[string])` | `""` | Text of the button that says no, such as "Don't save"; empty means that there is none. |
+| `Cancel(value string)`<br>`BindCancel(value Signal[string])` | `""` | Text of the button that leaves everything as it is; empty means that there is none. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnConfirm(handler)` | `func()` | The user confirmed, with the button or with Enter. |
+| `OnReject(handler)` | `func()` | The user chose the button that says no. |
+| `OnCancel(handler)` | `func()` | The user cancelled, with the button or with Escape. |
+
+[Other methods](#other-methods): `Open(window)`, `Destroy()`.
+
+```go
+window.OnCloseRequested(func() {
+	ui.Message().
+		Title("Save the changes?").
+		Text("They are lost otherwise.").
+		Confirm("Save").
+		OnConfirm(func() {
+			save()
+			window.Close()
+		}).
+		Reject("Don't save").
+		OnReject(window.Close).
+		// Without a handler, all stays as it is.
+		Cancel("Cancel").
+		// Returns at once: what follows the answer is in the handlers.
+		Open(window)
+})
 ```
 
 ### Column
@@ -782,7 +825,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` has these.
+Every kind except `Window` and `Dialog` and `Message` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -790,7 +833,7 @@ Every kind except `Window` and `Dialog` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -814,10 +857,10 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `Clear()` | Column, Row | Destroys all children. |
 | `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `Open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
-| `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
+| `Open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
+| `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
 | `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

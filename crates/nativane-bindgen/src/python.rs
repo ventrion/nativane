@@ -17,15 +17,13 @@ pub(crate) const HEADER: &str = "\
 /// The width of a line, as formatters of Python have it.
 const WIDTH: usize = 88;
 
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
-
 /// Classes that the package exports, or that the generated code uses.
 const TYPES: &[&str] = &[
     "App",
     "Callable",
     "Child",
     "Closable",
+    "Destroyable",
     "Error",
     "False",
     "Focusable",
@@ -200,7 +198,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._callbacks import {}\n\
          from ._host import HostContent\n\
          from ._library import library\n\
-         from ._node import (\n    Child,\n    Closable,\n    Focusable,\n    Openable,\n    TakesChild,\n    \
+         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
@@ -275,11 +273,16 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     if kind.focusable {
         bases.push("Focusable");
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
-        bases.push(if kind.owned { "Openable" } else { "Closable" });
+    if kind.owned {
+        bases.push("Openable");
+    }
+    if kind.is_closable() {
+        bases.push("Closable");
     }
     if kind.is_child() {
         bases.push("Child");
+    } else if kind.is_destroyed() {
+        bases.push("Destroyable");
     }
     if bases.is_empty() {
         bases.push("Node");
@@ -447,10 +450,11 @@ fn ui(out: &mut String, spec: &Spec) {
         let name = &kind.name;
         let method = method(name);
         let shown = match kind.is_child() {
-            _ if kind.owned => {
-                "It is not shown until its method ``open``. One that never is stays, with its \
-                 handlers, until it is closed or the application ends."
-            }
+            _ if kind.owned => &format!(
+                "It is not shown until its method ``open``. One that never is stays, with \
+                     its handlers, until it is {} or the application ends.",
+                kind.way_out()
+            ),
             true => {
                 "It is not shown until it is the child of another node. One that never is \
                  stays, with its handlers, until it is destroyed or the application ends."

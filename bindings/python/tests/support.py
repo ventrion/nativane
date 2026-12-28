@@ -31,8 +31,8 @@ def _function(name: str, returns: Any, *parameters: Any) -> Any:
 
 
 def perform(node: Node, action: str) -> None:
-    """Does what a user does: "click", "toggle", "submit", "focus", "close" or
-    "type <text>". The effect is there after the next turn."""
+    """Does what a user does: "click", "toggle", "submit", "focus", "close",
+    "answer confirm" or "type <text>". The effect is there after the next turn."""
     act = _function(
         "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
     )

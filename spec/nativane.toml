@@ -193,7 +193,7 @@ doc = "Placement on the cross axis, overriding the container's `align`."
 name = "title"
 type = "string"
 default = ""
-doc = "Title of the window."
+doc = "Title of the window; of a Message, the question or what has happened, in a few words."
 
 [[property]]
 name = "gap"
@@ -330,6 +330,24 @@ type = "bool"
 default = false
 doc = "Whether the progress is unknown: the bar then moves by itself and shows no `value`."
 
+[[property]]
+name = "confirm"
+type = "string"
+default = "OK"
+doc = "Text of the button that confirms, which is always there: an empty text is \"OK\"."
+
+[[property]]
+name = "reject"
+type = "string"
+default = ""
+doc = "Text of the button that says no, such as \"Don't save\"; empty means that there is none."
+
+[[property]]
+name = "cancel"
+type = "string"
+default = ""
+doc = "Text of the button that leaves everything as it is; empty means that there is none."
+
 [[group]]
 name = "common"
 doc = "Properties of every widget kind."
@@ -342,7 +360,7 @@ properties = [
 
 [[group]]
 name = "control"
-doc = "Properties of every widget kind except Window and Dialog."
+doc = "Properties of every widget kind except those with a window of their own."
 properties = [
   "enabled",
 ]
@@ -382,6 +400,18 @@ doc = "The user changed the node's value."
 name = "submit"
 doc = "The user confirmed the text input, or the selected rows."
 
+[[event]]
+name = "confirm"
+doc = "The user confirmed, with the button or with Enter."
+
+[[event]]
+name = "reject"
+doc = "The user chose the button that says no."
+
+[[event]]
+name = "cancel"
+doc = "The user cancelled, with the button or with Escape."
+
 [[kind]]
 name = "Window"
 doc = "A top-level window of the application."
@@ -403,6 +433,20 @@ properties = ["title", "width", "height"]
 events = [
   { name = "close_requested" },
   { name = "closed" },
+]
+
+[[kind]]
+name = "Message"
+doc = "A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler."
+children = "none"
+owned = true
+unfinished = ["win32", "appkit"]
+groups = ["common"]
+properties = ["title", "text", "confirm", "reject", "cancel"]
+events = [
+  { name = "confirm" },
+  { name = "reject" },
+  { name = "cancel" },
 ]
 
 [[kind]]

@@ -55,8 +55,6 @@ const NOTE: &str = "<!-- Generated from the API of Nativane. Do not edit. -->";
 const NATIVE_HOST: &str = "NativeHost";
 /// The kind that shows records.
 const TABLE: &str = "Table";
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
 
 /// Why the skill cannot be generated.
 #[derive(Debug, Error)]
@@ -501,10 +499,10 @@ const METHODS: &[(&str, &str)] = &[
     ),
     (
         "open",
-        "Shows it over a Window or another Dialog, its owner, and returns at once. While it is \
+        "Shows it over a Window or a Dialog, its owner, and returns at once. While it is \
          shown, the user cannot operate the windows that it is in front of; handlers, posted \
-         work and other windows go on. It is open until it is closed, and is closed with its \
-         owner. Opening it again is an error: make a new one.",
+         work and other windows go on. It is open until it is closed or, for a Message, \
+         answered, and goes with its owner. Opening it again is an error: make a new one.",
     ),
     (
         "records",
@@ -520,7 +518,8 @@ const METHODS: &[(&str, &str)] = &[
     (
         "close",
         "Closes the window: runs the handler of `closed`, and then destroys it with all that \
-         is in it. The Dialogs over it are closed before it. It does not ask \
+         is in it. The Dialogs over it are closed before it, and a Message over it \
+         goes without an answer. It does not ask \
          `close_requested`.",
     ),
     (
@@ -544,7 +543,7 @@ const METHODS: &[(&str, &str)] = &[
 
 /// The names in [`METHODS`] that a kind has.
 fn methods_of(kind: &Kind) -> Vec<&'static str> {
-    let is_closable = kind.events.iter().any(|event| event.name == CLOSED);
+    let is_closable = kind.is_closable();
     let is_host = kind.name == NATIVE_HOST;
     METHODS
         .iter()
@@ -557,7 +556,8 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "close" => is_closable,
             "scroll_into_view" => kind.is_item(),
             "records" | "scroll_to" => kind.name == TABLE,
-            "detach" | "destroy" => kind.is_child(),
+            "detach" => kind.is_child(),
+            "destroy" => kind.is_destroyed(),
             _ => is_host,
         })
         .collect()

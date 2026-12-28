@@ -128,17 +128,23 @@ impl PropertyId {
 
     /// Whether a text of it is one line.
     fn is_one_line(self) -> bool {
-        use PropertyId::{Options, Placeholder, Value};
-        matches!(self, Value | Placeholder | Options)
+        use PropertyId::{Cancel, Confirm, Options, Placeholder, Reject, Value};
+        let is_button = matches!(self, Confirm | Reject | Cancel);
+        is_button || matches!(self, Value | Placeholder | Options)
     }
 
     /// The value as a node stores it, whoever sets it. A TextInput has one
-    /// line, and so has an option, so CR and LF go from them.
+    /// line, and so have an option and a button of a Message, so CR and LF go from
+    /// them. A Message always has the button that confirms, so that it can be
+    /// answered: without a text of its own it is called as by default.
     pub(crate) fn normalize(self, value: Value) -> Value {
         let is_break = |character: char| matches!(character, '\r' | '\n');
         match value {
             Value::String(mut text) if self.is_one_line() => {
                 text.retain(|character| !is_break(character));
+                if self == PropertyId::Confirm && text.is_empty() {
+                    return self.default_value();
+                }
                 Value::String(text)
             }
             Value::Strings(texts)

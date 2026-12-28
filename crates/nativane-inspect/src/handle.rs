@@ -586,6 +586,7 @@ fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
 /// Performs an action. Its effects follow with the next turn.
 fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Error> {
     let action = match (params.action, params.value) {
+        (ActionKind::Click, value @ Some(_)) => return answer(app, &params.target, value),
         (ActionKind::Click, None) => Action::Click,
         (ActionKind::SetValue, Some(value)) => Action::SetValue(match value {
             Argument::Bool(value) => Value::Bool(value),
@@ -622,6 +623,9 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         let entry = &snapshot.entries[snapshot.find(&params.target)?];
         (entry.node, entry.kind)
     };
+    if kind == WidgetKind::Message && action == Action::Click {
+        return answer(app, &params.target, None);
+    }
     // The backend would only say that it has failed.
     if let Action::SetValue(value) = &action {
         let wanted = match kind {
@@ -647,6 +651,48 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
             return Err(Error::new(codes::INVALID_PARAMS, message));
         }
     }
+    perform(app, &params.target, kind, node, action)
+}
+
+/// Presses the button of a Message that `value` names.
+fn answer(
+    app: &Application,
+    target: &str,
+    value: Option<Argument>,
+) -> Result<(NodeId, Action), Error> {
+    let (node, kind) = {
+        let snapshot = Snapshot::take(app);
+        let entry = &snapshot.entries[snapshot.find(target)?];
+        (entry.node, entry.kind)
+    };
+    if kind != WidgetKind::Message {
+        let kind = kind.name();
+        let message =
+            format!("{target}: \"click\" takes a \"value\" only for a Message, not for a {kind}");
+        return Err(Error::new(codes::INVALID_PARAMS, message));
+    }
+    let there = app.answers(node).unwrap_or_default();
+    let asked = there
+        .iter()
+        .find(|answer| value == Some(Argument::String(answer.name().into())));
+    let Some(&answer) = asked else {
+        let names: Vec<_> = there.iter().map(|a| format!("{:?}", a.name())).collect();
+        let message = format!(
+            "{target}: \"click\" on a Message needs the button as its \"value\"; this one has {}",
+            names.join(", ")
+        );
+        return Err(Error::new(codes::INVALID_PARAMS, message));
+    };
+    perform(app, target, kind, node, Action::Answer(answer))
+}
+
+fn perform(
+    app: &Application,
+    target: &str,
+    kind: WidgetKind,
+    node: NodeId,
+    action: Action,
+) -> Result<(NodeId, Action), Error> {
     app.perform(node, &action).map_err(|error| {
         let reason = match error {
             ActionError::Hidden => Refusal::Hidden,
@@ -664,19 +710,19 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         let message = match instead {
             Some(instead) if reason == Refusal::Unsupported => format!(
                 "{}: a {} has no \"set_value\", use \"{instead}\"",
-                params.target,
+                target,
                 kind.name()
             ),
             _ if reason == Refusal::Unsupported && matches!(action, Action::Resize { .. }) => {
-                format!("{}: {}", params.target, no_resize(app, kind))
+                format!("{}: {}", target, no_resize(app, kind))
             }
             _ if reason == Refusal::Unsupported && action == Action::ScrollTo => {
-                format!("{}: the node is in no ScrollView", params.target)
+                format!("{}: the node is in no ScrollView", target)
             }
             _ if reason == Refusal::Unsupported && matches!(action, Action::ScrollToKey(_)) => {
                 format!(
                     "{}: a {} has no records to scroll to",
-                    params.target,
+                    target,
                     kind.name()
                 )
             }
@@ -684,16 +730,19 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
                 ActionError::Covered(front) => {
                     let snapshot = Snapshot::take(app);
                     let front = snapshot.position(front).map(|front| {
-                        let kind = snapshot.entries[front].kind.name();
-                        format!("the {kind} {:?}", snapshot.path(front))
+                        let kind = snapshot.entries[front].kind;
+                        let end = match kind {
+                            WidgetKind::Message => "answered",
+                            _ => "closed",
+                        };
+                        let (kind, path) = (kind.name(), snapshot.path(front));
+                        format!(
+                            "the {kind} {path:?} is in front of its window and has to be {end} first"
+                        )
                     });
-                    format!(
-                        "{}: {} is in front of its window and has to be closed first",
-                        params.target,
-                        front.unwrap_or_default()
-                    )
+                    format!("{target}: {}", front.unwrap_or_default())
                 }
-                _ => format!("{}: {error}", params.target),
+                _ => format!("{}: {error}", target),
             },
         };
         refused(reason, message)

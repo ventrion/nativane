@@ -11,8 +11,8 @@ use crate::post::Budget;
 use crate::rows::Seen;
 use crate::tree::Obstacle;
 use crate::{
-    Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment, NodeId,
-    PropertyId, TurnError, Value, WidgetKind,
+    Action, Answer, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment,
+    NodeId, PropertyId, TurnError, Value, WidgetKind,
 };
 
 /// How many rounds the work that arises during a turn may take. One round
@@ -374,7 +374,10 @@ impl Application {
         for &window in &windows {
             // So that `close` does nothing in the handlers. Fails for a root that
             // is no window.
-            let _ = self.change(|tree| tree.start_closing(window));
+            let _ = self.change(|tree| {
+                tree.end_message(window);
+                tree.start_closing(window)
+            });
         }
         for window in windows {
             // Nothing if a handler has destroyed it, also its own.
@@ -460,6 +463,9 @@ impl Application {
         if !is_edit && self.is_closing(node) {
             return Ok(());
         }
+        if kind == WidgetKind::Message {
+            return self.answer(event);
+        }
         if let InputEvent::Enter { .. } = event {
             if kind == WidgetKind::Table {
                 let is_used = !self.is_operable(node)
@@ -505,7 +511,8 @@ impl Application {
                     self.press_primary_around(node);
                 }
             }
-            InputEvent::Enter { .. } => {}
+            // Of a Message alone, above.
+            InputEvent::Enter { .. } | InputEvent::Answer { .. } => {}
             InputEvent::CloseRequested { .. } => {
                 let obstacle = self.inner.tree.borrow().obstacle(node);
                 if matches!(obstacle, Some(Obstacle::Covered(_))) {
@@ -515,6 +522,32 @@ impl Application {
                     let _ = self.close(node);
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// What the user does to a Message. The first answer ends it.
+    fn answer(&self, event: InputEvent) -> Result<(), InputError> {
+        let node = event.node();
+        let answer = match event {
+            InputEvent::Answer { answer, .. } => Some(answer),
+            InputEvent::Enter { .. } => Some(Answer::Confirm),
+            InputEvent::CloseRequested { .. } => self.inner.tree.borrow().dismissal(node),
+            _ => {
+                let kind = WidgetKind::Message;
+                return Err(InputError::WrongKind { event, kind });
+            }
+        };
+        // The button may have gone since.
+        let is_there = |answer: &Answer| self.inner.tree.borrow().answers(node).contains(answer);
+        if let Some(answer) = answer.filter(is_there)
+            && self.is_operable(node)
+        {
+            // A second one, which waits already, is dropped with the node.
+            self.inner.tree.borrow_mut().end_message(node);
+            self.emit(node, answer.event(), None);
+            // Fails if the handler has destroyed it.
+            let _ = self.destroy(node);
         }
         Ok(())
     }
