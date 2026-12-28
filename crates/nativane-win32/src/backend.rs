@@ -546,6 +546,10 @@ impl Shared {
                 }
                 Some(had) => {
                     if had.inside != inside {
+                        if kind == WidgetKind::Select {
+                            // Windows would leave the list open where it was.
+                            sys::close_list(had.handle);
+                        }
                         sys::move_into(had.handle, inside);
                     }
                     if had.dpi != dpi {

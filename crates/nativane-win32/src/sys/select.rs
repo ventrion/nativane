@@ -5,8 +5,8 @@ use std::cell::Cell;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, FillRect, GetDC, GetPixel, HDC, ReleaseDC, SetBkMode,
-    TRANSPARENT,
+    CLR_INVALID, CreateSolidBrush, DeleteObject, FillRect, GetDC, GetPixel, HDC, ReleaseDC,
+    SetBkMode, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{
     CB_SETMINVISIBLE, COMBOBOXINFO, GetComboBoxInfo, SetWindowTheme,
@@ -169,6 +169,11 @@ pub(crate) fn draw_option(combo: HWND, context: HDC, text: &str, font: &Font) {
     // context is that of the control.
     unsafe {
         let ground = GetPixel(context, area.right - 1, area.top + 1);
+        // Where that pixel is not to be drawn on, as off the screen, it has no
+        // colour, and the text stays as Windows has it.
+        if ground.0 == CLR_INVALID {
+            return;
+        }
         let brush = CreateSolidBrush(ground);
         FillRect(context, &area, brush);
         let _ = DeleteObject(brush.into());
