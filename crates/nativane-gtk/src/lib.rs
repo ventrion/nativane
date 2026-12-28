@@ -33,6 +33,8 @@
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
+//! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
+//! | TableColumn | a `gtk::ColumnViewColumn` |
 //! | Separator | a `gtk::Separator` in a box, with the line in its middle |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
@@ -66,6 +68,7 @@ mod progress;
 mod select;
 mod separator;
 mod slider;
+mod table;
 mod toggle;
 
 use std::cell::RefCell;

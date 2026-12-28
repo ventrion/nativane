@@ -937,8 +937,8 @@ impl WidgetKind {
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
             WidgetKind::Select => &[],
-            WidgetKind::Table => &["gtk4", "web", "appkit"],
-            WidgetKind::TableColumn => &["gtk4", "web", "appkit"],
+            WidgetKind::Table => &["web", "appkit"],
+            WidgetKind::TableColumn => &["web", "appkit"],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }

@@ -16,6 +16,7 @@ use crate::progress::Progress;
 use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
+use crate::table::{Column, Heard, Table};
 use crate::toggle::Toggle;
 
 /// The natural width of a Slider and of a ProgressBar, in logical pixels, as
@@ -97,18 +98,22 @@ pub(crate) fn create(
             }
             (view.upcast(), Some(content))
         }
-        // Not finished: an empty place, in which the columns are not seen.
         WidgetKind::Table => {
-            let place = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-            let columns = container(false);
-            columns.set_visible(false);
-            place.append(&columns);
-            (place.upcast(), Some(columns))
+            let shared = shared.clone();
+            let table = Table::new(move |heard| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                match heard {
+                    Heard::Choice => shared.signal(node, Signal::Change),
+                    Heard::Submit => shared.signal(node, Signal::Submit),
+                    Heard::Scroll => shared.outdate(node),
+                    Heard::View(rows) => shared.sink.rows_in_view(node, rows),
+                }
+            });
+            (table.upcast(), None)
         }
-        WidgetKind::TableColumn => {
-            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-            (column.upcast(), None)
-        }
+        WidgetKind::TableColumn => (Column::new(report(Signal::Click)).upcast(), None),
         WidgetKind::NativeHost => (Host::new(shared.clone(), node).upcast(), None),
         WidgetKind::Label => {
             let label = gtk4::Label::new(None);
@@ -320,6 +325,11 @@ pub(crate) fn move_caret(widget: &gtk4::Widget, position: i32) {
 /// Writes a property into its control. The layout properties are the core's
 /// business and have no effect here.
 pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+    // It is not on the screen itself.
+    if let Some(column) = widget.downcast_ref::<Column>() {
+        column.set(property, value);
+        return;
+    }
     let is_on = *value == Value::Bool(true);
     match property {
         PropertyId::Visible => {
@@ -414,6 +424,11 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 progress.set_property_of_node(property, value);
             }
         }
+        PropertyId::Multiple => {
+            if let Some(table) = widget.downcast_ref::<Table>() {
+                table.set_multiple(is_on);
+            }
+        }
         PropertyId::Checked => {
             if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
                 check.set_active(is_on);
@@ -476,6 +491,14 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         }
         return;
     }
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        describe_one(table.view().upcast_ref(), label, description);
+        return;
+    }
+    // Names its header itself.
+    if widget.is::<Column>() {
+        return;
+    }
     if let Some(progress) = widget.downcast_ref::<Progress>() {
         describe_one(progress.bar().upcast_ref(), label, description);
         return;
@@ -524,7 +547,7 @@ fn describe_toggle(toggle: &Toggle, label: &str, description: &str, text: Option
     }
 }
 
-fn describe_one(widget: &gtk4::Widget, label: &str, description: &str) {
+pub(crate) fn describe_one(widget: &gtk4::Widget, label: &str, description: &str) {
     if label.is_empty() {
         widget.reset_property(gtk4::AccessibleProperty::Label);
     } else {
@@ -581,6 +604,15 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 
 /// The answer to the core's question about a leaf.
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        let (width, height) = table.natural_size();
+        // It scrolls sideways, so the layout may make it narrower.
+        let is_least = request == MeasureRequest::MinContent;
+        return Size {
+            width: if is_least { 0 } else { width }.into(),
+            height: height.into(),
+        };
+    }
     let is_bar = widget.is::<Slider>() || widget.is::<Progress>();
     let (width, height) = match request {
         MeasureRequest::MinContent | MeasureRequest::MaxContent if is_bar => (BAR_WIDTH, 0),
