@@ -456,6 +456,9 @@ impl Headless {
             ref value,
         } = *op
         {
+            if property == PropertyId::Axis {
+                self.scroll(node, 0.0);
+            }
             // Fires a signal, for which the controls must not be borrowed.
             self.write(node, property, value.clone());
             return;

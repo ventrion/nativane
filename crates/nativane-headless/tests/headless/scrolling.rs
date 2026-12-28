@@ -218,6 +218,11 @@ fn the_position_goes_as_far_as_the_content_and_stays() {
     ui.add(column, WidgetKind::Label, &[text("abcd")]);
     ui.run();
     assert_eq!(position(), 60.);
+    // On the other axis it begins anew.
+    ui.set(view, Axis, ScrollAxis::Horizontal);
+    ui.set(column, Width, px(900.));
+    ui.run();
+    assert_eq!(position(), 0.);
 }
 
 #[test]
