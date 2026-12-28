@@ -426,6 +426,18 @@ impl Shared {
         around.is_visible && around.is_enabled && own == Some(true)
     }
 
+    /// Whether what has the focus may keep it: it is shown in a Window and not
+    /// disabled. A ScrollView scrolls also then, so Tab gives it the focus.
+    fn keeps_focus(&self, node: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        let around = Self::surroundings(&nodes, node);
+        let Some(entry) = nodes.get(&node) else {
+            return false;
+        };
+        let is_enabled = entry.kind == WidgetKind::ScrollView || around.is_enabled && entry.enabled;
+        around.is_visible && entry.visible && is_enabled
+    }
+
     // -------------------------------------------------- the controls -----
 
     /// What the controls of a node and all in it have to follow, each after the one
@@ -986,7 +998,7 @@ impl Shared {
                 continue;
             };
             let is_kept =
-                self.is_reachable(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window);
+                self.keeps_focus(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window);
             if !is_kept {
                 native.makeFirstResponder(None);
             }

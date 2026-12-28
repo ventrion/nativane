@@ -31,8 +31,9 @@ pub(crate) enum Way {
 /// What only the view that scrolls has.
 pub(crate) struct Own {
     axis: Cell<ScrollAxis>,
-    /// Whether what the user scrolls now is for the view around this one.
-    passes_on: Cell<bool>,
+    /// Whether what the user scrolls now is for the view around this one, once that
+    /// is decided.
+    passes_on: Cell<Option<bool>>,
     content: Retained<DocumentView>,
 }
 
@@ -84,7 +85,7 @@ impl ScrollingView {
         let content = DocumentView::new(main, listener);
         let this = ScrollingView::alloc(main).set_ivars(Own {
             axis: Cell::new(ScrollAxis::Vertical),
-            passes_on: Cell::new(false),
+            passes_on: Cell::new(None),
             content: content.clone(),
         });
         // SAFETY: the initializer of `NSView`.
@@ -248,17 +249,21 @@ impl ScrollingView {
     }
 
     /// Whether an event of the wheel or a touchpad is for the view around this one. A
-    /// movement of the fingers stays with the view that it has begun in.
+    /// movement of the fingers stays with the view that its first step is for.
     fn passes_on(&self, event: &NSEvent) -> bool {
-        let is_going_on = event.momentumPhase() != NSEventPhase::None
-            || !(event.phase() == NSEventPhase::None
+        // Each turn of a wheel is a movement of its own.
+        let is_new = event.momentumPhase() == NSEventPhase::None
+            && (event.phase() == NSEventPhase::None
                 || event
                     .phase()
                     .intersects(NSEventPhase::Began | NSEventPhase::MayBegin));
+        let passes_on = &self.ivars().passes_on;
+        if is_new {
+            passes_on.set(None);
+        }
         let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
-        // One that rests on the touchpad does not say yet where it goes.
-        let is_undecided = x == 0.0 && y == 0.0;
-        if !is_going_on && !is_undecided {
+        // Fingers that rest on the touchpad do not say yet where they go.
+        if passes_on.get().is_none() && (x != 0.0 || y != 0.0) {
             let is_vertical = self.axis() == ScrollAxis::Vertical;
             let (along, across) = if is_vertical { (y, x) } else { (x, y) };
             // A positive number scrolls back.
@@ -267,9 +272,9 @@ impl ScrollingView {
                 false => self.position() < self.last(),
             };
             let is_ours = along.abs() >= across.abs() && (has_way || self.around().is_none());
-            self.ivars().passes_on.set(!is_ours);
+            passes_on.set(Some(!is_ours));
         }
-        self.ivars().passes_on.get()
+        passes_on.get().unwrap_or(false)
     }
 }
 
