@@ -31,14 +31,14 @@ crate::tests![
 ];
 
 // The characters and codes of the keys that AppKit has.
-const LEFT: Key = Key("\u{f702}", 123);
-const RIGHT: Key = Key("\u{f703}", 124);
-const DOWN: Key = Key("\u{f701}", 125);
-const UP: Key = Key("\u{f700}", 126);
-const HOME: Key = Key("\u{f729}", 115);
-const END: Key = Key("\u{f72b}", 119);
-const PAGE_UP: Key = Key("\u{f72c}", 116);
-const PAGE_DOWN: Key = Key("\u{f72d}", 121);
+pub const LEFT: Key = Key("\u{f702}", 123);
+pub const RIGHT: Key = Key("\u{f703}", 124);
+pub const DOWN: Key = Key("\u{f701}", 125);
+pub const UP: Key = Key("\u{f700}", 126);
+pub const HOME: Key = Key("\u{f729}", 115);
+pub const END: Key = Key("\u{f72b}", 119);
+pub const PAGE_UP: Key = Key("\u{f72c}", 116);
+pub const PAGE_DOWN: Key = Key("\u{f72d}", 121);
 
 fn changes(node: NodeId, values: &[f64]) -> Vec<Seen> {
     let change = |value: &f64| (node, EventKind::Change, Some(Value::F64(*value)));
@@ -308,7 +308,7 @@ define_class!(
     #[unsafe(super = NSView)]
     #[thread_kind = MainThreadOnly]
     #[ivars = Cell<u32>]
-    struct Around;
+    pub struct Around;
 
     impl Around {
         #[unsafe(method(scrollWheel:))]
@@ -318,6 +318,18 @@ define_class!(
     }
 );
 
+impl Around {
+    pub fn new() -> Retained<Around> {
+        let around = Around::alloc(main_thread()).set_ivars(Cell::new(0));
+        // SAFETY: the initializer of `NSView`.
+        unsafe { msg_send![super(around), initWithFrame: NSRect::ZERO] }
+    }
+
+    pub fn count(&self) -> u32 {
+        self.ivars().get()
+    }
+}
+
 fn the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in() {
     let ui = Ui::new();
     let (node, window) = slider(&ui, 200.0);
@@ -326,9 +338,8 @@ fn the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in() {
     ui.settle();
     let control = view(&ui, node);
     let area = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
-    let around = Around::alloc(main_thread()).set_ivars(Cell::new(0));
-    // SAFETY: the initializer of `NSView`.
-    let around: Retained<Around> = unsafe { msg_send![super(around), initWithFrame: area] };
+    let around = Around::new();
+    around.setFrame(area);
     let content = ui.native(window).contentView().unwrap();
     content.addSubview(&around);
     around.addSubview(&control);
@@ -336,7 +347,7 @@ fn the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in() {
     for unit in [0, 1] {
         control.scrollWheel(&wheel(unit, -3));
     }
-    ui.wait_for("the wheel", || around.ivars().get() == 2);
+    ui.wait_for("the wheel", || around.count() == 2);
     ui.pass();
     assert_eq!(control.doubleValue(), 50.0);
     assert_eq!(ui.take_events(), []);

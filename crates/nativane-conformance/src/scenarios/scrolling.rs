@@ -31,6 +31,14 @@ pub const KINDS: Scenario = Scenario {
     check: check_kinds,
 };
 
+/// A view far below what the one around it shows, with a view of its own.
+pub const NESTED: Scenario = Scenario {
+    name: "scroll_nested",
+    needs: &[],
+    build: build_nested,
+    check: check_nested,
+};
+
 const HEIGHT: i32 = 300;
 const LINE: i32 = 40;
 const LINES: usize = 30;
@@ -308,4 +316,55 @@ fn check_kinds(ui: &mut Driver) {
     ui.scroll_to("separator");
     ui.expect_in_view("separator", true);
     ui.expect_in_view("top", false);
+}
+
+/// How far the inner view is below the top of the content of the outer one.
+const BELOW: i32 = 1000;
+
+fn build_nested(ui: Ui) {
+    let log = Log::new(ui);
+    let button = ui
+        .button()
+        .id("button")
+        .text("Button")
+        .on_click(move || log.event("button", "click"));
+    let inner = ui
+        .scroll_view()
+        .id("inner")
+        .axis(ScrollAxis::Horizontal)
+        .child(ui.row().id("line").child(button));
+    let content = ui
+        .column()
+        .align(Align::Stretch)
+        .child(ui.column().id("top").height(40))
+        .child(ui.column().height(BELOW - 40))
+        .child(inner);
+    let outer = ui.scroll_view().id("outer").height(200).child(content);
+    ui.window().id("main").child(
+        ui.column()
+            .align(Align::Stretch)
+            .child(outer)
+            .child(log.label()),
+    );
+}
+
+fn check_nested(ui: &mut Driver) {
+    let check = |ui: &mut Driver, scrolled: f64| {
+        ui.expect_issues(&[]);
+        ui.expect_layout(|at| {
+            let inner = at.top("outer") + f64::from(BELOW) - scrolled;
+            at.equal("the inner view", at.top("inner"), inner);
+            at.equal("what it scrolls", at.top("line"), at.top("inner"));
+            at.equal("what is in that", at.top("button"), at.top("inner"));
+        });
+    };
+    // Before anything has scrolled there.
+    ui.expect_in_view("button", false);
+    check(ui, 0.0);
+    ui.click("button", &["button.click"]);
+    ui.expect_in_view("button", true);
+    // And after it is out of view again.
+    ui.scroll_to("top");
+    ui.expect_in_view("button", false);
+    check(ui, 0.0);
 }

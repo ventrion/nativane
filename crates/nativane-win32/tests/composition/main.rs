@@ -411,3 +411,45 @@ fn a_syllable_in_a_text_that_is_rewritten_is_not_doubled() {
     assert_eq!(ui.value(input, PropertyId::Value), "Xㅎㅏ".into());
     assert_eq!(selection(typist.control()), (3, 3));
 }
+
+/// A field stays where Windows shows what is composed as its ScrollView moves it, and
+/// gets the word that was begun when it leaves the view.
+#[test]
+fn a_composition_goes_on_while_scrolling_and_ends_in_another_view() {
+    let ui = Ui::new();
+    let input = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, "x".into())]);
+    let below = ui.app.create(WidgetKind::Row).unwrap();
+    ui.length(below, PropertyId::Height, 500.0);
+    let content = ui.app.create(WidgetKind::Column).unwrap();
+    handled(ui.app.append(content, input));
+    handled(ui.app.append(content, below));
+    let view = ui.app.create(WidgetKind::ScrollView).unwrap();
+    ui.length(view, PropertyId::Height, 100.0);
+    handled(ui.app.append(view, content));
+    let (window, column) = ui.window(&[view]);
+    ui.settle();
+    bring_to_front(&ui, window);
+    handled(ui.app.focus(input));
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    let line_down = wm::SB_LINEDOWN.0 as usize;
+    support::send(ui.handle(view), wm::WM_VSCROLL, line_down, 0);
+    ui.settle();
+    assert!(ui.observe(input).window_frame.y < 0.0);
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    assert_eq!(content_of(&typist), "x");
+    handled(ui.app.insert(column, input, 0));
+    ui.settle();
+    typist.wait("the end", || typist.composed().is_empty());
+    ui.settle();
+    assert!(ui.is_focused(input));
+    let written = content_of(&typist);
+    assert_eq!(ui.value(input, PropertyId::Value), written.into());
+}
+
+fn content_of(typist: &Typist) -> String {
+    content(typist.control())
+}
