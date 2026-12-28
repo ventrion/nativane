@@ -5,6 +5,7 @@
 //! backend gets these with the batch and never asks for anything.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -25,6 +26,10 @@ const FIRST_ROWS: usize = 40;
 
 /// The least number of rows above and below those in view whose texts are fetched too.
 const MIN_MARGIN: usize = 20;
+
+/// How many times this margin the one is to which the user scrolls. A quick wheel is
+/// there before the next turn.
+const AHEAD: usize = 3;
 
 /// How often the core answers in one turn when its own calls to the backend make that
 /// report other rows, for each piece of work: a handler that changes the records may
@@ -99,6 +104,12 @@ pub(crate) struct Seen {
     rows: TableRows,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Up,
+    Down,
+}
+
 /// The records of a Table as the core knows them.
 #[derive(Default)]
 pub(crate) struct RowState {
@@ -107,6 +118,8 @@ pub(crate) struct RowState {
     version: u64,
     /// The rows in view as the backend has reported them. They may be past the end.
     view: Option<Range<usize>>,
+    /// Where the view has moved to last: down, up, or to another place altogether.
+    direction: Option<Direction>,
     /// The rows that the core knows, and how many there are now. `selected` in it
     /// counts only if the field of the same name is `Some`.
     known: TableRows,
@@ -142,8 +155,25 @@ impl RowState {
             return 0..count.min(FIRST_ROWS);
         }
         let view = self.view();
-        let margin = share(view.len().max(MIN_MARGIN));
-        view.start.saturating_sub(margin)..(view.end + margin).min(count)
+        let margin = |to| {
+            let margin = view.len().max(MIN_MARGIN);
+            let is_ahead = self.direction == Some(to);
+            share(if is_ahead { AHEAD * margin } else { margin })
+        };
+        let start = view.start.saturating_sub(margin(Direction::Up));
+        start..(view.end + margin(Direction::Down)).min(count)
+    }
+
+    /// The backend reports other rows in view.
+    fn move_to(&mut self, view: Range<usize>) {
+        let before = self.view.replace(view.clone()).unwrap_or(0..0);
+        let is_near = view.start < before.end && before.start < view.end;
+        self.direction = match view.start.cmp(&before.start) {
+            _ if !is_near => None,
+            Ordering::Less => Some(Direction::Up),
+            Ordering::Greater => Some(Direction::Down),
+            Ordering::Equal => self.direction,
+        };
     }
 
     /// Whether texts have to be fetched. Half the margin may be used up before that, so
@@ -679,7 +709,7 @@ impl Inner {
         let Some(rows) = node.and_then(|node| node.rows.as_mut()) else {
             return;
         };
-        rows.view = Some(view);
+        rows.move_to(view);
         if is_answer {
             if rows.answers.0 != work {
                 rows.answers = (work, 0);

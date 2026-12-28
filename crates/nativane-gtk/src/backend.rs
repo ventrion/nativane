@@ -7,7 +7,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Write as _;
+use std::ops::Range;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gtk4::prelude::*;
@@ -25,6 +27,7 @@ use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 use crate::select::{self, Select};
 use crate::slider::Slider;
+use crate::table::{Column, Table};
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -82,6 +85,8 @@ pub(crate) struct Node {
     /// The editable value that the core knows: what it last sent or was told.
     /// A change signal for this value is an echo, however late it comes.
     known: Option<Value>,
+    /// The same for the selected rows of a Table.
+    known_rows: Arc<[Range<usize>]>,
     /// For a Window, the size of the content area last given to the core.
     reported: Option<(i32, i32)>,
     /// For a Window, whether GTK has drawn it.
@@ -684,6 +689,15 @@ impl Shared {
                 return;
             };
             match signal {
+                Signal::Change if entry.kind == WidgetKind::Table => {
+                    let table = entry.widget.downcast_ref::<Table>();
+                    let rows = table.map(Table::selected).unwrap_or_default();
+                    if rows == entry.known_rows {
+                        return;
+                    }
+                    entry.known_rows = Arc::clone(&rows);
+                    InputEvent::SelectRows { node, rows }
+                }
                 Signal::Change => {
                     // The content the control has by now.
                     let value = controls::content(&entry.widget);
@@ -996,6 +1010,9 @@ impl Shared {
                     }
                     previous.and_then(|before| nodes.get(&before).map(|e| e.widget.clone()))
                 };
+                if let Some((table, column)) = self.in_table(parent, child) {
+                    table.insert(index, &column);
+                }
                 if let (Some(host), Some(widget)) = (self.host(parent), self.widget(child)) {
                     if let Some(kind) = self.kind(parent) {
                         controls::lie_across(&widget, kind);
@@ -1031,8 +1048,40 @@ impl Shared {
                     host.queue_resize();
                 }
             }
-            // Of a kind that is not finished.
-            Op::SetRows { .. } | Op::SetClickable { .. } => {}
+            Op::SetRows { node, ref rows } => {
+                let table = {
+                    let mut nodes = self.nodes.borrow_mut();
+                    let Some(entry) = nodes.get_mut(&node) else {
+                        return;
+                    };
+                    entry.known_rows = Arc::clone(&rows.selected);
+                    entry.widget.clone().downcast::<Table>()
+                };
+                if let Ok(table) = table {
+                    table.show(rows);
+                }
+            }
+            Op::SetClickable { node, is_clickable } => {
+                if let Some(column) = self.widget(node).and_downcast::<Column>() {
+                    column.set_clickable(is_clickable);
+                }
+            }
+        }
+    }
+
+    /// The controls of a Table and of a TableColumn in it, if they are such.
+    fn in_table(&self, parent: NodeId, child: NodeId) -> Option<(Table, Column)> {
+        let table = self.widget(parent).and_downcast::<Table>();
+        table.zip(self.widget(child).and_downcast::<Column>())
+    }
+
+    /// What is on the screen of a node: of a TableColumn its header, and of any other
+    /// its control.
+    fn shown_widget(&self, node: NodeId) -> Option<gtk4::Widget> {
+        let widget = self.widget(node)?;
+        match widget.downcast_ref::<Column>() {
+            Some(column) => column.header(),
+            None => Some(widget),
         }
     }
 
@@ -1072,6 +1121,7 @@ impl Shared {
             label: String::new(),
             description: String::new(),
             text: None,
+            known_rows: Arc::default(),
             reported: None,
             drawing: (kind == WidgetKind::Window).then(Drawing::default),
         };
@@ -1176,6 +1226,9 @@ impl Shared {
             }
             (widget, parent)
         };
+        if let Some((table, column)) = self.in_table(parent, child) {
+            table.remove(&column);
+        }
         widget.unparent();
         self.reallocate(parent);
     }
@@ -1296,7 +1349,8 @@ impl Shared {
     }
 
     fn observed(&self, node: NodeId) -> Option<Observed> {
-        let (kind, widget, host, parent, padding, children) = {
+        let widget = self.shown_widget(node)?;
+        let (kind, host, parent, padding, children) = {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node)?;
             let parent = entry.parent.and_then(|parent| nodes.get(&parent));
@@ -1304,9 +1358,11 @@ impl Shared {
             let children = children.filter_map(|c| nodes.get(c).map(|e| e.widget.clone()));
             (
                 entry.kind,
-                entry.widget.clone(),
                 entry.host.clone(),
-                parent.and_then(|parent| parent.host.clone()),
+                parent.and_then(|parent| match &parent.host {
+                    Some(host) => Some(host.clone().upcast()),
+                    None => parent.widget.is::<Table>().then(|| parent.widget.clone()),
+                }),
                 entry.padding,
                 children.collect::<Vec<_>>(),
             )
@@ -1341,7 +1397,7 @@ impl Shared {
                 focused,
             });
         }
-        let parent: gtk4::Widget = parent?.upcast();
+        let parent: gtk4::Widget = parent?;
         let frame = bounds(&widget, &parent)?;
         let window_frame = bounds(&widget, &content)?;
         let content_size = match &host {
@@ -1362,7 +1418,7 @@ impl Shared {
             }
             Some(_) => self.extent(&children, &widget, padding),
             // Scrolls its content.
-            None if kind == WidgetKind::TextInput => Size {
+            None if matches!(kind, WidgetKind::TextInput | WidgetKind::Table) => Size {
                 width: frame.width,
                 height: frame.height,
             },
@@ -1483,6 +1539,16 @@ impl Shared {
             WidgetKind::NativeHost => self.widget(node).and_then(|host| bounds(&focus, &host)),
             // Has it itself if nothing in it takes it.
             WidgetKind::ScrollView => return,
+            // As it is once GTK has scrolled to the row, which it does after this.
+            WidgetKind::Table => self.widget(node).and_then(|table| {
+                let part = table.downcast_ref::<Table>()?.focused_part(&focus);
+                part.map(|(y, height)| Rect {
+                    x: 0.0,
+                    y,
+                    width: table.width().into(),
+                    height,
+                })
+            }),
             _ => None,
         };
         self.scroll_to(node, part);
@@ -1497,6 +1563,8 @@ impl Shared {
         let select = widget.downcast_ref::<Select>();
         let slider = widget.downcast_ref::<Slider>();
         let window = widget.downcast_ref::<gtk4::Window>();
+        let table = widget.downcast_ref::<Table>();
+        let column = widget.downcast_ref::<Column>();
         match action {
             Action::SetValue(value) if slider.is_some() => {
                 let allowed = PropertyId::Number.check(value);
@@ -1534,6 +1602,26 @@ impl Shared {
             Action::SetValue(Value::String(value)) if select.is_some() => {
                 select.into_iter().for_each(|select| select.choose(value));
             }
+            Action::SelectRows(rows) if table.is_some() => {
+                table
+                    .into_iter()
+                    .for_each(|table| table.choose(Arc::clone(rows)));
+            }
+            &Action::ScrollToRow(row) if table.is_some() => {
+                table.into_iter().for_each(|table| table.scroll_to(row));
+            }
+            Action::Submit if table.is_some() => self.signal(node, Signal::Submit),
+            Action::Click if column.is_some() => {
+                let table = {
+                    let nodes = self.nodes.borrow();
+                    let parent = nodes.get(&node).and_then(|entry| entry.parent);
+                    let parent = parent.and_then(|parent| nodes.get(&parent));
+                    parent.and_then(|parent| parent.widget.clone().downcast::<Table>().ok())
+                };
+                if let Some((table, column)) = table.zip(column) {
+                    table.click(column);
+                }
+            }
             Action::Submit if entry.is_some() => {
                 entry.into_iter().for_each(|entry| {
                     entry.emit_activate();
@@ -1542,6 +1630,11 @@ impl Shared {
             Action::Focus if widget.is::<Host>() => {
                 if let Some(host) = widget.downcast_ref::<Host>() {
                     self.focus_host(node, host)?;
+                }
+            }
+            Action::Focus if table.is_some() => {
+                if !table.is_some_and(Table::take_focus) {
+                    return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }
             }
             Action::Focus
@@ -1596,6 +1689,7 @@ impl Shared {
 
     fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
         let widget = self.widget(node).ok_or(CaptureError::StaleNode(node))?;
+        let widget = self.shown_widget(node).unwrap_or(widget);
         let failed = |reason: &str| CaptureError::Failed(reason.into());
         if !widget.is_mapped() {
             return Err(failed("the node is not shown"));

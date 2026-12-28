@@ -251,14 +251,22 @@ fn a_window_opens_with_forty_rows_in_one_batch() {
 fn scrolling_asks_only_for_what_is_missing_and_not_at_every_step() {
     let scene = scene(100_000);
     scene.asked();
-    for row in 1..=20 {
+    let scroll = |row: i32| {
         scene.headless.scroll(scene.table, f64::from(row) * 20.0);
         scene.run();
+        scene.asked()
+    };
+    // Three times the margin in the direction in which the user scrolls, and again when
+    // half of it is left.
+    assert_eq!(scroll(1), [40..71]);
+    for row in 2..=31 {
+        assert_eq!(scroll(row), []);
     }
-    assert_eq!(scene.asked(), []);
-    scene.headless.scroll(scene.table, 21.0 * 20.0);
-    scene.run();
-    assert_eq!(scene.asked(), [40..51]);
+    assert_eq!(scroll(32), [71..102]);
+    // Of what is behind the view, one margin is kept.
+    assert_eq!(scroll(31), [0..12]);
+    let table = scene.headless.control(scene.table).unwrap();
+    assert_eq!((table.rows.first, table.rows.rows.len()), (0, 61));
     // Far away nothing of it is of use.
     scene.headless.scroll(scene.table, 50_000.0 * 20.0);
     scene.run();

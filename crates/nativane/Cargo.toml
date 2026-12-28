@@ -60,6 +60,11 @@ name = "measure-records"
 path = "../../scripts/measure/records.rs"
 required-features = ["headless"]
 
+[[example]]
+name = "measure-table"
+path = "../../scripts/measure/table.rs"
+required-features = ["gtk"]
+
 [dependencies]
 # The keys of records in their order.
 indexmap.workspace = true
@@ -98,3 +103,7 @@ wasm-bindgen-futures = "0.4"
 [target.'cfg(any(unix, windows))'.dev-dependencies]
 nativane-inspect = { path = "../nativane-inspect" }
 tempfile.workspace = true
+
+# `measure-table` types and scrolls like a user, as the tests of `nativane-gtk` do.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }

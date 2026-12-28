@@ -16,5 +16,6 @@ mod scrolling;
 mod select;
 mod slider;
 mod support;
+mod table;
 mod toggle;
 mod x11;

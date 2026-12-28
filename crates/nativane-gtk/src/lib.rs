@@ -66,6 +66,7 @@ mod progress;
 mod select;
 mod separator;
 mod slider;
+mod table;
 mod toggle;
 
 use std::cell::RefCell;
