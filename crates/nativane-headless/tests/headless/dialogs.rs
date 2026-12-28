@@ -237,12 +237,14 @@ fn input_for_a_window_that_a_dialog_has_covered_is_dropped() {
     let app = &scene.ui.app;
     app.set_handler(scene.button, EventKind::Click, opened)
         .unwrap();
+    scene.follow(scene.input, EventKind::Submit, "submit");
     scene.ui.run();
     let click = Action::Click;
     app.perform(scene.button, &click).unwrap();
     app.perform(scene.button, &click).unwrap();
     app.perform(scene.input, &Action::SetValue("typed".into()))
         .unwrap();
+    app.perform(scene.input, &Action::Submit).unwrap();
     app.perform(scene.window, &Action::Close).unwrap();
     // Would panic at the second click.
     scene.ui.run();
@@ -396,13 +398,156 @@ fn a_dialog_is_as_large_as_its_content_or_as_asked() {
     assert_eq!(scene.ui.size(button), natural);
 }
 
+/// A Dialog with a Label and, next to each other, "Cancel" and a primary "Delete".
+fn cancel_and_delete(scene: &Scene) -> (NodeId, NodeId, NodeId) {
+    let dialog = scene.ui.app.create(WidgetKind::Dialog).unwrap();
+    let column = scene.ui.add(dialog, WidgetKind::Column, &[]);
+    scene.ui.add(column, WidgetKind::Label, &[text("Really?")]);
+    let row = scene.ui.add(column, WidgetKind::Row, &[]);
+    let cancel = scene.ui.add(row, WidgetKind::Button, &[text("Cancel")]);
+    let delete = scene
+        .ui
+        .add(row, WidgetKind::Button, &[(Primary, true.into())]);
+    scene.follow(cancel, EventKind::Click, "cancel");
+    scene.follow(delete, EventKind::Click, "delete");
+    (dialog, cancel, delete)
+}
+
+/// A focused Button presses itself, so the first focus must not defeat `primary`.
+#[test]
+fn the_primary_button_gets_the_first_focus_where_a_button_would_take_it() {
+    let scene = Scene::new();
+    let (dialog, _, delete) = cancel_and_delete(&scene);
+    scene.open(dialog, scene.window).unwrap();
+    scene.ui.run();
+    assert!(scene.focused(delete));
+    scene.ui.headless.press_enter(dialog);
+    scene.ui.run();
+    assert_eq!(scene.logged(), ["delete"]);
+
+    // One that cannot be pressed leaves the focus to the first control.
+    let scene = Scene::new();
+    let (dialog, cancel, delete) = cancel_and_delete(&scene);
+    scene.ui.set(delete, Enabled, false);
+    scene.open(dialog, scene.window).unwrap();
+    scene.ui.run();
+    assert!(scene.focused(cancel));
+
+    // Any other control takes the focus before the Buttons, as Enter presses the
+    // primary one from there as well.
+    let scene = Scene::new();
+    let (dialog, _, delete) = cancel_and_delete(&scene);
+    let column = scene.ui.app.parent(delete).unwrap().unwrap();
+    let column = scene.ui.app.parent(column).unwrap().unwrap();
+    let input = scene.ui.app.create(WidgetKind::TextInput).unwrap();
+    scene.ui.app.insert(column, input, 0).unwrap();
+    scene.open(dialog, scene.window).unwrap();
+    scene.ui.run();
+    assert!(scene.focused(input));
+}
+
+#[test]
+fn an_earlier_dialog_that_is_shown_again_behind_a_later_one_does_not_take_the_focus() {
+    let scene = Scene::new();
+    let (first, in_first) = scene.dialog("");
+    let (second, in_second) = scene.dialog("second closed");
+    scene.ui.run();
+    scene.perform(scene.input, Action::Focus).unwrap();
+    scene.open(first, scene.window).unwrap();
+    scene.open(second, scene.window).unwrap();
+    scene.ui.run();
+    scene.ui.set(first, Visible, false);
+    scene.ui.run();
+    assert!(scene.focused(in_second));
+    scene.ui.set(first, Visible, true);
+    scene.ui.run();
+    assert!(scene.focused(in_second));
+    assert_eq!(
+        scene.perform(in_first, Action::Click),
+        Err(ActionError::Covered(second))
+    );
+    // It gets the focus once it is in front, and passes it on to the window.
+    scene.ui.app.close(second).unwrap();
+    scene.ui.run();
+    assert!(scene.focused(in_first));
+    scene.ui.app.close(first).unwrap();
+    scene.ui.run();
+    assert!(scene.focused(scene.input));
+}
+
+/// The second click of a double click on "OK", which adds something and closes.
+#[test]
+fn input_for_a_window_that_is_closing_is_dropped() {
+    for closes_window in [false, true] {
+        let scene = Scene::new();
+        let (dialog, _) = scene.dialog("dialog closed");
+        let column = scene.ui.app.create(WidgetKind::Column).unwrap();
+        scene.ui.app.clear(dialog).unwrap();
+        let ok = scene
+            .ui
+            .add(column, WidgetKind::Button, &[(Primary, true.into())]);
+        let input = scene.ui.add(column, WidgetKind::TextInput, &[]);
+        scene.ui.app.append(dialog, column).unwrap();
+        scene.open(dialog, scene.window).unwrap();
+        scene.ui.run();
+        let (app, log) = (scene.ui.app.clone(), Rc::clone(&scene.log));
+        let closing = if closes_window { scene.window } else { dialog };
+        let add = move |_: &_| {
+            log.borrow_mut().push("add".into());
+            app.close(closing).unwrap();
+        };
+        let app = &scene.ui.app;
+        app.set_handler(ok, EventKind::Click, add).unwrap();
+        scene.follow(input, EventKind::Submit, "submit");
+        scene.follow(input, EventKind::Change, "change");
+        app.perform(ok, &Action::Click).unwrap();
+        app.perform(ok, &Action::Click).unwrap();
+        scene.ui.headless.press_enter(dialog);
+        app.perform(input, &Action::Submit).unwrap();
+        app.perform(input, &Action::SetValue("typed".into()))
+            .unwrap();
+        scene.ui.run();
+        let mut expected = vec!["add", "change", "dialog closed"];
+        if closes_window {
+            expected.push("window closed");
+        }
+        assert_eq!(scene.logged(), expected, "{closes_window}");
+    }
+}
+
+#[test]
+fn a_dialog_that_is_closing_cannot_be_opened() {
+    let scene = Scene::new();
+    let (dialog, _) = scene.dialog("dialog closed");
+    scene.ui.app.close(dialog).unwrap();
+    let closing = Err(UsageError::Closing(WidgetKind::Dialog));
+    assert_eq!(scene.open(dialog, scene.window), closing);
+    scene.ui.run();
+    assert_eq!(scene.logged(), ["dialog closed"]);
+}
+
+/// Unlike one that is opened while the windows are closing, see above.
+#[test]
+fn a_dialog_opened_over_a_window_that_was_just_closed_goes_with_it() {
+    let scene = Scene::new();
+    let (dialog, _) = scene.dialog("dialog closed");
+    scene.ui.app.close(scene.window).unwrap();
+    scene.open(dialog, scene.window).unwrap();
+    scene.ui.run();
+    assert_eq!(scene.logged(), ["dialog closed", "window closed"]);
+}
+
 /// Presses Enter in a window with these Buttons, and returns which were clicked.
 fn pressed(buttons: &[&[PropertyId]]) -> Vec<String> {
     let scene = Scene::new();
+    // Enter in the Dialog must not press that of the window below.
+    scene.ui.set(scene.button, Primary, true);
     let (dialog, _) = scene.dialog("");
     let app = &scene.ui.app;
     app.clear(dialog).unwrap();
     let column = scene.ui.add(dialog, WidgetKind::Column, &[]);
+    // Takes the first focus, and leaves Enter to the primary button.
+    scene.ui.add(column, WidgetKind::Checkbox, &[]);
     for (off, name) in buttons.iter().zip(["first", "second"]) {
         let view = scene.ui.add(column, WidgetKind::ScrollView, &[]);
         let button = scene
@@ -414,11 +559,6 @@ fn pressed(buttons: &[&[PropertyId]]) -> Vec<String> {
         scene.follow(button, EventKind::Click, name);
     }
     scene.open(dialog, scene.window).unwrap();
-    scene.ui.run();
-    // On nothing: the focus would be on the first Button otherwise.
-    scene.ui.set(column, Enabled, false);
-    scene.ui.run();
-    scene.ui.set(column, Enabled, true);
     scene.ui.run();
     scene.ui.headless.press_enter(dialog);
     scene.ui.run();

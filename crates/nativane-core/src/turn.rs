@@ -414,6 +414,11 @@ impl Application {
         if echo {
             return Err(InputError::Echo { event });
         }
+        // What the user does to a window that is closing comes too late, as the second
+        // click of a double click on "OK". What was typed is stored all the same.
+        if !matches!(event, InputEvent::Edit { .. }) && self.is_closing(node) {
+            return Ok(());
+        }
         if let InputEvent::Enter { .. } = event {
             if self.parent(node) != Ok(None) {
                 return Err(InputError::WrongKind { event, kind });
@@ -465,6 +470,12 @@ impl Application {
             }
         }
         Ok(())
+    }
+
+    /// Whether the window that a node is in is about to be destroyed.
+    fn is_closing(&self, node: NodeId) -> bool {
+        let tree = self.inner.tree.borrow();
+        tree.top(node).is_some_and(|root| tree.is_closing(root))
     }
 
     /// Whether nothing keeps the user from operating a node.

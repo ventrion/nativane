@@ -76,6 +76,9 @@ pub enum UsageError {
     /// It is open until it is closed or destroyed.
     #[error("the {} is open already", .0.name())]
     AlreadyOpen(WidgetKind),
+    /// [`close`](crate::Application::close) was called for it.
+    #[error("the {} is closing", .0.name())]
+    Closing(WidgetKind),
     /// The control of this kind never takes the keyboard focus.
     #[error("a {} cannot take the keyboard focus", .0.name())]
     NotFocusable(WidgetKind),

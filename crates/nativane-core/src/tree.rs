@@ -204,6 +204,10 @@ impl Tree {
         if !owner_kind.is_window() {
             return Err(UsageError::InvalidOwner(owner_kind));
         }
+        // It would be destroyed in this turn, unseen.
+        if self.node(id)?.closing {
+            return Err(UsageError::Closing(kind));
+        }
         if self.roots.contains(&id) {
             return Err(UsageError::AlreadyOpen(kind));
         }
@@ -254,6 +258,26 @@ impl Tree {
             .into_iter()
             .find(|over| self.is_root_shown(*over))?;
         (front != root).then_some(front)
+    }
+
+    /// Whether a root is about to be destroyed: `close` was called for it or for one
+    /// that it is over.
+    pub fn is_closing(&self, root: NodeId) -> bool {
+        let mut roots = self.owners(root);
+        roots.any(|root| self.nodes.get(root).is_some_and(|node| node.closing))
+    }
+
+    /// See [`InputSink::initial_focus`](crate::InputSink::initial_focus).
+    pub fn initial_focus(&self, first: NodeId) -> NodeId {
+        let node = self.nodes.get(first);
+        let is_button = node.is_some_and(|node| node.kind == WidgetKind::Button);
+        let root = self.top(first).filter(|_| is_button);
+        let primary = root.and_then(|root| self.primary_button(root));
+        let can_be_pressed = |button: &NodeId| {
+            let mut above = self.path_to_top(*button);
+            !above.any(|(_, node)| node.is_off(PropertyId::Enabled))
+        };
+        primary.filter(can_be_pressed).unwrap_or(first)
     }
 
     /// The button that Enter presses in a root: the first primary one in the order

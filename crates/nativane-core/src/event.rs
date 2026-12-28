@@ -196,6 +196,17 @@ impl InputSink {
         }
     }
 
+    /// Which control gets the focus when a Dialog comes up, given `first`, the first
+    /// control in it that takes the focus, in the platform's own order of Tab.
+    ///
+    /// A Button with the focus presses itself on Enter, so where `first` is a Button, it
+    /// is the primary Button of the Dialog, if there is one that can be pressed. Else it
+    /// is `first`. It may be called during a call to the backend.
+    pub fn initial_focus(&self, first: NodeId) -> NodeId {
+        self.application()
+            .map_or(first, |app| app.inner.tree.borrow().initial_focus(first))
+    }
+
     /// Whether this is the sink of an application. So a function that is given
     /// the application finds its backend.
     pub fn belongs_to(&self, app: &Application) -> bool {

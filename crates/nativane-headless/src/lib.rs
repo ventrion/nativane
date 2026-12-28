@@ -734,8 +734,25 @@ impl Headless {
                     None => self.0.focus.set(before),
                 }
             } else if is_there && opened[index].before.is_none() {
-                opened[index].before = Some(self.0.focus.get());
-                self.0.focus.set(self.first_in_order(&controls, node));
+                let first = self.first_in_order(&controls, node);
+                let first = first.map(|first| self.0.sink.initial_focus(first));
+                // Only the Dialog in front of its window takes the focus. One that
+                // comes up behind gets it from the one in front, later.
+                let window = window_of(&controls, node);
+                let (this, later) = opened.split_at_mut(index + 1);
+                let mut later = later.iter_mut();
+                let front = later.find_map(|later| {
+                    let is_over_it = window_of(&controls, later.node) == window;
+                    later.before.as_mut().filter(|_| is_over_it)
+                });
+                this[index].before = Some(match front {
+                    Some(before) => std::mem::replace(before, first),
+                    None => {
+                        let before = self.0.focus.get();
+                        self.0.focus.set(first);
+                        before
+                    }
+                });
             }
             if controls.contains_key(&node) {
                 index += 1;
@@ -845,6 +862,14 @@ fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
             let is_there = top.kind == WidgetKind::Window || top.has_frame;
             is_there && top.owner.is_none_or(|owner| is_shown(controls, owner))
         })
+}
+
+/// The Window that a root is over, or is.
+fn window_of(controls: &HashMap<NodeId, Control>, root: NodeId) -> NodeId {
+    let owner = |node: &NodeId| controls.get(node).and_then(|control| control.owner);
+    std::iter::successors(Some(root), owner)
+        .last()
+        .unwrap_or(root)
 }
 
 /// The direction in which a ScrollView scrolls; any other control is never

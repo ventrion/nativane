@@ -78,7 +78,8 @@ impl From<UsageError> for Failure {
             | UsageError::AlwaysRoot(_)
             | UsageError::NeedsOwner(_)
             | UsageError::OwnerNotOpen(_)
-            | UsageError::AlreadyOpen(_) => status::TREE,
+            | UsageError::AlreadyOpen(_)
+            | UsageError::Closing(_) => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
             UsageError::TooManyNodes | UsageError::TooManySignals | UsageError::TooManyEffects => {
                 status::LIMIT
