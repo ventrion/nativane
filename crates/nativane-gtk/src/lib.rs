@@ -29,6 +29,8 @@
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |
 //! | Checkbox | `gtk::CheckButton` |
+//! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
+//! | Separator | a `gtk::Separator` in a box, with the line in its middle |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
 //! Tab moves the focus in the order of the tree, not by position as GTK
@@ -57,6 +59,7 @@ mod container;
 mod controls;
 mod drawing;
 mod host;
+mod separator;
 mod toggle;
 
 use std::cell::RefCell;

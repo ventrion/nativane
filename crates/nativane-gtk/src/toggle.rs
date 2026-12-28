@@ -44,6 +44,8 @@ impl Toggle {
         let (label, switch) = (toggle.label(), toggle.switch());
         toggle.set_spacing(SPACING);
         label.set_xalign(0.0);
+        // In a frame that is too narrow, so that the switch keeps its place.
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         label.set_halign(gtk4::Align::Start);
         label.set_hexpand(true);
         // Not there without a text, so that no room is left beside the switch.

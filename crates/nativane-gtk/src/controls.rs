@@ -10,11 +10,8 @@ use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind}
 use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::separator::Separator;
 use crate::toggle::Toggle;
-
-/// The thickness of a Separator, in both directions. GTK gives a line none
-/// along itself.
-const SEPARATOR: i32 = 1;
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
@@ -102,12 +99,8 @@ pub(crate) fn create(
             toggle.switch().connect_active_notify(move |_| change());
             (toggle.upcast(), None)
         }
-        WidgetKind::Separator => {
-            // Its direction follows that of its container, see `lie_across`.
-            let separator = gtk4::Separator::new(gtk4::Orientation::Horizontal);
-            separator.set_size_request(SEPARATOR, SEPARATOR);
-            (separator.upcast(), None)
-        }
+        // Its direction follows that of its container, see `lie_across`.
+        WidgetKind::Separator => (Separator::new().upcast(), None),
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.
@@ -120,11 +113,8 @@ pub(crate) fn create(
 /// Turns a Separator across the container of this kind that it is put into:
 /// upright in a Row and flat elsewhere.
 pub(crate) fn lie_across(widget: &gtk4::Widget, container: WidgetKind) {
-    if let Some(separator) = widget.downcast_ref::<gtk4::Separator>() {
-        separator.set_orientation(match container {
-            WidgetKind::Row => gtk4::Orientation::Vertical,
-            _ => gtk4::Orientation::Horizontal,
-        });
+    if let Some(separator) = widget.downcast_ref::<Separator>() {
+        separator.lie_across(container == WidgetKind::Row);
     }
 }
 
@@ -334,6 +324,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         describe_toggle(toggle, label, description, text);
         return;
     }
+    if let Some(separator) = widget.downcast_ref::<Separator>() {
+        describe_one(separator.line().upcast_ref(), label, description);
+        return;
+    }
     describe_one(widget, label, description);
     // The keyboard focus of an Entry is on the GtkText inside it.
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>()
@@ -436,6 +430,9 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 /// The answer to the core's question about a leaf.
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
     let (width, height) = match request {
+        // The text of a Toggle can be cut off, but the layout is not to make a
+        // Toggle narrower than it is for that.
+        MeasureRequest::MinContent if widget.is::<Toggle>() => (widths(widget).1, 0),
         MeasureRequest::MinContent => (widths(widget).0, 0),
         MeasureRequest::MaxContent => (widths(widget).1, 0),
         MeasureRequest::Width(width) => (0, height_at(widget, width)),

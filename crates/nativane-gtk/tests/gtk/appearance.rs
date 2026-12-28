@@ -11,7 +11,7 @@ use nativane_core::{Action, CaptureError, EventKind, NodeId, PropertyId, WidgetK
 use crate::support::{Ui, gtk_test, px, text, wait_until};
 
 /// Whether GTK's accessibility API has `expected` for a property.
-fn has(
+pub(crate) fn has(
     widget: &impl IsA<gtk4::Widget>,
     property: gtk4::AccessibleProperty,
     expected: &CStr,
