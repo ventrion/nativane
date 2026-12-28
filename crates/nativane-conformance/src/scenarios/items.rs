@@ -7,6 +7,7 @@ use nativane::untyped::PropertyId;
 use nativane::{AlignSelf, Length, Signal, State, Ui};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
+use super::grid::{expect_spanned, two_columns};
 use crate::{Driver, Log, Scenario};
 
 /// What a kind has beyond the item properties, which every one has.
@@ -115,6 +116,8 @@ macro_rules! items {
             }));
             let visible = node!("visible", 20, 20);
             visible.visible($changed.map(|&is_changed| !is_changed));
+            let spanning = node!("column_span", 20, 20);
+            spanning.column_span(factor(1.0, 2.0));
             // Read, but nothing shows them.
             let named = node!("named", 20, 20);
             named
@@ -145,6 +148,7 @@ macro_rules! items {
                 .child($boxed("align_self").child(aligned))
                 .child($boxed("visible").child(visible))
                 .child($boxed("named").child(named))
+                .child($boxed("column_span").child(two_columns($ui, |grid| grid.child(spanning))))
                 .child(change)
                 .child(log.label());
             let $column = right;
@@ -181,6 +185,7 @@ fn check(ui: &mut Driver, traits: Traits) {
         });
     };
     initial(ui);
+    expect_spanned(ui, 1.0);
     if let Some((id, _)) = traits.operated {
         ui.focus(id, &[]);
     }
@@ -203,6 +208,7 @@ fn check(ui: &mut Driver, traits: Traits) {
     ui.expect("named", PropertyId::AccessibleLabel, "Name");
     ui.expect("named", PropertyId::AccessibleDescription, "Description");
     ui.expect_shown("visible", false);
+    expect_spanned(ui, 2.0);
     ui.expect_layout(|at| {
         at.equal("width", at.width("width"), 250.0);
         at.equal("height", at.height("height"), 48.0);
@@ -283,6 +289,21 @@ items!(
     more: |column, boxed, changed| column.child(
         boxed("enabled").child(
             ui.row()
+                .id("enabled")
+                .enabled(enabled(changed))
+                .child(ui.button().id("inner").text("Inner")),
+        ),
+    )
+);
+
+items!(
+    "grid_items", build_grid, check_grid, GRID,
+    is_host: false,
+    traits: CONTAINER,
+    make: |ui| ui.grid(),
+    more: |column, boxed, changed| column.child(
+        boxed("enabled").child(
+            ui.grid()
                 .id("enabled")
                 .enabled(enabled(changed))
                 .child(ui.button().id("inner").text("Inner")),

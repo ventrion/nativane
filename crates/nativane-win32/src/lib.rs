@@ -80,7 +80,7 @@ Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
 window has no API yet. An `accessible_label` or `accessible_description` of a
-Column or Row reaches nobody, as it has no control.
+Column, Row or Grid reaches nobody, as it has no control.
 "#
 )]
 #![cfg(windows)]

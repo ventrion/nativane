@@ -1850,6 +1850,7 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
         WidgetKind::Label
             | WidgetKind::Column
             | WidgetKind::Row
+            | WidgetKind::Grid
             | WidgetKind::ScrollView
             | WidgetKind::NativeHost
     ) {

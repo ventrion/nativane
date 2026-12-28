@@ -14,7 +14,11 @@ use crate::sys::{self, Group};
 
 fn is_group(node: &Node) -> bool {
     let is_named = !(node.label.is_empty() && node.description.is_empty());
-    is_named && matches!(node.kind, WidgetKind::Column | WidgetKind::Row)
+    is_named
+        && matches!(
+            node.kind,
+            WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid
+        )
 }
 
 fn text(text: &str) -> Option<Retained<NSString>> {
