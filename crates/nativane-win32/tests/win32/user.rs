@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use nativane_core::NodeId;
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_F24,
+    GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
+    VIRTUAL_KEY, VK_F24,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -103,9 +104,11 @@ pub fn click(control: HWND, times: usize) {
 }
 
 /// Presses the mouse at the first of these places of the screen, moves it through
-/// the others and releases it at the last, running the loop for each.
+/// the others and lets go. `wait` is called at each place, with its number, and
+/// runs the loop until what is there has happened: the loop must run while the
+/// button is down, or the moves are lost.
 #[track_caller]
-pub fn drag(ui: &Ui, places: &[(i32, i32)]) {
+pub fn drag(ui: &Ui, places: &[(i32, i32)], mut wait: impl FnMut(usize)) {
     let button = |flags| INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -121,14 +124,11 @@ pub fn drag(ui: &Ui, places: &[(i32, i32)]) {
         if index == 0 {
             inject(&[button(MOUSEEVENTF_LEFTDOWN)]);
         }
-        ui.wait_for("the mouse", || {
-            // SAFETY: takes a constant.
-            let waiting = unsafe { wm::GetQueueStatus(wm::QS_MOUSE) } >> 16;
-            waiting == 0
-        });
-        ui.settle();
+        wait(index);
     }
     inject(&[button(MOUSEEVENTF_LEFTUP)]);
+    // SAFETY: takes nothing.
+    ui.wait_for("the button", || unsafe { GetCapture() }.is_invalid());
     ui.settle();
 }
 
