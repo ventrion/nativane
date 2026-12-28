@@ -294,7 +294,7 @@ pub(crate) fn disabled() -> ActionError {
 }
 
 /// A text as Windows can hold it: without U+0000.
-pub(crate) fn text(value: &Value) -> String {
+fn text(value: &Value) -> String {
     match value {
         Value::String(text) => text.replace('\0', "\u{fffd}"),
         _ => String::new(),
