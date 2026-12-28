@@ -295,5 +295,13 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
         ui.announce_settings();
         show_as(ui, handle, wm::SW_RESTORE);
         assert_eq!(inside(), kept, "{what}, maximized, as before");
+
+        // A program may change the font and announce nothing. Then the backend hears of
+        // it as the window is restored, which has not the size that it had.
+        show_as(ui, handle, wm::SW_MAXIMIZE);
+        let menus = LargerMenus::new();
+        show_as(ui, handle, wm::SW_RESTORE);
+        assert_eq!(inside(), kept, "{what}, unannounced");
+        drop(menus);
     }
 }

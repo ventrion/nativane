@@ -28,6 +28,8 @@ pub(crate) struct Window {
     reported: Option<(i32, i32)>,
     /// The size asked for last.
     asked: (i32, i32),
+    /// Whether the size that the core was told last is that of a maximized window.
+    is_filled: bool,
     /// Whether somebody waits for the window to be drawn.
     is_awaited: bool,
     /// What gets the focus when the window gets the keyboard again. While it has
@@ -54,6 +56,7 @@ impl Window {
             may_be_small: false,
             reported: None,
             asked: (0, 0),
+            is_filled: false,
             is_awaited: false,
             focus: None,
             is_up: false,
@@ -476,17 +479,28 @@ impl Shared {
         }
         for (node, handle) in self.windows() {
             let found = self.with_window(node, |window| {
-                window.bar.is_some().then(|| (window.size(), window.dpi))
+                let size = (window.size(), window.is_filled);
+                window.bar.is_some().then_some((size, window.dpi))
             });
             let has_frame = self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame);
-            let Some((content, dpi)) = found.flatten().filter(|_| has_frame) else {
+            let Some(((content, is_filled), dpi)) = found.flatten().filter(|_| has_frame) else {
                 continue;
             };
+            // For a window that is not sized for its content: how many lines the bar has
+            // then, Windows does not say.
+            let higher = Scale::of(dpi).edge(f64::from(now.1 - before.1));
             if sys::is_minimized(handle) || sys::is_maximized(handle) {
-                // By one line: how many the bar will have then, Windows does not say.
-                let higher = Scale::of(dpi).edge(f64::from(now.1 - before.1));
                 sys::grow_when_restored(handle, higher);
-            } else if let Some(size) = self.outer(node, content) {
+                continue;
+            }
+            // One that is being restored has another content than it was told last.
+            let size = if is_filled {
+                let place = sys::place_on_screen(handle);
+                Some((place.width, place.height + higher))
+            } else {
+                self.outer(node, content)
+            };
+            if let Some(size) = size {
                 sys::size_window(handle, None, size);
                 self.sized(node);
             }
@@ -580,6 +594,7 @@ impl Shared {
             return;
         }
         let size = sys::client_size(handle);
+        let is_filled = sys::is_maximized(handle);
         let Some(holds_to) = self.holds_to(node) else {
             return;
         };
@@ -591,6 +606,7 @@ impl Shared {
             let Some(window) = &mut entry.window else {
                 return;
             };
+            window.is_filled = is_filled;
             if window.reported.replace(size) == Some(size) {
                 return;
             }
