@@ -866,3 +866,159 @@ fn a_table_takes_columns_only_and_a_column_nothing_else() {
     assert!(scene.app.append(row, scene.columns[0]).is_err());
     assert_eq!(scene.app.parent(scene.columns[0]), Ok(Some(scene.table)));
 }
+
+/// The Table of a scene in a Dialog that is not open yet, before a primary Button. The
+/// Window has another Button.
+fn in_a_dialog(scene: &Scene) -> (NodeId, NodeId) {
+    let app = &scene.app;
+    let node = |kind| app.create(kind).unwrap();
+    app.detach(scene.table).unwrap();
+    app.append(scene.window, node(WidgetKind::Button)).unwrap();
+    let (dialog, column) = (node(WidgetKind::Dialog), node(WidgetKind::Column));
+    let open = node(WidgetKind::Button);
+    app.set(open, PropertyId::Primary, true).unwrap();
+    app.append(column, scene.table).unwrap();
+    app.append(column, open).unwrap();
+    app.append(dialog, column).unwrap();
+    for (node, kind, entry) in [
+        (open, EventKind::Click, "open"),
+        (dialog, EventKind::Closed, "closed"),
+    ] {
+        let log = Rc::clone(&scene.log);
+        let note = move |_: &_| log.borrow_mut().push(entry.into());
+        app.set_handler(node, kind, note).unwrap();
+    }
+    (dialog, open)
+}
+
+#[test]
+fn enter_in_a_table_is_a_submit_or_presses_the_primary_button() {
+    let scene = scene(10);
+    let (dialog, _) = in_a_dialog(&scene);
+    scene.app.open(dialog, scene.window).unwrap();
+    scene.run();
+    let table = scene.table;
+    let enter = || {
+        scene.headless.press_enter(dialog);
+        scene.run();
+        scene.heard()
+    };
+    let double_click = || {
+        scene.sink.push(InputEvent::Submit { node: table });
+        scene.run();
+        scene.heard()
+    };
+    // Nothing is selected.
+    assert_eq!(enter(), ["open"]);
+    scene.select(&["n3"]);
+    scene.run();
+    assert_eq!(enter(), ["submit"]);
+    assert_eq!(double_click(), ["submit"]);
+    // Handled in the order in which the user did it.
+    scene.select(&[]);
+    scene.run();
+    scene.headless.select_rows(table, &[2..3]);
+    assert_eq!(enter(), ["change n2", "submit"]);
+
+    // No row has what is selected.
+    scene.change(|names| drop(names.remove(2)));
+    scene.run();
+    assert_eq!(enter(), ["open"]);
+    scene.select(&["n3"]);
+    scene.run();
+
+    // Nobody has a use for the key, and a double click is none.
+    scene.app.remove_handler(table, EventKind::Submit).unwrap();
+    assert_eq!(enter(), ["open"]);
+    assert_eq!(double_click(), Vec::<String>::new());
+    scene.app.perform(table, &Action::Submit).unwrap();
+    scene.run();
+    assert_eq!(scene.heard(), ["open"]);
+
+    // It was pressed in a Table that the user cannot operate any more.
+    scene.headless.press_enter(dialog);
+    scene.app.set(table, PropertyId::Enabled, false).unwrap();
+    scene.run();
+    assert_eq!(scene.heard(), Vec::<String>::new());
+}
+
+#[test]
+fn a_dialog_comes_up_with_the_rows_of_its_table_and_gives_it_the_focus() {
+    let scene = scene(10);
+    let (dialog, _) = in_a_dialog(&scene);
+    scene.change(|names| *names = (0..1_000).map(|n| format!("n{n}")).collect());
+    scene.app.scroll_to_record(scene.table, "n900").unwrap();
+    scene.app.open(dialog, scene.window).unwrap();
+    scene.run();
+    let table = scene.headless.control(scene.table).unwrap();
+    assert!(
+        table.rows_in_view.contains(&900),
+        "{:?}",
+        table.rows_in_view
+    );
+    assert_eq!(scene.empty_rows(), Vec::<usize>::new());
+    assert!(table.focused);
+
+    // The application may give it to another control.
+    let scene = self::scene(10);
+    let (dialog, open) = in_a_dialog(&scene);
+    scene.app.open(dialog, scene.window).unwrap();
+    scene.app.focus(open).unwrap();
+    scene.run();
+    assert!(scene.headless.control(open).unwrap().focused);
+}
+
+#[test]
+fn rows_can_be_scrolled_to_behind_a_dialog() {
+    let scene = scene(1_000);
+    let dialog = scene.app.create(WidgetKind::Dialog).unwrap();
+    scene.app.open(dialog, scene.window).unwrap();
+    scene.run();
+    scene.app.scroll_to_record(scene.table, "n900").unwrap();
+    scene.run();
+    let table = scene.headless.control(scene.table).unwrap();
+    assert!(
+        table.rows_in_view.contains(&900),
+        "{:?}",
+        table.rows_in_view
+    );
+    assert_eq!(scene.empty_rows(), Vec::<usize>::new());
+    // The user cannot select any there.
+    let select = Action::SetValue(strings(&["n900"]));
+    let covered = Err(ActionError::Covered(dialog));
+    assert_eq!(scene.app.perform(scene.table, &select), covered);
+}
+
+#[test]
+fn a_dialog_that_closes_stores_the_selection_and_asks_for_no_more_rows() {
+    let scene = scene(100);
+    let (dialog, open) = in_a_dialog(&scene);
+    scene.app.open(dialog, scene.window).unwrap();
+    scene.run();
+    let app = scene.app.downgrade();
+    let close = move |_: &_| app.upgrade().unwrap().close(dialog).unwrap();
+    scene
+        .app
+        .set_handler(open, EventKind::Click, close)
+        .unwrap();
+    // The place for an application to let go of its records, without a word.
+    let (all, log) = (Rc::clone(&scene.names.all), Rc::clone(&scene.log));
+    let closed = move |_: &_| {
+        all.borrow_mut().clear();
+        log.borrow_mut().push("closed".into());
+    };
+    scene
+        .app
+        .set_handler(dialog, EventKind::Closed, closed)
+        .unwrap();
+    scene.asked();
+    // The click on the Button and what the user did to the rows wait together.
+    scene.sink.push(InputEvent::Click { node: open });
+    scene.headless.select_rows(scene.table, &[2..3]);
+    scene.headless.press_enter(dialog);
+    scene.run();
+    assert_eq!(scene.heard(), ["change n2", "closed"]);
+    assert_eq!(scene.asked(), Vec::<Range<usize>>::new());
+    // Only the test has the records.
+    assert_eq!(Rc::strong_count(&scene.names.finds), 1);
+}

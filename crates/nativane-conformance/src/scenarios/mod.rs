@@ -51,6 +51,8 @@ pub static SCENARIOS: &[Scenario] = &[
     progress_bar::PROGRESS_BAR,
     closing::CLOSING,
     dialogs::DIALOGS,
+    dialogs::DIALOG_SCROLLING,
+    dialogs::DIALOG_TABLE,
     quit::QUIT,
     resizing::RESIZING,
     containers::CONTAINERS,

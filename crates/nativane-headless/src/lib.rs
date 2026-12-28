@@ -945,6 +945,7 @@ impl Headless {
         let event = match (focused, kind) {
             (Some(node), Some(WidgetKind::Button)) => InputEvent::Click { node },
             (Some(node), Some(WidgetKind::TextInput)) => InputEvent::Submit { node },
+            (Some(node), Some(WidgetKind::Table)) => InputEvent::Enter { node },
             (Some(_), Some(WidgetKind::NativeHost)) => return,
             _ => InputEvent::Enter { node: root },
         };
@@ -1309,9 +1310,8 @@ impl Backend for HeadlessBackend {
             (Action::SetValue(value), WidgetKind::Slider) => headless.choose(node, value)?,
             (Action::SelectRows(rows), WidgetKind::Table) => headless.select_rows(node, rows),
             (&Action::ScrollToRow(row), WidgetKind::Table) => headless.scroll_to_row(node, row),
-            (Action::Submit, WidgetKind::TextInput | WidgetKind::Table) => {
-                push(InputEvent::Submit { node })
-            }
+            (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
+            (Action::Submit, WidgetKind::Table) => push(InputEvent::Enter { node }),
             (
                 Action::Focus,
                 WidgetKind::Button

@@ -603,7 +603,7 @@ fn a_control_with_the_focus_takes_enter_before_the_primary_button() {
 }
 
 #[test]
-fn enter_is_only_reported_for_a_root() {
+fn enter_is_only_reported_for_a_root_or_a_table() {
     let scene = Scene::new();
     let mut sink = None;
     let app = nativane_core::Application::new(|given| {

@@ -167,6 +167,12 @@ impl Driver {
     pub fn scroll_to_key(&mut self, target: &str, key: &str) {
         let value = Argument::String(key.into());
         self.act(target, ActionKind::ScrollTo, Some(value), &[]);
+        self.expect_key_in_view(target, key);
+    }
+
+    /// Expects that the row of the record with this key is in view in a Table.
+    #[track_caller]
+    pub fn expect_key_in_view(&mut self, target: &str, key: &str) {
         let (_, view) = self.view(target);
         let is_key = |line: &String| {
             line.split('|')
@@ -174,7 +180,7 @@ impl Driver {
                 .is_some_and(|k| k.trim_start_matches('*') == key)
         };
         if !view.iter().any(is_key) {
-            self.fail(format!("scroll_to {key} on {target}: in view are {view:?}"));
+            self.fail(format!("{key} in {target}: in view are {view:?}"));
         }
     }
 

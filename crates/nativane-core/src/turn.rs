@@ -451,15 +451,27 @@ impl Application {
             return Err(InputError::Echo { event });
         }
         // What the user does to a window that is closing comes too late, as the second
-        // click of a double click on "OK". What was typed is stored all the same.
-        if !matches!(event, InputEvent::Edit { .. }) && self.is_closing(node) {
+        // click of a double click on "OK". What was typed or selected is stored all the
+        // same.
+        let is_edit = matches!(
+            event,
+            InputEvent::Edit { .. } | InputEvent::SelectRows { .. }
+        );
+        if !is_edit && self.is_closing(node) {
             return Ok(());
         }
         if let InputEvent::Enter { .. } = event {
-            if self.parent(node) != Ok(None) {
+            if kind == WidgetKind::Table {
+                let is_used = !self.is_operable(node)
+                    || self.has_selected(node) && self.emit(node, EventKind::Submit, None);
+                if !is_used {
+                    self.press_primary_around(node);
+                }
+            } else if self.parent(node) == Ok(None) {
+                self.press_primary(node);
+            } else {
                 return Err(InputError::WrongKind { event, kind });
             }
-            self.press_primary(node);
             return Ok(());
         }
         let Some(signature) = event.signature(kind) else {
@@ -487,10 +499,10 @@ impl Application {
             InputEvent::Submit { .. } if kind == WidgetKind::Table && !self.has_selected(node) => {}
             InputEvent::Click { .. } | InputEvent::Submit { .. } => {
                 let is_handled = !self.is_operable(node) || self.emit(node, signature.kind, None);
-                // Enter in a text input that does nothing with it.
-                if signature.kind == EventKind::Submit && !is_handled {
-                    let root = self.inner.tree.borrow().top(node);
-                    root.into_iter().for_each(|root| self.press_primary(root));
+                // Enter in a text input that does nothing with it. For a Table this is a
+                // double click, which is no Enter.
+                if kind == WidgetKind::TextInput && !is_handled {
+                    self.press_primary_around(node);
                 }
             }
             InputEvent::Enter { .. } => {}
@@ -516,6 +528,12 @@ impl Application {
     /// Whether nothing keeps the user from operating a node.
     fn is_operable(&self, node: NodeId) -> bool {
         self.inner.tree.borrow().obstacle(node).is_none()
+    }
+
+    /// Enter in a control that has no use for the key.
+    fn press_primary_around(&self, node: NodeId) {
+        let root = self.inner.tree.borrow().top(node);
+        root.into_iter().for_each(|root| self.press_primary(root));
     }
 
     /// Enter in a root, with no control that takes the key.

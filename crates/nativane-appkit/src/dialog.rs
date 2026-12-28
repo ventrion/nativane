@@ -221,9 +221,11 @@ impl Shared {
             }
             (Key::Space, Some(WidgetKind::Button)) => !is_first,
             (Key::Space, _) => false,
+            // For a Table the core knows whether it has a use for it.
             (Key::Return, _) => {
                 if is_first {
-                    self.signal(root, Signal::Enter);
+                    let table = focus.filter(|_| kind == Some(WidgetKind::Table));
+                    self.signal(table.unwrap_or(root), Signal::Enter);
                 }
                 true
             }

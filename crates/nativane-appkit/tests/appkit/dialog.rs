@@ -582,13 +582,16 @@ fn quit_in_the_menu_leaves_a_window_with_a_sheet() {
     let scene = Scene::new();
     let ui = &scene.ui;
     let asked = refuse(ui, scene.window);
+    // AppKit asks nobody then, also no Window without a sheet.
+    let (other, _) = ui.window(&[]);
+    let other_asked = refuse(ui, other);
     let dialog = scene.dialog("in front", &[scene.button("ok", false)]);
     ui.listen(dialog, EventKind::Closed);
     ui.settle();
     platform().terminate(None);
     ui.pass();
     ui.settle();
-    assert_eq!(asked.get(), 0);
+    assert_eq!((asked.get(), other_asked.get()), (0, 0));
     assert_eq!(ui.take_events(), []);
     scene.expect_sheets(&[dialog]);
 }

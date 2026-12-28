@@ -556,15 +556,11 @@ impl Application {
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
             match tree.obstacle(node) {
                 Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
-                Some(Obstacle::Covered(front)) if *action != Action::ScrollTo => {
-                    return Err(ActionError::Covered(front));
-                }
                 // The user can look at it.
-                Some(Obstacle::Disabled)
-                    if !matches!(action, Action::ScrollTo | Action::ScrollToKey(_)) =>
-                {
-                    return Err(ActionError::Disabled);
-                }
+                Some(Obstacle::Covered(_) | Obstacle::Disabled)
+                    if matches!(action, Action::ScrollTo | Action::ScrollToKey(_)) => {}
+                Some(Obstacle::Covered(front)) => return Err(ActionError::Covered(front)),
+                Some(Obstacle::Disabled) => return Err(ActionError::Disabled),
                 None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
                     return Err(ActionError::NotReady);
                 }

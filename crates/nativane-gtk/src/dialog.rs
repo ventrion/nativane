@@ -314,10 +314,12 @@ impl Shared {
             Some((_, WidgetKind::TextInput)) if !is_repeat => glib::Propagation::Proceed,
             Some((_, WidgetKind::TextInput)) => glib::Propagation::Stop,
             // Before GTK, which would toggle a CheckButton and open the list of
-            // a Select.
-            _ => {
+            // a Select. For a Table the core knows whether it has a use for it.
+            holder => {
                 if !is_repeat {
-                    self.signal(root, Signal::Enter);
+                    let table = holder.filter(|(_, kind)| *kind == WidgetKind::Table);
+                    let node = table.map_or(root, |(table, _)| table);
+                    self.signal(node, Signal::Enter);
                 }
                 glib::Propagation::Stop
             }

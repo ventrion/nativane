@@ -284,7 +284,10 @@ impl Shared {
         let Some(root) = self.node_of(window) else {
             return false;
         };
-        let holder = sys::find_above(target, |handle| self.kind_of(handle));
+        let holder = sys::find_above(target, |handle| {
+            Some((self.node_of(handle)?, self.kind_of(handle)?))
+        });
+        let (node, holder) = holder.unzip();
         // A Button with the focus presses itself, but not with a key that is still
         // held from before: that may have been meant for another window.
         if key == Key::Enter && holder == Some(WidgetKind::Button) {
@@ -293,7 +296,19 @@ impl Shared {
             }
             return true;
         }
-        if sys::is_modified() || message.is_wanted_by(target) {
+        if sys::is_modified() {
+            return false;
+        }
+        // The core knows whether the Table has a use for it.
+        if let Some(table) = node.filter(|_| holder == Some(WidgetKind::Table))
+            && key == Key::Enter
+        {
+            if is_first {
+                self.signal(table, Signal::Enter);
+            }
+            return true;
+        }
+        if message.is_wanted_by(target) {
             return false;
         }
         let signal = match (key, self.kind_of(window)) {

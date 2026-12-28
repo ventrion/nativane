@@ -53,21 +53,23 @@ pub enum InputEvent {
         /// The button.
         node: NodeId,
     },
-    /// The user confirmed a TextInput, usually with the Enter key, or the
-    /// selected rows of a Table, with that key or a double click. A row that is
-    /// not selected yet is selected first, with a `SelectRows` before this.
-    /// Without a handler for `submit` the core presses the primary Button of the
-    /// root instead.
+    /// The user confirmed a TextInput, usually with the Enter key. Without a handler
+    /// for `submit` the core presses the primary Button of the root instead. For a
+    /// Table it is a double click on a row, and never that. A row that is not selected
+    /// yet is selected first, with a `SelectRows` before this.
     Submit {
-        /// The text input.
+        /// The text input or table.
         node: NodeId,
     },
     /// The user pressed Enter in a root, and no control took the key: the focus is
     /// neither on a Button, nor on a TextInput, which reports `Submit`, nor in a
     /// NativeHost, nor in anything that is open, such as a list. The core presses the
     /// primary Button, if there is one.
+    ///
+    /// With the focus in a Table, it names that, whatever is selected and whether or
+    /// not anybody hears `submit`: the core knows whether the Table has a use for it.
     Enter {
-        /// The root.
+        /// The root, or the table.
         node: NodeId,
     },
     /// The user asked to close a Window or Dialog, a Dialog also with Escape. The

@@ -1,7 +1,8 @@
-//! A Dialog over a window, which cannot be operated meanwhile, and its primary button.
+//! A Dialog over a window, which cannot be operated meanwhile, its primary button, and
+//! what scrolls in both.
 
 use nativane::untyped::{Capability, PropertyId};
-use nativane::{Dialog, Length, Ui, Window};
+use nativane::{Dialog, Length, ScrollView, Table, Ui, Window};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
 use crate::{Driver, Log, Scenario};
@@ -11,6 +12,22 @@ pub const DIALOGS: Scenario = Scenario {
     needs: &[],
     build,
     check,
+};
+
+/// A ScrollView in a Dialog, and one in the window behind it.
+pub const DIALOG_SCROLLING: Scenario = Scenario {
+    name: "dialog_scrolling",
+    needs: &[],
+    build: build_scrolling,
+    check: check_scrolling,
+};
+
+/// Tables in a Dialog with a primary button, and one in the window behind it.
+pub const DIALOG_TABLE: Scenario = Scenario {
+    name: "dialog_table",
+    needs: &[],
+    build: build_table,
+    check: check_table,
 };
 
 fn build(ui: Ui) {
@@ -148,4 +165,129 @@ fn check(ui: &mut Driver) {
     ui.expect_gone("over");
     ui.expect_focused("note", true);
     ui.close_last("main");
+}
+
+// -------------------------------------------------------- scrolling -----
+
+/// Twenty Buttons, of which a view of this height shows the first few.
+fn lines(ui: Ui, name: &str) -> ScrollView {
+    let line = |index: usize| {
+        let id = format!("{name}{index}");
+        ui.button().id(id.clone()).text(id).height(40)
+    };
+    let view = ui.scroll_view().height(120).width(200);
+    view.child(ui.column().children((0..20).map(line).collect::<Vec<_>>()))
+}
+
+fn build_scrolling(ui: Ui) {
+    let log = Log::new(ui);
+    let window = ui.window().id("main").child(
+        ui.column()
+            .child(ui.text_input().id("note").accessible_label("Note"))
+            .child(lines(ui, "behind"))
+            .child(log.label()),
+    );
+    let dialog = ui.dialog().id("dialog").title("Lines");
+    let view = lines(ui, "line");
+    let ok = ui.button().id("ok").text("OK").primary(true);
+    let ok = ok.on_click(move || {
+        log.event("ok", "click");
+        dialog.close();
+    });
+    let name = ui.text_input().id("name").accessible_label("Name");
+    // The button is below what this view shows.
+    let last = ui.scroll_view().height(60).width(200);
+    let space = ui.column().height(300);
+    dialog
+        .child(
+            ui.column()
+                .child(name)
+                .child(view)
+                .child(last.child(ui.column().child(space).child(ok))),
+        )
+        .open(window);
+}
+
+fn check_scrolling(ui: &mut Driver) {
+    ui.expect_focused("name", true);
+    ui.expect_in_view("line0", true);
+    ui.expect_in_view("line19", false);
+    ui.focus("line19", &[]);
+    ui.expect_in_view("line19", true);
+    ui.expect_in_view("line0", false);
+    ui.scroll_to("line0");
+    ui.expect_focused("line19", true);
+    // The user can look at what is behind, and do nothing there.
+    ui.expect_in_view("behind19", false);
+    ui.scroll_to("behind19");
+    ui.expect_refused("behind19", ActionKind::Click, Refusal::Covered);
+    ui.expect_refused("behind0", ActionKind::Focus, Refusal::Covered);
+    ui.expect_focused("line19", true);
+    // Enter presses the primary button where it is, out of view.
+    ui.expect_in_view("ok", false);
+    ui.submit("name", &["ok.click"]);
+    ui.expect_gone("dialog");
+    ui.focus("behind0", &[]);
+    ui.expect_in_view("behind0", true);
+}
+
+// ------------------------------------------------------------ table -----
+
+fn table(ui: Ui, id: &str, count: usize) -> Table {
+    let records = ui.records(0..count, |n: &usize| format!("k{n}"));
+    let table = ui.table().id(id).accessible_label(id).multiple(true);
+    let table = table.height(120).width(200);
+    let column = ui.table_column().text("Name").grow(1);
+    table
+        .child(column)
+        .records(records, |n| [format!("File {n}")])
+}
+
+fn build_table(ui: Ui) {
+    let log = Log::new(ui);
+    let window = ui.window().id("main").child(
+        ui.column()
+            .child(table(ui, "behind", 100))
+            .child(log.label()),
+    );
+    let dialog = ui.dialog().id("dialog").title("Open");
+    let ok = ui.button().id("ok").text("OK").primary(true);
+    let close = ui.button().id("close").text("Close").on_click(move || {
+        log.event("close", "click");
+        dialog.close();
+    });
+    let choose = table(ui, "choose", 100);
+    dialog
+        .on_closed(move || log.event("dialog", "closed"))
+        .child(
+            ui.column()
+                .child(choose)
+                .child(table(ui, "submits", 3).on_submit(move || log.event("submits", "submit")))
+                .child(ok.on_click(move || log.event("ok", "click")))
+                .child(close),
+        )
+        .open(window);
+    // Before the Dialog is on the screen.
+    choose.scroll_to("k90");
+}
+
+fn check_table(ui: &mut Driver) {
+    ui.expect_focused("choose", true);
+    // It has come up with these rows.
+    ui.expect_key_in_view("choose", "k90");
+    ui.expect_rows("submits", 3, 0, &["k0|File 0", "k1|File 1", "k2|File 2"]);
+
+    // Enter is for the Table while somebody listens, else for the primary button.
+    ui.select("choose", &["k1"], &[]);
+    ui.submit("choose", &["ok.click"]);
+    ui.select("submits", &["k0", "k2"], &[]);
+    ui.submit("submits", &["submits.submit"]);
+
+    // The user can look at the rows behind, and select none.
+    ui.scroll_to_key("behind", "k80");
+    ui.expect_refused("behind", ActionKind::SetValue, Refusal::Covered);
+    ui.expect_refused("behind", ActionKind::Focus, Refusal::Covered);
+    ui.click("close", &["close.click", "dialog.closed"]);
+    ui.expect_gone("choose");
+    ui.select("behind", &["k80"], &[]);
 }
