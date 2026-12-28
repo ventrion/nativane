@@ -592,7 +592,7 @@ children = "none"
 focusable = true
 groups = ["common", "control", "item"]
 properties = ["row_height"]
-unfinished = ["win32", "appkit", "web"]
+unfinished = ["win32", "appkit"]
 
 [[kind]]
 name = "NativeHost"

@@ -20,6 +20,7 @@ use web_sys::{
 use crate::dialog::{self, Dialogs, SizeObserver};
 use crate::host::Hosts;
 use crate::input::{Input, Listener, Range};
+use crate::list::List;
 use crate::message::{self, Message};
 use crate::style::Place;
 use crate::table::{Column, Table};
@@ -71,6 +72,8 @@ pub(crate) struct Page {
     pub(crate) dialogs: Dialogs,
     /// The Tables that the batch under way has changed.
     unsettled: RefCell<Vec<Rc<Table>>>,
+    /// The Lists that have got rows in it.
+    unsettled_lists: RefCell<Vec<Rc<List>>>,
     /// The Window and its element.
     pub(crate) window: Rc<RefCell<Option<(NodeId, HtmlElement)>>>,
     /// For the keys while nothing has the focus.
@@ -137,6 +140,8 @@ pub(crate) struct Node {
     /// Every property of the kind.
     properties: HashMap<PropertyId, Value>,
     composing: Rc<Cell<bool>>,
+    /// Whether its style is to be written after the batch, see [`Page::write_styles`].
+    is_unstyled: Cell<bool>,
     /// The value of a Select: what the application has set or the user has
     /// chosen, whichever came last. New options are searched for it, also
     /// before the core has heard of the choice.
@@ -144,10 +149,11 @@ pub(crate) struct Node {
     /// Of a Slider.
     range: Option<Rc<Cell<Range>>>,
     pub(crate) table: Option<Rc<Table>>,
+    list: Option<Rc<List>>,
     column: Option<Rc<Column>>,
     /// Removed from the control when the node is dropped.
     _listeners: Vec<Listener>,
-    /// Of a Table.
+    /// Of a Table or a List.
     _size: Option<SizeObserver>,
 }
 
@@ -277,6 +283,35 @@ fn around(document: &Document, control: &HtmlElement) -> Result<HtmlElement, Bac
     Ok(element)
 }
 
+/// What scrolls a node.
+enum Scroller<'a> {
+    View(HtmlElement, ScrollAxis),
+    List(&'a List),
+}
+
+impl Scroller<'_> {
+    fn axis(&self) -> ScrollAxis {
+        match self {
+            Scroller::View(_, axis) => *axis,
+            Scroller::List(_) => ScrollAxis::Vertical,
+        }
+    }
+
+    fn position(&self) -> f64 {
+        match self {
+            Scroller::View(element, axis) => position(element, *axis),
+            Scroller::List(list) => list.position(),
+        }
+    }
+
+    fn set_position(&self, to: f64) {
+        match self {
+            Scroller::View(element, axis) => set_position(element, *axis, to),
+            Scroller::List(list) => list.set_position(to),
+        }
+    }
+}
+
 fn position(scroller: &HtmlElement, axis: ScrollAxis) -> f64 {
     f64::from(match axis {
         ScrollAxis::Vertical => scroller.scroll_top(),
@@ -364,6 +399,7 @@ impl Page {
             input: Input::new(sink),
             dialogs: Dialogs::default(),
             unsettled: RefCell::default(),
+            unsettled_lists: RefCell::default(),
             window: Rc::default(),
             page_keys: RefCell::default(),
             page_clicks: RefCell::default(),
@@ -410,6 +446,7 @@ impl Page {
         let mut heading = None;
         let mut message = None;
         let mut table = None;
+        let mut list = None;
         let mut column = None;
         let (element, control, class, listeners) = match kind {
             WidgetKind::Window => {
@@ -429,10 +466,11 @@ impl Page {
                 let element: HtmlElement = dialog.into();
                 (element.clone(), element, "nv-dialog", listeners)
             }
-            // An empty place: `unfinished` in the API spec.
             WidgetKind::List => {
-                let element = create_element(document, "div")?;
-                (element.clone(), element, "nv-list", Vec::new())
+                let (made, element, listeners) = List::new(document, id, &self.input)?;
+                let view = made.view.clone();
+                list = Some(made);
+                (element, view, "nv-list", listeners)
             }
             WidgetKind::Message => {
                 let (dialog, title, _) = dialog::parts(document, id)?;
@@ -591,10 +629,15 @@ impl Page {
             children: Vec::new(),
             properties: properties.map(|&p| (p, p.default_value())).collect(),
             composing,
+            is_unstyled: Cell::new(true),
             choice,
             _listeners: listeners,
-            _size: table.as_ref().and_then(Table::follow_size),
+            _size: match &list {
+                Some(list) => List::follow_size(list),
+                None => table.as_ref().and_then(Table::follow_size),
+            },
             table,
+            list,
             column,
         };
         node.take_number();
@@ -612,7 +655,6 @@ impl Page {
         match *op {
             Op::Create { node, kind } => {
                 let created = self.create(node, kind)?;
-                restyle(nodes, &created);
                 nodes.insert(node, created);
             }
             Op::Set {
@@ -631,12 +673,16 @@ impl Page {
             } => {
                 let element = &nodes.get(&child).ok_or_else(|| unknown(child))?.element;
                 let parent_node = nodes.get(&parent).ok_or_else(|| unknown(parent))?;
-                let next = parent_node.children.get(index);
-                let next = next.and_then(|next| nodes.get(next));
-                parent_node
-                    .content
-                    .insert_before(element, next.map(|next| next.element.as_ref()))
-                    .map_err(failed)?;
+                if let Some(list) = &parent_node.list {
+                    list.insert(child, element)?;
+                } else {
+                    let next = parent_node.children.get(index);
+                    let next = next.and_then(|next| nodes.get(next));
+                    parent_node
+                        .content
+                        .insert_before(element, next.map(|next| next.element.as_ref()))
+                        .map_err(failed)?;
+                }
                 if let Some(parent_node) = nodes.get_mut(&parent) {
                     let index = index.min(parent_node.children.len());
                     parent_node.children.insert(index, child);
@@ -653,11 +699,17 @@ impl Page {
                 let opened = dialog::Opened::new(node, owner);
                 self.dialogs.opened.borrow_mut().push(opened);
             }
-            Op::Remove { child, .. } => self.unlink(nodes, child),
+            Op::Remove { child, .. } => {
+                self.unlink(nodes, child);
+                self.move_to(nodes, child, None);
+            }
             Op::Destroy { node } => {
                 self.unlink(nodes, node);
                 let state = nodes.remove(&node).ok_or_else(|| unknown(node))?;
                 state.element.remove();
+                for row in state.list.iter().flat_map(|list| list.rows()) {
+                    end_compositions(nodes, row);
+                }
                 if let Some(description) = &state.description {
                     description.remove();
                 }
@@ -672,8 +724,15 @@ impl Page {
                     self.touch(table);
                 }
             }
-            // For the List, which this backend does not have yet.
-            Op::SetListRows { .. } => {}
+            Op::SetListRows { node, ref rows } => {
+                let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
+                if let Some(list) = &state.list {
+                    for row in list.set_rows(rows, &state.children) {
+                        end_compositions(nodes, row);
+                    }
+                    self.unsettled_lists.borrow_mut().push(Rc::clone(list));
+                }
+            }
             Op::SetClickable { node, is_clickable } => {
                 let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
                 if let Some(column) = &state.column {
@@ -692,11 +751,14 @@ impl Page {
         }
     }
 
-    /// Lays the Tables out that a batch has changed, after it: their columns may come
+    /// Lays the Tables and Lists out that a batch has changed, after it: their columns may come
     /// later in it than their rows.
     fn settle_tables(&self) {
         for table in self.unsettled.take() {
             table.settle();
+        }
+        for list in self.unsettled_lists.take() {
+            list.settle();
         }
     }
 
@@ -718,7 +780,8 @@ impl Page {
         self.touch(table);
     }
 
-    /// Takes a node out of its parent, if it has one.
+    /// Takes a node out of its parent, if it has one. It still counts as in that until
+    /// [`move_to`](Self::move_to) or its end.
     fn unlink(&self, nodes: &mut HashMap<NodeId, Node>, child: NodeId) {
         let Some(parent) = nodes.get(&child).and_then(|node| node.parent) else {
             return;
@@ -726,8 +789,13 @@ impl Page {
         if let Some(parent) = nodes.get_mut(&parent) {
             parent.children.retain(|&sibling| sibling != child);
         }
+        // A row of a List may come back in this batch, and is not to leave the document for
+        // that. The List takes it out when it hears of its rows, after this.
+        let is_row = nodes.get(&parent).is_some_and(|node| node.list.is_some());
         if let Some(node) = nodes.get(&child) {
-            node.element.remove();
+            if !is_row {
+                node.element.remove();
+            }
             if let Some(column) = &node.column {
                 column.move_to(None);
             }
@@ -736,8 +804,17 @@ impl Page {
             }
         }
         self.columns_changed(nodes, parent);
-        end_compositions(nodes, child);
-        self.move_to(nodes, child, None);
+        if !is_row {
+            end_compositions(nodes, child);
+        }
+    }
+
+    /// Writes the styles that the ops of a batch have made another, each once.
+    fn write_styles(&self) {
+        let nodes = self.nodes.borrow();
+        for node in nodes.values().filter(|node| node.is_unstyled.take()) {
+            restyle(&nodes, node);
+        }
     }
 
     fn move_to(&self, nodes: &mut HashMap<NodeId, Node>, child: NodeId, parent: Option<NodeId>) {
@@ -757,7 +834,7 @@ impl Page {
             }
         }
         if let Some(node) = nodes.get(&child) {
-            restyle(nodes, node);
+            node.is_unstyled.set(true);
         }
         refresh_enabled(nodes, child);
     }
@@ -802,14 +879,14 @@ impl Page {
                 set_name(node)?;
             }
             PropertyId::Axis => {
-                restyle(nodes, node);
+                node.is_unstyled.set(true);
                 node.position.set(0.0);
                 if let Some((scroller, _)) = node.scroller() {
                     scroller.set_scroll_top(0);
                     scroller.set_scroll_left(0);
                 }
                 for child in node.children.iter().filter_map(|child| nodes.get(child)) {
-                    restyle(nodes, child);
+                    child.is_unstyled.set(true);
                 }
             }
             // The column has taken its own.
@@ -876,7 +953,7 @@ impl Page {
             | PropertyId::Gap
             | PropertyId::Padding
             | PropertyId::Justify
-            | PropertyId::Wrap => restyle(nodes, node),
+            | PropertyId::Wrap => node.is_unstyled.set(true),
             PropertyId::Multiple => {
                 if let Some(table) = &node.table {
                     let is_multiple = node.properties.get(&property) == Some(&Value::Bool(true));
@@ -888,11 +965,13 @@ impl Page {
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort => {}
             PropertyId::Align => {
-                restyle(nodes, node);
-                // It says whether a ScrollView fills it.
+                node.is_unstyled.set(true);
+                // It says whether a ScrollView or a List fills it.
                 let children = node.children.iter().filter_map(|child| nodes.get(child));
-                for view in children.filter(|child| child.kind == WidgetKind::ScrollView) {
-                    restyle(nodes, view);
+                for view in children {
+                    if matches!(view.kind, WidgetKind::ScrollView | WidgetKind::List) {
+                        view.is_unstyled.set(true);
+                    }
                 }
             }
         }
@@ -947,18 +1026,22 @@ impl Page {
         let own = rect(seen);
         let parent = node.parent.and_then(|parent| nodes.get(&parent));
         // What a ScrollView scrolls begins where the ScrollView does without that.
-        let frame = relative_to(
-            own,
-            parent.map_or(own, |parent| match parent.kind {
-                // The headers move when it scrolls sideways.
-                WidgetKind::Table => rect(&parent.element),
-                _ => rect(&parent.content),
-            }),
-        );
+        let frame = match parent.map(|parent| (parent, &parent.list)) {
+            Some((_, Some(list))) => list.frame_of(id, own),
+            // The headers move when it scrolls sideways.
+            Some((parent, _)) if parent.kind == WidgetKind::Table => {
+                relative_to(own, rect(&parent.element))
+            }
+            Some((parent, _)) => relative_to(own, rect(&parent.content)),
+            None => relative_to(own, own),
+        };
         let window_frame = relative_to(own, rect(&root.content));
-        // A text input and a Table scroll what does not fit; nothing is clipped.
+        // A text input, a Table and a List scroll what does not fit; nothing is clipped.
         let overflow = |scroll: i32, client: i32| {
-            if matches!(node.kind, WidgetKind::TextInput | WidgetKind::Table) {
+            if matches!(
+                node.kind,
+                WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List
+            ) {
                 0.0
             } else {
                 f64::from((scroll - client).max(0))
@@ -988,35 +1071,50 @@ impl Page {
         })
     }
 
-    /// Scrolls the ScrollViews around a node until it is in view.
+    /// Scrolls the ScrollViews and Lists around a node until it is in view. Of what is in a
+    /// row of a List only that part counts which the row shows: the user cannot scroll to
+    /// the rest, and would only get to the next row.
     fn scroll_to(&self, id: NodeId) {
         let nodes = self.nodes.borrow();
         let Some(node) = nodes.get(&id) else {
             return;
         };
-        let parent = |node: &&Node| node.parent.and_then(|parent| nodes.get(&parent));
-        let above = std::iter::successors(parent(&node), parent);
-        let views: Vec<_> = above
-            .filter_map(|view| Some((view, view.scroller()?)))
-            .collect();
-        // Only the ScrollViews count. Each frame is relative to the content of the
-        // next one, and that of the last one to anything.
+        let parent = |(_, node): &(NodeId, &Node)| {
+            let parent = node.parent?;
+            Some((parent, nodes.get(&parent)?))
+        };
+        let mut above = vec![(id, node)];
+        above.extend(std::iter::successors(parent(&(id, node)), parent));
+        // Only the views count. Each frame is relative to the content of the next one, and
+        // that of the last one to anything.
         let mut frame = rect(node.seen());
         let mut frames = Vec::new();
-        for (view, _) in &views {
-            frames.push(relative_to(frame, rect(&view.content)));
+        let mut views = Vec::new();
+        for pair in above.windows(2) {
+            let [(child, _), (_, view)] = pair else {
+                continue;
+            };
+            let (scroller, content) = match (&view.list, view.scroller()) {
+                (Some(list), _) => (Scroller::List(list), list.place_of(*child, frame)),
+                (None, Some((element, axis))) => {
+                    let content = relative_to(frame, rect(&view.content));
+                    (Scroller::View(element, axis), content)
+                }
+                (None, None) => continue,
+            };
+            frames.push(content);
+            views.push((scroller, insets(view)));
             frame = rect(&view.element);
         }
         frames.push(frame);
         let Some((first, rest)) = frames.split_first() else {
             return;
         };
-        let around = views.iter().zip(rest).map(|((view, scroller), frame)| {
-            let (scroller, axis) = scroller;
+        let around = views.iter().zip(rest).map(|((scroller, insets), frame)| {
             let view = View {
-                axis: *axis,
-                position: position(scroller, *axis),
-                insets: insets(view),
+                axis: scroller.axis(),
+                position: scroller.position(),
+                insets: *insets,
             };
             Around {
                 frame: *frame,
@@ -1024,11 +1122,20 @@ impl Page {
             }
         });
         let positions = positions_to_show(*first, around);
-        for ((_, (scroller, axis)), to) in views.iter().zip(positions) {
+        for ((scroller, _), to) in views.iter().zip(positions) {
             // Not to the nearest pixel, if it is there already.
-            if (to - position(scroller, *axis)).abs() >= 0.5 {
-                set_position(scroller, *axis, to);
+            if (to - scroller.position()).abs() >= 0.5 {
+                scroller.set_position(to);
             }
+        }
+    }
+
+    /// Has the browser let the user get to an element in rows that are out of view, before
+    /// it is scrolled there or gets the focus.
+    pub(crate) fn let_in(&self, element: &Element) {
+        let nodes = self.nodes.borrow();
+        for list in nodes.values().filter_map(|node| node.list.as_ref()) {
+            list.let_in(element);
         }
     }
 
@@ -1045,10 +1152,14 @@ impl Page {
             if let Some(table) = &node.table {
                 table.keep();
             }
+            if let Some(list) = &node.list {
+                list.keep();
+            }
         }
     }
 
     pub(crate) fn restore_positions(&self) {
+        let unsettled = self.unsettled_lists.borrow();
         for node in self.nodes.borrow().values() {
             if let Some((scroller, axis)) = node.scroller()
                 && is_shown(&node.element)
@@ -1058,6 +1169,12 @@ impl Page {
             }
             if let Some(table) = &node.table {
                 table.restore();
+            }
+            // One that has got other rows is settled after this.
+            if let Some(list) = &node.list
+                && !unsettled.iter().any(|other| Rc::ptr_eq(other, list))
+            {
+                list.restore();
             }
         }
     }
@@ -1148,17 +1265,30 @@ pub(crate) fn is_inert(element: &Element) -> bool {
         if element.matches("dialog:modal").unwrap_or(false) {
             return false;
         }
-        // Up the tree as it is shown, through slots and shadow roots.
-        next = element
-            .assigned_slot()
-            .map(Element::from)
-            .or_else(|| element.parent_element())
-            .or_else(|| {
-                let root = element.parent_node()?.dyn_into::<ShadowRoot>().ok()?;
-                Some(root.host())
-            });
+        next = element_around(&element);
     }
     false
+}
+
+/// What an element is in, in the tree as it is shown: through slots and shadow roots.
+pub(crate) fn element_around(element: &Element) -> Option<Element> {
+    element
+        .assigned_slot()
+        .map(Element::from)
+        .or_else(|| element.parent_element())
+        .or_else(|| {
+            let root = element.parent_node()?.dyn_into::<ShadowRoot>().ok()?;
+            Some(root.host())
+        })
+}
+
+/// The element of the page that has the focus, also in the shadow roots that are open.
+pub(crate) fn focused_element(document: &Document) -> Option<Element> {
+    let mut active = document.active_element()?;
+    while let Some(inner) = active.shadow_root().and_then(|root| root.active_element()) {
+        active = inner;
+    }
+    Some(active)
 }
 
 /// Forgets the compositions in the subtree, which leaves the document: a browser
@@ -1302,9 +1432,11 @@ fn restore(style: &CssStyleDeclaration, declaration: &Declaration) {
     );
 }
 
-/// The room that a ScrollView keeps for its bar.
+/// The room that a ScrollView or a List keeps for its bar.
 fn insets(node: &Node) -> Insets {
-    let Some((scroller, axis)) = node.scroller() else {
+    let list = node.list.as_ref();
+    let list = list.map(|list| (list.view.clone(), ScrollAxis::Vertical));
+    let Some((scroller, axis)) = list.or_else(|| node.scroller()) else {
         return Insets::default();
     };
     let insets = match axis {
@@ -1349,6 +1481,7 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         Some(parent) if parent.kind == WidgetKind::ScrollView => {
             Place::ScrollView(style::axis(&parent.properties))
         }
+        Some(parent) if parent.kind == WidgetKind::List => Place::List,
         Some(parent) if parent.kind == WidgetKind::Row => Place::Row { stretches },
         _ => Place::Column { stretches },
     };
@@ -1356,8 +1489,8 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
     if node.kind == WidgetKind::TableColumn {
         return;
     }
-    if node.kind == WidgetKind::ScrollView {
-        let class = style::view_class(&node.properties, place);
+    if matches!(node.kind, WidgetKind::ScrollView | WidgetKind::List) {
+        let class = style::view_class(node.kind, &node.properties, place);
         node.element.set_class_name(class);
     }
     let css = style::inline_style(node.kind, &node.properties, place);
@@ -1383,6 +1516,9 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
         let enabled = above && node.is_on(PropertyId::Enabled);
         if let Some(table) = &node.table {
             table.set_enabled(enabled);
+        }
+        if let Some(list) = &node.list {
+            list.set_enabled(enabled);
         }
         let attribute = match node.kind {
             WidgetKind::Button
@@ -1599,6 +1735,7 @@ impl Backend for WebBackend {
                     op,
                     Op::Remove { .. }
                         | Op::Insert { .. }
+                        | Op::SetListRows { .. }
                         | Op::Set {
                             property: PropertyId::Visible,
                             ..
@@ -1614,6 +1751,7 @@ impl Backend for WebBackend {
                 ops.iter()
                     .try_for_each(|op| page.apply_op(&mut nodes, op, focused))
             };
+            page.write_styles();
             if may_hide {
                 page.restore_positions();
             }
@@ -1623,7 +1761,7 @@ impl Backend for WebBackend {
             if let Some(focused) = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok())
                 && focused.is_connected()
                 && !page.is_focused(&focused)
-                // Only a Table has it, which is no control that the browser disables.
+                // Only a Table and a List have it, which are no control that the browser disables.
                 && !focused.has_attribute("aria-disabled")
             {
                 let options = FocusOptions::new();
@@ -1656,6 +1794,14 @@ impl Backend for WebBackend {
         self.page.observed(node)
     }
 
+    fn has_focus(&self, node: NodeId) -> bool {
+        let nodes = self.page.nodes.borrow();
+        nodes.get(&node).is_some_and(|state| {
+            self.page.is_focused(&state.control)
+                || state.kind == WidgetKind::NativeHost && self.page.hosts.is_focused(node)
+        })
+    }
+
     // The browser lays out before it answers `observe`.
     fn is_current(&self, _: NodeId) -> bool {
         true
@@ -1670,7 +1816,7 @@ impl Backend for WebBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let page = &self.page;
         // Not borrowed while the element acts: listeners of the page run.
-        let (kind, control, composing, range, table) = {
+        let (kind, control, composing, range, table, list) = {
             let nodes = page.nodes.borrow();
             let state = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
             let range = state.range.clone();
@@ -1680,8 +1826,12 @@ impl Backend for WebBackend {
                 state.composing.get(),
                 range,
                 state.table.clone(),
+                state.list.clone(),
             )
         };
+        if matches!(action, Action::ScrollTo) {
+            page.let_in(&control);
+        }
         // The user cannot operate what is inert either.
         if !is_shown(&control) || is_inert(&control) {
             return Err(ActionError::Hidden);
@@ -1714,6 +1864,9 @@ impl Backend for WebBackend {
             }
             (Action::ScrollToRow(row), WidgetKind::Table, _) => {
                 table.iter().for_each(|table| table.scroll_to(*row));
+            }
+            (Action::ScrollToRow(row), WidgetKind::List, _) => {
+                list.iter().for_each(|list| list.scroll_to(*row));
             }
             (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
                 PropertyId::Value
@@ -1770,7 +1923,8 @@ impl Backend for WebBackend {
                 | WidgetKind::Toggle
                 | WidgetKind::Slider
                 | WidgetKind::Select
-                | WidgetKind::Table,
+                | WidgetKind::Table
+                | WidgetKind::List,
                 _,
             ) => {
                 control.focus().map_err(refused)?;

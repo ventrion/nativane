@@ -291,3 +291,47 @@ test('the bar of a Table is beside its columns', async ({ page }) => {
   const last = await page.getByRole('row').last().boundingBox();
   expect(last.y + last.height).toBeCloseTo(100 - bar, 0);
 });
+
+// Here for the same reason.
+test('a List is as large as its rows, up to ten, and the bar takes its room from them', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { name: 'outer', align: 'start', width: 500, height: 600 },
+    ['List', { name: 'list', row_height: 30 }],
+    ['Label', { name: 'below', text: 'Below' }]]]);
+  const rows = (count) => page.evaluate(async (count) => {
+    app.list_records(ids.list, count, (n, list) => {
+      // What a row says about its size has no effect.
+      ids[`row${n}`] = build(app, ['Label', { text: `Row ${n}`, height: 200, width: 1000 }], list);
+    });
+    await turns();
+  }, count);
+  const size = async () => (await observe(page, 'list')).frame.slice(2);
+  const bar = await page.evaluate(() => {
+    const view = document.querySelector('nativane-app').shadowRoot.querySelector('[role=list]');
+    return view.offsetWidth - view.clientWidth;
+  });
+  expect(bar).toBeGreaterThan(0);
+  await rows(3);
+  expect(await size()).toEqual([240, 90]);
+  expect((await observe(page, 'row2')).frame).toEqual([0, 60, 240 - bar, 30]);
+  expect((await observe(page, 'below')).frame[1]).toBe(90);
+  await rows(1000);
+  expect(await size()).toEqual([240, 300]);
+  // It gives way in both directions, and does not widen what is around it.
+  await set(page, 'outer', 'height', 200);
+  expect((await size())[1]).toBe(200 - (await observe(page, 'below')).frame[3]);
+  await set(page, 'outer', 'width', 100);
+  expect((await size())[0]).toBe(100);
+  // One that fills its container is 100 high by nature, whatever it has.
+  await set(page, 'outer', 'height', 600);
+  await page.evaluate(async () => {
+    const inner = build(app, ['Column', {}], ids.outer);
+    app.append(inner, ids.list);
+    app.set(ids.list, 'grow', 1);
+    await turns();
+  });
+  expect(await size()).toEqual([100, 100]);
+  await rows(0);
+  await set(page, 'list', 'grow', 0);
+  expect((await size())[1]).toBe(0);
+});

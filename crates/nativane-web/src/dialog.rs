@@ -12,11 +12,9 @@ use std::rc::Rc;
 use nativane_core::{Answer, NodeId, PropertyId, WidgetKind};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{
-    Element, FocusOptions, HtmlDialogElement, HtmlElement, KeyboardEvent, ResizeObserver,
-};
+use web_sys::{FocusOptions, HtmlDialogElement, HtmlElement, KeyboardEvent, ResizeObserver};
 
-use crate::backend::{Page, is_inert, is_shown};
+use crate::backend::{Page, focused_element, is_inert, is_shown};
 use crate::input::{Input, Listener};
 
 thread_local! {
@@ -241,10 +239,7 @@ impl Page {
         if let Some((hosted, _)) = self.hosts.focused() {
             return Some(hosted);
         }
-        let mut active: Element = self.document.active_element()?;
-        while let Some(inner) = active.shadow_root().and_then(|root| root.active_element()) {
-            active = inner;
-        }
+        let active = focused_element(&self.document)?;
         let is_nothing = self.document.body().is_some_and(|body| **body == *active);
         let is_root = self.document.document_element() == Some(active.clone());
         active.dyn_into().ok().filter(|_| !is_nothing && !is_root)
@@ -254,6 +249,8 @@ impl Page {
         match focus {
             Some(Focus::Element(element)) => {
                 if self.focused_element().as_ref() != Some(&element) {
+                    // The row of a List may have gone out of view meanwhile.
+                    self.let_in(&element);
                     let options = FocusOptions::new();
                     options.set_prevent_scroll(true);
                     // Nothing if it cannot have it any more.
