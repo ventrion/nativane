@@ -511,50 +511,6 @@ impl Shared {
     }
 }
 
-/// Cuts what is to be shown of a node in a row of a List to what the row shows: the user
-/// cannot scroll to the rest, which would only bring the next row into view. `frame` is
-/// that of the node, and `around` goes from its parent upwards, with whether each is a row.
-pub(crate) fn cut_to_row(frame: &mut Rect, around: &mut [(Around, bool)], is_row: bool) {
-    if is_row {
-        // It is all of its row.
-        return;
-    }
-    // What is cut is the node, or the outermost ScrollView in the row, which shows what is
-    // in it. `x` and `y` say where the frame that it is relative to is in the row.
-    let (mut cut, mut x, mut y) = (None, 0.0, 0.0);
-    for index in 0..around.len() {
-        let (own, is_row) = (around[index].0.frame, around[index].1);
-        if around[index].0.view.is_some() {
-            if is_row {
-                return;
-            }
-            (cut, x, y) = (Some(index), 0.0, 0.0);
-            continue;
-        }
-        if is_row {
-            let shown = |start: f64, size: f64, most: f64| {
-                let from = start.clamp(0.0, most.max(0.0));
-                (from, (start + size).clamp(0.0, most.max(0.0)) - from)
-            };
-            let part = match cut {
-                Some(view) => &mut around[view].0.frame,
-                None => frame,
-            };
-            let (left, width) = shown(part.x + x, part.width, own.width);
-            let (top, height) = shown(part.y + y, part.height, own.height);
-            *part = Rect {
-                x: left - x,
-                y: top - y,
-                width,
-                height,
-            };
-            return;
-        }
-        x += own.x;
-        y += own.y;
-    }
-}
-
 impl Holder {
     /// The ScrollView, if it is one.
     pub fn view(self) -> Option<NodeId> {

@@ -7,13 +7,13 @@
 use std::collections::HashMap;
 
 use nativane_core::{
-    Around, Insets, NodeId, Rect, ScrollAxis, Size, View, WidgetKind, positions_to_show,
+    Around, Insets, NodeId, Rect, ScrollAxis, Size, View, WidgetKind, cut_to_row, positions_to_show,
 };
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Node, Shared, area, frame_area};
 use crate::controls::Control;
-use crate::list::{cut_to_row, is_row};
+use crate::list::is_row;
 use crate::scale::Scale;
 use crate::sys::{self, Area, Bar, Message, Move, ScrollKey, Way};
 
@@ -470,8 +470,9 @@ impl Shared {
                 };
             }
             let mut views = Vec::new();
-            let above = self.path(node).into_iter().skip(1);
-            let around = above.filter_map(|node| {
+            let above: Vec<NodeId> = self.path(node).into_iter().skip(1).collect();
+            let row = above.iter().position(|node| is_row(&nodes, *node));
+            let around = above.into_iter().filter_map(|node| {
                 let entry = nodes.get(&node)?;
                 let view = scrolls(entry.kind).then(|| {
                     views.push(node);
@@ -482,11 +483,12 @@ impl Shared {
                     }
                 });
                 let frame = entry.frame;
-                Some((Around { frame, view }, is_row(&nodes, node)))
+                Some(Around { frame, view })
             });
-            let mut around: Vec<_> = around.collect();
-            cut_to_row(&mut frame, &mut around, is_row(&nodes, node));
-            let around: Vec<Around> = around.into_iter().map(|(around, _)| around).collect();
+            let mut around: Vec<Around> = around.collect();
+            if let Some(row) = row {
+                cut_to_row(&mut frame, &mut around, row);
+            }
             let dpi = self.surroundings(&nodes, node).dpi;
             (views, positions_to_show(frame, around), dpi)
         };
