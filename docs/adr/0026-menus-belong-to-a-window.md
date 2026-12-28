@@ -1,0 +1,28 @@
+# Menus belong to a Window
+
+A Window can have a menu bar. The three platforms with menus disagree about nearly all of it: whose the bar is, who looks for the key of a shortcut and when, and what "Copy" acts on.
+
+**Decision.** A Menu is a child of its Window, next to the content, and what is in it are nodes like any other. The core checks shortcuts, knows which items can be operated, and says which keys the control with the focus keeps. The backend shows the bar as its platform has it and reports `Click`.
+
+**Why the Window, if macOS has one bar for the application?** An item acts on a window: "Save" on the one in front. On Windows and GTK4 each window has its bar, so a bar of the application would have to be copied into each, and its items would not know which one is meant. The other way is easy: on macOS the bar shows the Menus of the Window in front, and changes with it. If that Window has none, or none is open, it shows what it shows today.
+
+**What macOS has of its own** stays: the menu of the application, "Edit" and "Window". There,
+
+- `about`, `settings` and `quit` go into the menu of the application, wherever the application has put them, in place of the entries there; a Menu that is left empty by that is not shown;
+- a Menu with an item of the role `copy` takes the place of "Edit";
+- a shortcut of the application comes before the same one in these menus, such as `Ctrl+W` or `Ctrl+M`;
+- behind a Dialog, the items of the application do nothing, as everywhere. The editing roles go on, as they act on the text field in the Dialog, whose keys work through them.
+
+**Children, not a property.** `child` takes the Menus in any order with the content, and the Window still has at most one child that is laid out. The alternative was a method `menus(...)`; it would need rules of its own for moving, removing and destroying, and paths in the inspection. A Menu has no frame: it is outside the content, and on macOS outside the window.
+
+**The core has the rules for keys** ([Menus](../architecture.md#menus)). GTK4 gives a key to the control with the focus first, Windows translates it before any control sees it, and AppKit asks the menu before the field. With each platform's own order, Delete would delete a file on Windows while the user corrects its name. So `WidgetKind::keeps` says which keys a control has for itself, and `InputSink::shortcuts` which items a window has at this moment. The backend only finds out which key was pressed, by the letter as its platform does.
+
+**A letter needs `Ctrl`.** `Alt` and a letter opens a menu on Windows and types a character on a Mac. A shortcut that would work on one platform alone is refused on all.
+
+**The keys of text fields are refused, also for an item with the role.** It has them already. So `shortcut` and `role` can be set in either order, and a text that is wrong is wrong everywhere.
+
+**`quit` is done by the core,** on `Click`: it asks each Window to close, in the order of their creation, as the button of the window does. The editing roles are done by the platform, as only it knows the selection, the history and the clipboard. They push no `Click`. Neither they nor `quit` call a handler, because AppKit sends such items straight to the control or the application.
+
+**On the web there are none.** A browser keeps many shortcuts for itself, and has no control for a menu bar. A program with Menus runs there unchanged: the nodes exist and nothing shows them. An error, as for a second Window, would force every program to ask first.
+
+**A context menu** will be a Menu that belongs to a node instead of a Window, with the same items. Nothing here speaks against it: a Menu is alive without a parent, like any node.
