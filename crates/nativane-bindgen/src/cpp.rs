@@ -312,9 +312,8 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         kind.doc,
         name = class.name,
     );
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setter(out, &class, property);
     }
     for event in &kind.events {
@@ -505,6 +504,7 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
     let run = match event.payload.as_ref().map(|payload| &payload.ty) {
         None => "run_event",
         Some(Type::Bool) => "run_bool_event",
+        Some(Type::F64) => "run_f64_event",
         Some(_) => "run_string_event",
     };
     let method = format!("on_{}", event.name);

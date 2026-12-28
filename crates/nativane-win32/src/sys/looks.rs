@@ -235,6 +235,13 @@ pub(super) struct SwitchColors {
     pub knob: COLORREF,
 }
 
+/// The colours of the parts of a trackbar.
+pub(super) struct SliderColors {
+    pub channel: COLORREF,
+    /// `None` leaves the thumb to Windows.
+    pub thumb: Option<COLORREF>,
+}
+
 /// The colours of a window and of the text in it.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Colors {
@@ -251,6 +258,12 @@ pub(crate) struct Colors {
 }
 
 impl Colors {
+    /// Those of a progress bar where its look has no good ones: of what is filled
+    /// and of what is not.
+    pub fn progress(&self) -> Option<(COLORREF, COLORREF)> {
+        self.is_dark.then_some((self.accent, self.field))
+    }
+
     /// Those of the dialogs of Windows, or dark ones, as Windows has none to ask
     /// for.
     pub fn new(is_dark: bool) -> Colors {
@@ -287,6 +300,37 @@ impl Colors {
 
     pub(super) fn background(&self) -> COLORREF {
         self.background
+    }
+
+    /// Those of a trackbar where Windows has none that fit: it draws a white
+    /// channel where it is dark, and in a contrast theme one that is hardly seen.
+    pub(super) fn slider(&self, state: CheckState) -> Option<SliderColors> {
+        if !self.is_dark && !self.is_contrast {
+            return None;
+        }
+        // The dim parts of a switch that is off.
+        let switch = self.switch(
+            false,
+            CheckState {
+                is_hot: false,
+                is_pressed: false,
+                ..state
+            },
+        );
+        let thumb = if state.is_disabled {
+            Some(switch.knob)
+        } else if self.is_contrast {
+            let is_touched = state.is_hot || state.is_pressed;
+            // SAFETY: takes a constant.
+            let mark = COLORREF(unsafe { GetSysColor(COLOR_HIGHLIGHT) });
+            Some(if is_touched { self.text } else { mark })
+        } else {
+            None
+        };
+        Some(SliderColors {
+            channel: switch.border,
+            thumb,
+        })
     }
 
     /// Those of a switch: of the settings of Windows, light or dark, and the
@@ -380,10 +424,15 @@ impl Theme {
 
     /// Fills a thin area as a dim line.
     pub(super) fn fill_line(&self, context: HDC, area: RECT) {
+        self.fill(context, area, rgb(0x50, 0x50, 0x50));
+    }
+
+    /// Fills an area with a colour.
+    pub(super) fn fill(&self, context: HDC, area: RECT, color: COLORREF) {
         // SAFETY: the brush is deleted once, and Windows refuses a context that
         // is none.
         unsafe {
-            let brush = CreateSolidBrush(rgb(0x50, 0x50, 0x50));
+            let brush = CreateSolidBrush(color);
             FillRect(context, &area, brush);
             let _ = DeleteObject(brush.into());
         }

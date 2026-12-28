@@ -2110,6 +2110,486 @@ private:
     explicit toggle(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
+/// A handle on a line that the user moves to choose a number.
+///
+/// Made by `ui::slider`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class slider : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::slider id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_slider_set_id, &nva_slider_bind_id,
+            {"slider", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::slider visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_slider_set_visible, &nva_slider_bind_visible,
+            {"slider", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::slider accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_slider_set_accessible_label, &nva_slider_bind_accessible_label,
+            {"slider", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::slider accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_slider_set_accessible_description, &nva_slider_bind_accessible_description,
+            {"slider", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::slider enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_slider_set_enabled, &nva_slider_bind_enabled,
+            {"slider", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_slider_set_width, &nva_slider_bind_width,
+            {"slider", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_slider_set_height, &nva_slider_bind_height,
+            {"slider", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_slider_set_min_width, &nva_slider_bind_min_width,
+            {"slider", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_slider_set_min_height, &nva_slider_bind_min_height,
+            {"slider", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_slider_set_max_width, &nva_slider_bind_max_width,
+            {"slider", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_slider_set_max_height, &nva_slider_bind_max_height,
+            {"slider", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::slider grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_slider_set_grow, &nva_slider_bind_grow,
+            {"slider", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::slider shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_slider_set_shrink, &nva_slider_bind_shrink,
+            {"slider", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::slider align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_slider_set_align_self, &nva_slider_bind_align_self,
+            {"slider", "align_self", where});
+        return *this;
+    }
+
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// Default: `0`.
+    nativane::slider value(const property<double>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_slider_set_value, &nva_slider_bind_value,
+            {"slider", "value", where});
+        return *this;
+    }
+
+    /// The smallest number the user can choose.
+    ///
+    /// Default: `0`.
+    nativane::slider minimum(const property<double>& minimum,
+        std::source_location where = std::source_location::current()) const
+    {
+        minimum.apply(handle(), &nva_slider_set_minimum, &nva_slider_bind_minimum,
+            {"slider", "minimum", where});
+        return *this;
+    }
+
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    ///
+    /// Default: `100`.
+    nativane::slider maximum(const property<double>& maximum,
+        std::source_location where = std::source_location::current()) const
+    {
+        maximum.apply(handle(), &nva_slider_set_maximum, &nva_slider_bind_maximum,
+            {"slider", "maximum", where});
+        return *this;
+    }
+
+    /// How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::slider step(const property<double>& step,
+        std::source_location where = std::source_location::current()) const
+    {
+        step.apply(handle(), &nva_slider_set_step, &nva_slider_bind_step,
+            {"slider", "step", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `double`: The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, double>
+    nativane::slider on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_slider_on_change, &detail::run_f64_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"slider", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::slider focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"slider", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::slider scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"slider", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"slider", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"slider", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit slider(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A bar that shows how far some work is.
+///
+/// Made by `ui::progress_bar`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class progress_bar : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::progress_bar id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_progress_bar_set_id, &nva_progress_bar_bind_id,
+            {"progress_bar", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::progress_bar visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_progress_bar_set_visible, &nva_progress_bar_bind_visible,
+            {"progress_bar", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::progress_bar accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_progress_bar_set_accessible_label, &nva_progress_bar_bind_accessible_label,
+            {"progress_bar", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::progress_bar accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_progress_bar_set_accessible_description, &nva_progress_bar_bind_accessible_description,
+            {"progress_bar", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::progress_bar enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_progress_bar_set_enabled, &nva_progress_bar_bind_enabled,
+            {"progress_bar", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_progress_bar_set_width, &nva_progress_bar_bind_width,
+            {"progress_bar", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_progress_bar_set_height, &nva_progress_bar_bind_height,
+            {"progress_bar", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_progress_bar_set_min_width, &nva_progress_bar_bind_min_width,
+            {"progress_bar", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_progress_bar_set_min_height, &nva_progress_bar_bind_min_height,
+            {"progress_bar", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_progress_bar_set_max_width, &nva_progress_bar_bind_max_width,
+            {"progress_bar", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_progress_bar_set_max_height, &nva_progress_bar_bind_max_height,
+            {"progress_bar", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::progress_bar grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_progress_bar_set_grow, &nva_progress_bar_bind_grow,
+            {"progress_bar", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::progress_bar shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_progress_bar_set_shrink, &nva_progress_bar_bind_shrink,
+            {"progress_bar", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::progress_bar align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_progress_bar_set_align_self, &nva_progress_bar_bind_align_self,
+            {"progress_bar", "align_self", where});
+        return *this;
+    }
+
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// Default: `0`.
+    nativane::progress_bar value(const property<double>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_progress_bar_set_value, &nva_progress_bar_bind_value,
+            {"progress_bar", "value", where});
+        return *this;
+    }
+
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    ///
+    /// Default: `100`.
+    nativane::progress_bar maximum(const property<double>& maximum,
+        std::source_location where = std::source_location::current()) const
+    {
+        maximum.apply(handle(), &nva_progress_bar_set_maximum, &nva_progress_bar_bind_maximum,
+            {"progress_bar", "maximum", where});
+        return *this;
+    }
+
+    /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
+    ///
+    /// Default: `false`.
+    nativane::progress_bar indeterminate(const property<bool>& indeterminate,
+        std::source_location where = std::source_location::current()) const
+    {
+        indeterminate.apply(handle(), &nva_progress_bar_set_indeterminate, &nva_progress_bar_bind_indeterminate,
+            {"progress_bar", "indeterminate", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::progress_bar scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"progress_bar", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"progress_bar", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"progress_bar", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit progress_bar(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
 /// Shows one of several options and lets the user choose another from a list.
 ///
 /// Made by `ui::select`. This is a handle: copies refer to the same node, and every
@@ -2846,6 +3326,24 @@ public:
     nativane::toggle toggle(std::source_location where = std::source_location::current()) const
     {
         return nativane::toggle(make(&nva_toggle_new, {"ui", "toggle", where}));
+    }
+
+    /// Makes a `slider`. A handle on a line that the user moves to choose a number.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::slider slider(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::slider(make(&nva_slider_new, {"ui", "slider", where}));
+    }
+
+    /// Makes a `progress_bar`. A bar that shows how far some work is.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::progress_bar progress_bar(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::progress_bar(make(&nva_progress_bar_new, {"ui", "progress_bar", where}));
     }
 
     /// Makes a `select`. Shows one of several options and lets the user choose another from a list.

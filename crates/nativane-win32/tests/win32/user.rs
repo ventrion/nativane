@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use nativane_core::NodeId;
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_F24,
+    GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    SendInput, VIRTUAL_KEY, VK_F24,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -111,6 +112,56 @@ fn inject_clicks(times: usize) {
         println!("a click got lost, {}", desktop());
     }
     panic!("no click arrives");
+}
+
+/// Turns the wheel by one step towards the user, with the pointer in the middle of a
+/// control.
+pub fn turn_wheel_over(control: HWND) {
+    let place = outer(control);
+    let (x, y) = (
+        (place.left + place.right) / 2,
+        (place.top + place.bottom) / 2,
+    );
+    // SAFETY: takes numbers.
+    unsafe { wm::SetCursorPos(x, y) }.unwrap();
+    let mi = MOUSEINPUT {
+        dwFlags: MOUSEEVENTF_WHEEL,
+        mouseData: (-120_i32).cast_unsigned(),
+        ..Default::default()
+    };
+    inject(&[INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi },
+    }]);
+}
+
+/// Presses the mouse at the first of these places of the screen, moves it through
+/// the others and lets go. `wait` is called at each place, with its number, and
+/// runs the loop until what is there has happened: the loop must run while the
+/// button is down, or the moves are lost.
+#[track_caller]
+pub fn drag(ui: &Ui, places: &[(i32, i32)], mut wait: impl FnMut(usize)) {
+    let button = |flags| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    for (index, &(x, y)) in places.iter().enumerate() {
+        // SAFETY: takes numbers.
+        unsafe { wm::SetCursorPos(x, y) }.unwrap();
+        if index == 0 {
+            inject(&[button(MOUSEEVENTF_LEFTDOWN)]);
+        }
+        wait(index);
+    }
+    inject(&[button(MOUSEEVENTF_LEFTUP)]);
+    // SAFETY: takes nothing.
+    ui.wait_for("the button", || unsafe { GetCapture() }.is_invalid());
+    ui.settle();
 }
 
 /// A button below the pointer looks different.

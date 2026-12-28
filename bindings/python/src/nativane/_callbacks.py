@@ -242,6 +242,11 @@ def run_bool_event(number: int, _node: int, value: int) -> None:
     _held[number].run(value != 0)
 
 
+@_callback("nva_f64_event_fn")
+def run_f64_event(number: int, _node: int, value: float) -> None:
+    _held[number].run(value)
+
+
 @_callback("nva_value_fn")
 def run_value(number: int, out: int) -> None:
     _held[number].run(out)

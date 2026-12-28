@@ -7,7 +7,8 @@ use std::rc::Rc;
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
     CaptureError, Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, ScrollAxis, Size, Value, View, WidgetKind, positions_to_show,
+    PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind, positions_to_show,
+    progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -17,7 +18,7 @@ use web_sys::{
 };
 
 use crate::host::Hosts;
-use crate::input::{Input, Listener};
+use crate::input::{Input, Listener, Range};
 use crate::style::Place;
 use crate::{schedule, style};
 
@@ -105,9 +106,9 @@ struct Node {
     /// How far a ScrollView was scrolled when it was shown last, see
     /// [`Page::keep_positions`].
     position: Cell<f64>,
-    /// The one the user operates: the `button`, `input` or `select` in
-    /// `element` for a Button, TextInput, Checkbox, Toggle or Select, else
-    /// `element`.
+    /// The one the user operates: the `button`, `input`, `select` or
+    /// `progress` in `element` for a Button, TextInput, Checkbox, Toggle,
+    /// Slider, ProgressBar or Select, else `element`.
     control: HtmlElement,
     /// The text next to the `input` of a Checkbox or a Toggle.
     text: Option<HtmlElement>,
@@ -121,6 +122,8 @@ struct Node {
     /// chosen, whichever came last. New options are searched for it, also
     /// before the core has heard of the choice.
     choice: Rc<RefCell<String>>,
+    /// Of a Slider.
+    range: Option<Rc<Cell<Range>>>,
     /// Removed from the control when the node is dropped.
     _listeners: Vec<Listener>,
 }
@@ -146,12 +149,72 @@ impl Node {
         Some((scroller, style::axis(&self.properties)))
     }
 
+    fn number(&self, property: PropertyId) -> f64 {
+        match self.properties.get(&property) {
+            Some(Value::F64(number)) => *number,
+            _ => 0.0,
+        }
+    }
+
+    fn scale(&self) -> Scale {
+        Scale::new(
+            self.number(PropertyId::Minimum),
+            self.number(PropertyId::Maximum),
+            self.number(PropertyId::Step),
+        )
+    }
+
+    /// Has a Slider go by the number that the application has set.
+    fn take_number(&self) {
+        if let Some(range) = &self.range {
+            let number = self.number(PropertyId::Number);
+            range.set(Range {
+                number,
+                ..range.get()
+            });
+        }
+    }
+
+    /// Writes the numbers of a Slider or a ProgressBar into its element.
+    fn show_numbers(&self) -> Result<(), BackendError> {
+        if let (Some(range), Some(input)) =
+            (&self.range, self.control.dyn_ref::<HtmlInputElement>())
+        {
+            // The number of the user, where that is newer than the property.
+            let number = range.get().number;
+            let scale = self.scale();
+            range.set(Range { scale, number });
+            range.get().write(input);
+        }
+        if self.kind == WidgetKind::ProgressBar {
+            let maximum = self.number(PropertyId::Maximum);
+            let shown = progress_shown(self.number(PropertyId::Number), maximum);
+            // The browser takes no maximum below or at 0, for which the bar
+            // is empty.
+            let maximum = if maximum > 0.0 { maximum } else { 1.0 };
+            set_attribute(&self.control, "max", &maximum.to_string())?;
+            // Without a value it is indeterminate.
+            let value =
+                if self.properties.get(&PropertyId::Indeterminate) == Some(&Value::Bool(true)) {
+                    String::new()
+                } else {
+                    (shown * maximum).to_string()
+                };
+            set_attribute(&self.control, "value", &value)?;
+        }
+        Ok(())
+    }
+
     /// The element the user sees as the node, which its frame is that of. The
     /// label of a Checkbox or a Toggle shows with its `input`; the element
     /// around a Button, TextInput or Select shows nothing.
     fn seen(&self) -> &HtmlElement {
         match self.kind {
-            WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Select => &self.control,
+            // A Slider fills the element around it, a ProgressBar does not.
+            WidgetKind::Button
+            | WidgetKind::TextInput
+            | WidgetKind::Slider
+            | WidgetKind::Select => &self.control,
             _ => &self.element,
         }
     }
@@ -300,6 +363,7 @@ impl Page {
         let choice = Rc::new(RefCell::default());
         let mut text = None;
         let mut content = None;
+        let mut range = None;
         let (element, control, class, listeners) = match kind {
             WidgetKind::Window => {
                 let element = create_element(document, "div")?;
@@ -387,6 +451,22 @@ impl Page {
                 text = Some(span);
                 (element, input.into(), "nv-toggle", listeners)
             }
+            WidgetKind::Slider => {
+                let input = create_input(document, "range")?;
+                // Which value is allowed is up to the core.
+                set_attribute(&input, "step", "any")?;
+                let scale = Scale::new(0.0, 100.0, 1.0);
+                let shared = Rc::new(Cell::new(Range { scale, number: 0.0 }));
+                let listeners = self.input.slider(id, &input, &shared);
+                range = Some(shared);
+                let element = around(document, &input)?;
+                (element, input.into(), "nv-slider", listeners)
+            }
+            WidgetKind::ProgressBar => {
+                let progress = create_element(document, "progress")?;
+                let element = around(document, &progress)?;
+                (element, progress, "nv-progress-bar", Vec::new())
+            }
             WidgetKind::Separator => {
                 let element = create_element(document, "div")?;
                 set_attribute(&element, "role", "separator")?;
@@ -401,12 +481,13 @@ impl Page {
                 .map_err(failed)?;
         }
         let properties = kind.properties().iter();
-        Ok(Node {
+        let node = Node {
             kind,
             content: content.unwrap_or_else(|| element.clone()),
             position: Cell::new(0.0),
             element,
             control,
+            range,
             text,
             description: None,
             parent: None,
@@ -415,7 +496,10 @@ impl Page {
             composing,
             choice,
             _listeners: listeners,
-        })
+        };
+        node.take_number();
+        node.show_numbers()?;
+        Ok(node)
     }
 
     /// `focused` is the element that had the focus when the batch began.
@@ -576,6 +660,14 @@ impl Page {
                 }
             }
             PropertyId::Options => set_options(&self.document, node)?,
+            PropertyId::Number => {
+                node.take_number();
+                node.show_numbers()?;
+            }
+            PropertyId::Minimum
+            | PropertyId::Maximum
+            | PropertyId::Step
+            | PropertyId::Indeterminate => node.show_numbers()?,
             // Ignored: the element the application is in decides its size.
             PropertyId::Width | PropertyId::Height if node.kind == WidgetKind::Window => {}
             PropertyId::Width
@@ -1051,6 +1143,7 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             | WidgetKind::TextInput
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
+            | WidgetKind::Slider
             | WidgetKind::Select => Some("disabled"),
             WidgetKind::NativeHost => Some("inert"),
             _ => None,
@@ -1312,10 +1405,16 @@ impl Backend for WebBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let page = &self.page;
         // Not borrowed while the element acts: listeners of the page run.
-        let (kind, control, composing) = {
+        let (kind, control, composing, range) = {
             let nodes = page.nodes.borrow();
             let state = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
-            (state.kind, state.control.clone(), state.composing.get())
+            let range = state.range.clone();
+            (
+                state.kind,
+                state.control.clone(),
+                state.composing.get(),
+                range,
+            )
         };
         // The user cannot operate what is inert either.
         if !is_shown(&control) || is_inert(&control) {
@@ -1349,6 +1448,17 @@ impl Backend for WebBackend {
             (Action::SetValue(Value::String(text)), WidgetKind::Select, _) => {
                 choose(&control, text).map_err(refused)?;
             }
+            (Action::SetValue(value), WidgetKind::Slider, Some(input)) => {
+                let failed = |reason: String| ActionError::Failed(reason);
+                PropertyId::Number
+                    .check(value)
+                    .map_err(|error| failed(error.to_string()))?;
+                if let (Value::F64(number), Some(range)) = (value, &range) {
+                    let chosen = range.get().scale.chosen(*number);
+                    let chosen = chosen.map_err(|error| failed(error.to_string()))?;
+                    page.input.set_number(node, input, range, chosen);
+                }
+            }
             (Action::Submit, WidgetKind::TextInput, _) => {
                 if composing {
                     let reason = "an input method is composing in it".to_owned();
@@ -1370,6 +1480,7 @@ impl Backend for WebBackend {
                 | WidgetKind::TextInput
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
+                | WidgetKind::Slider
                 | WidgetKind::Select,
                 _,
             ) => {

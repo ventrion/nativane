@@ -194,7 +194,18 @@ fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
     if node.kind == "Checkbox" || node.kind == "Toggle" {
         return set_checked(cli, &mut client, target, value, &node, &reply);
     }
-    let value = Some(Scalar::String(value.into()));
+    let value = if node.kind == "Slider" {
+        let number = value.parse().ok().filter(|number: &f64| number.is_finite());
+        let Some(number) = number else {
+            return Err(Failure::usage(format!(
+                "a Slider takes a number, not {}",
+                text::quoted(value)
+            )));
+        };
+        Some(Scalar::Number(number))
+    } else {
+        Some(Scalar::String(value.into()))
+    };
     let (done, _) = perform(cli, &mut client, target, ActionKind::SetValue, value)?;
     Ok(done)
 }

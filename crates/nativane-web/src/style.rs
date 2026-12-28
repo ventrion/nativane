@@ -69,6 +69,10 @@ button, select { white-space: pre; }
 .nv-button, .nv-text-input, .nv-select { display: flex; flex-direction: column; }
 .nv-button > button, .nv-text-input > input, .nv-select > select {
     flex: 1 1 auto; min-width: 0; min-height: 0; }
+.nv-slider, .nv-progress-bar { display: flex; flex-direction: column; justify-content: center; }
+.nv-slider > input, .nv-progress-bar > progress { min-width: 0; min-height: 0; width: auto;
+    contain: inline-size; contain-intrinsic-inline-size: 160px; }
+.nv-slider > input { flex: 1 1 auto; }
 .nv-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
 .nv-checkbox > input { flex: none; }
 .nv-toggle { display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
@@ -265,6 +269,8 @@ pub(crate) fn inline_style(
         | WidgetKind::TextInput
         | WidgetKind::Checkbox
         | WidgetKind::Toggle
+        | WidgetKind::Slider
+        | WidgetKind::ProgressBar
         | WidgetKind::Select
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {}

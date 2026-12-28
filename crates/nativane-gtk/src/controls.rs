@@ -12,9 +12,15 @@ use nativane_core::{
 use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::progress::Progress;
 use crate::select::Select;
 use crate::separator::Separator;
+use crate::slider::Slider;
 use crate::toggle::Toggle;
+
+/// The natural width of a Slider and of a ProgressBar, in logical pixels, as
+/// on every platform. GTK's own are narrow or follow the theme.
+const BAR_WIDTH: i32 = 160;
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
@@ -128,6 +134,11 @@ pub(crate) fn create(
             toggle.switch().connect_active_notify(move |_| change());
             (toggle.upcast(), None)
         }
+        WidgetKind::Slider => {
+            let change = report(Signal::Change);
+            (Slider::new(change).upcast(), None)
+        }
+        WidgetKind::ProgressBar => (Progress::new().upcast(), None),
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
     };
@@ -251,6 +262,8 @@ pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
         Some(Value::Bool(toggle.switch().is_active()))
     } else if let Some(select) = widget.downcast_ref::<Select>() {
         Some(Value::String(select.value()))
+    } else if let Some(slider) = widget.downcast_ref::<Slider>() {
+        Some(Value::F64(slider.value()))
     } else {
         let check = widget.downcast_ref::<gtk4::CheckButton>()?;
         Some(Value::Bool(check.is_active()))
@@ -378,6 +391,17 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 }
             }
         }
+        PropertyId::Number
+        | PropertyId::Minimum
+        | PropertyId::Maximum
+        | PropertyId::Step
+        | PropertyId::Indeterminate => {
+            if let (Some(slider), &Value::F64(number)) = (widget.downcast_ref::<Slider>(), value) {
+                slider.set_number(property, number);
+            } else if let Some(progress) = widget.downcast_ref::<Progress>() {
+                progress.set_property_of_node(property, value);
+            }
+        }
         PropertyId::Checked => {
             if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
                 check.set_active(is_on);
@@ -438,6 +462,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         if let Some(button) = select.button() {
             describe_one(&button, label, description);
         }
+        return;
+    }
+    if let Some(progress) = widget.downcast_ref::<Progress>() {
+        describe_one(progress.bar().upcast_ref(), label, description);
         return;
     }
     describe_one(widget, label, description);
@@ -541,7 +569,9 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 
 /// The answer to the core's question about a leaf.
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
+    let is_bar = widget.is::<Slider>() || widget.is::<Progress>();
     let (width, height) = match request {
+        MeasureRequest::MinContent | MeasureRequest::MaxContent if is_bar => (BAR_WIDTH, 0),
         // The text of a Toggle can be cut off, but the layout is not to make a
         // Toggle narrower than it is for that. So can the chosen option of a
         // Select, which is as wide as its longest one.

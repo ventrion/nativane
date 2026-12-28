@@ -296,9 +296,8 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     docstring(out, 4, &[&rst(&kind.doc), &made]);
     out.push_str("\n    __module__ = \"nativane\"\n    __slots__ = ()\n");
 
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties and events that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setter(out, kind, property);
     }
     for event in &kind.events {

@@ -7,6 +7,7 @@
 extern void nativaneGoRelease(uintptr_t callback);
 extern void nativaneGoRun(uintptr_t callback);
 extern void nativaneGoBoolEvent(uintptr_t callback, nva_bool value);
+extern void nativaneGoF64Event(uintptr_t callback, double value);
 extern void nativaneGoStringEvent(uintptr_t callback, char *value, size_t size);
 extern void nativaneGoValue(uintptr_t callback, nva_value out);
 extern nva_bool nativaneGoRecompute(uintptr_t callback);
@@ -66,6 +67,14 @@ static void on_bool_event(void *callback, nva_node node, nva_bool value)
     (void)node;
     ++callbacks;
     nativaneGoBoolEvent((uintptr_t)callback, value);
+    --callbacks;
+}
+
+static void on_f64_event(void *callback, nva_node node, double value)
+{
+    (void)node;
+    ++callbacks;
+    nativaneGoF64Event((uintptr_t)callback, value);
     --callbacks;
 }
 
@@ -261,6 +270,12 @@ nativane_go_result nativane_go_on_bool_event(nativane_go_bool_event_fn function,
         uintptr_t callback)
 {
     return finish(function(node, on_bool_event, (void *)callback, release));
+}
+
+nativane_go_result nativane_go_on_f64_event(nativane_go_f64_event_fn function, nva_node node,
+        uintptr_t callback)
+{
+    return finish(function(node, on_f64_event, (void *)callback, release));
 }
 
 nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn function, nva_node node,

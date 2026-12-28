@@ -8,6 +8,7 @@ mod host;
 mod run_loop;
 mod screen;
 mod select;
+mod slider;
 mod text;
 mod toggle;
 
@@ -18,8 +19,8 @@ use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem, NSSwitch,
-    NSTextField, NSView, NSWindow, NSWindowStyleMask,
+    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem,
+    NSProgressIndicator, NSSwitch, NSTextField, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
@@ -34,6 +35,7 @@ pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
+pub(crate) use slider::SliderView;
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 pub(crate) use toggle::{ToggleView, flip};
 
@@ -100,6 +102,17 @@ pub(crate) fn new_switch(
         }
     }
     switch
+}
+
+/// Starts or stops what moves in an indeterminate bar.
+pub(crate) fn animate(bar: &NSProgressIndicator, runs: bool) {
+    // SAFETY: the sender may be nil.
+    unsafe {
+        match runs {
+            true => bar.startAnimation(None),
+            false => bar.stopAnimation(None),
+        }
+    }
 }
 
 /// Has a control tell nobody any more.

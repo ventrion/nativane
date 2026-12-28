@@ -1,6 +1,7 @@
 //! The control of a Toggle, which Windows has none of: a check box that is drawn
 //! here, whole, like the switch in the settings of Windows. Keyboard and screen
-//! reader see the check box that it is.
+//! reader see the check box that it is. Also the line of a Separator, and the parts
+//! of a Slider that Windows has no fitting colours for.
 
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -9,7 +10,7 @@ use windows::Win32::Graphics::Gdi::{
     SRCCOPY, STRETCH_BLT_MODE, SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
 };
 
-use super::{Area, CheckState, Font, Theme, draw_text, is_checked, text_size};
+use super::{Area, CheckState, Font, SliderPart, Theme, draw_text, is_checked, text_size};
 
 /// The switch: its track, the space around it where the focus is shown, and the
 /// space between a text and that, in logical pixels.
@@ -217,6 +218,32 @@ fn draw_smooth(context: HDC, area: Area, background: COLORREF, shapes: &[Shape])
         let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(finer);
     }
+}
+
+/// Draws a part of a trackbar where Windows has no colours that fit. `false`
+/// leaves it to Windows.
+pub(crate) fn draw_slider_part(
+    context: HDC,
+    area: Area,
+    part: SliderPart,
+    state: CheckState,
+    theme: &Theme,
+) -> bool {
+    let colors = theme.colors.slider(state);
+    let color = colors.and_then(|colors| match part {
+        SliderPart::Channel => Some(colors.channel),
+        SliderPart::Thumb => colors.thumb,
+    });
+    let place = RECT {
+        left: area.x,
+        top: area.y,
+        right: area.x + area.width,
+        bottom: area.y + area.height,
+    };
+    if let Some(color) = color {
+        theme.fill(context, place, color);
+    }
+    color.is_some()
 }
 
 /// The line of a Separator, in the middle of an area that may be thicker: as

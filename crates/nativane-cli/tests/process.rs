@@ -788,6 +788,37 @@ fn a_picture_does_not_replace_what_appeared_in_the_meantime() {
 }
 
 #[test]
+fn a_slider_takes_a_number() {
+    let place = Place::new();
+    let slider = || {
+        let mut node = button("s", "r/slider[0]");
+        node["kind"] = json!("Slider");
+        node["properties"] = json!({ "value": 30 });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(slider()),
+        Some("action") => {
+            assert_eq!(request["params"]["action"], "set_value");
+            assert_eq!(request["params"]["value"].as_f64(), Some(-2.5));
+            Ok(json!({ "node": slider() }))
+        }
+        _ => Ok(json!({ "backend": "fake", "roots": [slider()] })),
+    });
+    let output = place.run(&["set-value", "s", "-2.5"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    for wrong in ["loud", "inf"] {
+        let output = place.run(&["set-value", "s", wrong]);
+        assert_eq!(code(&output), 2);
+        assert!(
+            err(&output).contains("a Slider takes a number"),
+            "{}",
+            err(&output)
+        );
+    }
+}
+
+#[test]
 fn a_toggle_takes_a_truth_value() {
     let place = Place::new();
     let toggle = |checked: bool| {

@@ -126,7 +126,7 @@ fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
             continue;
         };
         let values = spec.enums.iter().find(|e| e.name == *name);
-        let Some((kind, values)) = first_kind_with(spec, &property.name).zip(values) else {
+        let Some((kind, values)) = first_kind_with(spec, &property.key).zip(values) else {
             continue;
         };
         let value = |value: &str| {
@@ -197,8 +197,7 @@ fn node(
 }
 
 fn properties<'a>(spec: &'a Spec, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
-    spec.kind_properties(kind)
-        .filter_map(|name| spec.properties.iter().find(|p| p.name == name))
+    spec.properties_of(kind)
 }
 
 fn first_kind_with<'a>(spec: &'a Spec, property: &str) -> Option<&'a Kind> {
@@ -216,7 +215,7 @@ fn events(kind: &Kind) -> Vec<SampleEvent> {
 
 /// A number of its own for each property, above any default and minimum.
 fn number(spec: &Spec, property: &Property) -> f64 {
-    let index = spec.properties.iter().position(|p| p.name == property.name);
+    let index = spec.properties.iter().position(|p| p.key == property.key);
     let index = u32::try_from(index.unwrap_or_default()).unwrap_or_default();
     let base = match property.ty {
         // Large enough to click on.

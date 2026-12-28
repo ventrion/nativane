@@ -39,7 +39,7 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 
 **When `change` comes.** The platforms differ in what the arrow keys do in an open list: by its documentation, the control of Windows tells of each step (`CBN_SELCHANGE`) and then whether the user has chosen (`CBN_SELENDOK`) or not (`CBN_SELENDCANCEL`). A browser tells only of the end. The rule is that of the browser, as an application that saves or loads something with `change` should not do it for each option that is passed: an open list changes nothing until the user takes an option from it, and leaving it otherwise changes nothing at all. That holds for GTK, Windows and macOS. On the web the browser decides (below).
 
-**The wheel** never changes the value. Where a control takes the option next to the chosen one when the wheel turns over it, as that of Windows does, the backend passes the wheel on. In a ScrollView the user otherwise changes a setting without noticing, while wanting to read on.
+**The wheel** changes no value, as for every control (section 2 of the architecture document). Where a control takes the option next to the chosen one when the wheel turns over it, as that of Windows does, the backend passes the wheel on.
 
 **GTK4** has `GtkDropDown` over a `GtkStringList`. It tells of a choice only when an option is taken, not while the arrow keys move in the open list. It also tells when its list of items is changed, which the backend does not pass on while it writes. It closes the list without a choice when the options change and when the control is disabled or hidden. Three things it does not do as the contract asks:
 

@@ -11,7 +11,7 @@ use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
 use crate::event_loop::{FLUSH, LOOK, TURN};
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, Area, CheckState, Message, Pixels};
+use crate::sys::{self, Area, CheckState, Message, Pixels, SliderPart};
 
 /// What only a Window has. Sizes are of the content area, in physical pixels,
 /// unless something else is said.
@@ -110,11 +110,16 @@ impl Shared {
             // What a text control tells the window that it was made in. An input
             // method also ends its work as its control leaves a window.
             Message::Notified(control, what) if self.notified(control, what) => {}
+            // A trackbar tells where it was made of each move, too.
+            Message::Scrolled(control) if self.scrolled(control) => {}
             Message::Colors(context, control) => return self.colors(context, control),
             Message::ListColors(context) => return self.theme().color_input(context, true),
             // A button also asks the window that it was made in.
             Message::DrawCheck(control, context, area, state) => {
                 return self.draw_mark(control, context, area, state);
+            }
+            Message::DrawPart(control, context, area, part, state) => {
+                return self.draw_slider(control, context, area, part, state);
             }
             // A tool may ask every window to close. Without this one, no other
             // thread could wake the loop.
@@ -165,6 +170,14 @@ impl Shared {
                     sys::set_focus(focus);
                 }
             }
+            Message::Scrolled(control) => {
+                if !self.scrolled(control) {
+                    return None;
+                }
+            }
+            Message::Step(way) => self.step(handle, way),
+            Message::Asked(wparam, lparam) => return self.names.answer(handle, wparam, lparam),
+            Message::Chosen => return Some(self.choose_wanted(node, handle).into()),
             Message::Notified(control, what) => {
                 if !self.notified(control, what) {
                     return None;
@@ -227,6 +240,12 @@ impl Shared {
             }
             Message::Colors(context, control) => return self.colors(context, control),
             Message::ListColors(context) => return self.theme().color_input(context, true),
+            Message::DrawCheck(control, context, area, state) => {
+                return self.draw_mark(control, context, area, state);
+            }
+            Message::DrawPart(control, context, area, part, state) => {
+                return self.draw_slider(control, context, area, part, state);
+            }
             _ => return None,
         }
         Some(0)
@@ -243,6 +262,9 @@ impl Shared {
     ) -> Option<isize> {
         let theme = self.theme();
         let kind = self.kind_of(control);
+        if kind == Some(WidgetKind::Slider) {
+            return Some(sys::ASK_FOR_PARTS);
+        }
         // Windows has no switch, so a Toggle is drawn here in every look.
         let is_toggle = kind == Some(WidgetKind::Toggle);
         if !is_toggle && !(theme.is_dark && kind == Some(WidgetKind::Checkbox)) {
@@ -263,6 +285,23 @@ impl Shared {
             return Some(sys::DRAWN);
         }
         let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
+        is_drawn.then_some(sys::DRAWN)
+    }
+
+    /// Draws a part of a Slider where Windows has not the right colours. `None`
+    /// leaves it to Windows.
+    fn draw_slider(
+        &self,
+        control: HWND,
+        context: HDC,
+        area: Area,
+        part: SliderPart,
+        mut state: CheckState,
+    ) -> Option<isize> {
+        state.is_disabled = !sys::is_enabled(control);
+        let is_slider = self.kind_of(control) == Some(WidgetKind::Slider);
+        let is_drawn =
+            is_slider && sys::draw_slider_part(context, area, part, state, &self.theme());
         is_drawn.then_some(sys::DRAWN)
     }
 

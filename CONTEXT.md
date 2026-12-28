@@ -30,6 +30,14 @@ _Avoid_: Switch (a keyword of several host languages), toggle button
 The widget kind of a line across its container, between what comes before it and after it.
 _Avoid_: Divider, rule, spacer
 
+**Slider**:
+The widget kind of a handle on a line that the user moves to choose a number.
+_Avoid_: Scale, range, trackbar (the names of single platforms)
+
+**ProgressBar**:
+The widget kind of a bar that shows how far something is, or that something goes on.
+_Avoid_: Progress indicator, gauge
+
 **Property**:
 A typed, named value on a node, defined in the API spec. Its current value lives in the core.
 _Avoid_: Attribute, option

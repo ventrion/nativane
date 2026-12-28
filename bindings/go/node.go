@@ -108,6 +108,14 @@ func (n node) onBoolEvent(function C.nativane_go_bool_event_fn, of, method strin
 	}
 }
 
+func (n node) onF64Event(function C.nativane_go_f64_event_fn, of, method string,
+	run func(float64),
+) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_f64_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
 func (n node) onStringEvent(function C.nativane_go_string_event_fn, of, method string,
 	run func(string),
 ) {

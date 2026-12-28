@@ -579,16 +579,22 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         (entry.node, entry.kind)
     };
     // The backend would only say that it has failed.
-    if let (WidgetKind::TextInput, Action::SetValue(value)) = (kind, &action) {
-        let sent = match value {
-            Value::String(_) => None,
-            Value::Bool(_) => Some("a boolean"),
-            _ => Some("a number"),
+    if let Action::SetValue(value) = &action {
+        let wanted = match kind {
+            WidgetKind::TextInput => Some("a string"),
+            WidgetKind::Slider => Some("a number"),
+            _ => None,
         };
-        if let Some(sent) = sent {
+        let sent = match value {
+            Value::Bool(_) => "a boolean",
+            Value::String(_) => "a string",
+            _ => "a number",
+        };
+        if let Some(wanted) = wanted.filter(|wanted| *wanted != sent) {
             let message = format!(
-                "{}: \"value\" for a TextInput must be a string, not {sent}",
-                params.target
+                "{}: \"value\" for a {} must be {wanted}, not {sent}",
+                params.target,
+                kind.name()
             );
             return Err(Error::new(codes::INVALID_PARAMS, message));
         }

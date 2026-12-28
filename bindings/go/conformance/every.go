@@ -137,6 +137,38 @@ func every(ui nativane.UI) error {
 		Text("text of Toggle é🙂").
 		Checked(true).
 		OnChange(func(value bool) { log.eventWith("toggle", "change", value) }))
+	all.Child(ui.Slider().ID("slider").
+		AccessibleLabel("accessible_label of Slider é🙂").
+		AccessibleDescription("accessible_description of Slider é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		Value(28).
+		Minimum(29).
+		Maximum(30).
+		Step(31).
+		OnChange(func(value float64) { log.eventWith("slider", "change", value) }))
+	all.Child(ui.ProgressBar().ID("progress_bar").
+		AccessibleLabel("accessible_label of ProgressBar é🙂").
+		AccessibleDescription("accessible_description of ProgressBar é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		Value(28).
+		Maximum(30).
+		Indeterminate(true))
 	all.Child(ui.Select().ID("select").
 		AccessibleLabel("accessible_label of Select é🙂").
 		AccessibleDescription("accessible_description of Select é🙂").
@@ -211,6 +243,14 @@ func every(ui nativane.UI) error {
 	all.Child(ui.Toggle().ID("toggle_visible").
 		Visible(false))
 	all.Child(ui.Toggle().ID("toggle_enabled").
+		Enabled(false))
+	all.Child(ui.Slider().ID("slider_visible").
+		Visible(false))
+	all.Child(ui.Slider().ID("slider_enabled").
+		Enabled(false))
+	all.Child(ui.ProgressBar().ID("progress_bar_visible").
+		Visible(false))
+	all.Child(ui.ProgressBar().ID("progress_bar_enabled").
 		Enabled(false))
 	all.Child(ui.Select().ID("select_visible").
 		Visible(false))

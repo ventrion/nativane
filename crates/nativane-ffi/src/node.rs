@@ -3,7 +3,7 @@
 use nativane_core::{Event, EventKind, Insets, Length, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::application::{self, App};
-use crate::callback::{BoolEventFn, Callback, EventFn, StringEventFn, ValueFn};
+use crate::callback::{BoolEventFn, Callback, EventFn, F64EventFn, StringEventFn, ValueFn};
 use crate::error::{Failure, Outcome};
 use crate::generated::{enum_value, status};
 use crate::handle;
@@ -215,6 +215,21 @@ pub(crate) fn on_bool(
         if let Some(Value::Bool(value)) = event.value {
             // SAFETY: a handler of this type takes these arguments.
             unsafe { function(data, node, value.into()) };
+        }
+    })
+}
+
+pub(crate) fn on_f64(
+    kind: WidgetKind,
+    event: EventKind,
+    node: u64,
+    handler: Callback<F64EventFn>,
+) -> Outcome<()> {
+    handle(kind, event, node, handler, move |function, data, event| {
+        // Always there, as above.
+        if let Some(Value::F64(value)) = event.value {
+            // SAFETY: a handler of this type takes these arguments.
+            unsafe { function(data, node, value) };
         }
     })
 }

@@ -25,7 +25,7 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSAccessibility, NSControl, NSResponder, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
-use crate::controls::{Control, Look, Native, Rulers, area, has_control};
+use crate::controls::{Control, Look, Native, Range, Rulers, area, has_control};
 use crate::event_loop::{self, Requests};
 use crate::host::{self, Content};
 use crate::scale::Scale;
@@ -84,6 +84,8 @@ pub(crate) struct Node {
     /// Of a Select: the user has chosen the value, and the core does not know yet.
     is_untold: bool,
     padding: [f64; 4],
+    /// Of a Slider or a ProgressBar.
+    range: Range,
     /// Of a kind that has one, if it is or was in a window. It is away while it
     /// follows the state, when AppKit may call code of the application.
     pub control: Option<Control>,
@@ -431,6 +433,7 @@ impl Shared {
                             .is_some_and(|parent| parent.kind == WidgetKind::Row),
                         placeholder: entry.placeholder.clone(),
                         is_enabled,
+                        range: entry.range,
                         label: entry.label.clone(),
                         description: entry.description.clone(),
                         options: entry.options.clone(),
@@ -499,6 +502,21 @@ impl Shared {
             self.with_node(node, |entry| entry.control = Some(control));
             if kind == WidgetKind::NativeHost {
                 self.settle(node);
+            }
+        }
+    }
+
+    /// Has each ProgressBar that is indeterminate move while it is shown, and
+    /// stops each other one.
+    pub fn animate(&self) {
+        let mut nodes = self.nodes.borrow_mut();
+        let is_bar = |(_, entry): &(&NodeId, &Node)| entry.kind == WidgetKind::ProgressBar;
+        let bars: Vec<NodeId> = nodes.iter().filter(is_bar).map(|(node, _)| *node).collect();
+        for bar in bars {
+            let window = Self::top(&nodes, bar).and_then(|window| nodes.get(&window));
+            let is_shown = window.is_some_and(|window| window.visible && window.has_frame);
+            if let Some(control) = nodes.get_mut(&bar).and_then(|entry| entry.control.as_mut()) {
+                control.animate(is_shown);
             }
         }
     }
@@ -583,7 +601,9 @@ impl Shared {
 
     /// Takes the control or the window of a node that is gone off the screen.
     fn bury(&self, node: Node) {
-        if let Some(control) = node.control {
+        if let Some(mut control) = node.control {
+            // Ends what moves in it.
+            control.animate(false);
             let view = control.native.view();
             for view in [view, control.native.keyed()] {
                 self.objects.borrow_mut().remove(&sys::number(view));
@@ -716,6 +736,7 @@ impl Shared {
             options: Strings::default(),
             is_untold: false,
             padding: [0.0; 4],
+            range: Range::default(),
             control: None,
             window,
         };
@@ -737,6 +758,11 @@ impl Shared {
             (PropertyId::Enabled, _) => entry.enabled = is_on,
             (PropertyId::Text, _) => entry.text = text.to_owned(),
             (PropertyId::Wrap, _) => entry.wraps = is_on,
+            (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
+            (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,
+            (PropertyId::Maximum, Value::F64(number)) => entry.range.maximum = *number,
+            (PropertyId::Step, Value::F64(number)) => entry.range.step = *number,
+            (PropertyId::Indeterminate, _) => entry.range.indeterminate = is_on,
             (PropertyId::Placeholder, _) => entry.placeholder = text.to_owned(),
             (PropertyId::Value | PropertyId::Checked, _) => {
                 entry.value = Some(value.clone());
@@ -837,6 +863,8 @@ impl Shared {
         for (node, is_first) in batch.sized {
             self.size_window(node, is_first);
         }
+        // With the windows as they are shown by now.
+        self.animate();
         // Not while the core is being told a size: whoever does that sees to it.
         if self.resizing.get() == 0 {
             self.keep_minimum_sizes();
@@ -915,6 +943,11 @@ impl Shared {
             && !self.choose(node, sys::chosen(select))
         {
             return;
+        }
+        // The core does not send it back, and the next change of anything around the
+        // Slider writes its numbers anew.
+        if is_edit && let Some(Native::Slider(slider)) = &native {
+            self.with_node(node, |entry| entry.range.number = slider.value());
         }
         // Not for what is typed itself.
         if !(is_edit && matches!(native, Some(Native::TextInput(_)))) {
@@ -1008,6 +1041,14 @@ impl Shared {
                 let Some(value) = untold.flatten() else {
                     return;
                 };
+                InputEvent::Edit { node, value }
+            }
+            // A Slider tells only of a value that it did not show.
+            Signal::Change if matches!(self.native(node), Some(Native::Slider(_))) => {
+                let Some(number) = self.with_node(node, |entry| entry.range.number) else {
+                    return;
+                };
+                let value = Value::F64(number);
                 InputEvent::Edit { node, value }
             }
             Signal::Change => {
@@ -1205,6 +1246,23 @@ impl Shared {
                 if !sys::flip(toggle.switch()) {
                     let reason = "the control has told nobody";
                     return Err(ActionError::Failed(reason.into()));
+                }
+            }
+            (Action::SetValue(value), _, Some(Native::Slider(slider))) => {
+                let failed = |reason: String| ActionError::Failed(reason);
+                if !slider.isEnabled() {
+                    return Err(failed("AppKit has it disabled".into()));
+                }
+                let allowed = PropertyId::Number.check(value);
+                allowed.map_err(|error| failed(error.to_string()))?;
+                if let Value::F64(number) = value {
+                    let range = self.with_node(node, |entry| entry.range);
+                    let range = range.ok_or(ActionError::StaleNode(node))?;
+                    let chosen = range.steps().chosen(*number);
+                    let chosen = chosen.map_err(|error| failed(error.to_string()))?;
+                    if !slider.choose(chosen) {
+                        return Err(failed("the control has told nobody".into()));
+                    }
                 }
             }
             (Action::Submit, _, Some(Native::TextInput(field))) => {

@@ -50,12 +50,15 @@ const RESERVED: &[&str] = &[
     "Observed",
     "Op",
     "Option",
+    "OutsideLimits",
     "Poster",
     "PropertyId",
     "Rect",
+    "Scale",
     "Self",
     "SignalId",
     "Size",
+    "SliderMove",
     "Some",
     "String",
     "TurnError",
@@ -125,6 +128,7 @@ struct RawEnum {
 #[serde(deny_unknown_fields)]
 struct RawProperty {
     name: String,
+    spelled: Option<String>,
     doc: String,
     #[serde(rename = "type")]
     ty: String,
@@ -208,17 +212,25 @@ impl Spec {
             .into_iter()
             .map(|p| {
                 let entry = names.add(&p.name, &p.doc)?;
-                let expected = rust_binding::expected_property(&p.name);
-                let expected = expected.or_else(|| cpp::expected_property(&p.name));
-                let expected = expected.or_else(|| python::expected_property(&p.name));
-                let expected = expected.or_else(|| go::expected_property(&p.name));
+                let name = p.spelled.unwrap_or_else(|| p.name.clone());
+                if !Case::Snake.matches(&name) {
+                    return Err(SpecError::InvalidName {
+                        entry,
+                        expected: Case::Snake.description(),
+                    });
+                }
+                let expected = rust_binding::expected_property(&name);
+                let expected = expected.or_else(|| cpp::expected_property(&name));
+                let expected = expected.or_else(|| python::expected_property(&name));
+                let expected = expected.or_else(|| go::expected_property(&name));
                 check_name(&entry, expected)?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
                 distinct(&entry, p.distinct, &default)?;
                 Ok(Property {
-                    name: p.name,
+                    key: p.name,
+                    name,
                     doc: p.doc,
                     ty,
                     default,
@@ -228,7 +240,7 @@ impl Spec {
                 })
             })
             .collect::<Result<_, SpecError>>()?;
-        let property_names: HashSet<&str> = properties.iter().map(|p| p.name.as_str()).collect();
+        let property_names: HashSet<&str> = properties.iter().map(|p| p.key.as_str()).collect();
 
         let mut names = Names::new("group", Case::Snake);
         let groups: Vec<Group> = raw
@@ -345,7 +357,7 @@ fn kind(
     )?;
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;
-    let property_names = properties.iter().map(|p| p.name.as_str()).collect();
+    let property_names = properties.iter().map(|p| p.key.as_str()).collect();
     references(entry, "property", &raw.properties, &property_names)?;
     let backends = BACKENDS.iter().copied().collect();
     references(entry, "backend", &raw.unfinished, &backends)?;
@@ -356,14 +368,18 @@ fn kind(
         .iter()
         .filter_map(|name| groups.iter().find(|g| g.name == *name))
         .flat_map(|g| &g.properties);
-    for property in of_groups.chain(&raw.properties) {
-        if !own.insert(property.as_str()) {
+    // What the API calls them: two of one kind must not be called alike.
+    let mut spellings = HashSet::new();
+    for key in of_groups.chain(&raw.properties) {
+        let property = properties.iter().find(|p| p.key == *key);
+        let name = property.map_or(key.as_str(), |p| p.name.as_str());
+        if !own.insert(key.as_str()) || !spellings.insert(name) {
             return Err(SpecError::Duplicate {
-                entry: format!("{entry}, property \"{property}\""),
+                entry: format!("{entry}, property \"{name}\""),
             });
         }
     }
-    let expected = cpp::expected_kind(&raw.name, own.iter().copied());
+    let expected = cpp::expected_kind(&raw.name, spellings.iter().copied());
     check_name(entry, expected.or_else(|| go::expected_kind(&raw.name)))?;
 
     let mut seen = HashSet::new();
@@ -424,7 +440,7 @@ fn edited(
     of_kind: &HashSet<&str>,
     properties: &[Property],
 ) -> Result<Payload, SpecError> {
-    let Some(property) = properties.iter().find(|p| p.name == name) else {
+    let Some(property) = properties.iter().find(|p| p.key == name) else {
         return Err(SpecError::UnknownReference {
             entry,
             what: "property",
@@ -437,8 +453,8 @@ fn edited(
     Ok(Payload {
         doc: property.doc.clone(),
         ty: property.ty.clone(),
-        property: Some(name.clone()),
-        name,
+        name: property.name.clone(),
+        property: Some(name),
     })
 }
 

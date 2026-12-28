@@ -65,6 +65,13 @@ static void bool_not_called(void *user_data, nva_node node, nva_bool value)
     not_called(user_data);
 }
 
+static void f64_not_called(void *user_data, nva_node node, double value)
+{
+    (void)node;
+    (void)value;
+    not_called(user_data);
+}
+
 static void error_not_called(void *user_data, nva_status status, nva_bool is_returned)
 {
     (void)status;
@@ -125,10 +132,13 @@ EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND_3)
     TARGET(nva_##kind##_on_##event, string_not_called, data, data_release)
 #define BOOL(kind, event, property) \
     TARGET(nva_##kind##_on_##event, bool_not_called, data, data_release)
-EVERY_EVENT(PLAIN, STRING, BOOL)
+#define NUMBER(kind, event, property) \
+    TARGET(nva_##kind##_on_##event, f64_not_called, data, data_release)
+EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER)
 #undef PLAIN
 #undef STRING
 #undef BOOL
+#undef NUMBER
 
 #define KIND(kind, Name, children, focusable)                              \
     static nva_status call_nva_##kind##_new(uint64_t app, struct data *data) \
@@ -267,7 +277,7 @@ static const struct target targets[] = {
 #undef BIND_3
 #define ON(kind, event, property) \
     {"nva_" #kind "_on_" #event, OF_NODE, KIND_##kind, 1, call_nva_##kind##_on_##event},
-    EVERY_EVENT(ON, ON, ON)
+    EVERY_EVENT(ON, ON, ON, ON)
 #undef ON
     {"nva_app_run", OF_APP, KINDS, 0, call_nva_app_run},
     {"nva_app_destroy", OF_APP, KINDS, 0, call_nva_app_destroy},

@@ -32,6 +32,8 @@ nativane_win32::run(|app| {
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
 | Toggle | the same, drawn here like the switch in the settings of Windows |
 | Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
+| Slider | a trackbar, `msctls_trackbar32` |
+| ProgressBar | `msctls_progress32`, a marquee when indeterminate |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
@@ -46,7 +48,7 @@ control is wider or higher than 16,384 physical pixels, and none is further than
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
 Button, as Space does, or submits the focused TextInput. The arrow keys move the
-focus too, except in a TextInput, as in the dialogs of Windows.
+focus too, except in a TextInput or a Slider, as in the dialogs of Windows.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 

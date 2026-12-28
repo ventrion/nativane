@@ -59,6 +59,13 @@ void run_bool_event(void* user_data, nva_node, nva_bool value) noexcept
 }
 
 template <class F>
+void run_f64_event(void* user_data, nva_node, double value) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(value); });
+}
+
+template <class F>
 void run_string_event(void* user_data, nva_node, const char* value, std::size_t size) noexcept
 {
     auto& handler = *static_cast<kept<F>*>(user_data);

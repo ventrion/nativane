@@ -35,6 +35,7 @@ CALLBACKS: Final[dict[str, str]] = {
     "nva_event_fn": "None(UserData, Node)",
     "nva_string_event_fn": "None(UserData, Node, Text, Size)",
     "nva_bool_event_fn": "None(UserData, Node, Bool)",
+    "nva_f64_event_fn": "None(UserData, Node, F64)",
 }
 
 FUNCTIONS: Final[dict[str, str]] = {
@@ -646,6 +647,149 @@ FUNCTIONS: Final[dict[str, str]] = {
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_toggle_on_change": "Status(Node, nva_bool_event_fn, UserData, nva_release_fn)",
+    "nva_slider_new": "Node(App)",
+    "nva_slider_set_id": "Status(Node, Text, Size)",
+    "nva_slider_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_visible": "Status(Node, Bool)",
+    "nva_slider_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_slider_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_slider_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_enabled": "Status(Node, Bool)",
+    "nva_slider_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_width": "Status(Node, F64)",
+    "nva_slider_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_height": "Status(Node, F64)",
+    "nva_slider_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_min_width": "Status(Node, F64)",
+    "nva_slider_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_min_height": "Status(Node, F64)",
+    "nva_slider_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_max_width": "Status(Node, F64)",
+    "nva_slider_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_max_height": "Status(Node, F64)",
+    "nva_slider_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_grow": "Status(Node, F64)",
+    "nva_slider_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_shrink": "Status(Node, F64)",
+    "nva_slider_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_align_self": "Status(Node, I32)",
+    "nva_slider_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_value": "Status(Node, F64)",
+    "nva_slider_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_minimum": "Status(Node, F64)",
+    "nva_slider_bind_minimum": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_maximum": "Status(Node, F64)",
+    "nva_slider_bind_maximum": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_step": "Status(Node, F64)",
+    "nva_slider_bind_step": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_on_change": "Status(Node, nva_f64_event_fn, UserData, nva_release_fn)",
+    "nva_progress_bar_new": "Node(App)",
+    "nva_progress_bar_set_id": "Status(Node, Text, Size)",
+    "nva_progress_bar_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_visible": "Status(Node, Bool)",
+    "nva_progress_bar_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_progress_bar_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_progress_bar_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_enabled": "Status(Node, Bool)",
+    "nva_progress_bar_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_width": "Status(Node, F64)",
+    "nva_progress_bar_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_height": "Status(Node, F64)",
+    "nva_progress_bar_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_min_width": "Status(Node, F64)",
+    "nva_progress_bar_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_min_height": "Status(Node, F64)",
+    "nva_progress_bar_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_max_width": "Status(Node, F64)",
+    "nva_progress_bar_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_max_height": "Status(Node, F64)",
+    "nva_progress_bar_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_grow": "Status(Node, F64)",
+    "nva_progress_bar_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_shrink": "Status(Node, F64)",
+    "nva_progress_bar_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_align_self": "Status(Node, I32)",
+    "nva_progress_bar_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_value": "Status(Node, F64)",
+    "nva_progress_bar_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_maximum": "Status(Node, F64)",
+    "nva_progress_bar_bind_maximum": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_progress_bar_set_indeterminate": "Status(Node, Bool)",
+    "nva_progress_bar_bind_indeterminate": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_select_new": "Node(App)",
     "nva_select_set_id": "Status(Node, Text, Size)",
     "nva_select_bind_id": (

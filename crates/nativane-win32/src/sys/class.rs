@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
+use nativane_core::SliderMove;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::{
@@ -13,7 +14,9 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
-    CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW,
+    NMCUSTOMDRAW, NMHDR, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH, TBS_FIXEDLENGTH,
+    TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN};
@@ -23,7 +26,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, CheckState, Styles, edit, is_themed, select, wide};
+use super::{Area, CheckState, Styles, edit, is_themed, range, select, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -78,6 +81,17 @@ pub(crate) enum Message<'a> {
     Focused,
     /// A control tells something.
     Notified(HWND, u32),
+    /// The user has moved the thumb of a trackbar.
+    Scrolled(HWND),
+    /// A key of a Slider was pressed, which is the backend's to carry out.
+    Step(SliderMove),
+    /// UI Automation asks a Slider for what answers it, with these two.
+    Asked(WPARAM, LPARAM),
+    /// A tool wants a Slider to have another value.
+    Chosen,
+    /// A trackbar asks whether its thumb, or else its channel, is to be drawn, and
+    /// where.
+    DrawPart(HWND, HDC, Area, SliderPart, CheckState),
     /// The background is to be drawn.
     Erase(HDC),
     /// A control asks for the colours of its text and background.
@@ -310,6 +324,16 @@ unsafe extern "system" fn toggle_procedure(
 /// The answer to [`Message::DrawCheck`] of who has drawn it.
 pub(crate) const DRAWN: isize = CDRF_SKIPDEFAULT as isize;
 
+/// The answer of who wants to be asked for each part of a trackbar.
+pub(crate) const ASK_FOR_PARTS: isize = CDRF_NOTIFYITEMDRAW as isize;
+
+/// What a trackbar is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SliderPart {
+    Channel,
+    Thumb,
+}
+
 /// What a text control of one line does not do by itself: Enter, for which it only
 /// beeps, Ctrl and Backspace, for which it puts in a strange character, and a paste
 /// with line breaks.
@@ -427,6 +451,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_ACTIVATE if low == wm::WA_INACTIVE => Message::Deactivating,
             wm::WM_SETFOCUS => Message::Focused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
+            wm::WM_HSCROLL if lparam.0 != 0 => Message::Scrolled(HWND(lparam.0 as *mut _)),
             wm::WM_ERASEBKGND => Message::Erase(context),
             wm::WM_CTLCOLORSTATIC | wm::WM_CTLCOLORBTN | wm::WM_CTLCOLOREDIT => {
                 Message::Colors(context, HWND(lparam.0 as *mut _))
@@ -434,11 +459,21 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
             wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
-                if draw.dwDrawStage != CDDS_PREPAINT {
-                    return None;
-                }
                 let state = CheckState::of(draw.uItemState);
-                Message::DrawCheck(draw.hdr.hwndFrom, draw.hdc, draw.rc.into(), state)
+                let (control, context) = (draw.hdr.hwndFrom, draw.hdc);
+                let area = draw.rc.into();
+                let part = match draw.dwItemSpec as u32 {
+                    TBCD_CHANNEL => Some(SliderPart::Channel),
+                    TBCD_THUMB => Some(SliderPart::Thumb),
+                    _ => None,
+                };
+                match (draw.dwDrawStage, part) {
+                    (CDDS_PREPAINT, _) => Message::DrawCheck(control, context, area, state),
+                    (CDDS_ITEMPREPAINT, Some(part)) => {
+                        Message::DrawPart(control, context, area, part, state)
+                    }
+                    _ => return None,
+                }
             }
             wm::WM_SETTINGCHANGE => Message::Settings,
             wm::WM_THEMECHANGED | wm::WM_SYSCOLORCHANGE => Message::Theme,
@@ -559,6 +594,9 @@ pub(crate) enum Sort {
     TextInput,
     Select,
     Separator,
+    /// A trackbar.
+    Slider,
+    ProgressBar,
     /// The window around the content of a NativeHost.
     Host,
 }
@@ -583,6 +621,15 @@ impl Sort {
                 (w!("ComboBox"), style, none)
             }
             Sort::Separator => (w!("Static"), 0, none),
+            // With ticks on both sides the thumb is in the middle, and there
+            // are none.
+            Sort::Slider => {
+                // Its background is that which it asks the window for, as a label
+                // does: with `TBS_TRANSPARENTBKGND` a picture of it is empty.
+                let style = TBS_HORZ | TBS_NOTICKS | TBS_BOTH | TBS_FIXEDLENGTH;
+                (TRACKBAR_CLASSW, style | wm::WS_TABSTOP.0, none)
+            }
+            Sort::ProgressBar => (PROGRESS_CLASSW, 0, none),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
         }
@@ -595,6 +642,8 @@ impl Sort {
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::Toggle => Some(toggle_procedure),
             Sort::Separator => Some(separator_procedure),
+            Sort::Slider => Some(range::slider_procedure),
+            Sort::ProgressBar => None,
             Sort::TextInput => Some(edit_procedure),
             Sort::Select => Some(select::select_procedure),
         }
@@ -613,6 +662,9 @@ pub(crate) fn create_control(
     let disabled = if is_enabled { 0 } else { wm::WS_DISABLED.0 };
     let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled;
     let _active = styles.activate();
+    if matches!(sort, Sort::Slider | Sort::ProgressBar) {
+        range::register();
+    }
     // SAFETY: the class is registered, and its name and the text are static.
     let control = unsafe {
         wm::CreateWindowExW(

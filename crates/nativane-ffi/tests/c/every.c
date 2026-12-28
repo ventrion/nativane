@@ -197,6 +197,13 @@ static void bool_event(void *user_data, nva_node node, nva_bool value)
     snprintf(arrival->text, sizeof arrival->text, "Bool(%s)", value ? "true" : "false");
 }
 
+static void f64_event(void *user_data, nva_node node, double value)
+{
+    struct arrival *arrival = user_data;
+    plain_event(user_data, node);
+    snprintf(arrival->text, sizeof arrival->text, "F64(%.1f)", value);
+}
+
 static void arrival_release(void *user_data)
 {
     ((struct arrival *)user_data)->releases++;
@@ -218,10 +225,16 @@ static void arrival_release(void *user_data)
     {                                                                                \
         return USE(nva_##kind##_on_##event)(node, bool_event, arrival, arrival_release); \
     }
-EVERY_EVENT(PLAIN, STRING, BOOL)
+#define NUMBER(kind, event, property)                                                \
+    static nva_status handle_##kind##_##event(nva_node node, struct arrival *arrival) \
+    {                                                                                \
+        return USE(nva_##kind##_on_##event)(node, f64_event, arrival, arrival_release); \
+    }
+EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER)
 #undef PLAIN
 #undef STRING
 #undef BOOL
+#undef NUMBER
 
 static const struct event {
     int kind;
@@ -233,10 +246,13 @@ static const struct event {
     {KIND_##kind, #event, "string", property, handle_##kind##_##event},
 #define BOOL(kind, event, property) \
     {KIND_##kind, #event, "bool", property, handle_##kind##_##event},
-    EVERY_EVENT(PLAIN, STRING, BOOL)
+#define NUMBER(kind, event, property) \
+    {KIND_##kind, #event, "number", property, handle_##kind##_##event},
+    EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER)
 #undef PLAIN
 #undef STRING
 #undef BOOL
+#undef NUMBER
 };
 
 /* The only thing here that a new event needs. NULL for `closed`, which comes
@@ -249,6 +265,8 @@ static const char *action_for(const struct event *event)
         return "submit";
     if (strcmp(event->name, "close_requested") == 0)
         return "close";
+    if (strcmp(event->name, "change") == 0 && strcmp(event->type, "number") == 0)
+        return "number 2000"; /* The end of the range that has_a_range gives. */
     if (strcmp(event->name, "change") == 0)
         return strcmp(event->type, "bool") == 0 ? "toggle" : "type W\303\266rter";
     if (strcmp(event->name, "closed") == 0)
@@ -344,6 +362,13 @@ static int has_normal_texts(struct run *run)
     return 1;
 }
 
+/* A user can move a slider only where its limits are apart. */
+static int has_a_range(struct run *run)
+{
+    CHECK(USE(nva_slider_set_maximum)(run->scene.nodes[KIND_slider], 2000) == NVA_OK);
+    return 1;
+}
+
 static int close_the_window(struct run *run)
 {
     CHECK(run->errors == 0);
@@ -352,7 +377,8 @@ static int close_the_window(struct run *run)
 }
 
 static int (*const parts[])(struct run *) = {
-    shows_every_property, has_normal_texts, cause_and_check_an_event, focus_every_kind,
+    shows_every_property, has_normal_texts, has_a_range, cause_and_check_an_event,
+    focus_every_kind,
     close_the_window,
 };
 

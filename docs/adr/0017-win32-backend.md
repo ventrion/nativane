@@ -66,6 +66,20 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **The action `toggle`** sets the mark and has the control send `BN_CLICKED`, for the same reason as with a Button.
 
+## Slider and ProgressBar
+
+**A Slider is a trackbar** (`msctls_trackbar32`), which knows whole positions. The backend counts steps with them, or parts of the range, and keeps the number itself.
+
+**It answers UI Automation itself.** Windows would tell a tool the positions: 3 of 0 to 10 for 0.3 of 0 to 1. Dynamic Annotation can replace the value that is read out, but not the numbers of the pattern `RangeValue`. So the control has a provider of its own (`WM_GETOBJECT`, `IRawElementProviderSimple`), with the number, the limits and the steps. A provider replaces all that Windows says of a control by itself, except what it knows of any window, so this one also has the name, the description and the kind. `SetValue` goes the way of the keys, with a `change`. The calls may come on any thread. The provider therefore knows only what the backend has put there, and sends the control a message for the rest. Containers that are to be seen by tools will need providers as well; they belong in `sys/automation.rs`.
+
+**The wheel** goes on to the window around, as `DefWindowProc` hands it on. The trackbar would move.
+
+**In dark mode and in a contrast theme** the trackbar asks for each of its parts (`NM_CUSTOMDRAW`). The dark theme has a white channel and a light thumb for a disabled one, so the backend fills both in the colours of the switch of a Toggle. In a contrast theme they are those of the system. The thumb that can be moved keeps its look in dark mode.
+
+**The dark look of a progress bar** is one for a light window. So it gets none, and the colours of the backend, which only a bar without a look takes. That one gives itself a white edge (`WS_EX_STATICEDGE`), which the backend takes away while it is dark. In a contrast theme it has the edge, or an empty bar could not be seen.
+
+**`GetWindowSubclass` is missing** by name in the version of `comctl32.dll` with which a program without a manifest starts, although its three neighbours are there. A program that names it does not start.
+
 ## Windows of the application
 
 **The application gives an `HWND`,** as this is what every library for Windows has to offer, from a control of Windows to a browser view. The contract is in section 6 of the architecture document.

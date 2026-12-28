@@ -30,6 +30,8 @@
 //! | TextInput | `gtk::Entry` |
 //! | Checkbox | `gtk::CheckButton` |
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
+//! | Slider | `gtk::Scale` |
+//! | ProgressBar | a `gtk::ProgressBar` in a box |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
 //! | Separator | a `gtk::Separator` in a box, with the line in its middle |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
@@ -60,8 +62,10 @@ mod container;
 mod controls;
 mod drawing;
 mod host;
+mod progress;
 mod select;
 mod separator;
+mod slider;
 mod toggle;
 
 use std::cell::RefCell;

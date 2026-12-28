@@ -338,6 +338,16 @@ pub enum PropertyId {
     Options,
     /// Whether the box is checked.
     Checked,
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    Number,
+    /// The smallest number the user can choose.
+    Minimum,
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    Maximum,
+    /// How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps.
+    Step,
+    /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
+    Indeterminate,
 }
 
 impl PropertyId {
@@ -369,6 +379,11 @@ impl PropertyId {
         PropertyId::Placeholder,
         PropertyId::Options,
         PropertyId::Checked,
+        PropertyId::Number,
+        PropertyId::Minimum,
+        PropertyId::Maximum,
+        PropertyId::Step,
+        PropertyId::Indeterminate,
     ];
 
     /// The name in the API spec.
@@ -400,6 +415,11 @@ impl PropertyId {
             PropertyId::Placeholder => "placeholder",
             PropertyId::Options => "options",
             PropertyId::Checked => "checked",
+            PropertyId::Number => "value",
+            PropertyId::Minimum => "minimum",
+            PropertyId::Maximum => "maximum",
+            PropertyId::Step => "step",
+            PropertyId::Indeterminate => "indeterminate",
         }
     }
 }
@@ -434,6 +454,11 @@ impl PropertyId {
             PropertyId::Placeholder => ValueType::String,
             PropertyId::Options => ValueType::Strings,
             PropertyId::Checked => ValueType::Bool,
+            PropertyId::Number => ValueType::F64,
+            PropertyId::Minimum => ValueType::F64,
+            PropertyId::Maximum => ValueType::F64,
+            PropertyId::Step => ValueType::F64,
+            PropertyId::Indeterminate => ValueType::Bool,
         }
     }
 
@@ -466,6 +491,11 @@ impl PropertyId {
             PropertyId::Placeholder => None,
             PropertyId::Options => None,
             PropertyId::Checked => None,
+            PropertyId::Number => None,
+            PropertyId::Minimum => None,
+            PropertyId::Maximum => None,
+            PropertyId::Step => Some(0.0),
+            PropertyId::Indeterminate => None,
         }
     }
 
@@ -498,6 +528,11 @@ impl PropertyId {
             PropertyId::Placeholder => false,
             PropertyId::Options => true,
             PropertyId::Checked => false,
+            PropertyId::Number => false,
+            PropertyId::Minimum => false,
+            PropertyId::Maximum => false,
+            PropertyId::Step => false,
+            PropertyId::Indeterminate => false,
         }
     }
 
@@ -531,6 +566,11 @@ impl PropertyId {
             PropertyId::Placeholder => false,
             PropertyId::Options => true,
             PropertyId::Checked => false,
+            PropertyId::Number => false,
+            PropertyId::Minimum => false,
+            PropertyId::Maximum => false,
+            PropertyId::Step => false,
+            PropertyId::Indeterminate => false,
         }
     }
 
@@ -563,6 +603,11 @@ impl PropertyId {
             PropertyId::Placeholder => Value::String(String::new()),
             PropertyId::Options => Value::Strings(Strings::default()),
             PropertyId::Checked => Value::Bool(false),
+            PropertyId::Number => Value::F64(0.0),
+            PropertyId::Minimum => Value::F64(0.0),
+            PropertyId::Maximum => Value::F64(100.0),
+            PropertyId::Step => Value::F64(1.0),
+            PropertyId::Indeterminate => Value::Bool(false),
         }
     }
 }
@@ -610,6 +655,10 @@ pub enum WidgetKind {
     Checkbox,
     /// A switch that is on or off, with a label.
     Toggle,
+    /// A handle on a line that the user moves to choose a number.
+    Slider,
+    /// A bar that shows how far some work is.
+    ProgressBar,
     /// Shows one of several options and lets the user choose another from a list.
     Select,
     /// A line across its container, between what comes before and after it.
@@ -630,6 +679,8 @@ impl WidgetKind {
         WidgetKind::TextInput,
         WidgetKind::Checkbox,
         WidgetKind::Toggle,
+        WidgetKind::Slider,
+        WidgetKind::ProgressBar,
         WidgetKind::Select,
         WidgetKind::Separator,
         WidgetKind::NativeHost,
@@ -647,6 +698,8 @@ impl WidgetKind {
             WidgetKind::TextInput => "TextInput",
             WidgetKind::Checkbox => "Checkbox",
             WidgetKind::Toggle => "Toggle",
+            WidgetKind::Slider => "Slider",
+            WidgetKind::ProgressBar => "ProgressBar",
             WidgetKind::Select => "Select",
             WidgetKind::Separator => "Separator",
             WidgetKind::NativeHost => "NativeHost",
@@ -667,6 +720,8 @@ impl WidgetKind {
             WidgetKind::TextInput => Children::None,
             WidgetKind::Checkbox => Children::None,
             WidgetKind::Toggle => Children::None,
+            WidgetKind::Slider => Children::None,
+            WidgetKind::ProgressBar => Children::None,
             WidgetKind::Select => Children::None,
             WidgetKind::Separator => Children::None,
             WidgetKind::NativeHost => Children::None,
@@ -685,6 +740,8 @@ impl WidgetKind {
             WidgetKind::TextInput => true,
             WidgetKind::Checkbox => true,
             WidgetKind::Toggle => true,
+            WidgetKind::Slider => true,
+            WidgetKind::ProgressBar => false,
             WidgetKind::Select => true,
             WidgetKind::Separator => false,
             WidgetKind::NativeHost => true,
@@ -704,6 +761,8 @@ impl WidgetKind {
             WidgetKind::TextInput => true,
             WidgetKind::Checkbox => true,
             WidgetKind::Toggle => true,
+            WidgetKind::Slider => true,
+            WidgetKind::ProgressBar => true,
             WidgetKind::Select => true,
             WidgetKind::Separator => true,
             WidgetKind::NativeHost => true,
@@ -723,6 +782,8 @@ impl WidgetKind {
             WidgetKind::TextInput => &[],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
+            WidgetKind::Slider => &[],
+            WidgetKind::ProgressBar => &[],
             WidgetKind::Select => &[],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
@@ -887,6 +948,45 @@ impl WidgetKind {
                 PropertyId::Text,
                 PropertyId::Checked,
             ],
+            WidgetKind::Slider => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Number,
+                PropertyId::Minimum,
+                PropertyId::Maximum,
+                PropertyId::Step,
+            ],
+            WidgetKind::ProgressBar => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Number,
+                PropertyId::Maximum,
+                PropertyId::Indeterminate,
+            ],
             WidgetKind::Select => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -986,6 +1086,12 @@ impl WidgetKind {
                 payload: Some(ValueType::Bool),
                 property: Some(PropertyId::Checked),
             }],
+            WidgetKind::Slider => &[EventSignature {
+                kind: EventKind::Change,
+                payload: Some(ValueType::F64),
+                property: Some(PropertyId::Number),
+            }],
+            WidgetKind::ProgressBar => &[],
             WidgetKind::Select => &[EventSignature {
                 kind: EventKind::Change,
                 payload: Some(ValueType::String),

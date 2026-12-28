@@ -5,10 +5,12 @@
 
 mod answers;
 mod checkbox;
+mod chosen;
 mod closing;
 mod containers;
 mod items;
 mod native_host;
+mod progress_bar;
 mod quit;
 mod resizing;
 mod row;
@@ -17,6 +19,7 @@ mod screenshot;
 mod scrolling;
 mod select;
 mod separator;
+mod slider;
 mod text;
 mod text_input;
 mod toggle;
@@ -31,9 +34,12 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::ANSWERS,
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
+    chosen::CHOSEN,
     toggle::TOGGLE,
     select::SELECT,
     separator::SEPARATOR,
+    slider::SLIDER,
+    progress_bar::PROGRESS_BAR,
     closing::CLOSING,
     quit::QUIT,
     resizing::RESIZING,
@@ -48,6 +54,8 @@ pub static SCENARIOS: &[Scenario] = &[
     items::TOGGLE,
     items::SELECT,
     items::SEPARATOR,
+    items::SLIDER,
+    items::PROGRESS_BAR,
     items::NATIVE_HOST,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,

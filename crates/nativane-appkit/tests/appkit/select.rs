@@ -6,16 +6,14 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
-    NSAccessibility, NSEvent, NSEventModifierFlags, NSMenuItem, NSPopUpButton,
+    NSAccessibility, NSEventModifierFlags, NSMenuItem, NSPopUpButton,
 };
 use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Strings, WidgetKind};
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{ClassType, Encoding, RefEncode, msg_send};
 use objc2_foundation::NSTimer;
 
 use crate::input::outline;
-use crate::support::{Key, RETURN, Seen, Ui, handled, is_ink, is_tracking, press_in_menu};
+use crate::support::{Key, RETURN, Seen, Ui, handled, is_ink, is_tracking, press_in_menu, wheel};
 
 crate::tests![
     the_button_shows_the_option_that_is_the_value,
@@ -481,40 +479,11 @@ fn a_select_has_a_name_and_a_value_for_a_screen_reader() {
     assert!(ui.is_focused(node));
 }
 
-#[repr(C)]
-struct CGEvent {
-    _private: [u8; 0],
-}
-
-// SAFETY: that is how the methods of AppKit have it.
-unsafe impl RefEncode for CGEvent {
-    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
-}
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventCreateScrollWheelEvent2(
-        source: *const AnyObject,
-        units: u32,
-        wheels: u32,
-        one: i32,
-        two: i32,
-        three: i32,
-    ) -> *mut AnyObject;
-}
-
 fn the_wheel_changes_nothing() {
     let ui = Ui::new();
     let (node, _) = shown_select(&ui, &["One", "Two", "Three"], "Two");
     for lines in [-3, 3] {
-        // SAFETY: a new event that nobody posts, and that `NSEvent` holds.
-        let event: Option<Retained<NSEvent>> = unsafe {
-            let event = CGEventCreateScrollWheelEvent2(std::ptr::null(), 1, 1, lines, 0, 0);
-            let event = Retained::from_raw(event).unwrap();
-            let place = Retained::as_ptr(&event).cast::<CGEvent>();
-            msg_send![NSEvent::class(), eventWithCGEvent: place]
-        };
-        button(&ui, node).scrollWheel(&event.unwrap());
+        button(&ui, node).scrollWheel(&wheel(1, lines));
         ui.pass();
         assert_eq!(shown(&ui, node), ("Two".into(), Some(1)));
     }

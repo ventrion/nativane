@@ -36,6 +36,12 @@ func nativaneGoBoolEvent(handle C.uintptr_t, value C.nva_bool) {
 	c.guard(func() { c.run.(func(bool))(value != 0) })
 }
 
+//export nativaneGoF64Event
+func nativaneGoF64Event(handle C.uintptr_t, value C.double) {
+	c := callbackOf(handle)
+	c.guard(func() { c.run.(func(float64))(float64(value)) })
+}
+
 //export nativaneGoStringEvent
 func nativaneGoStringEvent(handle C.uintptr_t, value *C.char, size C.size_t) {
 	c := callbackOf(handle)

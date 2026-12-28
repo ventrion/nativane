@@ -18,7 +18,7 @@ use nativane_win32::windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGH
 use nativane_win32::windows::Win32::UI::Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::{PCWSTR, PWSTR, w};
+use nativane_win32::windows::core::{BOOL, PCWSTR, PWSTR, w};
 use nativane_win32::{Win32, run_until};
 
 /// How long anything may take, on a busy machine.
@@ -37,7 +37,7 @@ pub struct Ui {
     /// Wakes the loop for the conditions that a test waits for.
     timer: usize,
     _dark: Option<Dark>,
-    _contrast: Option<Contrast>,
+    contrast: RefCell<Option<Contrast>>,
     _serial: MutexGuard<'static, ()>,
 }
 
@@ -110,7 +110,55 @@ struct Contrast {
     before: HIGHCONTRASTW,
     /// The colour of a button before.
     face: u32,
-    told: Told,
+    _listener: Listener,
+}
+
+/// A window that nobody sees, which is told when the controls have another look.
+/// Windows changes that a moment after the colours, and draws nothing right in
+/// between.
+struct Listener(HWND);
+
+thread_local! {
+    static NEW_LOOKS: Cell<u32> = const { Cell::new(0) };
+}
+
+unsafe extern "system" fn count_looks(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    if message == wm::WM_THEMECHANGED {
+        NEW_LOOKS.set(NEW_LOOKS.get() + 1);
+    }
+    // SAFETY: with what this function was called with.
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+impl Listener {
+    fn new() -> Listener {
+        let (style, class) = (wm::WS_POPUP, w!("Static"));
+        let extended = wm::WINDOW_EX_STYLE(0);
+        // SAFETY: the class is one of Windows, the names are static, and the
+        // procedure is a function that keeps nothing.
+        unsafe {
+            let window = wm::CreateWindowExW(
+                extended, class, None, style, 0, 0, 0, 0, None, None, None, None,
+            )
+            .unwrap();
+            assert!(SetWindowSubclass(window, Some(count_looks), 1, 0).as_bool());
+            Listener(window)
+        }
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, on this thread.
+        let _ = unsafe { wm::DestroyWindow(self.0) };
+    }
 }
 
 impl Contrast {
@@ -136,82 +184,27 @@ impl Contrast {
         let scheme = w!("High Contrast Black");
         on.lpszDefaultScheme = PWSTR(scheme.as_ptr().cast_mut());
         // Made before the choice, so that it is taken back whatever follows.
-        let told = Told::new();
-        let contrast = Contrast { before, face, told };
+        let contrast = Contrast {
+            before,
+            face,
+            _listener: Listener::new(),
+        };
+        let looks = NEW_LOOKS.get();
         choose(&on);
-        // Windows changes its colours a moment later.
-        wait_for_face("that of the theme", |now| now != face);
+        wait_for_look("that of the theme", |now| {
+            now != face && NEW_LOOKS.get() != looks
+        });
         contrast
     }
 }
 
 impl Drop for Contrast {
     fn drop(&mut self) {
+        let looks = NEW_LOOKS.get();
         choose(&self.before);
         let face = self.face;
-        wait_for_face("as before", |now| now == face);
-        // Of this choice and of the one before.
-        self.told.wait_for(2);
+        wait_for_look("as before", |now| now == face && NEW_LOOKS.get() != looks);
     }
-}
-
-/// Counts how many times Windows says that the theme has changed. It does so half a
-/// second after the colours have, so to a test that comes later, whose list closes.
-struct Told {
-    window: HWND,
-    count: Box<Cell<u32>>,
-}
-
-impl Told {
-    fn new() -> Told {
-        let count = Box::new(Cell::new(0));
-        let place = (&raw const *count).expose_provenance();
-        let (class, title, style) = (w!("Static"), w!(""), wm::WS_POPUP);
-        let none = wm::WINDOW_EX_STYLE(0);
-        // SAFETY: the names are static. The number lives as long as the window, which
-        // nobody sees.
-        let window = unsafe {
-            let window = wm::CreateWindowExW(
-                none, class, title, style, 0, 0, 0, 0, None, None, None, None,
-            )
-            .unwrap();
-            assert!(SetWindowSubclass(window, Some(count_themes), 1, place).as_bool());
-            window
-        };
-        Told { window, count }
-    }
-
-    /// Answers what Windows sends, until it has said so. It may leave one out.
-    fn wait_for(&self, times: u32) {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while self.count.get() < times && Instant::now() < deadline {
-            answer();
-        }
-    }
-}
-
-impl Drop for Told {
-    fn drop(&mut self) {
-        // SAFETY: takes a handle.
-        let _ = unsafe { wm::DestroyWindow(self.window) };
-    }
-}
-
-unsafe extern "system" fn count_themes(
-    window: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    _: usize,
-    count: usize,
-) -> LRESULT {
-    if message == wm::WM_THEMECHANGED {
-        // SAFETY: `Told` keeps the number for as long as the window is there.
-        let count = unsafe { &*std::ptr::with_exposed_provenance::<Cell<u32>>(count) };
-        count.set(count.get() + 1);
-    }
-    // SAFETY: with what this function was called with.
-    unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
 
 /// Answers what Windows has sent to this thread.
@@ -244,21 +237,51 @@ fn button_face() -> u32 {
     unsafe { GetSysColor(COLOR_BTNFACE) }
 }
 
-/// Answers what Windows sends, until the colour of a button is so.
-fn wait_for_face(what: &str, is_so: impl Fn(u32) -> bool) {
+/// Answers what Windows sends, until this is so for the colour of a button.
+fn wait_for_look(what: &str, is_so: impl Fn(u32) -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !is_so(button_face()) {
         let now = button_face();
-        // Not while a test fails, which would end the process.
         if Instant::now() > deadline {
-            assert!(std::thread::panicking(), "never {what}: {now:06x}");
-            return;
+            // No panic while a test fails, which would end the process.
+            if std::thread::panicking() {
+                eprintln!("gave up waiting for the look {what}: {now:06x}");
+                return;
+            }
+            panic!("never {what}: {now:06x}");
         }
         answer();
     }
 }
 
+/// The procedure with which the windows of this thread are told of new settings.
+unsafe extern "system" fn tell_settings(window: HWND, _: LPARAM) -> BOOL {
+    send(window, wm::WM_SETTINGCHANGE, 0, 0);
+    true.into()
+}
+
 impl Ui {
+    /// Has the user choose dark or light applications while this one runs, which
+    /// was started as [`dark`](Self::dark).
+    pub fn choose_dark(&self, is_dark: bool) {
+        assert!(self._dark.is_some(), "nobody would take the choice back");
+        write_light(u32::from(!is_dark));
+        // SAFETY: the procedure is a function that keeps nothing.
+        let _ = unsafe { wm::EnumThreadWindows(thread(), Some(tell_settings), LPARAM(0)) };
+        self.settle();
+    }
+
+    /// Has the user choose a contrast theme while this one runs, or the look before
+    /// again.
+    pub fn choose_contrast(&self, is_on: bool) {
+        // The one before goes first, as each takes its choice back.
+        drop(self.contrast.take());
+        if is_on {
+            self.contrast.replace(Some(Contrast::new()));
+        }
+        self.settle();
+    }
+
     pub fn new() -> Ui {
         Ui::start(alone(), None, None)
     }
@@ -289,7 +312,7 @@ impl Ui {
             events: Rc::default(),
             timer,
             _dark: dark,
-            _contrast: contrast,
+            contrast: RefCell::new(contrast),
             _serial: serial,
         }
     }

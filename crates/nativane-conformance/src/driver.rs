@@ -147,6 +147,29 @@ impl Driver {
         self.act(target, ActionKind::SetValue, Some(value), events);
     }
 
+    /// Moves a slider to a number.
+    #[track_caller]
+    pub fn set_number(&mut self, target: &str, number: f64, events: &[&str]) {
+        let value = Scalar::Number(number);
+        self.act(target, ActionKind::SetValue, Some(value), events);
+    }
+
+    /// Expects that a slider refuses to be moved to a number, and stays.
+    #[track_caller]
+    pub fn refuse_number(&mut self, target: &str, number: f64) {
+        let value = Some(Scalar::Number(number));
+        let call = action_call(target, ActionKind::SetValue, value);
+        let error = match self.request(call) {
+            Ok(_) => self.fail(format!("set_value {number} on {target}: it was performed")),
+            Err(error) => error,
+        };
+        let reason = error.data.as_ref().and_then(|data| data.reason);
+        if reason != Some(Refusal::Failed) {
+            self.fail(format!("set_value {number} on {target}: got {error}"));
+        }
+        self.expect_events(&[]);
+    }
+
     /// Confirms the content of a text input.
     #[track_caller]
     pub fn submit(&mut self, target: &str, events: &[&str]) {
@@ -213,6 +236,11 @@ impl Driver {
     pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {
         let what = format!("{} on {target}", action_name(action));
         let value = match action {
+            // A number that no slider allows by default, so that one that is
+            // refused for no other reason is refused for its limits.
+            ActionKind::SetValue if self.node(target).kind == WidgetKind::Slider.name() => {
+                Some(Scalar::Number(1000.0))
+            }
             ActionKind::SetValue => Some(Scalar::String("refused".into())),
             ActionKind::Resize => Some(Scalar::String("400x300".into())),
             _ => None,

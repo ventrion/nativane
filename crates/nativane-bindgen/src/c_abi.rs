@@ -150,6 +150,7 @@ const VALUE: &str = "nva_value_fn";
 const EVENT: &str = "nva_event_fn";
 const STRING_EVENT: &str = "nva_string_event_fn";
 const BOOL_EVENT: &str = "nva_bool_event_fn";
+const F64_EVENT: &str = "nva_f64_event_fn";
 
 /// The types of the callbacks.
 pub const FUNCTION_TYPES: &[FunctionType] = &[
@@ -209,6 +210,12 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         name: BOOL_EVENT,
         doc: "Handles an event that carries a truth value, 0 or 1.",
         parameters: &[("node", CType::Node), ("value", CType::Bool)],
+        returns: None,
+    },
+    FunctionType {
+        name: F64_EVENT,
+        doc: "Handles an event that carries a number.",
+        parameters: &[("node", CType::Node), ("value", CType::F64)],
         returns: None,
     },
 ];
@@ -850,9 +857,8 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
         returns: CType::Node,
         body: Body::Create(kind),
     }];
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties and events that exist.
-    let properties = properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name));
+    let properties = spec.properties_of(kind);
     functions.extend(properties.flat_map(|property| {
         let set = Function {
             name: format!("{prefix}_set_{}", property.name),
@@ -952,7 +958,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         None => EVENT,
         Some(Type::String) => STRING_EVENT,
         Some(Type::Bool) => BOOL_EVENT,
-        Some(Type::F64) => "nva_f64_event_fn",
+        Some(Type::F64) => F64_EVENT,
         Some(Type::Length) => "nva_length_event_fn",
         Some(Type::Insets) => "nva_insets_event_fn",
         Some(Type::Strings) => "nva_strings_event_fn",

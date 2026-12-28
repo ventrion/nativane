@@ -103,6 +103,15 @@ impl FromValue for bool {
     }
 }
 
+impl FromValue for f64 {
+    fn from_value(value: Value) -> Option<f64> {
+        match value {
+            Value::F64(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
 impl FromValue for String {
     fn from_value(value: Value) -> Option<String> {
         match value {

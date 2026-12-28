@@ -154,7 +154,8 @@ fn build(
         if name.starts_with("control_") {
             continue;
         }
-        let property = PropertyId::ALL.iter().find(|p| p.name() == name);
+        // A kind has each name once; "value" is a text or a number.
+        let property = kind.properties().iter().find(|p| p.name() == name);
         let property = *property.ok_or_else(|| JsError::new("no such property"))?;
         let value = convert(property, &value)
             .ok_or_else(|| JsError::new(&format!("a bad value of {name}: {value:?}")))?;

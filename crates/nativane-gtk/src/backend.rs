@@ -24,6 +24,7 @@ use crate::controls;
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 use crate::select::{self, Select};
+use crate::slider::Slider;
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -277,11 +278,14 @@ fn add_style(display: &gdk::Display) {
     STYLED.with_borrow_mut(|styled| {
         if !styled.contains(display) {
             let provider = gtk4::CssProvider::new();
-            // The row of a Select that stands for no option takes no room.
+            // The row of a Select that stands for no option takes no room, and
+            // the theme would have a ProgressBar be 150 wide at least.
             let no_row = format!("popover listview > row.{}", select::NO_ROW);
             provider.load_from_string(&format!(
                 ".nativane {{ margin: 0; }}\n\
-                 {no_row} {{ min-height: 0; padding: 0; margin: 0; }}"
+                 {no_row} {{ min-height: 0; padding: 0; margin: 0; }}\n\
+                 .nativane progressbar.horizontal > trough,\n\
+                 .nativane progressbar.horizontal > trough > progress {{ min-width: 0; }}"
             ));
             gtk4::style_context_add_provider_for_display(
                 display,
@@ -1094,7 +1098,9 @@ impl Shared {
                 (PropertyId::Value, _) => {
                     entry.known = Some(Value::String(controls::text(value)));
                 }
-                (PropertyId::Checked, _) => entry.known = Some(value.clone()),
+                (PropertyId::Checked | PropertyId::Number, _) => {
+                    entry.known = Some(value.clone());
+                }
                 _ => {}
             }
             (entry.widget.clone(), entry.kind)
@@ -1487,8 +1493,16 @@ impl Shared {
         let entry = widget.downcast_ref::<gtk4::Entry>();
         let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
         let select = widget.downcast_ref::<Select>();
+        let slider = widget.downcast_ref::<Slider>();
         let window = widget.downcast_ref::<gtk4::Window>();
         match action {
+            Action::SetValue(value) if slider.is_some() => {
+                let allowed = PropertyId::Number.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let (Some(slider), &Value::F64(number)) = (slider, value) {
+                    slider.choose(number).map_err(ActionError::Failed)?;
+                }
+            }
             Action::Click if button.is_some() => {
                 button
                     .into_iter()
@@ -1533,7 +1547,8 @@ impl Shared {
                     || check.is_some()
                     || entry.is_some()
                     || switch.is_some()
-                    || select.is_some() =>
+                    || select.is_some()
+                    || slider.is_some() =>
             {
                 let inner = switch.map(|switch| switch.upcast_ref());
                 let inner = inner.or(select.map(|select| select.drop_down().upcast_ref()));

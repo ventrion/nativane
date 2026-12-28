@@ -55,6 +55,9 @@ fn handler(id: &str, event: &SampleEvent) -> String {
         Some(Type::Bool) => format!(
             ".\n\t\tOn{method}(func(value bool) {{ log.eventWith(\"{id}\", \"{of}\", value) }})"
         ),
+        Some(Type::F64) => format!(
+            ".\n\t\tOn{method}(func(value float64) {{ log.eventWith(\"{id}\", \"{of}\", value) }})"
+        ),
         // The compiler asks for a way to write it, when there is one.
         Some(ty) => format!(".\n\t\tnoWayToLogAPayloadOf{ty:?}()"),
     }

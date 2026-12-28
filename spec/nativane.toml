@@ -6,6 +6,8 @@
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
 # `distinct = true` marks strings that must all be different, and none empty.
+# `name` tells the properties apart. `spelled`, if given, is what the API calls
+# the property instead, so that two kinds can have a `value` of two types.
 # `affects_size = true` marks a property whose value changes the natural size of
 # a leaf, or what a container keeps for itself at its edges, so that the layout
 # asks for it again.
@@ -244,6 +246,38 @@ type = "bool"
 default = false
 doc = "Whether the box is checked."
 
+[[property]]
+name = "number"
+spelled = "value"
+type = "f64"
+default = 0
+doc = "The number the control shows: where a Slider stands, or how far a ProgressBar is."
+
+[[property]]
+name = "minimum"
+type = "f64"
+default = 0
+doc = "The smallest number the user can choose."
+
+[[property]]
+name = "maximum"
+type = "f64"
+default = 100
+doc = "The largest number: the end of a Slider, or a full ProgressBar."
+
+[[property]]
+name = "step"
+type = "f64"
+default = 1
+min = 0
+doc = "How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps."
+
+[[property]]
+name = "indeterminate"
+type = "bool"
+default = false
+doc = "Whether the progress is unknown: the bar then moves by itself and shows no `value`."
+
 [[group]]
 name = "common"
 doc = "Properties of every widget kind."
@@ -380,6 +414,24 @@ properties = ["text", "checked"]
 events = [
   { name = "change", property = "checked" },
 ]
+
+[[kind]]
+name = "Slider"
+doc = "A handle on a line that the user moves to choose a number."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["number", "minimum", "maximum", "step"]
+events = [
+  { name = "change", property = "number" },
+]
+
+[[kind]]
+name = "ProgressBar"
+doc = "A bar that shows how far some work is."
+children = "none"
+groups = ["common", "control", "item"]
+properties = ["number", "maximum", "indeterminate"]
 
 [[kind]]
 name = "Select"
