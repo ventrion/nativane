@@ -215,6 +215,7 @@ fn the_spec_holds_the_first_widget_set() {
             "click",
         ),
         ("Separator", &widget, "", ""),
+        ("List", &widget, "row_height", ""),
         ("NativeHost", &widget, "", ""),
     ];
     assert_eq!(spec.kinds.len(), expected.len());
@@ -279,6 +280,7 @@ fn the_spec_holds_the_first_widget_set() {
             ("selection", Default::Strings(Vec::new()), None),
             ("multiple", Default::Bool(false), None),
             value("text_align", "start"),
+            ("row_height", Default::Length(None), None),
             value("sort", "none"),
             ("indeterminate", Default::Bool(false), None),
             ("confirm", Default::String("OK".into()), None),
@@ -867,6 +869,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
             "Select",
             "RadioGroup",
             "Table",
+            "List",
             "NativeHost"
         ]
     );
@@ -916,7 +919,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window dialog message column row scroll_view label button text_input checkbox toggle \
-         slider progress_bar select radio_group table table_column separator native_host"
+         slider progress_bar select radio_group table table_column separator list native_host"
     );
     // It is not in the group `item`, but can be in a Table.
     assert_eq!(

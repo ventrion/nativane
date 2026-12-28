@@ -210,7 +210,11 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                     [_] => (name, name.to_owned()),
                     all => {
                         let functions = all.join(", ");
-                        let functions = format!("Some(callback::RecordFns {{ {functions} }})");
+                        let group = match all {
+                            ["row", ..] => "RowFns",
+                            _ => "RecordFns",
+                        };
+                        let functions = format!("Some(callback::{group} {{ {functions} }})");
                         ("records", functions)
                     }
                 };

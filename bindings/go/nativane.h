@@ -258,6 +258,20 @@ typedef void (*nva_keys_fn)(void *user_data, size_t first, size_t count,
 typedef void (*nva_find_fn)(void *user_data, const char *const *keys,
         const size_t *lengths, size_t count, int64_t *places);
 
+/* Builds the row of the record at `index`, counted from 0, and puts it into
+   `parent`, the List, with nva_node_append: one node, which may have others in
+   it, but no List. Without one the row stays empty, and so it does if the
+   function fails: then all that it has made is destroyed. `index` counts only
+   until the function returns, as the row moves with its record. So remember the
+   key, and read the record by that in the functions that are called later.
+   `record` is a signal that changes with the record, as nva_node_update_record
+   and nva_node_reset_records say: bind the properties of the row to it, or make
+   derived signals of it, and release those as usual. It belongs to the library,
+   which releases it with the row, so nva_signal_release and nva_source_changed
+   refuse it. */
+typedef void (*nva_list_row_fn)(void *user_data, size_t index,
+        nva_signal record, nva_node parent);
+
 /* ---- Errors --------------------------------------------------------------- */
 
 /* These may be called on any thread and never fail. */
@@ -397,14 +411,14 @@ nva_status nva_node_open(nva_node node, nva_node owner);
 
 /* ---- Records -------------------------------------------------------------- */
 
-/* A Table shows records, which stay with the program. The library knows how
-   many there are, and asks for the texts of those that are in view and some
-   around them. Each record has a key: a text that no other one has, and that is
-   not empty. The user selects keys, so what is selected stays so when the order
-   changes. The library asks in a turn, never while the platform draws. The
-   three functions only compute: like the function of a derived signal they may
-   not call nva_source_changed, and neither nva_node_reset_records nor
-   nva_node_update_record. */
+/* A Table and a List show records, which stay with the program. The library
+   knows how many there are, and asks for the texts of those that are in view
+   and some around them, or for their rows. Each record has a key: a text that
+   no other one has, and that is not empty. The user selects keys, so what is
+   selected stays so when the order changes. The library asks in a turn, never
+   while the platform draws. These functions only compute: like the function of
+   a derived signal they may not call nva_source_changed, and neither
+   nva_node_reset_records nor nva_node_update_record. */
 
 /* Shows `count` records in a Table, at most 100000000, in place of those that
    it has. Selection and position stay. The three functions share the user data.
@@ -415,20 +429,34 @@ nva_status nva_table_set_records(nva_node table, size_t count,
         nva_cells_fn cells, nva_keys_fn keys, nva_find_fn find, void *user_data,
         nva_release_fn release);
 
-/* Says that a Table has other records, `count` of them now, or that their order
-   has changed. Change them first, and call this before the function returns to
-   the library: it goes on to ask by place. NVA_ERROR_STATE in a function that
-   only computes, so nothing may be changed there. */
+/* Shows `count` records in a List, in place of those that it has, with a row
+   for each that `row` builds: for those in view and some around them. A row
+   that is far from the view is destroyed with all that belongs to it, and built
+   again when it comes back; only the one that has the focus stays. So what has
+   to last belongs into the record, and nva_source_new is refused in `row`. The
+   position stays. The three functions share the user data, and `find` may be
+   NULL, as for a Table. All rows together are at most 33554432 pixels high, so
+   more records are refused with NVA_ERROR_LIMIT. If the height of a row is
+   known only later, or nva_node_reset_records names more, the List shows as
+   many as it can, and the error handler is told. */
+nva_status nva_list_set_records(nva_node list, size_t count,
+        nva_list_row_fn row, nva_keys_fn keys, nva_find_fn find,
+        void *user_data, nva_release_fn release);
+
+/* Says that a Table or a List has other records, `count` of them now, or that
+   their order has changed. Change them first, and call this before the function
+   returns to the library: it goes on to ask by place. NVA_ERROR_STATE in a
+   function that only computes, so nothing may be changed there. */
 nva_status nva_node_reset_records(nva_node node, size_t count);
 
-/* Says that the record at this place has other texts and the same key. Costs
-   next to nothing if it is not in view. */
+/* Says that the record at this place has another content and the same key.
+   Costs next to nothing if it is not in view. */
 nva_status nva_node_update_record(nva_node node, size_t index);
 
-/* Scrolls a Table, as far as needed to show the record with this key, when all
-   changes made so far are shown. The last call before that counts. Without
-   effect if there is no such record then, or the Table is not shown. A platform
-   that has not laid the Table out scrolls with its next picture. */
+/* Scrolls a Table or a List, as far as needed to show the record with this key,
+   when all changes made so far are shown. The last call before that counts.
+   Without effect if there is no such record then, or the node is not shown. A
+   platform that has not laid it out scrolls with its next picture. */
 nva_status nva_node_scroll_to(nva_node node, const char *key, size_t key_len);
 
 /* ---- Signals -------------------------------------------------------------- */
@@ -3259,6 +3287,160 @@ nva_status nva_separator_set_align_self(nva_node node, nva_align_self value);
 nva_status nva_separator_bind_align_self(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
+
+/* ---- List ----------------------------------------------------------------- */
+
+/* Shows many records as rows of nodes, which a function of the application
+   builds: only those in view and some around them. All rows are equally
+   high. */
+
+/* Makes a List. Returns 0 if it fails. */
+nva_node nva_list_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_list_set_id(nva_node node, const char *value, size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_list_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_list_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_list_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_list_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_list_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_list_set_accessible_description(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_list_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_list_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_list_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
+nva_status nva_list_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_list_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
+nva_status nva_list_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_list_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_list_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_list_bind_min_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_list_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_list_bind_min_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_list_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_list_bind_max_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_list_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_list_bind_max_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_list_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_list_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_list_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_list_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_list_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_list_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height of each row in logical pixels; `auto` is that of the first row that
+   the List makes, at the width that it has then, and stays so. A row that needs
+   more is cut off, and its own size has no effect. Default: NVA_AUTO. */
+nva_status nva_list_set_row_height(nva_node node, double value);
+
+/* Has `row_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_list_bind_row_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
 
 /* ---- NativeHost ----------------------------------------------------------- */
 

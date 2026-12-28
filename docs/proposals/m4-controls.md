@@ -454,7 +454,7 @@ nativane.ListRecords(ui.List().Grow(1), tasks, func(task nativane.Signal[Task]) 
 | | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
 | Table | [`GtkColumnView`](https://docs.gtk.org/gtk4/section-list-widget.html) | list view with [`LVS_OWNERDATA`](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview#virtual-list-view-style) | [`NSTableView`](https://developer.apple.com/documentation/appkit/nstableview) | ours, [`role="grid"`](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) |
-| List | a ScrollView | a ScrollView | a ScrollView | a ScrollView |
+| List | a `GtkScrolledWindow` with a widget of ours for the rows | a ScrollView | a ScrollView | a ScrollView |
 
 ### Table next to List
 
@@ -519,7 +519,7 @@ So no application code runs while the platform draws or while `apply` runs, and 
 
 Slice 9 has measured whether empty rows are seen when scrolling (section 11): not with the wheel or Page Down at the speed of a hand, once the margin was larger in the direction of the movement. So the texts come in this way, and the direct call is not needed.
 
-**A row of a List belongs to one record:** it is destroyed when it leaves the margin, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
+**A row of a List belongs to one record:** it is destroyed when it is further away than twice the margin, which for a List is as many rows as are in view on both sides, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
 
 Using a row again for another record, as GTK does with its rows, was the alternative. It saves making controls, but what a row holds by itself would then turn up at another record. If making controls is too slow, a backend can keep a store of unused ones without a change of the API. This has to be measured in the first slice of the List.
 
@@ -790,7 +790,7 @@ main Window "Files" 0,0 640x480
     row "src/main.rs": "main.rs", "12 kB"  selected
 ```
 
-- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
+- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist; its `rows` name the key and the path of each in view, and an answer waits until all of these are built.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
 - **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused with the reason `covered`, and the message names what is in front of it; only `scroll_to` works there.
 
@@ -823,8 +823,11 @@ nva_status nva_node_reset_records(nva_node node, size_t count);
 /* Only the content of this record has changed. */
 nva_status nva_node_update_record(nva_node node, size_t index);
 
-/* Builds the row `index` and appends it to `parent`. */
-typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
+/* Builds the row `index` and appends it to `parent`. `record` is a signal of the library that
+   changes with the record. The index counts only during the call. */
+typedef void (*nva_list_row_fn)(void *context, size_t index, nva_signal record, nva_node parent);
+nva_status nva_list_set_records(nva_node list, size_t count, nva_list_row_fn row, nva_keys_fn keys,
+                                nva_find_fn find, void *user_data, nva_release_fn release);
 ```
 
 - **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
@@ -954,6 +957,87 @@ The rows are then scrolled in the page itself, one step for each picture, and wh
 | the bar from top to bottom, 1000 rows a picture | 99 | 0 | 0 | 0 |
 
 Each picture had the rows of its position with their texts, as the scroll event, the turn, which is a microtask, and the new rows come before it is drawn. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
+
+**Measured in slice 13, before the List was built,** what rows of real controls cost: a ScrollView with rows of 40 pixels in a window of 800 by 600, where 15 are in view, with a stand-in that was in [scripts/measure/list.rs](../../scripts/measure/list.rs) then, 15 runs, the median and the longest. The first column is the library alone, without a screen; the others are GTK4, with the turns and all pictures.
+
+| Rows that go and come, of 45 | Library, three controls | GTK4, a Label | a Checkbox | a Button | a Checkbox, a Label and a Button |
+|---|---|---|---|---|---|
+| none, only scrolled | | 1.2 | 2.0 | 1.9 | 3.1, 3.6 |
+| 3, a step of the wheel | 0.24 | 3.5, 3.9 | 4.6, 5.2 | 4.9, 5.4 | 7.3, 7.8 |
+| 15, a page | 0.67 | 5.4, 5.7 | 7.4, 7.5 | 7.2, 7.9 | 13, 14 |
+| 3, of 120 | | 4.1, 4.4 | 5.4, 5.5 | 6.0, 6.2 | 9.2, 9.5 |
+| 40, a page of 40, of 120 | | 11, 11 | 15, 15 | 14, 15 | 30, 31 |
+| the bar to another place, 45 anew | 1.8 | 10, 14 | 14, 21 | 13, 19 | 27, 42 |
+| the same, only the 16 in view | | 5.7, 6.5 | 7.5, 10 | 6.9, 8.9 | 13, 18 |
+
+All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three controls each does not, if all are built at once: a control takes about 0.13 ms. So a turn builds 64 nodes, those in view first, and the next one goes on after the picture. The turns of the real List with GTK4 are below. A store of unused controls would save the making and destroying: of about 0.15 ms for a check box 0.066, for a Label a third.
+
+**Measured with the core of the List,** without a screen, so the library alone, with the same script and `--features headless`: 100,000 records, rows of 40 pixels with a check box, a Label and a Button, which are four nodes with their Row. 15 runs, the median, and in brackets the longest where it is far from that, while other work ran on the machine. A step counts only if it builds something; most steps of the wheel stay within the margin.
+
+| | Turns | Longest turn | Rows in view there | All there |
+|---|---|---|---|---|
+| 15 in view: the first showing, after 53 ms for the records | 1 | 2.2 | 2.2 | 2.2 |
+| a step of the wheel by three rows, one in three | 1 | 0.6 (3.5) | 0.6 | 0.6 |
+| Page Down | 1 | 0.8 | 0.8 | 0.8 |
+| a jump | 3 | 1.0 (1.4) | 1.0 | 2.1 |
+| 40 in view: the first showing | 4 | 1.6 | 1.6 | 3.8 |
+| a step of the wheel, one in eight | 2 | 1.0 | 1.0 | 1.7 |
+| Page Down | 3 | 1.9 (2.6) | 1.9 | 3.6 |
+| a jump | 8 | 2.5 | 3.7 | 7.3 |
+
+All in ms. With the 0.13 ms for a control of GTK4, a turn of 64 nodes adds about 6 to 8. So Page Down with 40 rows, 160 nodes, takes three turns of up to 10 ms, with a picture between them, and the rows in view need the first two or three.
+
+**Measured with the real List on GTK4,** with `scripts/measure/run.sh list` in the container on a machine with a load of 3 to 4 on its 4 processors from other work: 100,000 records, the same rows of a check box, a Label and a Button, 24 pixels high, so that 40 are in view on its screen. Opening takes 82 ms with the records. A turn is one with all controls that it makes and destroys, the median of 15 runs and the longest.
+
+| | 25 in view: turns | Longest turn | 40 in view: turns | Longest turn |
+|---|---|---|---|---|
+| a step of the wheel by three rows, one in five or in eight | 1 | 6.2, 7.1 | 2 | 6.3, 6.3 |
+| Page Down | 2 | 8, 9 | 3 | 10, 10 |
+| sorting | 4 | 9, 10 | 5 | 11, 12 |
+| the bar to another place | 7 | 10, 12 | 10 | 13, 15 |
+
+| Seen in the pictures | 25 in view: with empty rows | One after the other | 40 in view | One after the other |
+|---|---|---|---|---|
+| the wheel, 1 or 3 steps every 16 ms | 0 of 279 | | 0 of 235 | |
+| the wheel, 10 steps every 16 ms | 72 of 82 | 38 | all of 86 | 86 |
+| Page Down, 4 or 25 times a second | 1 of 222 | 1 | 0 of 242 | |
+| the bar to another place, every 250 ms | 28 of 88, 15 jumps | 3 | 28 of 98, 15 jumps | 2 |
+| the bar from top to bottom in 1.6 s | all of 78 | 78 | all of 84 | 84 |
+
+Times in ms. From the start of painting to its end, by the clock, a picture takes at most 13 ms with the wheel at 1 or 3 steps for each, and the longest one of all, with 10 steps, 24 ms. So the wheel with 1 or 3 steps and Page Down at 4 a second show no empty row, and the turns of all but a jump keep to 12 ms. The rows that a jump shows are empty for two or three pictures.
+
+**What a jump cost before,** with 40 rows in view, its longest turn, the median and the longest of 15 runs:
+
+| | Longest turn | Turns |
+|---|---|---|
+| as the List was built first | 32, 38 | 8 |
+| GTK does not allocate the rows that stay anew for each one that goes | 33, 38 | 8 |
+| and the core asks only the controls that can have it for the focus | 26, 30 | 8 |
+| and rows go in pieces | 18, 20 | 10 |
+| and GTK answers `has_focus` by itself, as it is now | 13, 15 | 10 |
+
+All rows of the place before went in the first turn, up to 200 with 40 in view. Two things took longer than thought: to ask 800 nodes whether they have the focus, for which GTK measured each of them, and to destroy their controls. Now the rows leave the List at once, with all that the application has given them, and at most 64 controls, and the rest of a row, are destroyed with each turn, as many as it builds. So they do not pile up while the bar is dragged. A backend may answer `has_focus` by itself. The web does, and so does GTK, which measures only a node that is around the focus.
+
+**Measured in the browser** with the same List in headless Chromium, with `scripts/measure/run.sh list-web` ([scripts/measure/list-web.js](../../scripts/measure/list-web.js)) on the same machine, with a load of 2 to 3 on its 4 processors. The work is that of the thread of the page until nothing is left to do, in several turns with pictures between them, with style and layout; 3 ms of each is there without a change. The median and the longest of 15 runs, in ms. Opening takes 110 ms from the start of the page's script.
+
+| | 25 in view: work | Longest turn | 40 in view: work | Longest turn |
+|---|---|---|---|---|
+| a step of the wheel by three rows, where it builds any | 4, 12 | at most 7 | 5, 43 | at most 15 |
+| Page Down | 20, 28 | 9, 10 | 32, 67 | 12, 28 |
+| sorting, with the sort itself | 29, 57 | 13, 39 | 52, 91 | 14, 58 |
+| the bar to another place | 38, 81 | 10, 19 | 59, 81 | 12, 13 |
+
+| Pictures with empty rows | 25 in view | 40 in view |
+|---|---|---|
+| the wheel, 3 or 9 rows a picture | 0 of 600 | 0 of 600 |
+| the wheel, 30 rows a picture | 0 of 300 | 299 of 300 |
+| a page every third picture, 20 a second | 0 of 300 | 7 of 300, at most 5 one after the other |
+| the bar to another place, every 250 ms | 15 of 225, 15 jumps | 21 of 225, 15 jumps |
+| the bar, 1000 rows a picture | all | all |
+
+So a jump shows empty rows for one picture, or two with 40 in view: the first turn runs before the browser draws, but builds only 16 of these rows. Two thirds of the time went where nobody had looked: in the browser each question for the position lays out the page if something has changed, so it is asked before a batch and after it, but not within; the styles of a node were written again with each of its properties; and all of the rows that go were measured for the focus.
+
+**A store of unused controls is not built.** It would save making and destroying, but not measuring with the new text, so a third of what a control costs at most, and the rows of a jump would still be empty for one picture or two. For that each backend would have to put every property, handler and state of a control back to what it was when it was new. It can still come without a change of the API.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
 

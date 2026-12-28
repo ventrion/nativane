@@ -176,6 +176,15 @@ impl Ui {
         Separator(self.create(WidgetKind::Separator, "separator"))
     }
 
+    /// Makes a [`List`]. Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn list(&self) -> List {
+        List(self.create(WidgetKind::List, "list"))
+    }
+
     /// Makes a [`NativeHost`]. Hosts one platform widget supplied by the application.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -3863,6 +3872,208 @@ impl Separator {
 }
 
 impl Child for Separator {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+///
+/// Made by [`Ui::list`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct List(Node);
+
+impl List {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> List {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> List {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> List {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> List {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> List {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> List {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> List {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> List {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> List {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> List {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn row_height(&self, row_height: impl IntoProperty<Length>) -> List {
+        self.0
+            .set(PropertyId::RowHeight, row_height.into_property());
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> List {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> List {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for List {
     fn node(&self) -> &Node {
         &self.0
     }

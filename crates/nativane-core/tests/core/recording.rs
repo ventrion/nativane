@@ -104,7 +104,7 @@ impl Harness {
             assert_eq!(app.children(node).as_ref(), Ok(&control.children));
             for (&property, value) in &control.properties {
                 // It holds keys, and the backend is sent the places of these.
-                if property == PropertyId::Selection {
+                if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
                     continue;
                 }
                 assert_eq!(app.property(node, property).as_ref(), Ok(value));
@@ -202,6 +202,10 @@ impl Platform {
         self.controls.borrow().len()
     }
 
+    pub fn has(&self, node: NodeId) -> bool {
+        self.controls.borrow().contains_key(&node)
+    }
+
     pub fn control<T>(&self, node: NodeId, read: impl FnOnce(&mut Control) -> T) -> T {
         read(self.controls.borrow_mut().get_mut(&node).unwrap())
     }
@@ -256,7 +260,9 @@ impl Platform {
             known.then_some(()).ok_or(format!("{node:?} is unknown"))
         };
         match *op {
-            Op::SetRows { node, .. } | Op::SetClickable { node, .. } => {
+            Op::SetRows { node, .. }
+            | Op::SetListRows { node, .. }
+            | Op::SetClickable { node, .. } => {
                 known(&controls, node)?;
             }
             Op::Create { node, kind } => {
@@ -309,6 +315,8 @@ impl Platform {
                 }
                 let control = controls.get_mut(&parent).unwrap();
                 let max = match control.kind.children() {
+                    // The rows, which only the core puts into it.
+                    Children::None if control.kind == WidgetKind::List => usize::MAX,
                     Children::None => 0,
                     Children::One => 1,
                     Children::Any => usize::MAX,
@@ -416,7 +424,7 @@ impl Backend for RecordingBackend {
             frame: Rect::default(),
             window_frame: Rect::default(),
             content_size: Size::default(),
-            focused: false,
+            focused: self.0.focus.get() == Some(node),
         })
     }
 

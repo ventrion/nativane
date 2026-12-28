@@ -45,6 +45,7 @@ features = [
     "FocusEvent",
     "FocusOptions",
     "EventTarget",
+    "FocusEvent",
     "HtmlButtonElement",
     "HtmlDialogElement",
     "HtmlElement",

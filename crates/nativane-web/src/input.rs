@@ -203,6 +203,11 @@ impl Input {
         self.sink.rows_in_view(table, rows);
     }
 
+    /// See [`InputSink::drawn`].
+    pub fn drawn(&self) {
+        self.sink.drawn();
+    }
+
     /// See [`InputSink::initial_focus`].
     pub fn initial_focus(&self, first: NodeId) -> NodeId {
         self.sink.initial_focus(first)

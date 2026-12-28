@@ -46,7 +46,7 @@ pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation
     if has == glib::ffi::GFALSE {
         return None;
     }
-    (0..100).find(|&number: &i32| {
+    (0..=1_000).find(|&number: &i32| {
         // SAFETY: the accessible is alive, such a relation takes one number
         // as its value, and the answer is ours to free.
         #[allow(unsafe_code)]

@@ -88,7 +88,7 @@ impl State {
     fn first_row(&self) -> Option<usize> {
         let last = self.rows.count.checked_sub(1)?;
         let selected = self.rows.selected.first().map(|range| range.start);
-        let in_view = (self.top / ROW).ceil() as usize;
+        let in_view = (self.scroll.top / ROW).ceil() as usize;
         Some(selected.unwrap_or(in_view.min(last)))
     }
 
@@ -226,7 +226,7 @@ impl Table {
             let active = active.unwrap_or(0);
             // A row that the user only came to with the focus is the first to choose.
             let is_new = !state.user.has_chosen && !state.rows.is_selected(active);
-            let page = (state.view / ROW).floor() as usize;
+            let page = (state.scroll.view / ROW).floor() as usize;
             let page = page.saturating_sub(1).max(1);
             (active, is_new, state.rows.count, page)
         };

@@ -11,7 +11,11 @@ use nativane_inspect::protocol::PropertyValue;
 
 fn nodes() -> Vec<SampleNode> {
     let spec = Spec::parse(include_str!("../../../../spec/nativane.toml"));
-    samples::every(&spec.expect("the spec of the project is valid"))
+    samples::every(
+        &spec
+            .expect("the spec of the project is valid")
+            .without_list(),
+    )
 }
 
 /// The nodes with all that are only in them.

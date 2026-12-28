@@ -445,6 +445,8 @@ pub enum PropertyId {
     Multiple,
     /// Where the texts of the column and its header are.
     TextAlign,
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+    RowHeight,
     /// The arrow in the header. The rows are as the records are: the application sorts these.
     Sort,
     /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
@@ -494,6 +496,7 @@ impl PropertyId {
         PropertyId::Selection,
         PropertyId::Multiple,
         PropertyId::TextAlign,
+        PropertyId::RowHeight,
         PropertyId::Sort,
         PropertyId::Indeterminate,
         PropertyId::Confirm,
@@ -538,6 +541,7 @@ impl PropertyId {
             PropertyId::Selection => "selection",
             PropertyId::Multiple => "multiple",
             PropertyId::TextAlign => "text_align",
+            PropertyId::RowHeight => "row_height",
             PropertyId::Sort => "sort",
             PropertyId::Indeterminate => "indeterminate",
             PropertyId::Confirm => "confirm",
@@ -585,6 +589,7 @@ impl PropertyId {
             PropertyId::Selection => ValueType::Strings,
             PropertyId::Multiple => ValueType::Bool,
             PropertyId::TextAlign => ValueType::Enum(EnumId::TextAlign),
+            PropertyId::RowHeight => ValueType::Length,
             PropertyId::Sort => ValueType::Enum(EnumId::SortOrder),
             PropertyId::Indeterminate => ValueType::Bool,
             PropertyId::Confirm => ValueType::String,
@@ -630,6 +635,7 @@ impl PropertyId {
             PropertyId::Selection => None,
             PropertyId::Multiple => None,
             PropertyId::TextAlign => None,
+            PropertyId::RowHeight => None,
             PropertyId::Sort => None,
             PropertyId::Indeterminate => None,
             PropertyId::Confirm => None,
@@ -675,6 +681,7 @@ impl PropertyId {
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
             PropertyId::TextAlign => false,
+            PropertyId::RowHeight => false,
             PropertyId::Sort => false,
             PropertyId::Indeterminate => false,
             PropertyId::Confirm => false,
@@ -721,6 +728,7 @@ impl PropertyId {
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
             PropertyId::TextAlign => false,
+            PropertyId::RowHeight => false,
             PropertyId::Sort => false,
             PropertyId::Indeterminate => false,
             PropertyId::Confirm => false,
@@ -766,6 +774,7 @@ impl PropertyId {
             PropertyId::Selection => Value::Strings(Strings::default()),
             PropertyId::Multiple => Value::Bool(false),
             PropertyId::TextAlign => Value::from(TextAlign::Start),
+            PropertyId::RowHeight => Value::Length(Length::AUTO),
             PropertyId::Sort => Value::from(SortOrder::None),
             PropertyId::Indeterminate => Value::Bool(false),
             PropertyId::Confirm => Value::String(String::from("OK")),
@@ -836,6 +845,8 @@ pub enum WidgetKind {
     TableColumn,
     /// A line across its container, between what comes before and after it.
     Separator,
+    /// Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+    List,
     /// Hosts one platform widget supplied by the application.
     NativeHost,
 }
@@ -861,6 +872,7 @@ impl WidgetKind {
         WidgetKind::Table,
         WidgetKind::TableColumn,
         WidgetKind::Separator,
+        WidgetKind::List,
         WidgetKind::NativeHost,
     ];
 
@@ -885,6 +897,7 @@ impl WidgetKind {
             WidgetKind::Table => "Table",
             WidgetKind::TableColumn => "TableColumn",
             WidgetKind::Separator => "Separator",
+            WidgetKind::List => "List",
             WidgetKind::NativeHost => "NativeHost",
         }
     }
@@ -912,6 +925,7 @@ impl WidgetKind {
             WidgetKind::Table => Children::Any,
             WidgetKind::TableColumn => Children::None,
             WidgetKind::Separator => Children::None,
+            WidgetKind::List => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
     }
@@ -937,6 +951,7 @@ impl WidgetKind {
             WidgetKind::Table => true,
             WidgetKind::TableColumn => false,
             WidgetKind::Separator => false,
+            WidgetKind::List => true,
             WidgetKind::NativeHost => true,
         }
     }
@@ -963,6 +978,7 @@ impl WidgetKind {
             WidgetKind::Table => false,
             WidgetKind::TableColumn => false,
             WidgetKind::Separator => false,
+            WidgetKind::List => false,
             WidgetKind::NativeHost => false,
         }
     }
@@ -989,6 +1005,7 @@ impl WidgetKind {
             WidgetKind::Table => true,
             WidgetKind::TableColumn => false,
             WidgetKind::Separator => true,
+            WidgetKind::List => true,
             WidgetKind::NativeHost => true,
         }
     }
@@ -1015,6 +1032,7 @@ impl WidgetKind {
             WidgetKind::Table => None,
             WidgetKind::TableColumn => Some(WidgetKind::Table),
             WidgetKind::Separator => None,
+            WidgetKind::List => None,
             WidgetKind::NativeHost => None,
         }
     }
@@ -1041,6 +1059,7 @@ impl WidgetKind {
             WidgetKind::Table => &[],
             WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
+            WidgetKind::List => &["win32", "appkit"],
             WidgetKind::NativeHost => &[],
         }
     }
@@ -1344,6 +1363,23 @@ impl WidgetKind {
                 PropertyId::Shrink,
                 PropertyId::AlignSelf,
             ],
+            WidgetKind::List => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::RowHeight,
+            ],
             WidgetKind::NativeHost => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -1472,6 +1508,7 @@ impl WidgetKind {
                 property: None,
             }],
             WidgetKind::Separator => &[],
+            WidgetKind::List => &[],
             WidgetKind::NativeHost => &[],
         }
     }

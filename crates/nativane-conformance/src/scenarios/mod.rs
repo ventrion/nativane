@@ -10,6 +10,7 @@ mod closing;
 mod containers;
 mod dialogs;
 mod items;
+mod list;
 mod messages;
 mod native_host;
 mod progress_bar;
@@ -82,6 +83,12 @@ pub static SCENARIOS: &[Scenario] = &[
     rows::ROWS,
     screenshot::SCREENSHOT,
     screenshot::SCROLLED,
+    list::LIST,
+    list::LIST_ITEMS,
+    list::LIST_HEIGHT,
+    list::LIST_LARGE,
+    list::LIST_DIALOG,
+    list::LIST_REST,
     scrolling::SCROLLING,
     scrolling::VIEWS,
     scrolling::KINDS,

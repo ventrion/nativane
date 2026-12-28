@@ -228,11 +228,20 @@ impl Targets {
 /// A line for each node, indented by its depth.
 pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_properties: bool) {
     let mut left = vec![(node, 0)];
+    // By the path of its node. A row of a List has a line for that already.
+    let mut keys: HashMap<&str, &str> = HashMap::new();
     while let Some((node, depth)) = left.pop() {
         out.extend(std::iter::repeat_n("  ", depth));
         out.push_str(&line(node, targets, all_properties));
+        if let Some(key) = keys.get(node.path.as_str()) {
+            out.push_str(&format!("  row={}", quoted(key)));
+        }
         out.push('\n');
         for row in node.rows.iter().flat_map(|rows| &rows.shown) {
+            if let Some(path) = &row.node {
+                keys.insert(path.as_str(), row.key.as_str());
+                continue;
+            }
             out.extend(std::iter::repeat_n("  ", depth + 1));
             out.push_str(&self::row(row));
             out.push('\n');

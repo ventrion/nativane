@@ -10,7 +10,7 @@ use crate::event::Handler;
 use crate::layout::LayoutState;
 use crate::post::{Callback, Shared};
 use crate::signals::Graph;
-use crate::tree::{Obstacle, Tree};
+use crate::tree::{Node, Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Action, ActionError, Answer, Backend, BackendError, BackendInfo, Capability, CaptureError,
@@ -69,6 +69,12 @@ pub(crate) struct Inner {
     pub scroll: RefCell<Vec<NodeId>>,
     /// The records that Tables are scrolled to before that, by their keys.
     pub scroll_rows: RefCell<Vec<(NodeId, String)>>,
+    /// Whether the places of the rows of a List have to be looked up again.
+    pub has_outdated_list: Cell<bool>,
+    /// The Lists that the next turn builds more rows for, as this one has no time.
+    pub lists_behind: RefCell<Vec<NodeId>>,
+    /// How many nodes were built for rows in this turn.
+    pub nodes_built: Cell<usize>,
     /// Raised with each piece of work of a turn, such as an input or a posted
     /// callback.
     pub work: Cell<u64>,
@@ -132,6 +138,9 @@ impl Application {
             focus: Cell::new(None),
             scroll: RefCell::default(),
             scroll_rows: RefCell::default(),
+            has_outdated_list: Cell::new(false),
+            lists_behind: RefCell::default(),
+            nodes_built: Cell::new(0),
             work: Cell::new(0),
             refused: Cell::new(false),
             has_quit: Cell::new(false),
@@ -236,11 +245,26 @@ impl Application {
     /// handlers and effects are dropped, and no event is emitted, not even `closed` for a
     /// Window; see [`close`](Self::close) for that.
     pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
-        // Dropped here, after the tree has been released.
         let removed = self.change(|tree| tree.destroy(node))?;
+        self.drop_removed(node, removed);
+        Ok(())
+    }
+
+    /// The same for what belongs to a row of a List, whose controls go later.
+    pub(crate) fn destroy_of_row(&self, list: NodeId, node: NodeId) -> Result<(), UsageError> {
+        let removed = self.change(|tree| tree.destroy_of_row(list, node))?;
+        self.drop_removed(node, removed);
+        Ok(())
+    }
+
+    /// Drops what the application has given these nodes, after the tree has been released.
+    fn drop_removed(&self, node: NodeId, mut removed: Vec<Node>) {
+        // What belongs to the rows of a List and is in no node goes too.
+        for list in removed.iter_mut().filter_map(|node| node.list.take()) {
+            self.drop_list(node, *list);
+        }
         let effects = removed.iter().flat_map(|node| node.effects.iter().copied());
         let _effects = self.inner.signals.borrow_mut().remove_effects(effects);
-        Ok(())
     }
 
     /// Destroys the children of a node.
@@ -465,13 +489,14 @@ impl Application {
     }
 
     /// Whether the platform shows a root as the last turn has sent it, see
-    /// [`Backend::is_current`], and no text is missing in the rows in view of a Table. Until then [`observe`](Self::observe) may tell
-    /// of what it showed before.
+    /// [`Backend::is_current`], no text is missing in the rows in view of a
+    /// Table, and no row of a List still has to be built, in view or around it. Until then
+    /// [`observe`](Self::observe) may tell of what it showed before.
     pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
         if !self.inner.tree.borrow().node(root)?.sent.created {
             return Ok(true);
         }
-        if self.lacks_rows(root) {
+        if self.lacks_rows(root) || self.lacks_list_rows(root) {
             return Ok(false);
         }
         let is_current = self
@@ -604,6 +629,13 @@ impl Application {
         }
         let places = match self.kind(node) {
             Ok(WidgetKind::Table) => self.with_places(node, action)?,
+            Ok(WidgetKind::List) => match action {
+                Action::ScrollToKey(key) => {
+                    let place = self.find_row(node, key).map_err(ActionError::Failed)?;
+                    Some(Action::ScrollToRow(place))
+                }
+                _ => None,
+            },
             _ => None,
         };
         let action = places.as_ref().unwrap_or(action);

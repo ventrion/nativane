@@ -40,6 +40,7 @@ CALLBACKS: Final[dict[str, str]] = {
     "nva_cells_fn": "None(UserData, Size, Size, Size, Value)",
     "nva_keys_fn": "None(UserData, Size, Size, Value)",
     "nva_find_fn": "None(UserData, TextList, Lengths, Size, Places)",
+    "nva_list_row_fn": "None(UserData, Size, Signal, Node)",
 }
 
 FUNCTIONS: Final[dict[str, str]] = {
@@ -66,6 +67,9 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_open": "Status(Node, Node)",
     "nva_table_set_records": (
         "Status(Node, Size, nva_cells_fn, nva_keys_fn, nva_find_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_records": (
+        "Status(Node, Size, nva_list_row_fn, nva_keys_fn, nva_find_fn, UserData, nva_release_fn)"
     ),
     "nva_node_reset_records": "Status(Node, Size)",
     "nva_node_update_record": "Status(Node, Size)",

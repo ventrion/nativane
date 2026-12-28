@@ -128,7 +128,7 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         // Follows from its columns, which are other controls.
         WidgetKind::Table => Size::default(),
         // Asked for only as the content of its header.
-        WidgetKind::TableColumn => Size {
+        WidgetKind::TableColumn | WidgetKind::List => Size {
             width: line_width(text) + 2.0 * BUTTON_PADDING[0],
             height: TABLE_HEADER,
         },

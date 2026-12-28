@@ -25,10 +25,20 @@ pub(crate) type KeysFn = unsafe extern "C-unwind" fn(*mut c_void, usize, usize, 
 pub(crate) type FindFn =
     unsafe extern "C-unwind" fn(*mut c_void, *const *const c_char, *const usize, usize, *mut i64);
 
-/// The functions for records, which share their user data.
+pub(crate) type ListRowFn = unsafe extern "C-unwind" fn(*mut c_void, usize, u64, u64);
+
+/// The functions for the records of a Table, which share their user data.
 #[derive(Clone, Copy)]
 pub(crate) struct RecordFns {
     pub cells: Option<CellsFn>,
+    pub keys: Option<KeysFn>,
+    pub find: Option<FindFn>,
+}
+
+/// The same for a List.
+#[derive(Clone, Copy)]
+pub(crate) struct RowFns {
+    pub row: Option<ListRowFn>,
     pub keys: Option<KeysFn>,
     pub find: Option<FindFn>,
 }

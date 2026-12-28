@@ -188,16 +188,16 @@ impl InputSink {
             .map_or(Ok(()), |app| app.inner.resize(node, size))
     }
 
-    /// Reports the rows of a Table that are in view, wholly or in part, counted
+    /// Reports the rows of a Table or a List that are in view, wholly or in part, counted
     /// from 0. Call it whenever that has changed, whatever the reason: the user has
-    /// scrolled, the Table has another size, there are fewer rows. So this is no
+    /// scrolled, the control has another size, there are fewer rows. So this is no
     /// input, and unlike input it may come out of a call to the backend.
     ///
-    /// It only records them. If texts are missing, a turn follows, or the one under
-    /// way goes on, and an [`Op::SetRows`](crate::Op::SetRows) brings them. Texts must
-    /// not change which rows are in view, so all rows are equally high. Should a
-    /// backend report others each time nevertheless, the core stops answering in
-    /// that turn after a few times.
+    /// It only records them. If texts or rows are missing, a turn follows, or the one under
+    /// way goes on, and an [`Op::SetRows`](crate::Op::SetRows) or
+    /// [`Op::SetListRows`](crate::Op::SetListRows) brings them. What comes must not change which rows are in view, so all rows are equally high. Should a
+    /// backend report others each time nevertheless, the core stops answering after a few
+    /// times.
     pub fn rows_in_view(&self, table: NodeId, rows: Range<usize>) {
         if let Some(app) = self.application() {
             app.inner.set_rows_in_view(table, rows);
@@ -236,6 +236,7 @@ impl InputSink {
             && !app.inner.in_turn.get()
             && !app.inner.is_backend_busy()
         {
+            app.find_heights();
             app.notify(Moment::Drawn);
         }
     }

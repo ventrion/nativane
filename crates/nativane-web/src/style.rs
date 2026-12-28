@@ -37,6 +37,10 @@ const MAX_LENGTH: f64 = 33_554_432.0;
 /// rows and the bars are. Its border is drawn over it and takes no room, as the columns
 /// fill the Table. The header is 28 px high and a row, too, as `table/mod.rs` has it.
 ///
+/// A List is as wide by nature as `nv-natural` in it, in the same grid, and as high as that
+/// says or as a ScrollView that fills its container; what scrolls lies over that. Each row
+/// is in an `nv-item`, whose height counts and not that of the row, once it is known.
+///
 /// The element in a NativeHost gets the frame of the node, and the node the
 /// natural size of the element. Only as an item along the main axis does an
 /// element grow and shrink away from a size that its own style sheet gives it,
@@ -54,7 +58,7 @@ label { display: block; border: 0; padding: 0; }
 .nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
 .nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
 .nv-column, .nv-row, .nv-horizontal { min-height: auto; }
-:is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(:is(.nv-vertical:not(.nv-fills), .nv-table):not(.nv-vertical.nv-fills *, [hidden], [hidden] *)) {
+:is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(:is(.nv-vertical:not(.nv-fills), .nv-table, .nv-list:not(.nv-fills)):not(.nv-vertical.nv-fills *, .nv-list.nv-fills *, [hidden], [hidden] *)) {
     min-height: 0; }
 .nv-vertical { display: flex; flex-direction: column; min-height: 0; }
 .nv-horizontal { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
@@ -186,6 +190,19 @@ button, select { white-space: pre; }
     .nv-grid:focus-visible .nv-line[data-active] { outline-color: CanvasText; }
     .nv-grid[aria-disabled] .nv-line[aria-selected=true] { background: GrayText; color: Canvas; }
 }
+.nv-list { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0;
+    min-height: 0; position: relative; }
+.nv-natural { contain: size; contain-intrinsic-width: 240px; min-width: 0; min-height: 0; }
+.nv-list.nv-fills > .nv-natural { contain-intrinsic-height: 100px !important; }
+.nv-view { position: absolute; inset: 0; overflow: hidden auto; scrollbar-gutter: stable;
+    overflow-anchor: none; outline: none; }
+.nv-list:has(> .nv-view:focus-visible)::after { content: ''; position: absolute; inset: 0;
+    pointer-events: none; border: 2px solid light-dark(#0067d8, #99c8ff); }
+.nv-all { position: relative; isolation: isolate; }
+.nv-known > .nv-item { position: absolute; left: 0; right: 0; height: var(--nv-row);
+    overflow: hidden; }
+.nv-known > .nv-item > * { height: 100% !important; min-height: 0 !important;
+    max-height: none !important; }
 .nv-separator { display: flex; flex-direction: column; justify-content: center; }
 .nv-separator::before { content: ''; flex: none; min-width: 1px; height: 1px;
     background: light-dark(#0003, #fff3); }
@@ -212,6 +229,9 @@ pub(crate) enum Place {
     Window,
     /// A ScrollView, whose child fills it and may be larger on this axis.
     ScrollView(ScrollAxis),
+    /// A List, in which every row fills an area of its own. Its style counts only as long
+    /// as it decides how high all rows are.
+    List,
 }
 
 /// The axis of a ScrollView.
@@ -229,7 +249,7 @@ fn fills(properties: &HashMap<PropertyId, Value>, place: Place) -> bool {
     let (main, stretches) = match place {
         Place::Column { stretches } => (ScrollAxis::Vertical, stretches),
         Place::Row { stretches } => (ScrollAxis::Horizontal, stretches),
-        Place::Window | Place::ScrollView(_) => return false,
+        Place::Window | Place::ScrollView(_) | Place::List => return false,
     };
     if axis(properties) == main {
         return matches!(properties.get(&PropertyId::Grow), Some(Value::F64(grow)) if *grow > 0.0);
@@ -253,8 +273,18 @@ pub(crate) fn dialog_style(properties: &HashMap<PropertyId, Value>) -> String {
     format!("width:{width};height:{height};")
 }
 
-/// The classes of the outer element of a ScrollView.
-pub(crate) fn view_class(properties: &HashMap<PropertyId, Value>, place: Place) -> &'static str {
+/// The classes of the outer element of a ScrollView or a List.
+pub(crate) fn view_class(
+    kind: WidgetKind,
+    properties: &HashMap<PropertyId, Value>,
+    place: Place,
+) -> &'static str {
+    if kind == WidgetKind::List {
+        return match fills(properties, place) {
+            true => "nv-list nv-fills",
+            false => "nv-list",
+        };
+    }
     match (axis(properties), fills(properties, place)) {
         (ScrollAxis::Vertical, false) => "nv-vertical",
         (ScrollAxis::Vertical, true) => "nv-vertical nv-fills",
@@ -301,6 +331,10 @@ pub(crate) fn inline_style(
         ("max-width", PropertyId::MaxWidth, "none"),
         ("max-height", PropertyId::MaxHeight, "none"),
     ] {
+        let is_width = css_name.ends_with("width");
+        if place == Place::List && is_width {
+            continue;
+        }
         let length = length(property, auto);
         // The style sheet says what the automatic minimum is.
         if length == auto && matches!(css_name, "min-width" | "min-height") {
@@ -323,6 +357,7 @@ pub(crate) fn inline_style(
             let factor = fills(PropertyId::Height);
             (factor, factor, auto_align)
         }
+        Place::List => (1.0, 1.0, auto_align),
         Place::ScrollView(ScrollAxis::Vertical) => (fills(PropertyId::Height), 0.0, auto_align),
         Place::ScrollView(ScrollAxis::Horizontal) => (fills(PropertyId::Width), 0.0, auto_align),
         Place::Column { .. } | Place::Row { .. } => (
@@ -366,6 +401,7 @@ pub(crate) fn inline_style(
         | WidgetKind::Message
         | WidgetKind::ScrollView
         | WidgetKind::Table
+        | WidgetKind::List
         | WidgetKind::TableColumn
         | WidgetKind::Button
         | WidgetKind::TextInput
