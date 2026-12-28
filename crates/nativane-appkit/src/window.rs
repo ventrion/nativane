@@ -158,6 +158,7 @@ impl Shared {
             return;
         };
         if !is_visible {
+            self.close_menus_in(node);
             native.orderOut(None);
             return;
         }

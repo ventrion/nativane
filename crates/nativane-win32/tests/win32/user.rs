@@ -64,15 +64,26 @@ pub fn type_text(text: &str) {
 /// Clicks in the middle of a control, so many times, as fast as can be.
 pub fn click(control: HWND, times: usize) {
     let place = outer(control);
-    let (x, y) = (
-        (place.left + place.right) / 2,
-        (place.top + place.bottom) / 2,
-    );
+    let middle = POINT {
+        x: (place.left + place.right) / 2,
+        y: (place.top + place.bottom) / 2,
+    };
     // SAFETY: takes numbers.
-    unsafe { wm::SetCursorPos(x, y) }.unwrap();
+    unsafe { wm::SetCursorPos(middle.x, middle.y) }.unwrap();
     // SAFETY: takes a point.
-    let under = unsafe { wm::WindowFromPoint(POINT { x, y }) };
+    let under = unsafe { wm::WindowFromPoint(middle) };
     assert_eq!(under, control, "something covers the control");
+    inject_clicks(times);
+}
+
+/// Clicks somewhere on the screen.
+pub fn click_at(place: POINT) {
+    // SAFETY: takes numbers.
+    unsafe { wm::SetCursorPos(place.x, place.y) }.unwrap();
+    inject_clicks(1);
+}
+
+fn inject_clicks(times: usize) {
     let mouse = |flags| INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {

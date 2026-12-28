@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, CheckState, Styles, edit, is_themed, wide};
+use super::{Area, CheckState, Styles, edit, is_themed, select, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -82,10 +82,12 @@ pub(crate) enum Message<'a> {
     Erase(HDC),
     /// A control asks for the colours of its text and background.
     Colors(HDC, HWND),
+    /// The same for the list of a Select.
+    ListColors(HDC),
     /// A Checkbox or a Toggle is to be drawn. It does so itself if there is no
     /// answer.
     DrawCheck(HWND, HDC, Area, CheckState),
-    /// A TextInput has drawn its text, here.
+    /// A TextInput has drawn its text, or a disabled Select its option, here.
     DrawnInput(HDC),
     /// Enter was pressed in a TextInput.
     Entered,
@@ -429,6 +431,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_CTLCOLORSTATIC | wm::WM_CTLCOLORBTN | wm::WM_CTLCOLOREDIT => {
                 Message::Colors(context, HWND(lparam.0 as *mut _))
             }
+            wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
             wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
                 if draw.dwDrawStage != CDDS_PREPAINT {
@@ -554,6 +557,7 @@ pub(crate) enum Sort {
     /// A check box that is drawn here, whole.
     Toggle,
     TextInput,
+    Select,
     Separator,
     /// The window around the content of a NativeHost.
     Host,
@@ -572,6 +576,12 @@ impl Sort {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
             }
+            Sort::Select => {
+                // With a scroll bar in the list, if it is long.
+                let style = (wm::CBS_DROPDOWNLIST | wm::CBS_HASSTRINGS) as u32;
+                let style = style | wm::WS_VSCROLL.0 | wm::WS_TABSTOP.0;
+                (w!("ComboBox"), style, none)
+            }
             Sort::Separator => (w!("Static"), 0, none),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
@@ -586,6 +596,7 @@ impl Sort {
             Sort::Toggle => Some(toggle_procedure),
             Sort::Separator => Some(separator_procedure),
             Sort::TextInput => Some(edit_procedure),
+            Sort::Select => Some(select::select_procedure),
         }
     }
 }

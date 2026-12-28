@@ -41,8 +41,6 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 
 **The wheel** never changes the value. Where a control takes the option next to the chosen one when the wheel turns over it, as that of Windows does, the backend passes the wheel on. In a ScrollView the user otherwise changes a setting without noticing, while wanting to read on.
 
-**Built for GTK4 and the web.** The controls of Win32 and AppKit are not, and what is said here of them is the contract that they have to keep, and is not tried.
-
 **GTK4** has `GtkDropDown` over a `GtkStringList`. It tells of a choice only when an option is taken, not while the arrow keys move in the open list. It also tells when its list of items is changed, which the backend does not pass on while it writes. It closes the list without a choice when the options change and when the control is disabled or hidden. Three things it does not do as the contract asks:
 
 - It cannot show that nothing is chosen while it has items, as it chooses the first. So while the value is none of the options, there is one more item in front of them, an empty one, whose row takes no room. The row has the keyboard when the list opens, as with a row that takes no focus the list has none at all, and no key moves in it. So Up, Home and PageUp from the options go to the first one, and assistive technology is told that the row is not there, and which of the options each other row is. Typing does nothing in the list.
@@ -51,4 +49,23 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 
 **The web** has `<select>`, with `selectedIndex = -1` for nothing. The browser decides what is a choice: each `change` event is one, at once. A closed control changes with each arrow key. Chromium also gives the highlighted option when an open list is left with Escape or with a click, and when the control is disabled while its list is open, as seen on Linux; Firefox keeps the option with Escape. To take such a choice back, a backend has to guess from the keys and clicks around the event whether the option was taken. A guess like that fails when the list is left by the wheel, by a new size of the window, by a click on the control or with a held Escape, and loses a real choice where a browser sends none of these events. So nothing is taken back, and a page of Nativane behaves as other pages do. New options leave the list of Chromium open, and hiding the control closes it without a choice. The wheel changes nothing in a closed `<select>` of Chromium and Firefox on Linux, so the backend does nothing about it.
 
-Not tried are browsers on Windows and macOS, a choice with the mouse in the list of Chromium, which the tests without a screen cannot click into, and screen readers.
+**Win32** has a `COMBOBOX` with `CBS_DROPDOWNLIST`, which can show that nothing is chosen. What it tells was tried on Windows Server 2025:
+
+- **An open list changes what the control shows** with each arrow key, and Windows leaves it so when the user gives up, with Escape, Tab or a click elsewhere. So the backend looks at the end (`CBN_CLOSEUP`): only after `CBN_SELENDOK` is what is shown the choice, and otherwise the option from before is shown again. In a closed control each `CBN_SELCHANGE` is a choice.
+- **`CBN_SELENDOK` also comes when Windows takes the mouse from the list,** as when the window is minimized or hidden while the list is open. The backend sees by the message that causes it (`WM_CAPTURECHANGED` or `WM_CANCELMODE`) that nobody has chosen.
+- **When the options change,** the node is disabled or hidden, or Windows gets another theme or font, the backend closes the list first, without a choice. It moves an open list along with its control, which Windows does not.
+- **The wheel** changes a closed control, so the backend gives it to the window around it (`DefWindowProc`).
+- **The height** is not that of the window but that of the font, or of `CB_SETITEMHEIGHT`, which each change of the width takes back. The backend sets it after each and keeps the window as high as the frame. Windows allows 255 pixels for the text; in a frame that is higher than that and the border, the rest below the control is empty. The text of a higher control is at its top and the arrow in the middle, as Windows draws them.
+- **The list** is as wide as its longest option (`CB_SETDROPPEDWIDTH`) and shows up to 30, or as many as have room above or below the control (`CB_SETMINVISIBLE`), so that it is never cut off by the edge of the screen.
+- **Where it is dark** the control has the theme of the TextInput, `DarkMode_CFD`, and the list that of a Button, with its colours from the backend (`WM_CTLCOLORLISTBOX`). A disabled text had a contrast of 2.4 to its background, so the backend writes it again in its own colour.
+- **A text that is too long** is cut off at the arrow, without an ellipsis.
+
+**AppKit** has an `NSPopUpButton`. It shows nothing while no item is selected (`selectItemAtIndex(-1)`), and no item of its menu has the mark then. Tried on macOS 27:
+
+- **It tells of a choice only when an item is taken,** also of the one that is chosen already, which the backend does not pass on. The items are made one by one, as `addItemWithTitle` takes away another with the same title. Titles such as `-` or `&A` are items like all others.
+- **While the menu is open** AppKit runs a loop of its own, in which turns go on (ADR 0018). A new `value` moves the mark. When the options change or the node or the window goes, is hidden or disabled, the backend closes the menu (`cancelTracking`), and nothing is chosen. It stays where it is when the layout moves the button.
+- **It is as wide as its widest item,** chosen or not. A text that is too long ends with an ellipsis before the arrows.
+- **It has one height,** like a Button, and gets the same look in a higher frame. In a lower one it keeps its height and sticks out above and below, as a Button does.
+- **Tab reaches it as it does a Button,** so only with the setting "Keyboard navigation", and `focus` in any case. The wheel does nothing.
+
+Not tried are browsers on Windows and macOS, a choice with the mouse in the list of Chromium, which the tests without a screen cannot click into, which keys open the menu of macOS, as the screen of the machine was locked, the look of an open menu there, a monitor of Windows with another scale, and screen readers.

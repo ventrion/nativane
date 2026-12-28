@@ -386,7 +386,6 @@ name = "Select"
 doc = "Shows one of several options and lets the user choose another from a list."
 children = "none"
 focusable = true
-unfinished = ["win32", "appkit"]
 groups = ["common", "control", "item"]
 properties = ["options", "value"]
 events = [

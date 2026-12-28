@@ -1,6 +1,6 @@
 //! An application in the test itself, and what a test asks Windows.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
-use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use nativane_win32::windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, GetSysColor};
 use nativane_win32::windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
@@ -16,6 +16,7 @@ use nativane_win32::windows::Win32::System::Registry::{
 };
 use nativane_win32::windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use nativane_win32::windows::Win32::UI::Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
+use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{PCWSTR, PWSTR, w};
 use nativane_win32::{Win32, run_until};
@@ -109,6 +110,7 @@ struct Contrast {
     before: HIGHCONTRASTW,
     /// The colour of a button before.
     face: u32,
+    told: Told,
 }
 
 impl Contrast {
@@ -134,7 +136,8 @@ impl Contrast {
         let scheme = w!("High Contrast Black");
         on.lpszDefaultScheme = PWSTR(scheme.as_ptr().cast_mut());
         // Made before the choice, so that it is taken back whatever follows.
-        let contrast = Contrast { before, face };
+        let told = Told::new();
+        let contrast = Contrast { before, face, told };
         choose(&on);
         // Windows changes its colours a moment later.
         wait_for_face("that of the theme", |now| now != face);
@@ -147,7 +150,80 @@ impl Drop for Contrast {
         choose(&self.before);
         let face = self.face;
         wait_for_face("as before", |now| now == face);
+        // Of this choice and of the one before.
+        self.told.wait_for(2);
     }
+}
+
+/// Counts how many times Windows says that the theme has changed. It does so half a
+/// second after the colours have, so to a test that comes later, whose list closes.
+struct Told {
+    window: HWND,
+    count: Box<Cell<u32>>,
+}
+
+impl Told {
+    fn new() -> Told {
+        let count = Box::new(Cell::new(0));
+        let place = (&raw const *count).expose_provenance();
+        let (class, title, style) = (w!("Static"), w!(""), wm::WS_POPUP);
+        let none = wm::WINDOW_EX_STYLE(0);
+        // SAFETY: the names are static. The number lives as long as the window, which
+        // nobody sees.
+        let window = unsafe {
+            let window = wm::CreateWindowExW(
+                none, class, title, style, 0, 0, 0, 0, None, None, None, None,
+            )
+            .unwrap();
+            assert!(SetWindowSubclass(window, Some(count_themes), 1, place).as_bool());
+            window
+        };
+        Told { window, count }
+    }
+
+    /// Answers what Windows sends, until it has said so. It may leave one out.
+    fn wait_for(&self, times: u32) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while self.count.get() < times && Instant::now() < deadline {
+            answer();
+        }
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        // SAFETY: takes a handle.
+        let _ = unsafe { wm::DestroyWindow(self.window) };
+    }
+}
+
+unsafe extern "system" fn count_themes(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    count: usize,
+) -> LRESULT {
+    if message == wm::WM_THEMECHANGED {
+        // SAFETY: `Told` keeps the number for as long as the window is there.
+        let count = unsafe { &*std::ptr::with_exposed_provenance::<Cell<u32>>(count) };
+        count.set(count.get() + 1);
+    }
+    // SAFETY: with what this function was called with.
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+/// Answers what Windows has sent to this thread.
+fn answer() {
+    let mut message = wm::MSG::default();
+    // SAFETY: the message is there for the calls.
+    unsafe {
+        while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+            wm::DispatchMessageW(&message);
+        }
+    }
+    std::thread::yield_now();
 }
 
 fn choose(contrast: &HIGHCONTRASTW) {
@@ -178,14 +254,7 @@ fn wait_for_face(what: &str, is_so: impl Fn(u32) -> bool) {
             assert!(std::thread::panicking(), "never {what}: {now:06x}");
             return;
         }
-        let mut message = wm::MSG::default();
-        // SAFETY: the message is there for the calls.
-        unsafe {
-            while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
-                wm::DispatchMessageW(&message);
-            }
-        }
-        std::thread::yield_now();
+        answer();
     }
 }
 
