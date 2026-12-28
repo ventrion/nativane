@@ -451,15 +451,39 @@ pub(crate) struct Rulers {
     progress: Retained<NSProgressIndicator>,
     select: Retained<NSPopUpButton>,
     radio: Retained<NSButton>,
-    /// The natural sizes of Buttons and Checkboxes with these texts: the rows of a List
-    /// often have the same.
+    /// The natural sizes of Buttons and Checkboxes with these short texts: the rows of a
+    /// List often have the same.
     sizes: RefCell<HashMap<(bool, String), NSSize>>,
-    /// The widths of the longest word and of the longest line of Labels with these texts.
+    /// The widths of the longest word and of the longest line of Labels with these short
+    /// texts.
     widths: RefCell<HashMap<String, (f64, f64)>>,
 }
 
-/// Keeps what AppKit has said of a text, of a thousand at most.
-fn remember<K: Eq + Hash, T: Copy>(known: &RefCell<HashMap<K, T>>, key: K, size: T) -> T {
+/// What the size of a control is remembered by.
+trait Key: Eq + Hash {
+    fn text(&self) -> &str;
+}
+
+impl Key for String {
+    fn text(&self) -> &str {
+        self
+    }
+}
+
+impl Key for (bool, String) {
+    fn text(&self) -> &str {
+        &self.1
+    }
+}
+
+/// Keeps what AppKit has said of a short text, of a thousand at most. A long one is not
+/// kept, as a Label whose text grows would add a copy of it with each step.
+fn remember<K: Key, T: Copy>(known: &RefCell<HashMap<K, T>>, key: K, size: T) -> T {
+    /// Of a text, in bytes, as with Win32.
+    const LONGEST: usize = 256;
+    if key.text().len() > LONGEST {
+        return size;
+    }
     let mut known = known.borrow_mut();
     if known.len() >= 1000 {
         known.clear();
@@ -1161,4 +1185,20 @@ pub(crate) fn whole_area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> 
         NSPoint::new(x, y),
         NSSize::new(width.max(0.0), height.max(0.0)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Else a Label with much text adds a copy of it for each step in which it grows.
+    #[test]
+    fn a_long_text_is_not_remembered() {
+        let known = RefCell::default();
+        for text in ["short".to_owned(), "long ".repeat(1_000)] {
+            remember(&known, text, (0.0, 0.0));
+        }
+        let texts: Vec<String> = known.into_inner().into_keys().collect();
+        assert_eq!(texts, ["short"]);
+    }
 }
