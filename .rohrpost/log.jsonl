@@ -266,3 +266,4 @@
 {"id":"01MAWZ9MW2AHJE4PM241V7QQW1","ts":"2026-12-28T00:02:39.618Z","ticket":"cg7djj","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
 {"id":"01MAX67JN8RT9RSB7NHJBNJB57","ts":"2026-12-28T02:03:51.848Z","ticket":"g3dnxa","op":"comment","actor":"runner/claude@m4","text":"Landed as 4eca939. Review 1: 1 A (a narrow Toggle lost its shape on the web and with GTK), 1 B, 3 C, repaired with tests. Left: the hot state of the Toggle on Windows has no test; on macOS an upright line in a Row under 5 points high would lie flat."}
 {"id":"01MAX67JNJM2003YKBHKTWWQR4","ts":"2026-12-28T02:03:51.858Z","ticket":"g3dnxa","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"Toggle and Separator on all platforms, ABI 0.6"}
+{"id":"01MAX68C6F2TW8CAC0KNV9M4KM","ts":"2026-12-28T02:04:17.999Z","ticket":"60850y","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
