@@ -1,6 +1,7 @@
 //! The trackbar of a Slider and the progress bar.
 
 use nativane_core::{Action, ActionError, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use nativane_win32::windows::Win32::Foundation::RECT;
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationLegacyIAccessiblePattern,
@@ -15,6 +16,7 @@ use crate::support::{Seen, Ui, outer, send};
 use crate::user::{bring_to_front, drag, move_the_pointer_away, press};
 
 const TBM_GETPOS: u32 = wm::WM_USER;
+const TBM_GETTHUMBRECT: u32 = wm::WM_USER + 25;
 const PBM_GETPOS: u32 = wm::WM_USER + 8;
 const PBS_MARQUEE: isize = 0x8;
 
@@ -91,13 +93,16 @@ fn dragging_the_thumb_reports_each_value_it_passes() {
     let (node, _) = slider(&ui, 300.0);
     move_the_pointer_away();
     let place = outer(ui.handle(node));
-    let width = f64::from(place.right - place.left);
-    // The thumb is at the left end, a few pixels in.
-    let at = |part: f64| place.left + 12 + ((width - 24.0) * part) as i32;
+    // The thumb is at the left end. The trackbar keeps the distance between the
+    // pointer and the middle of the thumb, so the drag begins there.
+    let mut thumb = RECT::default();
+    send(ui.handle(node), TBM_GETTHUMBRECT, 0, &raw mut thumb as isize);
+    let first = (thumb.left + thumb.right) / 2;
+    let way = f64::from(place.right - place.left - 2 * first);
+    let at = |part: f64| place.left + first + (way * part) as i32;
     let y = (place.top + place.bottom) / 2;
     let ways = [at(0.0), at(0.25), at(0.5), at(0.75), at(1.0) + 40, at(0.5)];
     drag(&ui, &ways.map(|x| (x, y)));
-    ui.wait_for("the drag", || position(&ui, node) == 50);
     ui.settle();
     let seen = values(&ui.take_events());
     let top = seen.iter().position(|value| *value == 100.0);
@@ -105,8 +110,11 @@ fn dragging_the_thumb_reports_each_value_it_passes() {
     assert!(seen[..=top].is_sorted(), "{seen:?}");
     assert!(seen[top..].iter().rev().is_sorted(), "{seen:?}");
     assert!(top >= 2, "{seen:?}");
-    assert_eq!(seen.last(), Some(&50.0));
-    assert_eq!(ui.value(node, PropertyId::Number), Value::F64(50.0));
+    // The pointer is at whole pixels, so the middle is only roughly there.
+    let last = seen[seen.len() - 1];
+    assert!((48.0..=52.0).contains(&last), "{seen:?}");
+    assert_eq!(ui.value(node, PropertyId::Number), Value::F64(last));
+    assert_eq!(position(&ui, node), last as isize);
 }
 
 #[test]
