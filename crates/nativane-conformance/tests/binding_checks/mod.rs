@@ -56,6 +56,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     scenario("signals", signals),
     scenario("children", children),
     scenario("records", records),
+    scenario("list", list),
     scenario("scrolling", scrolling),
     Scenario {
         needs: &[Capability::MultipleWindows],
@@ -175,6 +176,29 @@ fn records(ui: &mut Driver) {
     ui.click("remove", &["remove.click"]);
     ui.expect_rows("files", 3, 0, &[c, "*b|b|5 kB", "d|d|0 kB"]);
     text(ui, "count", "3 files");
+}
+
+fn list(ui: &mut Driver) {
+    ui.expect_rows("files", 3, 0, &["b", "a", "c"]);
+    text(ui, "name-b", "b");
+    text(ui, "size-b", "2 kB");
+    text(ui, "count", "3 files");
+    // The row follows its record, and its handler knows which it is.
+    ui.click("double-b", &["double-b.click"]);
+    text(ui, "size-b", "4 kB");
+    ui.click("sort", &["sort.click"]);
+    ui.expect_rows("files", 3, 0, &["a", "b", "c"]);
+    text(ui, "size-b", "4 kB");
+    ui.click("add", &["add.click"]);
+    ui.expect_rows("files", 4, 0, &["a", "b", "c", "d"]);
+    text(ui, "size-d", "0 kB");
+    text(ui, "count", "4 files");
+    ui.click("remove", &["remove.click"]);
+    ui.expect_rows("files", 3, 0, &["b", "c", "d"]);
+    ui.expect_gone("name-a");
+    text(ui, "count", "3 files");
+    ui.click("double-c", &["double-c.click"]);
+    text(ui, "size-c", "2 kB");
 }
 
 fn quit(ui: &mut Driver) {
