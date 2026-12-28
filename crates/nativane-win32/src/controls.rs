@@ -245,6 +245,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn => None,
+        // Not finished: Windows shows nothing for it.
+        WidgetKind::Message => None,
         WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
     }
 }

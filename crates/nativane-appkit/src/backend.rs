@@ -827,7 +827,13 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
-            Op::Open { node, owner } => self.opened.borrow_mut().push(Opened { node, owner }),
+            Op::Open { node, owner } => {
+                let kind = self.nodes.borrow().get(&node).map(|entry| entry.kind);
+                // Without a window there is nothing to put in front of the owner.
+                if !kind.is_some_and(is_unfinished) {
+                    self.opened.borrow_mut().push(Opened { node, owner });
+                }
+            }
             Op::Remove { child, .. } => {
                 self.unlink(child, batch);
                 batch.changed.insert(child);
