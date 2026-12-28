@@ -95,7 +95,9 @@ fn the_switch_can_be_seen_in_dark_mode() {
 
 #[test]
 fn a_separator_is_a_line_across_its_container() {
-    for ui in [Ui::new(), Ui::dark()] {
+    // One after the other, as only one application at a time runs in the tests.
+    for is_dark in [false, true] {
+        let ui = if is_dark { Ui::dark() } else { Ui::new() };
         let flat = ui.node(WidgetKind::Separator, &[]);
         let upright = ui.node(WidgetKind::Separator, &[]);
         let row = ui.app.create(WidgetKind::Row).unwrap();
