@@ -162,7 +162,11 @@ fn check(ui: &mut Driver) {
     ui.expect_layout(|at| at.equal("an empty one", at.height("sides"), 0.0));
     ui.expect_refused("sides", ActionKind::Click, Refusal::Unsupported);
 
+    // A Dialog passes over the empty group for its first focus. Whether it gives
+    // it to the other one is the platform's: macOS does not without the setting
+    // "Keyboard navigation", as with a Checkbox.
     ui.click("ask", &[]);
-    ui.expect_focused("choice", true);
+    ui.expect_focused("nothing_to_go_to", false);
+    ui.focus("choice", &[]);
     ui.expect_issues(&[]);
 }
