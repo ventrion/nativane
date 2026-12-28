@@ -129,6 +129,8 @@ struct Platform {
     /// What is in the NativeHosts, also in those that have no control yet.
     contents: RefCell<HashMap<NodeId, StandIn>>,
     focus: Cell<Option<NodeId>>,
+    /// The Dialogs in the order in which they were opened.
+    opened: RefCell<Vec<Opened>>,
     /// Set while `apply` changes controls, to tell its signals from the
     /// user's.
     applying: Cell<bool>,
@@ -140,6 +142,8 @@ struct Platform {
 struct Control {
     kind: WidgetKind,
     parent: Option<NodeId>,
+    /// What a Dialog was opened over.
+    owner: Option<NodeId>,
     children: Vec<NodeId>,
     properties: Properties,
     frame: Rect,
@@ -148,6 +152,12 @@ struct Control {
     min_size: Size,
     /// How far a ScrollView is scrolled.
     scrolled: f64,
+}
+
+struct Opened {
+    node: NodeId,
+    /// What had the focus before it was shown; `None` while it is not shown.
+    before: Option<Option<NodeId>>,
 }
 
 /// Takes the place of a platform widget in a NativeHost, as this backend has
@@ -207,6 +217,7 @@ impl HeadlessBackend {
             controls: RefCell::default(),
             contents: RefCell::default(),
             focus: Cell::new(None),
+            opened: RefCell::default(),
             applying: Cell::new(false),
             sends_echoes: Cell::new(false),
             drawing: RefCell::default(),
@@ -283,7 +294,7 @@ impl Headless {
                 return Ok(());
             };
             let size = match control.kind {
-                WidgetKind::Window => {
+                WidgetKind::Window | WidgetKind::Dialog => {
                     let mut min = control.min_size;
                     if size.width > control.frame.width.max(min.width) {
                         min.height = 0.0;
@@ -473,6 +484,7 @@ impl Headless {
             Op::Create { node, .. }
             | Op::Set { node, .. }
             | Op::Destroy { node }
+            | Op::Open { node, .. }
             | Op::SetFrame { node, .. }
             | Op::SetMinSize { node, .. } => node,
             Op::Insert { child, .. } | Op::Remove { child, .. } => child,
@@ -505,6 +517,7 @@ impl Headless {
                 let control = Control {
                     kind,
                     parent: None,
+                    owner: None,
                     children: Vec::new(),
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     frame: Rect::default(),
@@ -526,6 +539,13 @@ impl Headless {
                 if let Some(below) = controls.get_mut(&child) {
                     below.parent = Some(parent);
                 }
+            }
+            Op::Open { node, owner } => {
+                if let Some(control) = controls.get_mut(&node) {
+                    control.owner = Some(owner);
+                }
+                let opened = Opened { node, before: None };
+                self.0.opened.borrow_mut().push(opened);
             }
             Op::Remove { child, .. } => unlink(&mut controls, child),
             Op::Destroy { node } => {
@@ -577,12 +597,19 @@ impl Headless {
                     Children::Any => true,
                 };
                 require(has_place, "the parent takes no more children")?;
-                require(below.kind != WidgetKind::Window, "a Window has no parent")?;
+                require(!below.kind.is_window(), "a window has no parent")?;
                 require(below.parent.is_none(), "the child has a parent")?;
                 let mut path = path_to_top(&controls, parent);
                 let is_cycle = path.any(|above| std::ptr::eq(above, below));
                 require(!is_cycle, "the child contains the parent")?;
                 require(index <= above.children.len(), "there is no such index")
+            }
+            Op::Open { node, owner } => {
+                let (over, below) = (find(node)?, find(owner)?);
+                let is_open = below.kind == WidgetKind::Window || below.owner.is_some();
+                require(over.kind == WidgetKind::Dialog, "only a Dialog is opened")?;
+                require(over.owner.is_none(), "the Dialog is open already")?;
+                require(is_open, "the owner is not open")
             }
             Op::Remove { parent, child } => {
                 let below = find(child)?;
@@ -591,7 +618,9 @@ impl Headless {
             }
             Op::Destroy { node } => {
                 let is_empty = find(node)?.children.is_empty();
-                require(is_empty, "the node still has children")
+                require(is_empty, "the node still has children")?;
+                let is_owner = controls.values().any(|c| c.owner == Some(node));
+                require(!is_owner, "a Dialog is still open over the node")
             }
             Op::SetFrame { node, frame } => {
                 find(node)?;
@@ -614,7 +643,7 @@ impl Headless {
             let controls = self.0.controls.borrow();
             let windows = controls
                 .iter()
-                .filter(|(_, c)| c.kind == WidgetKind::Window && c.has_frame);
+                .filter(|(_, c)| c.kind.is_window() && c.has_frame);
             windows
                 .filter_map(|(node, control)| {
                     let size = Size {
@@ -688,6 +717,83 @@ impl Headless {
         }
     }
 
+    /// Gives the focus to a Dialog that has come up, and back once it is gone.
+    fn follow_dialogs(&self) {
+        let controls = self.0.controls.borrow();
+        let mut opened = self.0.opened.borrow_mut();
+        let mut index = 0;
+        while index < opened.len() {
+            let node = opened[index].node;
+            let is_there = is_shown(&controls, node);
+            if let Some(before) = opened[index].before.filter(|_| !is_there) {
+                opened[index].before = None;
+                // To the next one that came up while this one was there, if any.
+                let mut later = opened[index + 1..].iter_mut();
+                match later.find_map(|later| later.before.as_mut()) {
+                    Some(later) => *later = before,
+                    None => self.0.focus.set(before),
+                }
+            } else if is_there && opened[index].before.is_none() {
+                opened[index].before = Some(self.0.focus.get());
+                self.0.focus.set(self.first_in_order(&controls, node));
+            }
+            if controls.contains_key(&node) {
+                index += 1;
+            } else {
+                opened.remove(index);
+            }
+        }
+    }
+
+    /// The first control below a node that takes the focus.
+    fn first_in_order(&self, controls: &HashMap<NodeId, Control>, node: NodeId) -> Option<NodeId> {
+        let control = controls.get(&node)?;
+        let is_off = |property| control.properties.get(&property) == Some(&Value::Bool(false));
+        if is_off(PropertyId::Visible) || is_off(PropertyId::Enabled) {
+            return None;
+        }
+        let contents = self.0.contents.borrow();
+        let takes_focus = match control.kind {
+            WidgetKind::NativeHost => contents.get(&node).is_some_and(|c| c.takes_focus),
+            kind => kind.is_focusable(),
+        };
+        if takes_focus {
+            return Some(node);
+        }
+        let mut children = control.children.iter();
+        children.find_map(|child| self.first_in_order(controls, *child))
+    }
+
+    /// The user presses Enter in a window: the control with the focus takes the key, or
+    /// the window reports it.
+    pub fn press_enter(&self, root: NodeId) {
+        let focused = self.0.focus.get().filter(|focus| {
+            let controls = self.0.controls.borrow();
+            let mut above = path_to_top(&controls, *focus);
+            let is_root = |top: &Control| {
+                let root = controls.get(&root);
+                root.is_some_and(|root| std::ptr::eq(root, top))
+            };
+            above.any(is_root)
+        });
+        let kind = focused.and_then(|focus| Some(self.0.controls.borrow().get(&focus)?.kind));
+        let event = match (focused, kind) {
+            (Some(node), Some(WidgetKind::Button)) => InputEvent::Click { node },
+            (Some(node), Some(WidgetKind::TextInput)) => InputEvent::Submit { node },
+            (Some(_), Some(WidgetKind::NativeHost)) => return,
+            _ => InputEvent::Enter { node: root },
+        };
+        self.0.sink.push(event);
+    }
+
+    /// The user presses Escape in a window, which asks to close a Dialog.
+    pub fn press_escape(&self, root: NodeId) {
+        let kind = self.0.controls.borrow().get(&root).map(|root| root.kind);
+        if kind == Some(WidgetKind::Dialog) {
+            self.0.sink.push(InputEvent::CloseRequested { node: root });
+        }
+    }
+
     /// Takes the focus from a control that cannot have it any more.
     fn check_focus(&self) {
         let Some(node) = self.0.focus.get() else {
@@ -735,9 +841,10 @@ fn inherits_off(controls: &HashMap<NodeId, Control>, node: NodeId, property: Pro
 /// root that was given a frame.
 fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
     !inherits_off(controls, node, PropertyId::Visible)
-        && path_to_top(controls, node)
-            .last()
-            .is_some_and(|top| top.kind == WidgetKind::Window || top.has_frame)
+        && path_to_top(controls, node).last().is_some_and(|top| {
+            let is_there = top.kind == WidgetKind::Window || top.has_frame;
+            is_there && top.owner.is_none_or(|owner| is_shown(controls, owner))
+        })
 }
 
 /// The direction in which a ScrollView scrolls; any other control is never
@@ -784,7 +891,7 @@ fn end_of_scrolling(controls: &HashMap<NodeId, Control>, view: NodeId) -> f64 {
 fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size {
     let frame = control.frame;
     match control.kind {
-        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => {
+        WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => {
             let padding = match control.properties.get(&PropertyId::Padding) {
                 Some(Value::Insets(padding)) => *padding,
                 _ => Default::default(),
@@ -870,6 +977,8 @@ impl Backend for HeadlessBackend {
         let mut contents = headless.0.contents.borrow_mut();
         contents.retain(|host, _| headless.0.sink.check_host(*host).is_ok());
         drop(contents);
+        headless.check_focus();
+        headless.follow_dialogs();
         headless.check_focus();
         headless.limit_scrolling();
         headless.keep_minimum_sizes()
@@ -968,8 +1077,8 @@ impl Backend for HeadlessBackend {
                 return Err(ActionError::Failed(reason.into()));
             }
             (Action::ScrollTo, _) => headless.scroll_to(node),
-            (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
-            (&Action::Resize { width, height }, WidgetKind::Window) => {
+            (Action::Close, _) if kind.is_window() => push(InputEvent::CloseRequested { node }),
+            (&Action::Resize { width, height }, _) if kind.is_window() => {
                 let wanted = |length: Option<f64>, current| {
                     length.map_or(current, |length| length.min(MAX_LENGTH))
                 };

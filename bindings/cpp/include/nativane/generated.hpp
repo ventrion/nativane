@@ -67,7 +67,7 @@ enum class scroll_axis : std::int32_t {
 ///
 /// Made by `ui::window`. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-class window : public detail::node {
+class window : public nativane::owner {
 public:
     /// Application-chosen name of the node for tests and agents; empty means none.
     ///
@@ -124,7 +124,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::window width(const property<nativane::length>& width,
@@ -135,7 +135,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::window height(const property<nativane::length>& height,
@@ -190,7 +190,149 @@ public:
 
 private:
     friend class ui;
-    explicit window(nva_node handle) noexcept : detail::node(handle) {}
+    explicit window(nva_node handle) noexcept : nativane::owner(handle) {}
+};
+
+/// A small window over another one, which the user cannot operate meanwhile.
+///
+/// Made by `ui::dialog`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class dialog : public nativane::owner {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::dialog id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_dialog_set_id, &nva_dialog_bind_id,
+            {"dialog", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::dialog visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_dialog_set_visible, &nva_dialog_bind_visible,
+            {"dialog", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::dialog accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_dialog_set_accessible_label, &nva_dialog_bind_accessible_label,
+            {"dialog", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::dialog accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_dialog_set_accessible_description, &nva_dialog_bind_accessible_description,
+            {"dialog", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window.
+    ///
+    /// Default: `""`.
+    nativane::dialog title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_dialog_set_title, &nva_dialog_bind_title,
+            {"dialog", "title", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::dialog width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_dialog_set_width, &nva_dialog_bind_width,
+            {"dialog", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::dialog height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_dialog_set_height, &nva_dialog_bind_height,
+            {"dialog", "height", where});
+        return *this;
+    }
+
+    /// The user asked to close the window; with a handler the window stays open.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::dialog on_close_requested(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_dialog_on_close_requested, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"dialog", "on_close_requested", where});
+        return *this;
+    }
+
+    /// The window was closed.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::dialog on_closed(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_dialog_on_closed, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"dialog", "on_closed", where});
+        return *this;
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    nativane::dialog child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"dialog", "child", where});
+        return *this;
+    }
+
+    /// Closes it: runs the handler of `on_closed`, and then destroys it with all that
+    /// is in it. Closing it again does nothing until then, and is an error later.
+    void close(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_close, {"dialog", "close", where});
+    }
+
+    /// Shows it over `owner`, a `window` or another `dialog`, and does not wait for it
+    /// to be closed. While it is shown, the user cannot operate the windows that it is
+    /// in front of, and everything else goes on.
+    ///
+    /// It is open until it is closed, by `close` or with `owner`. Opening it again is an
+    /// error: make a new one.
+    void open(nativane::owner owner,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), owner, {"dialog", "open", where});
+    }
+
+private:
+    friend class ui;
+    explicit dialog(nva_node handle) noexcept : nativane::owner(handle) {}
 };
 
 /// Lays out its children from top to bottom.
@@ -254,7 +396,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::column width(const property<nativane::length>& width,
@@ -265,7 +407,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::column height(const property<nativane::length>& height,
@@ -531,7 +673,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::row width(const property<nativane::length>& width,
@@ -542,7 +684,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::row height(const property<nativane::length>& height,
@@ -808,7 +950,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::scroll_view width(const property<nativane::length>& width,
@@ -819,7 +961,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::scroll_view height(const property<nativane::length>& height,
@@ -1018,7 +1160,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::label width(const property<nativane::length>& width,
@@ -1029,7 +1171,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::label height(const property<nativane::length>& height,
@@ -1230,7 +1372,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::button width(const property<nativane::length>& width,
@@ -1241,7 +1383,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::button height(const property<nativane::length>& height,
@@ -1337,6 +1479,17 @@ public:
     {
         text.apply(handle(), &nva_button_set_text, &nva_button_bind_text,
             {"button", "text", where});
+        return *this;
+    }
+
+    /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
+    ///
+    /// Default: `false`.
+    nativane::button primary(const property<bool>& primary,
+        std::source_location where = std::source_location::current()) const
+    {
+        primary.apply(handle(), &nva_button_set_primary, &nva_button_bind_primary,
+            {"button", "primary", where});
         return *this;
     }
 
@@ -1453,7 +1606,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::text_input width(const property<nativane::length>& width,
@@ -1464,7 +1617,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::text_input height(const property<nativane::length>& height,
@@ -1701,7 +1854,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::checkbox width(const property<nativane::length>& width,
@@ -1712,7 +1865,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::checkbox height(const property<nativane::length>& height,
@@ -1936,7 +2089,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::toggle width(const property<nativane::length>& width,
@@ -1947,7 +2100,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::toggle height(const property<nativane::length>& height,
@@ -2171,7 +2324,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::slider width(const property<nativane::length>& width,
@@ -2182,7 +2335,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::slider height(const property<nativane::length>& height,
@@ -2428,7 +2581,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::progress_bar width(const property<nativane::length>& width,
@@ -2439,7 +2592,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::progress_bar height(const property<nativane::length>& height,
@@ -2651,7 +2804,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::separator width(const property<nativane::length>& width,
@@ -2662,7 +2815,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::separator height(const property<nativane::length>& height,
@@ -2841,7 +2994,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::native_host width(const property<nativane::length>& width,
@@ -2852,7 +3005,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::native_host height(const property<nativane::length>& height,
@@ -3019,6 +3172,15 @@ public:
     nativane::window window(std::source_location where = std::source_location::current()) const
     {
         return nativane::window(make(&nva_window_new, {"ui", "window", where}));
+    }
+
+    /// Makes a `dialog`. A small window over another one, which the user cannot operate meanwhile.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is closed or the application ends.
+    nativane::dialog dialog(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::dialog(make(&nva_dialog_new, {"ui", "dialog", where}));
     }
 
     /// Makes a `column`. Lays out its children from top to bottom.

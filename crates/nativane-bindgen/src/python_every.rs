@@ -24,7 +24,8 @@ pub fn generate(spec: &Spec) -> String {
     );
     for node in &every(spec) {
         let is_first = node.id == WINDOW;
-        let open = match node.is_window() {
+        let open = match node.is_window {
+            true if is_first => "main = (",
             true => "(",
             false => "everything.child(",
         };
@@ -34,6 +35,9 @@ pub fn generate(spec: &Spec) -> String {
         }
         if is_first {
             out.push_str("        .child(everything)\n");
+        }
+        if node.is_opened {
+            out.push_str("        .open(main)\n");
         }
         out.push_str("    )\n");
     }

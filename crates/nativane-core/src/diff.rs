@@ -113,6 +113,15 @@ impl Tree {
         }
 
         ops.extend(inserts);
+        for id in self.roots().to_vec() {
+            if let Some(node) = self.nodes.get_mut(id)
+                && node.sent.created
+                && let Some(owner) = node.owner()
+                && !mem::replace(&mut node.sent.opened, true)
+            {
+                ops.push(Op::Open { node: id, owner });
+            }
+        }
         ops
     }
 }

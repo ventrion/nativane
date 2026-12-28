@@ -41,13 +41,22 @@ pub enum InputEvent {
         /// The button.
         node: NodeId,
     },
-    /// The user confirmed a TextInput, usually with the Enter key.
+    /// The user confirmed a TextInput, usually with the Enter key. Without a handler
+    /// for `submit` the core presses the primary Button of the root instead.
     Submit {
         /// The text input.
         node: NodeId,
     },
-    /// The user asked to close a Window. The platform must leave the window
-    /// open: the core sends `Destroy` if it is to go.
+    /// The user pressed Enter in a root, and no control took the key: the focus is
+    /// neither on a Button, nor on a TextInput, which reports `Submit`, nor in a
+    /// NativeHost, nor in anything that is open, such as a list. The core presses the
+    /// primary Button, if there is one.
+    Enter {
+        /// The root.
+        node: NodeId,
+    },
+    /// The user asked to close a Window or Dialog, a Dialog also with Escape. The
+    /// platform must leave it open: the core sends `Destroy` if it is to go.
     CloseRequested {
         /// The window.
         node: NodeId,
@@ -61,6 +70,7 @@ impl InputEvent {
             InputEvent::Edit { node, .. }
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
+            | InputEvent::Enter { node }
             | InputEvent::CloseRequested { node } => *node,
         }
     }
@@ -75,6 +85,7 @@ impl InputEvent {
             }
             InputEvent::Click { .. } => kind.event(EventKind::Click),
             InputEvent::Submit { .. } => kind.event(EventKind::Submit),
+            InputEvent::Enter { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
         }
     }

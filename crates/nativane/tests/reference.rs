@@ -194,6 +194,45 @@ fn progress_bar(ui: Ui) -> ProgressBar {
     progress
 }
 
+fn dialog(ui: Ui, window: Window) -> Button {
+    // snippet: Dialog
+    let name = ui.state(String::from("notes.txt"));
+    let rename = move || {
+        let input = ui.state(name.get());
+        let dialog = ui.dialog().title("Rename");
+        let cancel = ui.button().text("Cancel").on_click(move || dialog.close());
+        // Enter presses it, also in the text input.
+        let confirm = ui.button().text("Rename").primary(true).on_click(move || {
+            name.set(input.get());
+            dialog.close();
+        });
+        dialog
+            .child(
+                ui.column()
+                    .padding(16)
+                    .gap(12)
+                    .align(Align::Stretch)
+                    .child(
+                        ui.text_input()
+                            .accessible_label("Name")
+                            .value(input)
+                            .on_change(move |text| input.set(text)),
+                    )
+                    .child(
+                        ui.row()
+                            .gap(8)
+                            .justify(Justify::End)
+                            .children([cancel, confirm]),
+                    ),
+            )
+            // Returns at once. Until the dialog is closed, the user cannot operate `window`.
+            .open(window);
+    };
+    let button = ui.button().id("rename").text("Rename").on_click(rename);
+    // end: Dialog
+    button
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");
@@ -278,6 +317,10 @@ fn every_kind_of_node_runs() {
     show(slider);
     show(progress_bar);
     show(separator);
+    start(|ui| {
+        let window = ui.window();
+        window.child(dialog(ui, window));
+    });
     show(states);
     show(children);
 }

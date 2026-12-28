@@ -18,8 +18,9 @@ pub fn generate(spec: &Spec) -> String {
     );
     for node in &every(spec) {
         let made = call_chain(node);
-        let _ = match (node.id == WINDOW, node.is_window()) {
-            (true, _) => writeln!(out, "    {made}\n        .child(all);"),
+        let _ = match (node.id == WINDOW, node.is_window) {
+            (true, _) => writeln!(out, "    const auto main = {made}\n        .child(all);"),
+            (false, true) if node.is_opened => writeln!(out, "    {made}\n        .open(main);"),
             (false, true) => writeln!(out, "    {made};"),
             (false, false) => writeln!(out, "    all.child({made});"),
         };

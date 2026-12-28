@@ -56,6 +56,7 @@ nativane_go_result nativane_go_app_check(nva_app app);
 nativane_go_result nativane_go_make(nativane_go_make_fn function, nva_app app);
 nativane_go_result nativane_go_node(nativane_go_node_fn function, nva_node node);
 nativane_go_result nativane_go_append(nva_node parent, nva_node child);
+nativane_go_result nativane_go_open(nva_node dialog, nva_node owner);
 nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t index);
 /* `argument` is the address of something that is not of Go. */
 nativane_go_result nativane_go_pointer(nativane_go_pointer_fn function, nva_node node,

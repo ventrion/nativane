@@ -33,8 +33,10 @@ fn source(spec: &Spec) -> String {
     for node in &nodes {
         let made = call_chain(node);
         if node.id == crate::samples::WINDOW {
-            let _ = writeln!(out, "{made}.child(all);");
-        } else if node.is_window() {
+            let _ = writeln!(out, "let main = {made}.child(all);");
+        } else if node.is_opened {
+            let _ = writeln!(out, "{made}.open(main);");
+        } else if node.is_window {
             let _ = writeln!(out, "{made};");
         } else {
             let _ = writeln!(out, "all.child({made});");

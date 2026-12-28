@@ -184,6 +184,11 @@ nativane_go_result nativane_go_append(nva_node parent, nva_node child)
     return finish(nva_node_append(parent, child));
 }
 
+nativane_go_result nativane_go_open(nva_node dialog, nva_node owner)
+{
+    return finish(nva_node_open(dialog, owner));
+}
+
 nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t index)
 {
     return finish(nva_node_insert(parent, child, index));

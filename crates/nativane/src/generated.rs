@@ -23,6 +23,15 @@ impl Ui {
         Window(self.create(WidgetKind::Window, "window"))
     }
 
+    /// Makes a [`Dialog`]. A small window over another one, which the user cannot operate meanwhile.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is closed or the application ends.
+    #[track_caller]
+    pub fn dialog(&self) -> Dialog {
+        Dialog(self.create(WidgetKind::Dialog, "dialog"))
+    }
+
     /// Makes a [`Column`]. Lays out its children from top to bottom.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -194,7 +203,7 @@ impl Window {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -203,7 +212,7 @@ impl Window {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -250,6 +259,150 @@ impl Window {
     /// could not be made, which is an error of its own.
     pub fn node_id(&self) -> Option<NodeId> {
         self.0.id()
+    }
+}
+
+impl Owner for Window {
+    fn window(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A small window over another one, which the user cannot operate meanwhile.
+///
+/// Made by [`Ui::dialog`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dialog(Node);
+
+impl Dialog {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Dialog {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Dialog {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Dialog {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Dialog {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> Dialog {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Dialog {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Dialog {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// The user asked to close the window; with a handler the window stays open.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_close_requested(&self, handler: impl FnMut() + 'static) -> Dialog {
+        self.0
+            .on(EventKind::CloseRequested, "on_close_requested", handler);
+        *self
+    }
+
+    /// The window was closed.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_closed(&self, handler: impl FnMut() + 'static) -> Dialog {
+        self.0.on(EventKind::Closed, "on_closed", handler);
+        *self
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> Dialog {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Closes it: runs the handler of `on_closed`, and then destroys it with all that is
+    /// in it. Closing it again does nothing until then, and is an error later.
+    #[track_caller]
+    pub fn close(&self) {
+        self.0.close();
+    }
+
+    /// Shows it over `owner`, a [`Window`] or another [`Dialog`], and does not wait for it to
+    /// be closed. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening
+    /// it again is an error: make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Owner for Dialog {
+    fn window(&self) -> &Node {
+        &self.0
     }
 }
 
@@ -315,7 +468,7 @@ impl Column {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -324,7 +477,7 @@ impl Column {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -564,7 +717,7 @@ impl Row {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -573,7 +726,7 @@ impl Row {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -816,7 +969,7 @@ impl ScrollView {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -825,7 +978,7 @@ impl ScrollView {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1017,7 +1170,7 @@ impl Label {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1026,7 +1179,7 @@ impl Label {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1219,7 +1372,7 @@ impl Button {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1228,7 +1381,7 @@ impl Button {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1309,6 +1462,15 @@ impl Button {
     #[track_caller]
     pub fn text(&self, text: impl IntoProperty<String>) -> Button {
         self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn primary(&self, primary: impl IntoProperty<bool>) -> Button {
+        self.0.set(PropertyId::Primary, primary.into_property());
         *self
     }
 
@@ -1429,7 +1591,7 @@ impl TextInput {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1438,7 +1600,7 @@ impl TextInput {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1660,7 +1822,7 @@ impl Checkbox {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1669,7 +1831,7 @@ impl Checkbox {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1881,7 +2043,7 @@ impl Toggle {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1890,7 +2052,7 @@ impl Toggle {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2102,7 +2264,7 @@ impl Slider {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2111,7 +2273,7 @@ impl Slider {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2341,7 +2503,7 @@ impl ProgressBar {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2350,7 +2512,7 @@ impl ProgressBar {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2553,7 +2715,7 @@ impl Separator {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2562,7 +2724,7 @@ impl Separator {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2737,7 +2899,7 @@ impl NativeHost {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -2746,7 +2908,7 @@ impl NativeHost {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]

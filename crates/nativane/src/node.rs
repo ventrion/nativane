@@ -164,6 +164,19 @@ impl Node {
     }
 
     #[track_caller]
+    pub(crate) fn open(&self, owner: &Node) {
+        let of_this = owner.ui == self.ui;
+        // One that could not be made was reported.
+        let Some(owner) = owner.id else {
+            return;
+        };
+        self.change("open", |app, id, _| match of_this {
+            true => app.open(id, owner),
+            false => Err(UsageError::OtherApplication),
+        });
+    }
+
+    #[track_caller]
     pub(crate) fn detach(&self) {
         self.change("detach", |app, id, _| app.detach(id));
     }
@@ -188,6 +201,17 @@ impl Node {
 pub trait Child {
     #[doc(hidden)]
     fn node(&self) -> &Node;
+}
+
+/// What a [`Dialog`](crate::Dialog) can be opened over: a [`Window`](crate::Window)
+/// or another Dialog.
+#[diagnostic::on_unimplemented(
+    message = "a Dialog cannot be opened over `{Self}`",
+    label = "this is not a Window or Dialog"
+)]
+pub trait Owner {
+    #[doc(hidden)]
+    fn window(&self) -> &Node;
 }
 
 impl<C: Child> Child for &C {

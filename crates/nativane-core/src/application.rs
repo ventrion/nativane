@@ -186,18 +186,37 @@ impl Application {
 
     /// Takes a node with its subtree away from its parent, or from the roots.
     /// It stays alive, is not shown, and can be inserted again. Does nothing
-    /// if the node has no parent and is no root. A Window cannot be detached.
+    /// if the node has no parent and is no root. A Window or Dialog cannot be detached.
     pub fn detach(&self, node: NodeId) -> Result<(), UsageError> {
         self.change(|tree| tree.detach(node))
     }
 
     /// Makes a node without a parent a root, for a backend that shows it
-    /// inside a foreign application. A Window always is one.
+    /// inside a foreign application. A Window always is one, and a Dialog becomes
+    /// one when it is [opened](Self::open).
     pub fn add_root(&self, node: NodeId) -> Result<(), UsageError> {
         self.change(|tree| tree.add_root(node))
     }
 
-    /// Destroys a node with its subtree. Their handles go stale, their
+    /// Shows a Dialog over a Window or another Dialog, its owner. It is a root at once,
+    /// and on the screen after the current or next turn; nothing waits for it.
+    ///
+    /// While it is shown, the user can operate neither the owner nor any other window
+    /// in front of which it is: of a Window and all that was opened over it, only the
+    /// last one that is shown. Everything else goes on.
+    ///
+    /// It is open until it is destroyed, by [`close`](Self::close) for example, or
+    /// together with its owner. Opening it again before that is an error.
+    pub fn open(&self, node: NodeId, owner: NodeId) -> Result<(), UsageError> {
+        self.change(|tree| tree.open(node, owner))
+    }
+
+    /// The root that a root was [opened](Self::open) over.
+    pub fn owner(&self, node: NodeId) -> Result<Option<NodeId>, UsageError> {
+        Ok(self.inner.tree.borrow().node(node)?.owner())
+    }
+
+    /// Destroys a node with its subtree, and what was opened over it. Their handles go stale, their
     /// handlers and effects are dropped, and no event is emitted, not even `closed` for a
     /// Window; see [`close`](Self::close) for that.
     pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
@@ -220,9 +239,10 @@ impl Application {
         Ok(())
     }
 
-    /// Closes a Window: its `closed` handler runs in the current or next turn,
-    /// and then the window is destroyed with its subtree. Until then
+    /// Closes a Window or Dialog: its `closed` handler runs in the current or next
+    /// turn, and then the window is destroyed with its subtree. Until then
     /// everything in it can still be used, and closing it again does nothing.
+    /// The Dialogs over it are closed with it, each before the window that it is over.
     pub fn close(&self, window: NodeId) -> Result<(), UsageError> {
         if self.change(|tree| tree.start_closing(window))? {
             self.inner.enqueue(Work::Closed(window));
@@ -231,8 +251,8 @@ impl Application {
     }
 
     /// Ends the application: closes every Window in the current or next turn, one
-    /// after the other in the order of their creation, and runs their `closed`
-    /// handlers, but not those for `close_requested`. Then the application is
+    /// after the other in the order of their creation, the Dialogs over each before
+    /// it, and runs their `closed` handlers, but not those for `close_requested`. Then the application is
     /// finished. Calling it again does nothing.
     ///
     /// It takes effect after the handler or callback that is running and after the
@@ -518,6 +538,9 @@ impl Application {
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
             match tree.obstacle(node) {
                 Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
+                Some(Obstacle::Covered(front)) if *action != Action::ScrollTo => {
+                    return Err(ActionError::Covered(front));
+                }
                 // The user can look at it.
                 Some(Obstacle::Disabled) if *action != Action::ScrollTo => {
                     return Err(ActionError::Disabled);

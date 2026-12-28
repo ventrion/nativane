@@ -10,7 +10,8 @@ use nativane_conformance::Log;
 pub(crate) fn every(ui: Ui) {
     let log = Log::new(ui);
     let all = ui.column();
-    ui.window()
+    let main = ui
+        .window()
         .id("window")
         .accessible_label("accessible_label of Window é🙂")
         .accessible_description("accessible_description of Window é🙂")
@@ -105,6 +106,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .text("text of Button é🙂")
+            .primary(true)
             .on_click(move || log.event("button", "click")),
     );
     all.child(
@@ -176,10 +178,10 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(27)
-            .minimum(28)
-            .maximum(29)
-            .step(30)
+            .value(28)
+            .minimum(29)
+            .maximum(30)
+            .step(31)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -196,8 +198,8 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(27)
-            .maximum(29)
+            .value(28)
+            .maximum(30)
             .indeterminate(true),
     );
     all.child(
@@ -330,5 +332,19 @@ pub(crate) fn every(ui: Ui) {
             .max_height(Length::AUTO),
     );
     all.child(ui.column().id("insets_uniform").padding(18));
+    ui.dialog()
+        .id("dialog")
+        .accessible_label("accessible_label of Dialog é🙂")
+        .accessible_description("accessible_description of Dialog é🙂")
+        .title("title of Dialog é🙂")
+        .width(105)
+        .height(106)
+        .on_close_requested(move || log.event("dialog", "close_requested"))
+        .open(main);
+    ui.dialog().id("dialog_visible").visible(false).open(main);
+    ui.dialog()
+        .id("dialog_closed")
+        .on_closed(move || log.event("dialog_closed", "closed"))
+        .open(main);
     all.child(log.label());
 }

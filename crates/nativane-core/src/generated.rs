@@ -296,9 +296,9 @@ pub enum PropertyId {
     AccessibleDescription,
     /// Whether the user can operate the node.
     Enabled,
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     Width,
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     Height,
     /// Smallest width the layout may give the node.
     MinWidth,
@@ -330,6 +330,8 @@ pub enum PropertyId {
     Text,
     /// Whether the text breaks into several lines when it does not fit.
     Wrap,
+    /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
+    Primary,
     /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
     Value,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
@@ -373,6 +375,7 @@ impl PropertyId {
         PropertyId::Axis,
         PropertyId::Text,
         PropertyId::Wrap,
+        PropertyId::Primary,
         PropertyId::Value,
         PropertyId::Placeholder,
         PropertyId::Checked,
@@ -408,6 +411,7 @@ impl PropertyId {
             PropertyId::Axis => "axis",
             PropertyId::Text => "text",
             PropertyId::Wrap => "wrap",
+            PropertyId::Primary => "primary",
             PropertyId::Value => "value",
             PropertyId::Placeholder => "placeholder",
             PropertyId::Checked => "checked",
@@ -446,6 +450,7 @@ impl PropertyId {
             PropertyId::Axis => ValueType::Enum(EnumId::ScrollAxis),
             PropertyId::Text => ValueType::String,
             PropertyId::Wrap => ValueType::Bool,
+            PropertyId::Primary => ValueType::Bool,
             PropertyId::Value => ValueType::String,
             PropertyId::Placeholder => ValueType::String,
             PropertyId::Checked => ValueType::Bool,
@@ -482,6 +487,7 @@ impl PropertyId {
             PropertyId::Axis => None,
             PropertyId::Text => None,
             PropertyId::Wrap => None,
+            PropertyId::Primary => None,
             PropertyId::Value => None,
             PropertyId::Placeholder => None,
             PropertyId::Checked => None,
@@ -519,6 +525,7 @@ impl PropertyId {
             PropertyId::Axis => true,
             PropertyId::Text => true,
             PropertyId::Wrap => true,
+            PropertyId::Primary => false,
             PropertyId::Value => false,
             PropertyId::Placeholder => false,
             PropertyId::Checked => false,
@@ -555,6 +562,7 @@ impl PropertyId {
             PropertyId::Axis => Value::from(ScrollAxis::Vertical),
             PropertyId::Text => Value::String(String::new()),
             PropertyId::Wrap => Value::Bool(true),
+            PropertyId::Primary => Value::Bool(false),
             PropertyId::Value => Value::String(String::new()),
             PropertyId::Placeholder => Value::String(String::new()),
             PropertyId::Checked => Value::Bool(false),
@@ -594,6 +602,8 @@ pub struct EventSignature {
 pub enum WidgetKind {
     /// A top-level window of the application.
     Window,
+    /// A small window over another one, which the user cannot operate meanwhile.
+    Dialog,
     /// Lays out its children from top to bottom.
     Column,
     /// Lays out its children from left to right.
@@ -624,6 +634,7 @@ impl WidgetKind {
     /// Every value, in the order of the spec.
     pub const ALL: &'static [WidgetKind] = &[
         WidgetKind::Window,
+        WidgetKind::Dialog,
         WidgetKind::Column,
         WidgetKind::Row,
         WidgetKind::ScrollView,
@@ -642,6 +653,7 @@ impl WidgetKind {
     pub const fn name(self) -> &'static str {
         match self {
             WidgetKind::Window => "Window",
+            WidgetKind::Dialog => "Dialog",
             WidgetKind::Column => "Column",
             WidgetKind::Row => "Row",
             WidgetKind::ScrollView => "ScrollView",
@@ -663,6 +675,7 @@ impl WidgetKind {
     pub const fn children(self) -> Children {
         match self {
             WidgetKind::Window => Children::One,
+            WidgetKind::Dialog => Children::One,
             WidgetKind::Column => Children::Any,
             WidgetKind::Row => Children::Any,
             WidgetKind::ScrollView => Children::One,
@@ -682,6 +695,7 @@ impl WidgetKind {
     pub const fn is_focusable(self) -> bool {
         match self {
             WidgetKind::Window => false,
+            WidgetKind::Dialog => false,
             WidgetKind::Column => false,
             WidgetKind::Row => false,
             WidgetKind::ScrollView => false,
@@ -697,11 +711,33 @@ impl WidgetKind {
         }
     }
 
+    /// Whether it is shown in a window of its own over another one, its owner, by
+    /// [`Application::open`](crate::Application::open), and is no root before.
+    pub const fn is_owned(self) -> bool {
+        match self {
+            WidgetKind::Window => false,
+            WidgetKind::Dialog => true,
+            WidgetKind::Column => false,
+            WidgetKind::Row => false,
+            WidgetKind::ScrollView => false,
+            WidgetKind::Label => false,
+            WidgetKind::Button => false,
+            WidgetKind::TextInput => false,
+            WidgetKind::Checkbox => false,
+            WidgetKind::Toggle => false,
+            WidgetKind::Slider => false,
+            WidgetKind::ProgressBar => false,
+            WidgetKind::Separator => false,
+            WidgetKind::NativeHost => false,
+        }
+    }
+
     /// Whether it takes part in the layout of a container, as every kind does that
     /// can be a child.
     pub const fn is_item(self) -> bool {
         match self {
             WidgetKind::Window => false,
+            WidgetKind::Dialog => false,
             WidgetKind::Column => true,
             WidgetKind::Row => true,
             WidgetKind::ScrollView => true,
@@ -722,6 +758,7 @@ impl WidgetKind {
     pub const fn unfinished(self) -> &'static [&'static str] {
         match self {
             WidgetKind::Window => &[],
+            WidgetKind::Dialog => &["win32", "appkit"],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::ScrollView => &["win32", "appkit"],
@@ -741,6 +778,15 @@ impl WidgetKind {
     pub const fn properties(self) -> &'static [PropertyId] {
         match self {
             WidgetKind::Window => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Title,
+                PropertyId::Width,
+                PropertyId::Height,
+            ],
+            WidgetKind::Dialog => &[
                 PropertyId::Id,
                 PropertyId::Visible,
                 PropertyId::AccessibleLabel,
@@ -840,6 +886,7 @@ impl WidgetKind {
                 PropertyId::Shrink,
                 PropertyId::AlignSelf,
                 PropertyId::Text,
+                PropertyId::Primary,
             ],
             WidgetKind::TextInput => &[
                 PropertyId::Id,
@@ -973,6 +1020,18 @@ impl WidgetKind {
     pub const fn events(self) -> &'static [EventSignature] {
         match self {
             WidgetKind::Window => &[
+                EventSignature {
+                    kind: EventKind::CloseRequested,
+                    payload: None,
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::Closed,
+                    payload: None,
+                    property: None,
+                },
+            ],
+            WidgetKind::Dialog => &[
                 EventSignature {
                     kind: EventKind::CloseRequested,
                     payload: None,

@@ -312,6 +312,10 @@ impl Platform {
                 control.children.insert(index, child);
                 controls.get_mut(&child).unwrap().parent = Some(parent);
             }
+            Op::Open { node, owner } => {
+                known(&controls, node)?;
+                known(&controls, owner)?;
+            }
             Op::Remove { parent, child } => {
                 known(&controls, parent)?;
                 known(&controls, child)?;

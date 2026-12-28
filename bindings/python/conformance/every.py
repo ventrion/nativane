@@ -11,7 +11,7 @@ from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui
 def every(ui: Ui) -> None:
     log = Log(ui)
     everything = ui.column()
-    (
+    main = (
         ui.window()
         .id("window")
         .accessible_label("accessible_label of Window é🙂")
@@ -108,6 +108,7 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .text("text of Button é🙂")
+        .primary(True)
         .on_click(lambda: log.event("button", "click"))
     )
     everything.child(
@@ -185,10 +186,10 @@ def every(ui: Ui) -> None:
         .grow(13)
         .shrink(14)
         .align_self(AlignSelf.START)
-        .value(27)
-        .minimum(28)
-        .maximum(29)
-        .step(30)
+        .value(28)
+        .minimum(29)
+        .maximum(30)
+        .step(31)
         .on_change(
             lambda value: log.event_with("slider", "change", value)
         )
@@ -207,8 +208,8 @@ def every(ui: Ui) -> None:
         .grow(13)
         .shrink(14)
         .align_self(AlignSelf.START)
-        .value(27)
-        .maximum(29)
+        .value(28)
+        .maximum(30)
         .indeterminate(True)
     )
     everything.child(
@@ -470,5 +471,28 @@ def every(ui: Ui) -> None:
         ui.column()
         .id("insets_uniform")
         .padding(18)
+    )
+    (
+        ui.dialog()
+        .id("dialog")
+        .accessible_label("accessible_label of Dialog é🙂")
+        .accessible_description("accessible_description of Dialog é🙂")
+        .title("title of Dialog é🙂")
+        .width(105)
+        .height(106)
+        .on_close_requested(lambda: log.event("dialog", "close_requested"))
+        .open(main)
+    )
+    (
+        ui.dialog()
+        .id("dialog_visible")
+        .visible(False)
+        .open(main)
+    )
+    (
+        ui.dialog()
+        .id("dialog_closed")
+        .on_closed(lambda: log.event("dialog_closed", "closed"))
+        .open(main)
     )
     everything.child(log.label())

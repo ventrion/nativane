@@ -154,6 +154,8 @@ struct RawKind {
     #[serde(default)]
     focusable: bool,
     #[serde(default)]
+    owned: bool,
+    #[serde(default)]
     unfinished: Vec<String>,
     #[serde(default)]
     groups: Vec<String>,
@@ -421,6 +423,7 @@ fn kind(
         doc: raw.doc,
         children: raw.children,
         focusable: raw.focusable,
+        owned: raw.owned,
         unfinished: raw.unfinished,
         groups: raw.groups,
         properties: raw.properties,

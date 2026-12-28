@@ -40,6 +40,8 @@ pub(crate) struct Node {
     pub(crate) effects: Vec<EffectId>,
     /// The properties that follow signals, with the effect that sees to it.
     bound: Vec<(PropertyId, EffectId)>,
+    /// The root that it was opened over. Such a node is a root itself.
+    owner: Option<NodeId>,
     /// `close` was called, `closed` has not been handled yet.
     closing: bool,
     pub(crate) sent: Sent,
@@ -56,6 +58,8 @@ pub(crate) struct Sent {
     pub properties: Vec<(PropertyId, Value)>,
     /// The children the mirror has, if they may differ.
     pub children: Option<Vec<NodeId>>,
+    /// Whether the mirror has it open over its owner.
+    pub opened: bool,
 }
 
 pub(crate) struct Destroyed {
@@ -67,6 +71,8 @@ pub(crate) struct Destroyed {
 /// Why the user cannot operate a node.
 pub(crate) enum Obstacle {
     Hidden,
+    /// This window is in front of the one that the node is in.
+    Covered(NodeId),
     Disabled,
 }
 
@@ -149,12 +155,14 @@ impl Tree {
             handlers: Vec::new(),
             effects: Vec::new(),
             bound: Vec::new(),
+            owner: None,
             closing: false,
             sent: Sent {
                 queued: false,
                 created: false,
                 properties: Vec::new(),
                 children: Some(Vec::new()),
+                opened: false,
             },
         };
         let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
@@ -172,7 +180,11 @@ impl Tree {
     }
 
     pub fn add_root(&mut self, id: NodeId) -> Result<(), UsageError> {
-        if self.node(id)?.parent.is_some() {
+        let node = self.node(id)?;
+        if node.kind.is_owned() {
+            return Err(UsageError::NeedsOwner(node.kind));
+        }
+        if node.parent.is_some() {
             return Err(UsageError::HasParent);
         }
         if !self.roots.contains(&id) {
@@ -181,6 +193,93 @@ impl Tree {
             self.mark(id);
         }
         Ok(())
+    }
+
+    /// Makes a node a root over another one, its owner.
+    pub fn open(&mut self, id: NodeId, owner: NodeId) -> Result<(), UsageError> {
+        let (kind, owner_kind) = (self.node(id)?.kind, self.node(owner)?.kind);
+        if !kind.is_owned() {
+            return Err(UsageError::NotOpened(kind));
+        }
+        if !owner_kind.is_window() {
+            return Err(UsageError::InvalidOwner(owner_kind));
+        }
+        if self.roots.contains(&id) {
+            return Err(UsageError::AlreadyOpen(kind));
+        }
+        // This also refuses the node itself, so owners never form a cycle.
+        if !self.roots.contains(&owner) {
+            return Err(UsageError::OwnerNotOpen(owner_kind));
+        }
+        self.node_mut(id)?.owner = Some(owner);
+        self.push_root(id);
+        self.mark(id);
+        Ok(())
+    }
+
+    /// The root that a root was opened over.
+    pub fn owner(&self, id: NodeId) -> Option<NodeId> {
+        self.nodes.get(id)?.owner
+    }
+
+    /// A root, the one that it was opened over, and so on.
+    fn owners(&self, root: NodeId) -> impl Iterator<Item = NodeId> {
+        std::iter::successors(Some(root), |root| self.owner(*root))
+    }
+
+    /// The roots that were opened over this one, also those over these, the last
+    /// one first. So each comes before the one that it is over.
+    pub fn roots_over(&self, root: NodeId) -> Vec<NodeId> {
+        let is_over = |other: &NodeId| self.owners(*other).skip(1).any(|owner| owner == root);
+        let over = self.roots.iter().rev().copied();
+        over.filter(is_over).collect()
+    }
+
+    /// Whether a root is shown: itself, and all that it is over.
+    fn is_root_shown(&self, root: NodeId) -> bool {
+        let is_visible = |id: NodeId| {
+            let node = self.nodes.get(id);
+            node.is_some_and(|node| !node.is_off(PropertyId::Visible))
+        };
+        self.roots.contains(&root) && self.owners(root).all(is_visible)
+    }
+
+    /// The root in front of this one, which has to go before the user can operate
+    /// it. Of a Window and all that was opened over it, directly or not, that is the
+    /// last one that was opened and is shown.
+    fn in_front_of(&self, root: NodeId) -> Option<NodeId> {
+        let window = self.owners(root).last()?;
+        let front = self
+            .roots_over(window)
+            .into_iter()
+            .find(|over| self.is_root_shown(*over))?;
+        (front != root).then_some(front)
+    }
+
+    /// The button that Enter presses in a root: the first primary one in the order
+    /// of the tree that is not hidden, also if it is disabled.
+    pub fn primary_button(&self, root: NodeId) -> Option<NodeId> {
+        let mut waiting = vec![root];
+        while let Some(id) = waiting.pop() {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            if node.is_off(PropertyId::Visible) {
+                continue;
+            }
+            if node.kind == WidgetKind::Button
+                && node.value(PropertyId::Primary) == Value::Bool(true)
+            {
+                return Some(id);
+            }
+            waiting.extend(node.children.iter().rev());
+        }
+        None
+    }
+
+    /// The topmost node of the tree that a node is in.
+    pub fn top(&self, id: NodeId) -> Option<NodeId> {
+        self.path_to_top(id).last().map(|(top, _)| top)
     }
 
     fn push_root(&mut self, id: NodeId) {
@@ -197,7 +296,7 @@ impl Tree {
     ) -> Result<(), UsageError> {
         let (parent_node, child_node) = (self.node(parent)?, self.node(child)?);
         let kind = parent_node.kind;
-        if is_always_root(child_node.kind) || kind.children() == Children::None {
+        if child_node.kind.is_window() || kind.children() == Children::None {
             return Err(UsageError::InvalidParent {
                 parent: kind,
                 child: child_node.kind,
@@ -228,7 +327,7 @@ impl Tree {
 
     pub fn detach(&mut self, id: NodeId) -> Result<(), UsageError> {
         let kind = self.node(id)?.kind;
-        if is_always_root(kind) {
+        if kind.is_window() {
             return Err(UsageError::AlwaysRoot(kind));
         }
         self.unlink(id);
@@ -240,9 +339,13 @@ impl Tree {
     #[must_use = "drop the nodes only when the tree is no longer borrowed"]
     pub fn destroy(&mut self, id: NodeId) -> Result<Vec<Node>, UsageError> {
         self.node(id)?;
-        self.unlink(id);
         let mut removed = Vec::new();
+        // Taken from the end, so that what is over it goes first.
         let mut waiting = vec![id];
+        waiting.extend(self.roots_over(id).into_iter().rev());
+        for root in &waiting {
+            self.unlink(*root);
+        }
         while let Some(id) = waiting.pop() {
             let Some(mut node) = self.nodes.remove(id) else {
                 continue;
@@ -351,15 +454,14 @@ impl Tree {
     }
 
     /// What keeps the user from operating a node, if anything. Hiding or
-    /// disabling a node covers its subtree.
+    /// disabling a node holds for its subtree, and hiding a window for those over it.
     pub fn obstacle(&self, id: NodeId) -> Option<Obstacle> {
         let is_off = |property| move |(_, node): (NodeId, &Node)| node.is_off(property);
-        let shown = self
-            .path_to_top(id)
-            .last()
-            .is_some_and(|(top, _)| self.roots.contains(&top));
-        if !shown || self.path_to_top(id).any(is_off(PropertyId::Visible)) {
+        let top = self.top(id).filter(|top| self.is_root_shown(*top));
+        if top.is_none() || self.path_to_top(id).any(is_off(PropertyId::Visible)) {
             Some(Obstacle::Hidden)
+        } else if let Some(front) = top.and_then(|top| self.in_front_of(top)) {
+            Some(Obstacle::Covered(front))
         } else if self.path_to_top(id).any(is_off(PropertyId::Enabled)) {
             Some(Obstacle::Disabled)
         } else {
@@ -403,6 +505,14 @@ impl Tree {
     }
 }
 
+impl WidgetKind {
+    /// Whether it is shown in a window of its own, and so never is a child: a Window
+    /// or a Dialog. It has a title, a size that the application asks for, and closes.
+    pub const fn is_window(self) -> bool {
+        matches!(self, WidgetKind::Window | WidgetKind::Dialog)
+    }
+}
+
 impl Node {
     pub fn kind(&self) -> WidgetKind {
         self.kind
@@ -410,6 +520,10 @@ impl Node {
 
     pub fn parent(&self) -> Option<NodeId> {
         self.parent
+    }
+
+    pub fn owner(&self) -> Option<NodeId> {
+        self.owner
     }
 
     pub fn handler(&self, event: EventKind) -> Option<&Handler> {
@@ -458,8 +572,8 @@ impl Node {
     }
 }
 
-/// Such a node is a root from its creation to its end and never a child. Other
-/// kinds become roots through [`Tree::add_root`].
+/// Such a node is a root from its creation to its end. Other kinds become roots
+/// through [`Tree::add_root`] or [`Tree::open`].
 fn is_always_root(kind: WidgetKind) -> bool {
     kind == WidgetKind::Window
 }

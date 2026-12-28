@@ -43,6 +43,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
     let direction = match kind {
         WidgetKind::Row => tf::FlexDirection::Row,
         WidgetKind::Window
+        | WidgetKind::Dialog
         | WidgetKind::Column
         | WidgetKind::ScrollView
         | WidgetKind::Label
@@ -79,7 +80,9 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         flex_grow: 0.0,
         flex_shrink: 1.0,
         align_items: match kind {
-            WidgetKind::Window | WidgetKind::ScrollView => tf::AlignItems::STRETCH,
+            WidgetKind::Window | WidgetKind::Dialog | WidgetKind::ScrollView => {
+                tf::AlignItems::STRETCH
+            }
             _ => tf::AlignItems::FLEX_START,
         },
         align_self: auto_align(kind),
@@ -234,6 +237,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Step
         | PropertyId::Indeterminate
         | PropertyId::Placeholder
+        | PropertyId::Primary
         | PropertyId::Checked => {}
     }
 }

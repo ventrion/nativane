@@ -22,8 +22,9 @@ const BLOCKING: &[&str] = &["visible", "enabled"];
 /// The event after which its node is gone. It is on a node of its own.
 const CLOSED: &str = "closed";
 
-/// The kind whose nodes are not put into another one.
-const WINDOW_KIND: &str = "Window";
+fn is_window(kind: &Kind) -> bool {
+    !kind.groups.iter().any(|group| group == "item")
+}
 
 /// A value that a program gives to a property, in the form that its language
 /// takes it.
@@ -52,6 +53,10 @@ pub struct SampleNode {
     pub id: String,
     /// The name of its kind, in PascalCase.
     pub kind: String,
+    /// Whether it is a window, and so not put into another node.
+    pub is_window: bool,
+    /// Whether it is opened over the window [`WINDOW`], after everything else.
+    pub is_opened: bool,
     /// The calls of property methods, in their order, apart from that of `id`.
     /// A property may be set twice: the second value is the one that stays.
     pub sets: Vec<(String, Sample)>,
@@ -70,17 +75,10 @@ pub struct SampleEvent {
     pub payload: Option<Type>,
 }
 
-impl SampleNode {
-    /// Whether it is a window, and so not put into another node.
-    pub fn is_window(&self) -> bool {
-        self.kind == WINDOW_KIND
-    }
-}
-
 /// The nodes of the interface, in the order in which they are made. The first
 /// is the window [`WINDOW`]. Its child is a column without an id, whose
 /// children are the other nodes that are no windows, in their order, and after
-/// them the log.
+/// them the log. Those that are opened over the window come last.
 pub fn every(spec: &Spec) -> Vec<SampleNode> {
     let mut nodes = Vec::new();
     for kind in &spec.kinds {
@@ -102,6 +100,7 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     }
     values_of_enums(spec, &mut nodes);
     other_forms(spec, &mut nodes);
+    nodes.sort_by_key(|node| node.is_opened);
     nodes
 }
 
@@ -148,7 +147,7 @@ fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
 /// The other ways to write a value: `auto` for a length, which is set after a
 /// number, and one number for insets.
 fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
-    let is_item = |kind: &&Kind| kind.name != WINDOW_KIND;
+    let is_item = |kind: &&Kind| !is_window(kind);
     let has = |kind: &&Kind, ty: &Type| properties(spec, kind).any(|p| p.ty == *ty);
     if let Some(kind) = spec
         .kinds
@@ -185,10 +184,11 @@ fn node(
     sets: Vec<(String, Sample)>,
     events: Vec<SampleEvent>,
 ) -> SampleNode {
-    let kind = kind.name.clone();
     SampleNode {
         id,
-        kind,
+        kind: kind.name.clone(),
+        is_window: is_window(kind),
+        is_opened: kind.owned,
         sets,
         events,
     }

@@ -185,6 +185,27 @@ class Closable(Node):
         self._change("close", library.nva_node_close)
 
 
+class Openable(Closable):
+    """The kinds that are shown over a window."""
+
+    __slots__ = ()
+
+    def open(self, owner: Closable) -> None:
+        """Shows it over ``owner``, a `Window` or another `Dialog`, and does not wait for
+        it to be closed. While it is shown, the user cannot operate the windows that it
+        is in front of, and everything else goes on.
+
+        It is open until it is closed, by `close` or with ``owner``. Opening it again is
+        an error: make a new one."""
+        if not self._id or self._is_out_of_reach("open"):
+            return
+        if not isinstance(owner, Closable):
+            message = f"takes a Window or Dialog, not {shown(owner)}"
+            self._ui._report(self._call("open").error(message))
+        elif owner._id:
+            self._change("open", library.nva_node_open, owner._id)
+
+
 def _append(parent: Node, method: str, child: Child) -> None:
     if parent._id and _is_node(parent, method, child) and child._id:
         parent._change(method, library.nva_node_append, child._id)

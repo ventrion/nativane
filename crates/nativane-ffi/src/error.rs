@@ -73,7 +73,12 @@ impl From<UsageError> for Failure {
             | UsageError::TooDeep
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
-            | UsageError::AlwaysRoot(_) => status::TREE,
+            | UsageError::AlwaysRoot(_)
+            | UsageError::NeedsOwner(_)
+            | UsageError::NotOpened(_)
+            | UsageError::InvalidOwner(_)
+            | UsageError::OwnerNotOpen(_)
+            | UsageError::AlreadyOpen(_) => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
             UsageError::TooManyNodes | UsageError::TooManySignals | UsageError::TooManyEffects => {
                 status::LIMIT
