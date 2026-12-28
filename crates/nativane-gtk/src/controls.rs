@@ -65,6 +65,8 @@ pub(crate) fn create(
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
         }
+        // Not finished: an empty place.
+        WidgetKind::Select => (container(false).upcast(), None),
         WidgetKind::ScrollView => {
             let content = container(false);
             let viewport = gtk4::Viewport::new(None::<&Adjustment>, None::<&Adjustment>);

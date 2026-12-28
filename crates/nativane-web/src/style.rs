@@ -264,6 +264,7 @@ pub(crate) fn inline_style(
         | WidgetKind::TextInput
         | WidgetKind::Checkbox
         | WidgetKind::Toggle
+        | WidgetKind::Select
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {}
     }

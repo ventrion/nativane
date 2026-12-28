@@ -318,6 +318,11 @@ impl Page {
                 content = Some(scrolled);
                 (element.clone(), element, "nv-vertical", Vec::new())
             }
+            // Not finished: an empty place.
+            WidgetKind::Select => {
+                let element = create_element(document, "div")?;
+                (element.clone(), element, "", Vec::new())
+            }
             WidgetKind::NativeHost => {
                 let element = create_element(document, "div")?;
                 let slot = self.hosts.slot(document, id)?;
@@ -553,6 +558,8 @@ impl Page {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));
                 }
             }
+            // Not finished.
+            PropertyId::Options => {}
             // Ignored: the element the application is in decides its size.
             PropertyId::Width | PropertyId::Height if node.kind == WidgetKind::Window => {}
             PropertyId::Width
