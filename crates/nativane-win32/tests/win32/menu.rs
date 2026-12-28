@@ -722,7 +722,8 @@ fn a_hidden_window_stays_hidden_while_its_bar_changes() {
         ui.set(scene.file, PropertyId::Visible, true);
         stays("the bar comes");
         ui.length(scene.window, PropertyId::Width, 340.0);
-        stays("it has another width");
+        ui.length(scene.window, PropertyId::Height, 220.0);
+        stays("it has another size");
         ui.set(scene.window, PropertyId::Visible, true);
         ui.settle();
         // SAFETY: takes a handle.
@@ -734,7 +735,7 @@ fn a_hidden_window_stays_hidden_while_its_bar_changes() {
         };
         assert!(is_so, "{how:?}");
         show_as(ui, handle, wm::SW_RESTORE);
-        assert_eq!(client(handle), (340, 200), "{how:?}");
+        assert_eq!(client(handle), (340, 220), "{how:?}");
     }
 }
 

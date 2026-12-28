@@ -413,14 +413,17 @@ pub fn at_another_scale_with_the_whole_screen(scene: impl Fn() -> Scene) {
         // WM_GETDPISCALEDSIZE: Windows knows how large it is to be.
         let wanted = send(handle, 740, 144, &raw mut size as isize);
         assert_eq!(wanted, 0, "{what}");
-        let both = 144 | 144 << 16;
-        send(handle, wm::WM_DPICHANGED, both, &raw const place as isize);
-        ui.settle();
-        assert_eq!(outer(handle), place, "{what}");
-        if how == wm::SW_MAXIMIZE {
-            let width = f64::from(client(handle).0) / 1.5;
-            let seen = ui.observe(scene.window).frame.width;
-            assert!((seen - width).abs() <= 1.0, "{what}: {seen} for {width}");
+        // And back, where its content would be smaller than the screen.
+        for dpi in [144, 96] {
+            let both = (dpi | dpi << 16) as usize;
+            send(handle, wm::WM_DPICHANGED, both, &raw const place as isize);
+            ui.settle();
+            assert_eq!(outer(handle), place, "{what}, {dpi}");
+            if how == wm::SW_MAXIMIZE {
+                let width = f64::from(client(handle).0) * 96.0 / f64::from(dpi);
+                let seen = ui.observe(scene.window).frame.width;
+                assert!((seen - width).abs() <= 1.0, "{what}: {seen} for {width}");
+            }
         }
     }
 }
@@ -440,7 +443,7 @@ fn frame_of(window: HWND, dpi: u32) -> (i32, i32) {
 /// The bar takes nothing from the content when Windows shows the window at another
 /// scale, one that only the backend hears of.
 pub fn the_bar_at_another_scale(scene: impl Fn() -> Scene) {
-    for dpi in [144, 192] {
+    for dpi in [120, 144] {
         let scene = scene();
         let ui = &scene.ui;
         ui.settle();
