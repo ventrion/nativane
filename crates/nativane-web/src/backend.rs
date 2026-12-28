@@ -16,6 +16,7 @@ use web_sys::{
     HtmlInputElement, KeyboardEvent, KeyboardEventInit, ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
+use crate::dialog::{self, Dialogs};
 use crate::host::Hosts;
 use crate::input::{Input, Listener, Range};
 use crate::style::Place;
@@ -56,16 +57,21 @@ const HOST_STYLE: &str = "all: initial !important; display: block !important; \
 
 /// The part of the page that belongs to one application.
 pub(crate) struct Page {
-    document: Document,
+    pub(crate) document: Document,
     host: HtmlElement,
-    shadow: ShadowRoot,
+    pub(crate) shadow: ShadowRoot,
     /// Holds the texts that `aria-describedby` refers to.
     descriptions: Element,
-    nodes: RefCell<HashMap<NodeId, Node>>,
-    input: Rc<Input>,
+    pub(crate) nodes: RefCell<HashMap<NodeId, Node>>,
+    pub(crate) input: Rc<Input>,
     pub hosts: Hosts,
+    pub(crate) dialogs: Dialogs,
+    /// The Window and its element.
+    pub(crate) window: Rc<RefCell<Option<(NodeId, HtmlElement)>>>,
+    /// For the keys while nothing has the focus.
+    page_keys: RefCell<Option<Listener>>,
     /// Whether the application is in the body, which makes the page its own.
-    is_owned: bool,
+    pub(crate) is_owned: bool,
     is_gone: Cell<bool>,
 }
 
@@ -95,10 +101,10 @@ thread_local! {
     static OWNED: RefCell<Option<Owned>> = const { RefCell::new(None) };
 }
 
-struct Node {
-    kind: WidgetKind,
+pub(crate) struct Node {
+    pub(crate) kind: WidgetKind,
     /// The element that stands for the node in the layout.
-    element: HtmlElement,
+    pub(crate) element: HtmlElement,
     /// Where the elements of the children go: what the ScrollView scrolls, else
     /// `element`.
     content: HtmlElement,
@@ -108,12 +114,14 @@ struct Node {
     /// The one the user operates: the `button`, `input` or `progress` in
     /// `element` for a Button, TextInput, Checkbox, Toggle, Slider or
     /// ProgressBar, else `element`.
-    control: HtmlElement,
+    pub(crate) control: HtmlElement,
+    /// The title in a Dialog.
+    heading: Option<HtmlElement>,
     /// The text next to the `input` of a Checkbox or a Toggle.
     text: Option<HtmlElement>,
     description: Option<Element>,
     parent: Option<NodeId>,
-    children: Vec<NodeId>,
+    pub(crate) children: Vec<NodeId>,
     /// Every property of the kind.
     properties: HashMap<PropertyId, Value>,
     composing: Rc<Cell<bool>>,
@@ -131,7 +139,7 @@ impl Node {
         }
     }
 
-    fn is_on(&self, property: PropertyId) -> bool {
+    pub(crate) fn is_on(&self, property: PropertyId) -> bool {
         self.properties.get(&property) != Some(&Value::Bool(false))
     }
 
@@ -207,6 +215,8 @@ impl Node {
         match self.kind {
             // A Slider fills the element around it, a ProgressBar does not.
             WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Slider => &self.control,
+            // Its size is that of the box of its child, without the title.
+            WidgetKind::Dialog => &self.content,
             _ => &self.element,
         }
     }
@@ -317,7 +327,7 @@ impl Page {
         element.append_child(&host).map_err(failed)?;
 
         owned_body.map(|body| own(&document, body)).transpose()?;
-        Ok(Rc::new(Page {
+        let page = Page {
             document,
             hosts: Hosts::new(host.clone(), sink.clone()),
             host,
@@ -325,9 +335,14 @@ impl Page {
             descriptions,
             nodes: RefCell::default(),
             input: Input::new(sink),
+            dialogs: Dialogs::default(),
+            window: Rc::default(),
+            page_keys: RefCell::default(),
             is_owned,
             is_gone: Cell::new(false),
-        }))
+        };
+        *page.page_keys.borrow_mut() = page.listen_to_the_page();
+        Ok(Rc::new(page))
     }
 
     /// Removes everything from the page. During a call of the core to the
@@ -336,6 +351,7 @@ impl Page {
         let was_gone = page.is_gone.replace(true);
         page.host.remove();
         page.hosts.close();
+        page.page_keys.borrow_mut().take();
         if page.is_owned && !was_gone {
             disown(&page.document, &page.host);
         }
@@ -355,13 +371,26 @@ impl Page {
         let mut text = None;
         let mut content = None;
         let mut range = None;
+        let mut heading = None;
         let (element, control, class, listeners) = match kind {
             WidgetKind::Window => {
                 let element = create_element(document, "div")?;
                 set_attribute(&element, "role", "region")?;
-                (element.clone(), element, "nv-window", Vec::new())
+                let listeners = self.input.keys(id, false, &element);
+                *self.window.borrow_mut() = Some((id, element.clone()));
+                (element.clone(), element, "nv-window", listeners)
             }
-            WidgetKind::Column | WidgetKind::Row | WidgetKind::Dialog => {
+            WidgetKind::Dialog => {
+                let (dialog, title, child) = dialog::parts(document, id)?;
+                let mut listeners = self.input.keys(id, true, &dialog);
+                let modal = &self.dialogs.modal;
+                listeners.extend(dialog::listeners(&self.input, id, &dialog, modal));
+                heading = Some(title);
+                content = Some(child);
+                let element: HtmlElement = dialog.into();
+                (element.clone(), element, "nv-dialog", listeners)
+            }
+            WidgetKind::Column | WidgetKind::Row => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
                     WidgetKind::Column => "nv-column",
@@ -469,6 +498,7 @@ impl Page {
             control,
             range,
             text,
+            heading,
             description: None,
             parent: None,
             children: Vec::new(),
@@ -522,8 +552,15 @@ impl Page {
                 }
                 self.move_to(nodes, child, Some(parent));
             }
-            // Not finished: the Dialog is not shown.
-            Op::Open { .. } => {}
+            Op::Open { node, owner } => {
+                let dialog = nodes.get(&node).ok_or_else(|| unknown(node))?;
+                // Shown after the batch, see `follow_dialogs`.
+                self.shadow
+                    .insert_before(&dialog.element, Some(&self.descriptions))
+                    .map_err(failed)?;
+                let opened = dialog::Opened::new(node, owner);
+                self.dialogs.opened.borrow_mut().push(opened);
+            }
             Op::Remove { child, .. } => self.unlink(nodes, child),
             Op::Destroy { node } => {
                 self.unlink(nodes, node);
@@ -594,8 +631,12 @@ impl Page {
             PropertyId::AccessibleLabel => set_name(node)?,
             PropertyId::AccessibleDescription => self.set_description(nodes, id)?,
             PropertyId::Title => {
+                if let Some(heading) = &node.heading {
+                    let title = node.string(property);
+                    heading.set_text_content(Some(title));
+                    heading.set_hidden(title.is_empty());
                 // Not after the application has given the page back.
-                if self.is_owned && !self.is_gone.get() {
+                } else if self.is_owned && !self.is_gone.get() {
                     set_title(&self.document, &self.host, node.string(property));
                 }
                 set_name(node)?;
@@ -632,8 +673,11 @@ impl Page {
             PropertyId::Placeholder => {
                 set_attribute(&node.control, "placeholder", node.string(property))?;
             }
-            // Not finished: the colour.
-            PropertyId::Primary => {}
+            PropertyId::Primary => {
+                let is_primary = node.properties.get(&property) == Some(&Value::Bool(true));
+                let class = if is_primary { "nv-primary" } else { "" };
+                set_attribute(&node.control, "class", class)?;
+            }
             PropertyId::Checked => {
                 if let Some(input) = node.control.dyn_ref::<HtmlInputElement>() {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));
@@ -723,7 +767,7 @@ impl Page {
         let parent = node.parent.and_then(|parent| nodes.get(&parent));
         // What a ScrollView scrolls begins where the ScrollView does without that.
         let frame = relative_to(own, parent.map_or(own, |parent| rect(&parent.content)));
-        let window_frame = relative_to(own, rect(&root.element));
+        let window_frame = relative_to(own, rect(&root.content));
         // A text input scrolls what does not fit; nothing is clipped.
         let overflow = |scroll: i32, client: i32| {
             if node.kind == WidgetKind::TextInput {
@@ -746,7 +790,8 @@ impl Page {
             frame,
             window_frame,
             content_size,
-            focused: self.is_focused(&node.control)
+            // A Dialog has it itself while nothing in it can.
+            focused: !node.kind.is_window() && self.is_focused(&node.control)
                 || node.kind == WidgetKind::NativeHost && self.hosts.is_focused(id),
         })
     }
@@ -798,7 +843,7 @@ impl Page {
     /// A browser forgets the position of what leaves the document or is hidden. Call
     /// this before a batch that may do so, and
     /// [`restore_positions`](Self::restore_positions) after it.
-    fn keep_positions(&self) {
+    pub(crate) fn keep_positions(&self) {
         for node in self.nodes.borrow().values() {
             if let Some((scroller, axis)) = node.scroller()
                 && is_shown(&node.element)
@@ -808,7 +853,7 @@ impl Page {
         }
     }
 
-    fn restore_positions(&self) {
+    pub(crate) fn restore_positions(&self) {
         for node in self.nodes.borrow().values() {
             if let Some((scroller, axis)) = node.scroller()
                 && is_shown(&node.element)
@@ -879,7 +924,7 @@ fn characters_before(text: &str, position: u32) -> Option<usize> {
 
 /// Whether the browser shows the element: it has a box, and neither it nor the
 /// page around the application has made it invisible.
-fn is_shown(element: &HtmlElement) -> bool {
+pub(crate) fn is_shown(element: &HtmlElement) -> bool {
     if !element.is_connected() || element.get_client_rects().length() == 0 {
         return false;
     }
@@ -890,7 +935,7 @@ fn is_shown(element: &HtmlElement) -> bool {
 
 /// Whether the page has taken the element out of use with `inert`, by the
 /// attribute or by its style, on the element or anything it is in.
-fn is_inert(element: &Element) -> bool {
+pub(crate) fn is_inert(element: &Element) -> bool {
     let Some(window) = web_sys::window() else {
         return false;
     };
@@ -1078,12 +1123,28 @@ fn insets(node: &Node) -> Insets {
 }
 
 fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
+    // The size of a Dialog is that of the box of its child.
+    if node.kind == WidgetKind::Dialog {
+        let css = style::dialog_style(&node.properties);
+        node.content.style().set_css_text(&css);
+        if let Some(heading) = &node.heading {
+            // A title wraps where a width is asked for, and widens else.
+            let is_narrow = css.contains("width:") && !css.starts_with("width:auto");
+            let css = if is_narrow {
+                "width:0;min-width:100%"
+            } else {
+                ""
+            };
+            heading.style().set_css_text(css);
+        }
+        return;
+    }
     let parent = node.parent.and_then(|parent| nodes.get(&parent));
     let stretches = parent.is_some_and(|parent| {
         parent.properties.get(&PropertyId::Align) == Some(&Align::Stretch.into())
     });
     let place = match parent {
-        Some(parent) if parent.kind == WidgetKind::Window => Place::Window,
+        Some(parent) if parent.kind.is_window() => Place::Window,
         Some(parent) if parent.kind == WidgetKind::ScrollView => {
             Place::ScrollView(style::axis(&parent.properties))
         }
@@ -1177,6 +1238,16 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
         _ => label,
     };
     set_attribute(&node.control, "aria-label", name)?;
+    // A Dialog is named by its title as it is shown.
+    if let Some(heading) = &node.heading {
+        let is_titled = name.is_empty() && !node.string(PropertyId::Title).is_empty();
+        let title = if is_titled {
+            heading.id()
+        } else {
+            String::new()
+        };
+        set_attribute(&node.control, "aria-labelledby", &title)?;
+    }
     if matches!(
         node.kind,
         WidgetKind::Label
@@ -1262,6 +1333,7 @@ impl Backend for WebBackend {
                 options.set_prevent_scroll(true);
                 let _ = focused.focus_with_options(&options);
             }
+            page.follow_dialogs();
             // The browser takes the focus from what is hidden or inert, but not
             // from an iframe, which would go on getting what the user types.
             if let Some((focused, slot)) = page.hosts.focused()
@@ -1383,7 +1455,7 @@ impl Backend for WebBackend {
             (Action::Focus, WidgetKind::NativeHost, _) => page.hosts.give_focus(node)?,
             (Action::ScrollTo, ..) => page.scroll_to(node),
             // No element stands for a close button.
-            (Action::Close, WidgetKind::Window, _) => page.input.close_requested(node),
+            (Action::Close, _, _) if kind.is_window() => page.input.close_requested(node),
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())

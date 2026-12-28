@@ -71,6 +71,10 @@ impl Fixture {
         Ok(self.app()?.destroy(id(node)?)?)
     }
 
+    pub fn open(&self, node: f64, owner: f64) -> Result<(), JsError> {
+        Ok(self.app()?.open(id(node)?, id(owner)?)?)
+    }
+
     pub fn close(&self, node: f64) -> Result<(), JsError> {
         Ok(self.app()?.close(id(node)?)?)
     }

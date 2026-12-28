@@ -49,7 +49,7 @@ label { display: block; border: 0; padding: 0; }
 .nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
 .nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
 .nv-column, .nv-row, .nv-horizontal { min-height: auto; }
-:is(.nv-column, .nv-row, .nv-horizontal):has(.nv-vertical:not(.nv-fills, .nv-vertical.nv-fills *, [hidden], [hidden] *)) {
+:is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(.nv-vertical:not(.nv-fills, .nv-vertical.nv-fills *, [hidden], [hidden] *)) {
     min-height: 0; }
 .nv-vertical { display: flex; flex-direction: column; min-height: 0; }
 .nv-horizontal { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
@@ -63,11 +63,35 @@ label { display: block; border: 0; padding: 0; }
 .nv-scrolled { display: flex; flex: 1 0 auto; align-items: stretch; }
 .nv-vertical > * > .nv-scrolled { flex-direction: column; overflow: clip visible; }
 .nv-horizontal > * > .nv-scrolled { flex-direction: row; overflow: visible clip; }
+.nv-dialog:modal { position: fixed; inset: 0; margin: auto; }
+.nv-dialog[open] { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+    width: fit-content; height: fit-content; max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px); overflow: auto; padding: 0; border-radius: 8px;
+    border: 1px solid light-dark(#0000002e, #ffffff3d); background: Canvas; color: CanvasText;
+    box-shadow: 0 8px 32px #0006; }
+.nv-dialog::backdrop { background: light-dark(#00000052, #000000a6); }
+.nv-title { flex: none; padding: 12px 16px 0; font-size: 15px; font-weight: 600;
+    overflow-wrap: anywhere; }
+.nv-content { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+    flex: 0 1 auto; min-width: min-content; min-height: min-content; max-width: 100%; }
 .nv-label { overflow-wrap: normal; }
 button, input { font: inherit; letter-spacing: inherit; }
 button { white-space: pre; }
 .nv-button, .nv-text-input { display: flex; flex-direction: column; }
 .nv-button > button, .nv-text-input > input { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.nv-button > button.nv-primary { border: 2px solid light-dark(#0067d8, #99c8ff); padding: 1px 6px;
+    border-radius: 4px; background: light-dark(#0067d8, #99c8ff);
+    color: light-dark(#fff, #10243d); }
+.nv-button > button.nv-primary:hover { filter: brightness(0.92); }
+.nv-button > button.nv-primary:active { filter: brightness(0.84); }
+.nv-button > button.nv-primary:focus-visible { outline: 2px solid light-dark(#0067d8, #99c8ff);
+    outline-offset: 2px; }
+.nv-button > button.nv-primary:disabled { filter: none; border-color: #80808040;
+    background: #80808026; color: GrayText; }
+@media (forced-colors: active) {
+    .nv-button > button.nv-primary:enabled { forced-color-adjust: none; border-color: Highlight;
+        background: Highlight; color: HighlightText; }
+}
 .nv-slider, .nv-progress-bar { display: flex; flex-direction: column; justify-content: center; }
 .nv-slider > input, .nv-progress-bar > progress { min-width: 0; min-height: 0; width: auto;
     contain: inline-size; contain-intrinsic-inline-size: 160px; }
@@ -152,6 +176,19 @@ fn fills(properties: &HashMap<PropertyId, Value>, place: Place) -> bool {
         Some(Value::Enum(EnumValue::AlignSelf(AlignSelf::Auto))) | None => stretches,
         Some(value) => *value == AlignSelf::Stretch.into(),
     }
+}
+
+/// The inline style of the box of a Dialog's child, which has the size that the
+/// application asks for. It is never smaller than its content needs, see the
+/// style sheet.
+pub(crate) fn dialog_style(properties: &HashMap<PropertyId, Value>) -> String {
+    let length = |property| match properties.get(&property) {
+        Some(Value::Length(length)) => length.as_px().map_or_else(|| "auto".to_owned(), pixels),
+        _ => "auto".to_owned(),
+    };
+    let width = length(PropertyId::Width);
+    let height = length(PropertyId::Height);
+    format!("width:{width};height:{height};")
 }
 
 /// The classes of the outer element of a ScrollView.
