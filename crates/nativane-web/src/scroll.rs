@@ -116,10 +116,11 @@ impl Scroll {
 
     /// Takes over how far the user has scrolled.
     ///
-    /// Where the browser has no room for all rows, a small step is one of the wheel or
-    /// a finger, and moves the rows by as much. A large one is the bar, which at its
+    /// Where the browser has no room for all rows, a small step is one of the wheel, a
+    /// key or a finger, and moves the rows by as much. A large one is the bar, which at its
     /// smallest moves by many times what is in view: its place in its way is that of
-    /// the view among all rows. After steps the bar is not where it belongs, which
+    /// the view among all rows. A step of up to what is in view is never the bar, as Page
+    /// Down is one, also where the view is so high that the bar moves by little more. After steps the bar is not where it belongs, which
     /// [`place`](Self::place) repairs once the user has stopped.
     pub fn absorb(&mut self, scroller: &HtmlElement) {
         let seen = scroller.scroll_top();
@@ -133,7 +134,7 @@ impl Scroll {
             // Not held to what was there when the size was looked at last: the browser
             // may know a new one already, and place() holds it to that one.
             f64::from(seen)
-        } else if step.abs() < self.reach / self.view / 4.0 {
+        } else if step.abs() <= self.view.max(self.reach / self.view / 4.0) {
             (self.top + step).clamp(0.0, self.most())
         } else {
             self.top_at(f64::from(seen))

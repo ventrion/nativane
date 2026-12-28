@@ -6,27 +6,30 @@ const { test, expect, load, mount, call, set, log, observe } = require('./helper
 const ROW = 40;
 
 // A List of `count` records in 400 by 400 pixels, between two inputs. A row is a Row with
-// an input, a Slider and a Button, which have the names `text0`, `level0` and `button0`.
-async function start(page, { count = 1000, row = {}, list = {}, body, into, sorted = false } = {}) {
+// an input, a Slider and a Button, which have the names `text0`, `level0` and `button0`. With
+// `scrolling`, a ScrollView `view0` follows, in which there is only a long text.
+async function start(page, { count = 1000, row = {}, list = {}, body, into, sorted = false, scrolling = false } = {}) {
   await load(page, { body });
   await mount(page, ['Window', {}, ['Column', { name: 'column', align: 'start' },
     ['TextInput', { name: 'before', accessible_label: 'Before' }],
     ['List', { name: 'list', accessible_label: 'Tasks', width: 400, height: 400, row_height: ROW, ...list }],
     ['TextInput', { name: 'after', accessible_label: 'After' }],
   ]], { into });
-  await page.evaluate(async ([count, row, sorted]) => {
+  await page.evaluate(async ([count, row, sorted, scrolling]) => {
     // The records in their order, if that is not their number.
     window.order = sorted ? Array.from({ length: count }, (_, n) => n) : undefined;
     window.rows = (count) => app.list_records(ids.list, count, (n, list) => {
       build(app, ['Row', { name: `row${n}`, align: 'center', ...row },
         ['TextInput', { name: `text${n}`, accessible_label: `Text ${n}`, width: 100 }],
         ['Slider', { name: `level${n}`, accessible_label: `Level ${n}`, width: 100 }],
-        ['Button', { name: `button${n}`, text: `Delete ${n}` }]], list);
+        ['Button', { name: `button${n}`, text: `Delete ${n}` }],
+        ...(scrolling ? [['ScrollView', { name: `view${n}`, axis: 'horizontal', width: 80 },
+          ['Label', { text: `Long text ${n} `.repeat(10) }]]] : [])], list);
       app.on(ids[`button${n}`], 'click');
     }, order && ((place) => order[place]));
     rows(count);
     await turns();
-  }, [count, row, sorted]);
+  }, [count, row, sorted, scrolling]);
   await settled(page);
 }
 
@@ -206,6 +209,34 @@ test('the wheel, the bar and the keys reach every row of more than there is room
   await expect.poll(() => seen(page)).toEqual([0, 1]);
 });
 
+test('the row whose ScrollView has the focus stays', async ({ page }) => {
+  await start(page, { scrolling: true });
+  await page.getByLabel('Before').focus();
+  for (let step = 0; step < 5; step++) await page.keyboard.press('Tab');
+  expect(await focused(page)).toContain('Long text 0');
+  expect((await observe(page, 'view0')).focused).toBe(true);
+  await scrollTo(page, 500 * ROW);
+  await settled(page);
+  expect(await focused(page)).toContain('Long text 0');
+  expect((await observe(page, 'view0')).focused).toBe(true);
+});
+
+// As Page Down does where a browser does not scroll smoothly, in a view so high that this is
+// more than a small step of the bar.
+test('a step of less than one view is not taken for the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 2300 });
+  const [count, row] = [100000, 200];
+  await start(page, { count, list: { row_height: row, height: 2000 } });
+  await list(page).evaluate((list) => { list.scrollTop = (list.scrollHeight - list.clientHeight) / 2; });
+  const first = async () => (await seen(page))[0];
+  await expect.poll(first).toBeGreaterThan(count * 0.499);
+  await settled(page);
+  const middle = await first();
+  await list(page).evaluate((list) => { list.scrollTop += 9 * 200; });
+  await settled(page);
+  expect(await first()).toBe(middle + 9);
+});
+
 test('the List scrolls with the keys while it has the focus, and a control keeps its own', async ({ page }) => {
   await start(page);
   await list(page).focus();
@@ -344,6 +375,22 @@ for (const zoom of [0.5, 0.9, 1.1, 1.75, 3]) {
     expect(reachable.map((item) => item.place)).toEqual(numbers(101));
     expect(await call(page, 'perform', '@list', 'scroll_to_key', 'k999')).toBe('ok');
     await expect.poll(async () => (await seen(page)).at(-1)).toBe(999);
+  });
+}
+
+for (const [what, style] of [['a zoom of 1.75', 'zoom: 1.75'],
+  ['a scale of one half', 'transform: scale(.5); transform-origin: top left']]) {
+  test(`rows that are as high as by their nature are so with ${what}`, async ({ page }) => {
+    const height = () => list(page).evaluate((list) =>
+      list.querySelector('[role=listitem]').offsetHeight);
+    await start(page, { list: { row_height: 'auto' } });
+    const natural = await height();
+    await start(page, { list: { row_height: 'auto' }, body: `<div style="${style}"><div id="app"></div></div>`, into: '#app' });
+    expect(await height()).toBe(natural);
+    expect((await observe(page, 'row3')).frame[1]).toBeCloseTo(3 * natural, 0);
+    expect((await observe(page, 'row3')).frame[3]).toBeCloseTo(natural, 0);
+    expect(await call(page, 'perform', '@button15', 'scroll_to')).toBe('ok');
+    expect(Math.abs(await position(page) - (16 * natural - 400))).toBeLessThan(2);
   });
 }
 

@@ -242,17 +242,20 @@ impl List {
         };
         let own = item.element.get_bounding_client_rect();
         let all = self.all.get_bounding_client_rect();
+        // A browser says where something is shown, and the core counts in the pixels of
+        // the layout.
+        let (across, down) = scale(&self.view);
         let start = match state.scroll.row {
             row if row > 0.0 => item.place as f64 * row,
-            _ => own.top() - all.top(),
+            _ => (own.top() - all.top()) / down,
         };
         let from = (part.y - own.top()).clamp(0.0, own.height());
         let to = (part.y + part.height - own.top()).clamp(0.0, own.height());
         Rect {
-            x: part.x - all.left(),
-            y: start + from,
-            width: part.width,
-            height: to - from,
+            x: (part.x - all.left()) / across,
+            y: start + from / down,
+            width: part.width / across,
+            height: (to - from) / down,
         }
     }
 
@@ -260,8 +263,18 @@ impl List {
     pub fn frame_of(&self, row: NodeId, own: Rect) -> Rect {
         let shown = self.place_of(row, own);
         Rect {
-            height: own.height,
+            height: own.height / scale(&self.view).1,
             ..shown
+        }
+    }
+
+    /// The same frame of the List itself with its size in the pixels of the layout.
+    pub fn laid_out(&self, frame: Rect) -> Rect {
+        let (across, down) = scale(&self.view);
+        Rect {
+            width: frame.width / across,
+            height: frame.height / down,
+            ..frame
         }
     }
 
@@ -507,6 +520,25 @@ impl Item {
 }
 
 /// Which of the items an element is in, also one of the page in a NativeHost.
+/// How much larger than its layout has it CSS `zoom` or `transform` show an element, across
+/// and down.
+fn scale(element: &HtmlElement) -> (f64, f64) {
+    let shown = element.get_bounding_client_rect();
+    let style = web_sys::window().and_then(|window| window.get_computed_style(element).ok()?);
+    // With all decimals, as `offsetHeight` has none.
+    let by = |property: &str, shown: f64| {
+        let value = style
+            .as_ref()
+            .and_then(|style| style.get_property_value(property).ok());
+        let laid_out = value.and_then(|value| value.strip_suffix("px")?.parse::<f64>().ok());
+        match laid_out {
+            Some(laid_out) if laid_out > 0.0 && shown > 0.0 => shown / laid_out,
+            _ => 1.0,
+        }
+    };
+    (by("width", shown.width()), by("height", shown.height()))
+}
+
 fn item_around(items: &[Item], element: &Element) -> Option<usize> {
     let above = std::iter::successors(Some(element.clone()), element_around);
     let mut found = above.filter_map(|element| {

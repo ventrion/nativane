@@ -1066,7 +1066,7 @@ impl Page {
             window_frame,
             content_size,
             // A Dialog has it itself while nothing in it can.
-            focused: !node.kind.is_window() && self.is_focused(&node.control)
+            focused: self.holds_focus(node)
                 || node.kind == WidgetKind::NativeHost && self.hosts.is_focused(id),
         })
     }
@@ -1116,8 +1116,13 @@ impl Page {
                 position: scroller.position(),
                 insets: *insets,
             };
+            // What the rows of a List are counted in; see `List::place_of`.
+            let frame = match scroller {
+                Scroller::List(list) => list.laid_out(*frame),
+                Scroller::View(..) => *frame,
+            };
             Around {
-                frame: *frame,
+                frame,
                 view: Some(view),
             }
         });
@@ -1183,6 +1188,16 @@ impl Page {
         if let Some(node) = self.nodes.borrow().get(&node) {
             node.composing.set(false);
         }
+    }
+
+    /// Whether the control of a node has the focus: of a ScrollView also what scrolls in
+    /// it, which a browser lets the keyboard reach. A Dialog has it itself while nothing
+    /// in it can.
+    fn holds_focus(&self, node: &Node) -> bool {
+        let scroller = node.scroller();
+        !node.kind.is_window()
+            && (self.is_focused(&node.control)
+                || scroller.is_some_and(|(element, _)| self.is_focused(&element)))
     }
 
     fn is_focused(&self, element: &HtmlElement) -> bool {
@@ -1797,7 +1812,7 @@ impl Backend for WebBackend {
     fn has_focus(&self, node: NodeId) -> bool {
         let nodes = self.page.nodes.borrow();
         nodes.get(&node).is_some_and(|state| {
-            self.page.is_focused(&state.control)
+            self.page.holds_focus(state)
                 || state.kind == WidgetKind::NativeHost && self.page.hosts.is_focused(node)
         })
     }
