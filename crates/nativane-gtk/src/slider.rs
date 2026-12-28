@@ -80,7 +80,15 @@ impl Slider {
         slider.set_draw_value(false);
         // Cannot fail, the slider is new.
         let _ = slider.imp().moved.set(Box::new(moved));
-        // What the pointer and the wheel ask for. Never GTK's own number: it
+        // The wheel is for the view around, which GtkRange would take it from.
+        let controllers = slider.observe_controllers();
+        for index in 0..controllers.n_items() {
+            let controller = controllers.item(index);
+            if let Some(wheel) = controller.and_downcast::<gtk4::EventControllerScroll>() {
+                wheel.set_propagation_phase(gtk4::PropagationPhase::None);
+            }
+        }
+        // What the pointer asks for. Never GTK's own number: it
         // need not be one that is allowed.
         slider.connect_change_value(|range, _, wanted| {
             if let Some(slider) = range.downcast_ref::<Slider>() {
@@ -166,7 +174,6 @@ impl Slider {
         let factor = scale.factor();
         let (minimum, maximum) = scale.limits();
         let step = factor * scale.arrow();
-        // A turn of the wheel moves by the page, which is at least a step.
         let page = (factor * (maximum / 10.0 - minimum / 10.0)).max(step);
         self.adjustment().configure(
             factor * scale.shown(numbers.value),

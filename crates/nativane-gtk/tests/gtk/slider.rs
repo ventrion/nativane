@@ -102,6 +102,144 @@ fn a_drag_tells_of_every_step_that_it_passes() {
     });
 }
 
+fn window_column(ui: &Ui, window: NodeId) -> NodeId {
+    ui.app.children(window).unwrap()[0]
+}
+
+/// A Button below a Slider. Its click comes after all that the pointer did
+/// before, so what has not happened by then does not happen.
+fn button_below(ui: &Ui, window: NodeId) -> NodeId {
+    let column = window_column(ui, window);
+    let button = ui.add(
+        column,
+        WidgetKind::Button,
+        &[(PropertyId::Text, text("Go"))],
+    );
+    ui.listen(button, EventKind::Click);
+    ui.settle();
+    button
+}
+
+fn click(ui: &Ui, user: &User, window: NodeId, button: NodeId) {
+    let gtk = ui.gtk_window(window);
+    let widget: gtk4::Widget = ui.widget(button);
+    user.click(&gtk, &widget);
+    let is_there = || {
+        ui.events
+            .borrow()
+            .last()
+            .is_some_and(|last| last.node == button)
+    };
+    wait_until("the click", is_there);
+    ui.settle();
+    assert_eq!(ui.events.borrow_mut().pop().unwrap().kind, EventKind::Click);
+}
+
+#[test]
+fn a_drag_ends_where_the_slider_is_disabled_hidden_or_destroyed() {
+    for how in ["disabled", "hidden", "destroyed"] {
+        gtk_test(move || {
+            let (ui, window, node) = slider(&[(PropertyId::Step, number(25.0))]);
+            let button = button_below(&ui, window);
+            let scale: gtk4::Scale = ui.widget(node);
+            let gtk = ui.gtk_window(window);
+            let user = User::at(&gtk);
+            user.drag(&gtk, &scale, &[0.04, 0.5, 0.75], |place| {
+                if place == 1 {
+                    wait_until("the handle", || scale.value() == 50.0);
+                    ui.settle();
+                    match how {
+                        "disabled" => ui.set(node, PropertyId::Enabled, false),
+                        "hidden" => ui.set(node, PropertyId::Visible, false),
+                        _ => ui.app.destroy(node).unwrap(),
+                    }
+                }
+                ui.settle();
+            });
+            click(&ui, &user, window, button);
+            assert_eq!(changes(&ui), [50.0], "{how}");
+            if how == "destroyed" {
+                return;
+            }
+            ui.set(node, PropertyId::Enabled, true);
+            ui.set(node, PropertyId::Visible, true);
+            ui.settle();
+            assert_eq!(scale.value(), 50.0, "{how}");
+            assert_eq!(ui.value(node, PropertyId::Number), number(50.0));
+            ui.app.perform(node, &Action::Focus).unwrap();
+            wait_until("the focus", || scale.has_focus());
+            user.press(RIGHT);
+            wait_until("the event", || !ui.events.borrow().is_empty());
+            assert_eq!(changes(&ui), [75.0], "{how}");
+        });
+    }
+}
+
+#[test]
+fn a_value_can_be_corrected_during_a_drag() {
+    gtk_test(|| {
+        let (ui, window, node) = slider(&[(PropertyId::Step, number(25.0))]);
+        let button = button_below(&ui, window);
+        let app = ui.app.clone();
+        let handler = move |event: &nativane_core::Event| {
+            if let Some(Value::F64(value)) = event.value {
+                app.set(node, PropertyId::Number, value.min(50.0)).unwrap();
+            }
+        };
+        ui.app
+            .set_handler(node, EventKind::Change, handler)
+            .unwrap();
+        let scale: gtk4::Scale = ui.widget(node);
+        let gtk = ui.gtk_window(window);
+        let user = User::at(&gtk);
+        user.drag(&gtk, &scale, &[0.04, 0.3, 1.0, 0.75, 0.3, 1.0], |place| {
+            let shown = [0.0, 25.0, 50.0, 50.0, 25.0, 50.0][place];
+            wait_until("the handle", || scale.value() == shown);
+            ui.settle();
+        });
+        click(&ui, &user, window, button);
+        assert_eq!(scale.value(), 50.0);
+        assert_eq!(ui.value(node, PropertyId::Number), number(50.0));
+    });
+}
+
+#[test]
+fn the_wheel_does_not_move_a_slider_but_scrolls_the_view_it_is_in() {
+    gtk_test(|| {
+        let (ui, window, node) = slider(&[(PropertyId::Number, number(30.0))]);
+        let button = button_below(&ui, window);
+        let scale: gtk4::Scale = ui.widget(node);
+        let gtk = ui.gtk_window(window);
+        let user = User::at(&gtk);
+        ui.app.perform(node, &Action::Focus).unwrap();
+        user.point(&gtk, &scale);
+        user.turn_wheel();
+        click(&ui, &user, window, button);
+        assert_eq!(changes(&ui), Vec::<f64>::new());
+        assert_eq!(scale.value(), 30.0);
+
+        let view = ui.add(window_column(&ui, window), WidgetKind::ScrollView, &[]);
+        ui.set(view, PropertyId::Height, px(100.0));
+        let column = ui.add(view, WidgetKind::Column, &[]);
+        ui.app.append(column, node).unwrap();
+        ui.add(
+            column,
+            WidgetKind::Label,
+            &[(PropertyId::Height, px(1000.0))],
+        );
+        ui.settle();
+        let scrolled: gtk4::ScrolledWindow = ui.widget(view);
+        user.point(&gtk, &scale);
+        user.turn_wheel();
+        wait_until("the view to scroll", || {
+            scrolled.vadjustment().value() > 0.0
+        });
+        ui.settle();
+        assert_eq!(changes(&ui), Vec::<f64>::new());
+        assert_eq!(scale.value(), 30.0);
+    });
+}
+
 #[test]
 fn a_slider_shows_the_nearest_number_that_it_allows() {
     gtk_test(|| {
