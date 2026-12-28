@@ -149,7 +149,7 @@ pub fn type_text(text: &str) {
     inject(&inputs.collect::<Vec<_>>());
 }
 
-fn middle(window: HWND) -> POINT {
+pub fn middle(window: HWND) -> POINT {
     let place = outer(window);
     POINT {
         x: (place.left + place.right) / 2,
@@ -193,7 +193,7 @@ fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) -> INPUT {
 }
 
 /// Whether a button of the mouse waits in the queue of this thread.
-fn is_a_button_waiting() -> bool {
+pub fn is_a_button_waiting() -> bool {
     // SAFETY: takes a constant.
     let waiting = unsafe { wm::GetQueueStatus(wm::QS_MOUSEBUTTON) } >> 16;
     waiting & wm::QS_MOUSEBUTTON.0 != 0

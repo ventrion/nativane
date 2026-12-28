@@ -61,6 +61,15 @@ fn a_message_can_be_read_in_dark_mode() {
     for (ground, ratio) in self::looks(&ui, message) {
         assert!(luminance(ground) > 0.7 && ratio > 4.5, "{ground:?} {ratio}");
     }
+    // And then a contrast theme.
+    ui.choose_contrast(true);
+    ui.wait_for("the contrast theme", || {
+        ui.settle();
+        luminance(self::looks(&ui, message)[0].0) < 0.1
+    });
+    for (ground, ratio) in self::looks(&ui, message) {
+        assert!(luminance(ground) < 0.1 && ratio > 7.0, "{ground:?} {ratio}");
+    }
 }
 
 #[test]
