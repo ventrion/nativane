@@ -27,6 +27,7 @@ use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::list::{self, Rows};
 use crate::message::Message;
 use crate::select::{self, Select};
 use crate::slider::Slider;
@@ -307,12 +308,16 @@ fn add_style(display: &gdk::Display) {
             let provider = gtk4::CssProvider::new();
             // The row of a Select that stands for no option takes no room, and
             // the theme would have a ProgressBar be 150 wide at least.
+            let rows = list::CSS_NAME;
             let no_row = format!("popover listview > row.{}", select::NO_ROW);
             provider.load_from_string(&format!(
                 ".nativane {{ margin: 0; }}\n\
                  {no_row} {{ min-height: 0; padding: 0; margin: 0; }}\n\
                  .nativane progressbar.horizontal > trough,\n\
-                 .nativane progressbar.horizontal > trough > progress {{ min-width: 0; }}"
+                 .nativane progressbar.horizontal > trough > progress {{ min-width: 0; }}\n\
+                 {rows}:focus-visible {{\n\
+                 outline: 2px solid alpha(@theme_selected_bg_color, 0.7);\n\
+                 outline-offset: -2px; }}"
             ));
             gtk4::style_context_add_provider_for_display(
                 display,
@@ -423,6 +428,31 @@ pub(crate) fn round(edge: f64) -> i32 {
 fn ceil(length: f64) -> i32 {
     // The slack is for a sum that the core computed in f32.
     round((length - 0.01).ceil().max(0.0)).min(MAX_SIZE)
+}
+
+/// The size that a control gets in a frame of this size, inside of a view that scrolls or
+/// not.
+pub(crate) fn fit(widget: &gtk4::Widget, width: i32, height: i32, is_scrolled: bool) -> (i32, i32) {
+    let limit = match () {
+        () if !is_scrolled => MAX_SIZE,
+        () if widget.is::<Container>() => MAX_CONTENT,
+        () if widget.is::<gtk4::Label>() => MAX_TEXT,
+        () => MAX_SIZE,
+    };
+    // GTK wants to have asked before it allocates.
+    let (min_width, ..) = widget.measure(gtk4::Orientation::Horizontal, -1);
+    let room = width;
+    let width = width.max(min_width).min(limit);
+    // GTK takes no width below the minimum for a question.
+    let for_width = width.max(min_width);
+    let (min_height, ..) = widget.measure(gtk4::Orientation::Vertical, for_width);
+    // A control with a decoration cannot be smaller than it is. A Label is only text,
+    // which overflows its frame as in CSS, and a ScrollView or a List cuts its bar off.
+    let is_flexible = widget.is::<gtk4::Label>() || widget.is::<gtk4::ScrolledWindow>();
+    match is_flexible {
+        true => (room.min(limit), height.min(limit)),
+        false => (width, height.max(min_height).min(limit)),
+    }
 }
 
 /// The width of a window that its minimum height was computed for.
@@ -884,28 +914,8 @@ impl Shared {
         let is_scrolled = role.is_scrolled || self.is_scrolled(role.node);
         for (child, rectangle) in self.places(role.node) {
             if child.should_layout() {
-                let limit = match () {
-                    () if !is_scrolled => MAX_SIZE,
-                    () if child.is::<Container>() => MAX_CONTENT,
-                    () if child.is::<gtk4::Label>() => MAX_TEXT,
-                    () => MAX_SIZE,
-                };
-                // GTK wants to have asked before it allocates.
-                let (min_width, ..) = child.measure(gtk4::Orientation::Horizontal, -1);
-                let width = rectangle.width().max(min_width).min(limit);
-                // GTK takes no width below the minimum for a question.
-                let for_width = width.max(min_width);
-                let (min_height, ..) = child.measure(gtk4::Orientation::Vertical, for_width);
-                // A control with a decoration cannot be smaller than it is. A
-                // Label is only text, which overflows its frame as in CSS, and a
-                // ScrollView cuts its bar off.
-                let is_flexible = child.is::<gtk4::Label>() || child.is::<gtk4::ScrolledWindow>();
-                let (width, height) = if is_flexible {
-                    (rectangle.width().min(limit), rectangle.height())
-                } else {
-                    (width, rectangle.height().max(min_height))
-                };
-                let height = height.min(limit);
+                let (width, height) =
+                    fit(&child, rectangle.width(), rectangle.height(), is_scrolled);
                 let place = gtk4::Allocation::new(rectangle.x(), rectangle.y(), width, height);
                 child.size_allocate(&place, -1);
             }
@@ -920,7 +930,7 @@ impl Shared {
         std::iter::successors(parent(&node), parent).any(|node| {
             nodes
                 .get(&node)
-                .is_some_and(|e| e.kind == WidgetKind::ScrollView)
+                .is_some_and(|e| matches!(e.kind, WidgetKind::ScrollView | WidgetKind::List))
         })
     }
 
@@ -941,9 +951,9 @@ impl Shared {
         }
     }
 
-    /// Where the children of a node go. Edges are rounded as positions in the
+    /// Where the children of a node go, those of a List in all its rows. Edges are rounded as positions in the
     /// window, so rounding errors do not add up along the tree.
-    fn places(&self, parent: NodeId) -> Vec<(gtk4::Widget, gdk::Rectangle)> {
+    pub fn places(&self, parent: NodeId) -> Vec<(gtk4::Widget, gdk::Rectangle)> {
         let nodes = self.nodes.borrow();
         let (mut x, mut y) = (0.0, 0.0);
         let mut above = nodes.get(&parent);
@@ -970,7 +980,7 @@ impl Shared {
     }
 
     /// Where the content of a ScrollView ends on its axis, in whole pixels from its
-    /// start.
+    /// start. Those of a List end with its last row.
     fn end_of_content(&self, view: NodeId) -> i32 {
         let axis = self.nodes.borrow().get(&view).map(|entry| entry.axis);
         let places = self.places(view).into_iter();
@@ -992,7 +1002,10 @@ impl Shared {
                     continue;
                 };
                 waiting.extend(&entry.children);
-                entry.host.clone()
+                let rows = list::rows_of(&entry.widget);
+                let host = entry.host.clone();
+                rows.map(|rows| rows.upcast())
+                    .or(host.map(|host| host.upcast::<gtk4::Widget>()))
             };
             if let Some(host) = host {
                 host.queue_allocate();
@@ -1049,6 +1062,10 @@ impl Shared {
                 if let Some((table, column)) = self.in_table(parent, child) {
                     table.insert(index, &column);
                 }
+                if let (Some(rows), Some(widget)) = (self.rows_of(parent), self.widget(child)) {
+                    controls::lie_across(&widget, WidgetKind::List);
+                    rows.insert(&widget, after.as_ref());
+                }
                 if let (Some(host), Some(widget)) = (self.host(parent), self.widget(child)) {
                     if let Some(kind) = self.kind(parent) {
                         controls::lie_across(&widget, kind);
@@ -1099,8 +1116,11 @@ impl Shared {
                     table.show(rows.clone());
                 }
             }
-            // For the List, which this backend does not have yet.
-            Op::SetListRows { .. } => {}
+            Op::SetListRows { node, ref rows } => {
+                if let Some(list) = self.rows_of(node) {
+                    list.show(rows);
+                }
+            }
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -1113,6 +1133,11 @@ impl Shared {
     fn in_table(&self, parent: NodeId, child: NodeId) -> Option<(Table, Column)> {
         let table = self.widget(parent).and_downcast::<Table>();
         table.zip(self.widget(child).and_downcast::<Column>())
+    }
+
+    /// What holds the rows of a node, if it is a List.
+    fn rows_of(&self, node: NodeId) -> Option<Rows> {
+        self.widget(node).as_ref().and_then(list::rows_of)
     }
 
     /// What is on the screen of a node: of a TableColumn its header, and of any other
@@ -1296,7 +1321,7 @@ impl Shared {
         if let Some((table, column)) = self.in_table(parent, child) {
             table.remove(&column);
         }
-        widget.unparent();
+        list::take_out(&widget);
         self.reallocate(parent);
     }
 
@@ -1332,6 +1357,13 @@ impl Shared {
                 } else {
                     host.queue_allocate();
                 }
+            }
+            if let Some(rows) = self.rows_of(parent) {
+                rows.queue_allocate();
+            }
+            if let Some(rows) = self.rows_of(node) {
+                let bottom = self.view(node).map_or(0.0, |(_, insets)| insets.bottom());
+                rows.set_page(frame.height - bottom);
             }
             // Rounding depends on the position, so a move alone reaches down.
             self.reallocate(node);
@@ -1429,7 +1461,8 @@ impl Shared {
                 entry.host.clone(),
                 parent.and_then(|parent| match &parent.host {
                     Some(host) => Some(host.clone().upcast()),
-                    None => parent.widget.is::<Table>().then(|| parent.widget.clone()),
+                    None if parent.kind == WidgetKind::Table => Some(parent.widget.clone()),
+                    None => list::rows_of(&parent.widget).map(|rows| rows.upcast()),
                 }),
                 entry.padding,
                 children.collect::<Vec<_>>(),
@@ -1441,9 +1474,15 @@ impl Shared {
         let window = widget.root()?.downcast::<gtk4::Window>().ok()?;
         let content = window.child()?;
         // Not what is still to be taken out of a NativeHost.
-        let focusable = match widget.downcast_ref::<Host>() {
-            Some(host) => host.shown(),
-            None => Some(widget.clone()),
+        let rows = list::rows_of(&widget);
+        let focusable = match (widget.downcast_ref::<Host>(), &rows) {
+            (Some(host), _) => host.shown(),
+            (None, Some(rows)) => Some(rows.clone().upcast()),
+            (None, None) => Some(widget.clone()),
+        };
+        // What is in a row has the focus itself.
+        let is_in = |focus: &gtk4::Widget, widget: &gtk4::Widget| {
+            focus == widget || (rows.is_none() && focus.is_ancestor(widget))
         };
         // The keyboard does not reach what is behind a Dialog, though its
         // window keeps the focus inside it.
@@ -1453,7 +1492,7 @@ impl Shared {
             && host.is_none()
             && gtk4::prelude::GtkWindowExt::focus(&window)
                 .zip(focusable)
-                .is_some_and(|(focus, widget)| focus == widget || focus.is_ancestor(&widget));
+                .is_some_and(|(focus, widget)| is_in(&focus, &widget));
         if kind == WidgetKind::Message {
             let frame = Rect {
                 x: 0.0,
@@ -1487,8 +1526,13 @@ impl Shared {
             });
         }
         let parent: gtk4::Widget = parent?;
-        let frame = bounds(&widget, &parent)?;
-        let window_frame = bounds(&widget, &content)?;
+        let mut frame = bounds(&widget, &parent)?;
+        let mut window_frame = bounds(&widget, &content)?;
+        if let Some(rows) = parent.downcast_ref::<Rows>() {
+            // Its place among all rows, and not in the view.
+            frame.y += rows.first_pixel() + rows.displacement(&widget);
+        }
+        window_frame.y += self.displacement(node);
         let content_size = match &host {
             // Scrolls its content on the axis.
             Some(host) if kind == WidgetKind::ScrollView => {
@@ -1507,10 +1551,16 @@ impl Shared {
             }
             Some(_) => self.extent(&children, &widget, padding),
             // Scrolls its content.
-            None if matches!(kind, WidgetKind::TextInput | WidgetKind::Table) => Size {
-                width: frame.width,
-                height: frame.height,
-            },
+            None if matches!(
+                kind,
+                WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List
+            ) =>
+            {
+                Size {
+                    width: frame.width,
+                    height: frame.height,
+                }
+            }
             None => controls::content_size(&widget, frame.width),
         };
         Some(Observed {
@@ -1519,6 +1569,20 @@ impl Shared {
             content_size,
             focused,
         })
+    }
+
+    /// By how much a node is shown elsewhere than it is, as it is in a row of a List that
+    /// is far from the view.
+    fn displacement(&self, node: NodeId) -> f64 {
+        let nodes = self.nodes.borrow();
+        let parent = |entry: &&Node| entry.parent.and_then(|parent| nodes.get(&parent));
+        let path = std::iter::successors(nodes.get(&node), parent);
+        let pairs = path.filter_map(|entry| Some((entry, parent(&entry)?)));
+        let in_rows = pairs.filter_map(|(entry, parent)| {
+            let rows = list::rows_of(&parent.widget)?;
+            Some(rows.displacement(&entry.widget))
+        });
+        in_rows.sum()
     }
 
     /// The size that shows all children of a container, with its padding.
@@ -1536,7 +1600,7 @@ impl Shared {
         size
     }
 
-    /// The axis of a ScrollView and the room of its bar.
+    /// The axis of a ScrollView or a List and the room of its bar.
     fn view(&self, node: NodeId) -> Option<(ScrollAxis, Insets)> {
         let (axis, widget) = {
             let nodes = self.nodes.borrow();
@@ -1592,7 +1656,11 @@ impl Shared {
             if position == adjustment.value() {
                 continue;
             }
-            let end = f64::from(self.end_of_content(view)).max(page);
+            let end = match self.rows_of(view) {
+                Some(rows) => rows.end(),
+                None => self.end_of_content(view).into(),
+            };
+            let end = end.max(page);
             // GTK limits a position by the content that it knows.
             adjustment.set_upper(end.max(adjustment.upper()));
             adjustment.set_page_size(page.max(0.0));
@@ -1654,6 +1722,7 @@ impl Shared {
         let window = widget.downcast_ref::<gtk4::Window>();
         let table = widget.downcast_ref::<Table>();
         let column = widget.downcast_ref::<Column>();
+        let rows = list::rows_of(&widget);
         match action {
             &Action::Answer(answer) => {
                 let message = {
@@ -1707,6 +1776,14 @@ impl Shared {
                 table
                     .into_iter()
                     .for_each(|table| table.choose(Arc::clone(rows)));
+            }
+            &Action::ScrollToRow(row) if rows.is_some() => {
+                rows.iter().for_each(|rows| rows.scroll_to(row));
+            }
+            Action::Focus if rows.is_some() => {
+                if !rows.is_some_and(|rows| rows.grab_focus()) {
+                    return Err(ActionError::Failed("GTK did not give it the focus".into()));
+                }
             }
             &Action::ScrollToRow(row) if table.is_some() => {
                 table.into_iter().for_each(|table| table.scroll_to(row));

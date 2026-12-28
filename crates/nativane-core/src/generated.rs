@@ -1049,7 +1049,7 @@ impl WidgetKind {
             WidgetKind::Table => &[],
             WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
-            WidgetKind::List => &["gtk4", "win32", "appkit", "web"],
+            WidgetKind::List => &["win32", "appkit", "web"],
             WidgetKind::NativeHost => &[],
         }
     }

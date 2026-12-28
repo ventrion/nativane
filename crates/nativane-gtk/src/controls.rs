@@ -13,6 +13,7 @@ use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::click;
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::list;
 use crate::message::{self, Message};
 use crate::progress::Progress;
 use crate::select::Select;
@@ -134,13 +135,7 @@ pub(crate) fn create(
             });
             (window.upcast(), Some(content))
         }
-        // An empty place: `unfinished` in the API spec.
-        WidgetKind::List => {
-            let widget = container(true);
-            widget.set_opacity(0.0);
-            widget.set_sensitive(false);
-            (widget.clone().upcast(), Some(widget))
-        }
+        WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
         WidgetKind::Column | WidgetKind::Row => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
@@ -573,6 +568,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     }
     if let Some(table) = widget.downcast_ref::<Table>() {
         describe_one(table.view().upcast_ref(), label, description);
+        return;
+    }
+    if let Some(rows) = list::rows_of(widget) {
+        describe_one(rows.upcast_ref(), label, description);
         return;
     }
     // Names its header itself.
