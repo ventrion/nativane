@@ -108,6 +108,7 @@ impl Shared {
                     self.give_first_focus(node, &sheet);
                 }
                 presence::show_sheet(&sheets.native, &over, &sheet);
+                self.color_buttons(node);
                 sheets.up.push((node, sheet));
                 // AppKit may not give it the size that was asked for.
                 self.sized(node);

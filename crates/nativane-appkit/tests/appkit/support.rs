@@ -434,7 +434,7 @@ pub fn press_in_menu(held: NSEventModifierFlags, key: Key) {
     }
 }
 
-fn key_events(
+pub fn key_events(
     window: isize,
     held: NSEventModifierFlags,
     key: Key,

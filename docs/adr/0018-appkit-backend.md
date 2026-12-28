@@ -29,7 +29,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **Names for VoiceOver** go to the cell of a control, as that is what AppKit shows it, and not the control.
 
-**Return** presses the Button with the focus, and else the primary one, as on all platforms. In macOS it belongs to the default button, whatever has the focus. So the window looks at the key in `sendEvent:`, before any view, and leaves it to a text field and to the content of a NativeHost. The colour of a default button comes only with the key equivalent Return. A primary Button has that, and its `performKeyEquivalent:` answers to nothing. AppKit shows the colour only in the window that has the keyboard, so in one that is behind no Button has it.
+**Return** presses the Button with the focus, and else the primary one, as on all platforms. In macOS it belongs to the default button, whatever has the focus. So the window looks at the key in `sendEvent:`, before any view, and leaves it to a text field and to the content of a NativeHost. The colour of a default button comes only with the key equivalent Return. A primary Button has that, and its `performKeyEquivalent:` answers to nothing. When a button comes into a window, or the window is shown, AppKit leaves the key to one of several, so the backend sets it once more then. AppKit shows the colour only in the window that has the keyboard, so in one that is behind no Button has it.
 
 **A Dialog** is a sheet ([ADR 0022](0022-windows-with-an-owner.md)). What that brings with it:
 

@@ -3,14 +3,15 @@
 
 use nativane_appkit::attach;
 use nativane_appkit::objc2_app_kit::{
-    NSAccessibility, NSEventModifierFlags, NSTextField, NSView, NSWindow,
+    NSAccessibility, NSButton, NSEventModifierFlags, NSTextField, NSView, NSWindow,
 };
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Strings, WidgetKind};
 use objc2::rc::Retained;
 use objc2_foundation::NSString;
 
 use crate::support::{
-    ESCAPE, Key, RETURN, SPACE, Ui, handled, is_on_screen, main_thread, others_behind, platform,
+    ESCAPE, Key, RETURN, SPACE, Ui, handled, is_on_screen, key_events, main_thread, others_behind,
+    platform,
 };
 
 crate::tests![
@@ -23,6 +24,7 @@ crate::tests![
     a_key_that_is_held_down_counts_once,
     escape_asks_to_close_a_dialog_and_never_a_window,
     a_view_of_the_application_keeps_return,
+    every_primary_button_has_the_colour,
     a_dialog_may_be_larger_than_its_window,
     a_minimized_window_comes_back_with_a_dialog,
     a_window_with_a_dialog_stays_behind_those_of_others,
@@ -442,6 +444,42 @@ fn a_view_of_the_application_keeps_return() {
     ui.press(dialog, NONE, RETURN);
     ui.settle();
     assert_eq!(ui.take_events(), []);
+    // What AppKit asks all views for a key that one with the focus has left over: a
+    // default button would answer.
+    let native = ui.native(dialog);
+    let [down, _] = key_events(native.windowNumber(), NONE, RETURN, false);
+    assert!(!native.performKeyEquivalent(&down));
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+}
+
+/// The colour comes with the key equivalent. AppKit would leave it to one of several.
+fn every_primary_button_has_the_colour() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let buttons = ["One", "Two", "Three"].map(|label| scene.button(label, label != "Two"));
+    let dialog = scene.dialog("buttons", &buttons);
+    ui.settle();
+    let colored = || {
+        let native = |button| ui.view(button).downcast::<NSButton>().unwrap();
+        buttons.map(|button| native(button).keyEquivalent().to_string() == "\r")
+    };
+    assert_eq!(colored(), [true, false, true]);
+    let four = scene.button("Four", true);
+    let column = ui.app.parent(buttons[0]).unwrap().unwrap();
+    ui.app.insert(column, four, 0).unwrap();
+    ui.settle();
+    assert_eq!(colored(), [true, false, true]);
+    ui.set(buttons[0], PropertyId::Primary, false);
+    ui.set(buttons[1], PropertyId::Primary, true);
+    ui.settle();
+    assert_eq!(colored(), [false, true, true]);
+    for button in [four, buttons[1], buttons[2]] {
+        ui.set(button, PropertyId::Primary, false);
+    }
+    ui.settle();
+    assert_eq!(colored(), [false; 3]);
+    assert!(ui.native(dialog).defaultButtonCell().is_none());
 }
 
 fn a_dialog_may_be_larger_than_its_window() {

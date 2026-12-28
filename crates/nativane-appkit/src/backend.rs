@@ -576,8 +576,21 @@ impl Shared {
             // It leaves alone what is there already, with the focus.
             content.setSubviews(&NSArray::from_slice(&views));
         }
+        self.color_buttons(window);
         // In any case, as the view before one that is gone still leads to that.
         self.order_tab(window);
+    }
+
+    /// Gives the primary Buttons of a window their colour again, once they are in it and
+    /// once it is shown: AppKit leaves it to one of them then.
+    pub fn color_buttons(&self, window: NodeId) {
+        let views = self.controls_of(window).map(|(_, views)| views);
+        for (node, _) in views.unwrap_or_default() {
+            let is_primary = self.with_node(node, |entry| entry.is_primary);
+            if let Some((native, is_primary)) = self.native(node).zip(is_primary) {
+                native.color(is_primary);
+            }
+        }
     }
 
     /// The content view of a window, and the views of its nodes in the order of the

@@ -173,7 +173,10 @@ impl Window {
         self.content
             .setFrame(area(0.0, 0.0, width, height - heading));
         let text = area(side, height - heading, width - 2.0 * side, heading - above);
-        around.heading.setFrame(text);
+        // A label has its text a little beside its frame.
+        around
+            .heading
+            .setFrame(around.heading.frameForAlignmentRect(text));
     }
 
     /// The size of the window with its frame.
@@ -272,6 +275,7 @@ impl Shared {
             self.next_place.set(Some(next));
         }
         presence::show(self.main, &native, is_very_first);
+        self.color_buttons(node);
         // AppKit lets no window open larger than the screen.
         self.sized(node);
     }
