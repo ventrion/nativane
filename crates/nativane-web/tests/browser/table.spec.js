@@ -423,8 +423,6 @@ test('at its end a Table keeps the wheel, and one with nothing to scroll does no
   }
   expect(await outer()).toBe(0);
   await page.evaluate(async () => { app.reset_records(ids.table, 4); await turns(); });
-  // Firefox stays with what it scrolls until the pointer moves.
-  await row(page, 2).hover();
   await page.mouse.wheel(0, 200);
   await expect.poll(outer).toBeGreaterThan(0);
 });

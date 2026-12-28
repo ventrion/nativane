@@ -925,6 +925,32 @@ The window is open 0.1 s after the records were given, and 0.18 s after the star
 
 With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one. How many, depends on what else the machine does: in one run beside other work, the wheel with 1000 steps a second drew 98 pictures in place of 138, and 27 of them had empty rows.
 
+**Measured in the browser** with the same Table of 800 by 600 pixels in headless Chromium, with [scripts/measure/table_web.rs](../../scripts/measure/table_web.rs) (`scripts/measure/run.sh table-web`) on the same machine, while other work ran. The times are those that the thread of the page works until nothing is left to do, with the turns, style and layout; Chromium draws in others. 1 ms of each is there without a change. The median and the longest of 15 runs:
+
+| With 100,000 records | Median | Longest |
+|---|---|---|
+| opening, from the start of the page's script | 121 ms | 348 ms |
+| a step of the wheel | 5 ms | 12 ms |
+| the bar to another place | 22 ms | 28 ms |
+| one changed record | 4 ms | 7 ms |
+| a new record at the front | 12 ms | 36 ms |
+| Ctrl+A | 17 ms | 25 ms |
+| one selected after all | 16 ms | 21 ms |
+| sorting by a number | 27 ms | 67 ms |
+| sorting by a text | 15 ms | 88 ms |
+| sorting by a number, all selected | 60 ms | 100 ms |
+
+A jump of the bar to a place far away is above the target of 16 ms for all its pictures together, as every row is another one; dragged on, it kept up with nearly all pictures. No picture had a row in view without its texts, as the scroll event, the turn and the new rows come before the picture that they are for. The rows are scrolled in the page itself, 100 pixels for each picture and more:
+
+| | Pictures | With empty rows | Left out by the browser |
+|---|---|---|---|
+| 100 pixels a picture | 300 | 0 | 0 |
+| 1000 pixels a picture | 300 | 0 | 12 to 23 from run to run |
+| a page a picture | 300 | 0 | 0 to 2 |
+| the bar from top to bottom, 1000 rows a picture | 99 | 0 | 0 to 2 |
+
+This looks at the page before each picture. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
+
 ## 12. Left out
 
 | | Why |
@@ -948,6 +974,6 @@ Checked in the documentation of the platforms are the statements with a link. No
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
-- **Web:** the largest height of an element is from measurements of others. Which shortcuts a browser keeps for itself differs and was not looked up.
+- **Web:** the largest height of an element is from measurements of others; the Table stays below half of the least one. WebKit was not tried with the Table, as it does not run on the machine of the checks. Which shortcuts a browser keeps for itself differs and was not looked up.
 - **Speed:** how long it takes to make the controls of a row. All numbers about it are for the slices to find.
 - **Screen readers** were not tried, as before.
