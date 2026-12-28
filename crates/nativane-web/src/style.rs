@@ -165,8 +165,9 @@ button, select { white-space: pre; }
     outline-offset: -2px; }
 .nv-grid[aria-disabled] { pointer-events: none; color: GrayText; background: transparent; }
 @media (forced-colors: active) {
-    .nv-grid .nv-line[aria-selected=true] { forced-color-adjust: none; background: Highlight;
-        color: HighlightText; }
+    .nv-grid .nv-line[aria-selected=true], .nv-grid:focus > * > * > .nv-line[aria-selected=true],
+    .nv-grid:focus > * > .nv-line[aria-selected=true] { forced-color-adjust: none;
+        background: Highlight; color: HighlightText; }
     .nv-grid:focus-visible .nv-line[data-active] { outline-color: CanvasText; }
     .nv-grid[aria-disabled] .nv-line[aria-selected=true] { background: GrayText; color: Canvas; }
 }

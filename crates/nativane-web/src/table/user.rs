@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use nativane_core::TableRows;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Element, Event, KeyboardEvent, MouseEvent, ScrollIntoViewOptions, ScrollLogicalPosition,
@@ -18,8 +19,10 @@ pub(super) struct User {
     active: Option<usize>,
     /// Whether the user has gone to it, and not only into the Table.
     has_chosen: bool,
-    /// Where a selection with Shift begins.
+    /// Where a selection with Shift begins, if the user has chosen a row.
     anchor: Option<usize>,
+    /// The row that the mouse has pressed last, until another record is there.
+    pressed: Option<usize>,
     pub drag: Option<Drag>,
 }
 
@@ -28,18 +31,47 @@ impl User {
         self.active
     }
 
-    /// There are only so many rows now.
-    pub fn keep_below(&mut self, count: usize) {
-        let last = count.checked_sub(1);
+    /// There are these rows now instead of `old`. What is kept as a place stays with its
+    /// record, as far as that can be told.
+    pub fn rows_changed(&mut self, old: &TableRows, new: &TableRows) {
+        let is_deselected = |place| old.is_selected(place) && !new.is_selected(place);
+        let is_same = |place| is_same_record(old, new, place);
+        // Without the record where the user began, Shift begins at what is selected.
+        self.anchor = self
+            .anchor
+            .filter(|&place| !is_deselected(place) && is_same(place) != Some(false));
+        self.pressed = self.pressed.filter(|&place| is_same(place) != Some(false));
+        // The keys go after a selected record that has moved. Until the user has gone to
+        // a row, they begin at what is selected.
+        if let Some(place) = self.active
+            && (is_deselected(place) && is_same(place) != Some(true)
+                || !self.has_chosen && !new.is_selected(place))
+            && let Some(first) = new.selected.first()
+        {
+            self.active = Some(first.start);
+        }
+        let last = new.count.checked_sub(1);
         let keep = |place: Option<usize>| place.zip(last).map(|(place, last)| place.min(last));
         self.active = keep(self.active);
         self.anchor = keep(self.anchor);
+        // In an empty Table the user has not gone anywhere.
+        self.has_chosen &= last.is_some();
     }
 
     fn go_to(&mut self, place: usize) {
         self.active = Some(place);
         self.has_chosen = true;
     }
+}
+
+/// Whether one record is at this place before and after. `None` where that cannot be told,
+/// as the Table does not hold the row both times.
+fn is_same_record(old: &TableRows, new: &TableRows, place: usize) -> Option<bool> {
+    fn key(rows: &TableRows, place: usize) -> Option<&str> {
+        let key = rows.get(place).map(|row| row.key.as_str());
+        key.filter(|key| !key.is_empty())
+    }
+    Some(key(old, place)? == key(new, place)?)
 }
 
 /// The keys that are held while the user chooses a row.
@@ -52,12 +84,21 @@ struct Held {
 }
 
 impl State {
+    /// The row that the keys begin at: what is selected, or the first in view.
+    fn first_row(&self) -> Option<usize> {
+        let last = self.rows.count.checked_sub(1)?;
+        let selected = self.rows.selected.first().map(|range| range.start);
+        let in_view = (self.top / ROW).ceil() as usize;
+        Some(selected.unwrap_or(in_view.min(last)))
+    }
+
     /// The selection after the user has chosen this row.
     fn chosen(&mut self, place: usize, held: Held) -> Vec<Range<usize>> {
         let only = || std::iter::once(place..place + 1).collect();
         let selected = &self.rows.selected;
         if self.is_multiple && held.shift {
-            let anchor = *self.user.anchor.get_or_insert(place);
+            let first = selected.first().map_or(place, |range| range.start);
+            let anchor = *self.user.anchor.get_or_insert(first);
             let range = anchor.min(place)..anchor.max(place) + 1;
             return if held.ctrl {
                 with(selected, range)
@@ -99,12 +140,19 @@ impl Table {
                         shift: event.shift_key(),
                         ctrl: event.ctrl_key() || event.meta_key(),
                     };
+                    table.state.borrow_mut().user.pressed = Some(place);
                     table.choose_row(place, held);
                 }
             }),
             on(&table.body, "dblclick", |table, event| {
                 if let Some(place) = place_of(event) {
-                    if !table.state.borrow().rows.is_selected(place) {
+                    // Another record that has come there is not the one to open. The
+                    // one that was pressed is selected wherever it is now.
+                    let is_pressed = {
+                        let state = table.state.borrow();
+                        state.user.pressed == Some(place) && !state.rows.is_selected(place)
+                    };
+                    if is_pressed {
                         let held = Held {
                             shift: false,
                             ctrl: false,
@@ -130,16 +178,12 @@ impl Table {
         })
     }
 
-    /// The focus has come. The keys then begin at what is selected, or in view.
+    /// The focus has come.
     fn entered(&self) {
         {
             let mut state = self.state.borrow_mut();
             if !state.user.has_chosen || state.user.active.is_none() {
-                let selected = state.rows.selected.first().map(|range| range.start);
-                let count = state.rows.count;
-                let in_view = (state.top / ROW).ceil() as usize;
-                let first = selected.unwrap_or(in_view.min(count.saturating_sub(1)));
-                state.user.active = (count > 0).then_some(first);
+                state.user.active = state.first_row();
                 state.user.has_chosen = false;
             }
         }
@@ -178,7 +222,8 @@ impl Table {
         }
         let (active, is_new, count, page) = {
             let state = self.state.borrow();
-            let active = state.user.active.unwrap_or(0);
+            let active = state.user.active.or_else(|| state.first_row());
+            let active = active.unwrap_or(0);
             // A row that the user only came to with the focus is the first to choose.
             let is_new = !state.user.has_chosen && !state.rows.is_selected(active);
             let page = (state.view / ROW).floor() as usize;

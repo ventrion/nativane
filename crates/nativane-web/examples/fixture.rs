@@ -209,16 +209,17 @@ impl Fixture {
     }
 
     /// Gives a Table records. The record n has the key `kn`, and the texts that `cells`
-    /// returns for n.
+    /// returns for n. It is at the place n; with `order` the record at a place is the one
+    /// that `order` returns for it, so that records can move as they do when sorted.
     pub fn records(
         &self,
         table: f64,
         count: usize,
         cells: js_sys::Function,
+        order: Option<js_sys::Function>,
     ) -> Result<(), JsError> {
-        Ok(self
-            .app()?
-            .set_records(id(table)?, count, Numbered(cells))?)
+        let records = Numbered { cells, order };
+        Ok(self.app()?.set_records(id(table)?, count, records)?)
     }
 
     pub fn reset_records(&self, table: f64, count: usize) -> Result<(), JsError> {
@@ -324,12 +325,28 @@ impl Fixture {
 }
 
 /// Records that JavaScript makes the texts of.
-struct Numbered(js_sys::Function);
+struct Numbered {
+    cells: js_sys::Function,
+    order: Option<js_sys::Function>,
+}
+
+impl Numbered {
+    /// Which record is at this place.
+    fn record(&self, place: usize) -> usize {
+        let order = self.order.as_ref();
+        let record =
+            order.and_then(|order| order.call1(&JsValue::NULL, &(place as f64).into()).ok());
+        record
+            .and_then(|record| record.as_f64())
+            .map_or(place, |record| record as usize)
+    }
+}
 
 impl RecordSource for Numbered {
     fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
         let texts = rows.flat_map(|row| {
-            let texts = self.0.call1(&JsValue::NULL, &(row as f64).into());
+            let record = self.record(row) as f64;
+            let texts = self.cells.call1(&JsValue::NULL, &record.into());
             let texts = js_sys::Array::from(&texts.unwrap_or_default());
             (0..columns).map(move |column| texts.get(column as u32).as_string().unwrap_or_default())
         });
@@ -337,10 +354,14 @@ impl RecordSource for Numbered {
     }
 
     fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
-        rows.map(|row| format!("k{row}")).collect()
+        rows.map(|row| format!("k{}", self.record(row))).collect()
     }
 
     fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        // In another order the core has to search itself.
+        if self.order.is_some() {
+            return None;
+        }
         let place = |key: &String| key.strip_prefix('k')?.parse().ok();
         Some(keys.iter().map(place).collect())
     }

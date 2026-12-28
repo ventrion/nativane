@@ -16,11 +16,13 @@ const countListeners = () => {
     live.get(this)?.delete(`${type}`);
     return removeEventListener.call(this, type, listener, options);
   };
-  window.listenersOfNativane = () =>
+  window.listenersWhere = (is) =>
     [...live]
-      .filter(([target]) => [HTMLButtonElement, HTMLInputElement, HTMLSelectElement]
-        .some((control) => target instanceof control))
+      .filter(([target]) => is(target))
       .reduce((sum, [, types]) => sum + types.size, 0);
+  window.listenersOfNativane = () =>
+    listenersWhere((target) => [HTMLButtonElement, HTMLInputElement, HTMLSelectElement]
+      .some((control) => target instanceof control));
 };
 
 // Loads the fixture into an empty page, after `body` and `style` of a foreign

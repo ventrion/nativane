@@ -22,6 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use nativane_core::{BackendError, NodeId, TableRows, column_widths};
 use web_sys::{CssStyleDeclaration, Document, HtmlElement};
@@ -79,6 +80,8 @@ struct State {
     top: f64,
     /// What the browser said of the position when it was looked at last.
     seen: i32,
+    /// How far the rows were scrolled sideways before a batch of the core.
+    left: i32,
     /// How far the browser can scroll.
     reach: f64,
     /// The height that is there for rows, 0 while nothing is shown.
@@ -249,7 +252,16 @@ impl Table {
         }
         {
             let mut state = self.state.borrow_mut();
-            state.user.keep_below(rows.count);
+            let state = &mut *state;
+            state.user.rows_changed(&state.rows, &rows);
+            // Texts of a row that the Table holds no longer are kept only as long as
+            // the rows that it holds are what they were.
+            if is_other(&state.rows, &rows) {
+                let lines = state.lines.iter_mut().chain(&mut state.apart);
+                for line in lines.filter(|line| rows.get(line.place).is_none()) {
+                    line.forget();
+                }
+            }
             state.rows = rows;
         }
         if !is_longer {
@@ -321,6 +333,7 @@ impl Table {
     pub fn keep(&self) {
         if is_shown(&self.grid) {
             self.absorb();
+            self.state.borrow_mut().left = self.grid.scroll_left();
         }
     }
 
@@ -330,6 +343,10 @@ impl Table {
             self.measure();
             self.place();
             self.render();
+            let left = self.state.borrow().left;
+            if self.grid.scroll_left() != left {
+                self.grid.set_scroll_left(left);
+            }
         }
     }
 
@@ -593,6 +610,17 @@ impl Table {
             line.element.remove();
         }
     }
+}
+
+/// Whether there is another number of records, or a row that is held both times has
+/// changed.
+fn is_other(old: &TableRows, new: &TableRows) -> bool {
+    let mut held = new.first..new.first + new.rows.len();
+    old.count != new.count
+        || held.any(|place| {
+            let both = old.get(place).zip(new.get(place));
+            both.is_some_and(|(old, new)| !Arc::ptr_eq(old, new))
+        })
 }
 
 fn set_style(style: &CssStyleDeclaration, name: &str, value: &str) {

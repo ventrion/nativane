@@ -36,6 +36,11 @@ impl Line {
         })
     }
 
+    /// Drops what it shows, and with it the texts that it has kept.
+    pub fn forget(&mut self) {
+        self.shown = None;
+    }
+
     /// Shows the row of its place. All of this fails only for names that are none.
     pub fn show(
         &mut self,

@@ -439,12 +439,18 @@ test('the keys bring the row into view in a ScrollView, too', async ({ page }) =
 
 test('a Table that is hidden or moved keeps its position', async ({ page }) => {
   await start(page, { around: (table) => ['Column', { name: 'column' }, table, ['Column', { name: 'other' }]] });
+  // Wider than the Table, so that there is a position sideways, too.
+  await set(page, 'name', 'width', 800);
+  const sideways = () => grid(page).evaluate((grid) => grid.scrollLeft);
   await scrollTo(page, 500 * ROW);
+  await grid(page).evaluate((grid) => { grid.scrollLeft = 300; });
   await set(page, 'table', 'visible', false);
   await set(page, 'table', 'visible', true);
   expect(await seen(page)).toEqual(files(500, 10));
+  expect(await sideways()).toBe(300);
   await page.evaluate(async () => { app.detach(ids.table); app.append(ids.other, ids.table); await turns(); });
   expect(await seen(page)).toEqual(files(500, 10));
+  expect(await sideways()).toBe(300);
   // The page hides and shows the application.
   const frame = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const show = (display) => page.evaluate((display) => { document.querySelector('nativane-app').parentElement.style.display = display; }, display);
@@ -453,20 +459,197 @@ test('a Table that is hidden or moved keeps its position', async ({ page }) => {
   await show('');
   await frame();
   expect(await seen(page)).toEqual(files(500, 10));
+  expect(await sideways()).toBe(300);
   // Scrolled by the user in the moment before it goes.
   await page.evaluate(async () => {
-    document.querySelector('nativane-app').shadowRoot.querySelector('[role=grid]').scrollTop = 600 * 28;
+    const grid = document.querySelector('nativane-app').shadowRoot.querySelector('[role=grid]');
+    grid.scrollTop = 600 * 28;
+    grid.scrollLeft = 200;
     app.detach(ids.table);
     app.append(ids.column, ids.table);
     await turns();
   });
   expect(await seen(page)).toEqual(files(600, 10));
+  expect(await sideways()).toBe(200);
 });
 
 test('nothing of a Table is left when it goes', async ({ page }) => {
+  // The observers that watch something.
+  await page.addInitScript(() => {
+    const watching = new Set();
+    const { observe, disconnect } = ResizeObserver.prototype;
+    ResizeObserver.prototype.observe = function (...args) {
+      watching.add(this);
+      return observe.apply(this, args);
+    };
+    ResizeObserver.prototype.disconnect = function () {
+      watching.delete(this);
+      return disconnect.apply(this);
+    };
+    window.observersOfAll = () => watching.size;
+  });
   await start(page);
+  await call(page, 'on', '@name', 'click');
+  // Also those on elements that are no longer in the page.
+  const left = () => page.evaluate(() => [
+    listenersWhere((target) => /\bnv-(grid|rows|header|grip)\b/.test(target.className)),
+    observersOfAll(),
+  ]);
+  const [listeners, observers] = await left();
+  // Of the grid, its rows, and each column and its edge.
+  expect(listeners).toBeGreaterThanOrEqual(12);
   await call(page, 'destroy', '@table');
   await expect(grid(page)).toHaveCount(0);
+  expect(await left()).toEqual([0, observers - 1]);
   await page.evaluate(() => app.unmount());
   expect(await page.evaluate(() => document.querySelectorAll('nativane-app').length)).toBe(0);
+});
+
+// Records that can move as they do when an application sorts them: at first the record n
+// is at the place n.
+const sortable = (page, count = 1000) => page.evaluate(async (count) => {
+  window.shift = 0;
+  window.count = count;
+  app.records(ids.table, count, (n) => [`File ${n}`, `${n} kB`], (place) => (place + shift) % count);
+  await turns();
+}, count);
+
+// Has every record be `down` places further down than at first; the last ones come first.
+const moveDown = (page, down) => page.evaluate(async (down) => {
+  window.shift = (count - down) % count;
+  app.reset_records(ids.table, count);
+  await turns();
+}, down);
+
+test('Shift extends from a selection that the program has made', async ({ page }) => {
+  await start(page, { multiple: true });
+  await set(page, 'table', 'selection', ['k3']);
+  await row(page, 6).click({ modifiers: ['Shift'] });
+  expect(await log(page)).toEqual(['change table k3,k4,k5,k6']);
+  // After a choice of the user, too: what the program selects is where it begins then.
+  await row(page, 8).click();
+  await set(page, 'table', 'selection', ['k3']);
+  await row(page, 5).click({ modifiers: ['Shift'] });
+  expect(await log(page)).toEqual(['change table k8', 'change table k3,k4,k5']);
+});
+
+test('the keys begin at what the program selects until the user has gone to a row', async ({ page }) => {
+  await start(page, { multiple: true });
+  await grid(page).focus();
+  await set(page, 'table', 'selection', ['k3']);
+  expect(await active(page)).toEqual(['5', 'File 3']);
+  await page.keyboard.press('Shift+ArrowDown');
+  expect(await log(page)).toEqual(['change table k3,k4']);
+  // Then they stay where the user is.
+  await set(page, 'table', 'selection', ['k1']);
+  await page.keyboard.press('ArrowDown');
+  expect(await log(page)).toEqual(['change table k5']);
+});
+
+test('after a sort the keys and Shift go on from the record, not from its place', async ({ page }) => {
+  await start(page, { multiple: true });
+  await sortable(page);
+  await row(page, 2).click();
+  await moveDown(page, 38);
+  await scrollTo(page, 35 * ROW);
+  await row(page, 4).click({ modifiers: ['Shift'] });
+  expect(await log(page)).toEqual(['change table k2', 'change table k2,k3,k4']);
+  await row(page, 2).click();
+  await moveDown(page, 0);
+  await page.keyboard.press('ArrowDown');
+  expect(await log(page)).toEqual(['change table k2', 'change table k3']);
+  // Another selected record at the place where Shift began is not where it began.
+  await row(page, 1).click();
+  await row(page, 3).click({ modifiers: ['Shift'] });
+  await moveDown(page, 999);
+  await row(page, 5).click({ modifiers: ['Shift'] });
+  expect(await log(page)).toEqual(['change table k1', 'change table k1,k2,k3', 'change table k1,k2,k3,k4,k5']);
+});
+
+test('records that move while a row is pressed do not make a double click open another', async ({ page }) => {
+  await start(page);
+  await sortable(page);
+  const box = await row(page, 2).boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.down({ clickCount: 2 });
+  await moveDown(page, 38);
+  await page.mouse.up({ clickCount: 2 });
+  expect(await log(page)).toEqual(['change table k2', 'submit table']);
+});
+
+test('the first arrow after an empty Table chooses the first row', async ({ page }) => {
+  await start(page);
+  await grid(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  expect(await log(page)).toEqual(['change table k0', 'change table k1']);
+  const records = (count) => page.evaluate(async (count) => {
+    app.reset_records(ids.table, count);
+    await turns();
+  }, count);
+  await set(page, 'table', 'selection', []);
+  await records(0);
+  await records(5);
+  await page.keyboard.press('ArrowDown');
+  expect(await log(page)).toEqual(['change table k0']);
+  // With a selection, the keys go on from it.
+  await records(0);
+  await set(page, 'table', 'selection', ['k3']);
+  await records(5);
+  await page.keyboard.press('ArrowDown');
+  expect(await log(page)).toEqual(['change table k4']);
+});
+
+test('the row that a screen reader is on keeps no texts of former records', async ({ page }) => {
+  await start(page, { count: 100000 });
+  await sortable(page, 100000);
+  await row(page, 3).click();
+  await scrollTo(page, 50000 * ROW);
+  expect(await active(page)).toEqual(['5', 'File 3']);
+  // Other texts for every record.
+  await page.evaluate(async () => {
+    app.records(ids.table, 100000, (n) => [`New ${n}`], (place) => (place + shift) % count);
+    await turns();
+  });
+  expect(await active(page)).toEqual(['5', '']);
+  await scrollTo(page, 0);
+  expect(await active(page)).toEqual(['5', 'New 3']);
+  // Sorted, it goes with its record.
+  await scrollTo(page, 50000 * ROW);
+  await moveDown(page, 38);
+  expect(await active(page)).toEqual(['43', '']);
+});
+
+test('with forced colours a selected row has the colours of a selection, also with the focus', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await start(page, { count: 20 });
+  // What the browser makes of the system colours.
+  const system = (...names) => page.evaluate((names) => names.map((name) => {
+    const probe = document.body.appendChild(document.createElement('div'));
+    probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  }), names);
+  const colours = () => grid(page).evaluate((grid) => {
+    const style = getComputedStyle(grid.querySelector('[aria-selected=true]'));
+    return [style.backgroundColor, style.color];
+  });
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ forcedColors: 'active', colorScheme });
+    const selected = await system('Highlight', 'HighlightText');
+    // With the pointer, with the keys, and without the focus.
+    await row(page, 2).click();
+    await expect(grid(page)).toBeFocused();
+    expect(await colours(), colorScheme).toEqual(selected);
+    await page.keyboard.press('ArrowDown');
+    expect(await colours(), colorScheme).toEqual(selected);
+    await grid(page).evaluate((grid) => grid.blur());
+    expect(await colours(), colorScheme).toEqual(selected);
+    await set(page, 'table', 'enabled', false);
+    expect(await colours(), colorScheme).toEqual(await system('GrayText', 'Canvas'));
+    await set(page, 'table', 'enabled', true);
+  }
 });
