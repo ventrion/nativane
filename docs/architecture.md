@@ -42,7 +42,7 @@ Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
 A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
-A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
@@ -58,7 +58,13 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | Button | none | `text` ("") | `click` |
 | TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
 | Checkbox | none | `text` (""), `checked` (false) | `change(checked: bool)` |
+| Toggle | none | `text` (""), `checked` (false) | `change(checked: bool)` |
+| Separator | none | | |
 | NativeHost | none (hosts one platform widget) | | |
+
+A Toggle is a switch that is on or off, for a setting that holds at once. Its text is at the left and the switch at the right end of its frame, as settings look everywhere, whatever the platform does; `natural` is what both need next to each other. The two are one node, with one frame, one focus and one name for a screen reader, and a click on the text switches too.
+
+A Separator is a line across its container, between what comes before it and after it: upright in a Row and lying elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform, and so is its natural size in both directions; `align_self` `auto` means `stretch` for it (section 5), or the line would have no length.
 
 Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
 
@@ -252,13 +258,13 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | `gap`, `padding` | `gap`, `padding`, in px |
 | `align` | `align-items: flex-start \| center \| flex-end \| stretch` |
 | `justify` | `justify-content: flex-start \| center \| flex-end \| space-between` |
-| `align_self` | `align-self: auto \| flex-start \| center \| flex-end \| stretch` |
+| `align_self` | `align-self: auto \| flex-start \| center \| flex-end \| stretch`; `stretch` for a Separator with `auto` |
 | `grow`, `shrink` | `flex-grow`, `flex-shrink`; `flex-basis: auto` |
 | `width`, `height`, `min_*`, `max_*` | the property of the same name; `auto` is `auto`, and `none` for `max_*` |
 | `visible` false | `display: none` |
 | `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
 
-**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves, and the AppKit backend sets it on each control. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
+**Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text and a Toggle its switch right of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves, and the AppKit backend sets it on each control. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
 
 The minimum size `auto` is that of CSS: in the direction of the main axis a node does not shrink below its content, or below its `width` or `height` or `max_*` if that is smaller.
 
@@ -397,9 +403,9 @@ The errors also reach the platform's loop. It has those of the turns that it run
 
 | Type | When |
 |---|---|
-| `text_clipped` | the content of a Label, Button, TextInput or Checkbox is more than one pixel larger than its frame |
+| `text_clipped` | the content of a Label, Button, TextInput, Checkbox or Toggle is more than one pixel larger than its frame |
 | `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out |
-| `zero_size` | a control (Button, TextInput, Checkbox), a Label with a text or a NativeHost is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
+| `zero_size` | a control (Button, TextInput, Checkbox, Toggle), a Label with a text or a NativeHost is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
@@ -441,7 +447,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 - An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
 - `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
-- `set-value` on a Checkbox takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark otherwise; if it is not as asked afterwards, the command fails and does not try again.
+- `set-value` on a Checkbox or Toggle takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark or a switch otherwise; if it is not as asked afterwards, the command fails and does not try again.
 - `resize` prints the line of the window like the other actions; its frame is the size it got. A size that is not written as the protocol takes it is wrong usage.
 - `screenshot` writes the PNG to the file or to stdout, never to a terminal, overwrites a file only with `--force`, and writes it whole or not at all. A file that is overwritten keeps its mode, on Windows it gets the access list of a new file; of a symbolic link, the file that it points to is overwritten and the link stays; what is no regular file, such as a pipe or a device, is written to as it is, and never if it is a terminal. If no node has the target and it looks like a file, the message says how to name the file.
 

@@ -14,6 +14,14 @@ _Avoid_: Element, component, view
 The type of a node (Button, Column, ...), defined in the API spec.
 _Avoid_: Class, control type
 
+**Toggle**:
+The widget kind of a switch that is on or off, with its text before it.
+_Avoid_: Switch (a keyword of several host languages), toggle button
+
+**Separator**:
+The widget kind of a line across its container, between what comes before it and after it.
+_Avoid_: Divider, rule, spacer
+
 **Property**:
 A typed, named value on a node, defined in the API spec. Its current value lives in the core.
 _Avoid_: Attribute, option

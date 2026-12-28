@@ -104,7 +104,7 @@ All have the groups `common`, `control` and `item`, and no children.
 | Toggle | `GtkSwitch`, `GtkLabel` | `BUTTON` as a check box, drawn by us | [`NSSwitch`](https://developer.apple.com/documentation/appkit/nsswitch), label | `<input type="checkbox" role="switch">` with CSS |
 | Slider | `GtkScale` | [trackbar](https://learn.microsoft.com/en-us/windows/win32/controls/tbm-setrange) | `NSSlider` | `<input type="range">` |
 | ProgressBar | `GtkProgressBar` | progress bar | `NSProgressIndicator` | `<progress>` |
-| Separator | `GtkSeparator` | etched `STATIC` | `NSBox` | an element with `role="separator"` |
+| Separator | `GtkSeparator` | etched `STATIC`, a dim line of our own where dark | `NSBox` | an element with `role="separator"` |
 | TextArea | `GtkTextView` in a `GtkScrolledWindow` | `EDIT`, `ES_MULTILINE` | `NSTextView` in an `NSScrollView` | `<textarea>` |
 | Image | `GtkPicture` | drawn by us, decoded by WIC | `NSImage`, drawn by us | `<img>` |
 
@@ -112,7 +112,8 @@ All have the groups `common`, `control` and `item`, and no children.
 
 - **The name is Toggle, not Switch.** `switch` is a keyword in C++, and in C# and JavaScript, which come later. The spec refuses such a kind today.
 - **It has a `text`.** The text is at the left, the switch at the right end of the frame, as settings look everywhere. `GtkSwitch` and `NSSwitch` have no text, so the backend puts a label next to them. Without this, every setting would be a Row, a Label and a Toggle with the same text again as its `accessible_label`.
-- **Windows:** the [list of its controls](https://learn.microsoft.com/en-us/windows/win32/controls/individual-control-info) has no switch (question 5). Drawing goes the way of the Checkbox in dark mode, which we draw already. Keyboard and screen reader see a check box.
+- **Windows:** the [list of its controls](https://learn.microsoft.com/en-us/windows/win32/controls/individual-control-info) has no switch (question 5). Drawing goes the way of the Checkbox in dark mode, which we draw already, but in every look. Keyboard and screen reader see a check box.
+- **macOS:** `NSSwitch` leaves the space bar alone, unlike a check box, so the backend handles it.
 
 **Slider**
 
