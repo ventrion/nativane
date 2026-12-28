@@ -445,6 +445,7 @@ struct list_rows : record_source<T> {
 template <class Rows>
 void row_of_list(void* user_data, std::size_t place, nva_signal record, nva_node list) noexcept
 {
+    const in_computation now;
     auto& rows = *static_cast<Rows*>(user_data);
     guard(rows.from, [&] { rows.build(place, record, list); });
 }
@@ -453,6 +454,7 @@ template <class Rows>
 void cells_of_rows(void* user_data, std::size_t first, std::size_t count, std::size_t columns,
     nva_value out) noexcept
 {
+    const in_computation now;
     auto& rows = *static_cast<Rows*>(user_data);
     guard(rows.from, [&] { rows.cells(first, count, columns, out); });
 }
@@ -460,6 +462,7 @@ void cells_of_rows(void* user_data, std::size_t first, std::size_t count, std::s
 template <class Rows>
 void keys_of_rows(void* user_data, std::size_t first, std::size_t count, nva_value out) noexcept
 {
+    const in_computation now;
     const auto& rows = *static_cast<const Rows*>(user_data);
     guard(rows.from, [&] { rows.keys(first, count, out); });
 }
@@ -468,6 +471,7 @@ template <class Rows>
 void find_rows(void* user_data, const char* const* keys, const std::size_t* lengths,
     std::size_t count, std::int64_t* places) noexcept
 {
+    const in_computation now;
     const auto& rows = *static_cast<const Rows*>(user_data);
     guard(rows.from, [&] { rows.find(keys, lengths, count, places); });
 }

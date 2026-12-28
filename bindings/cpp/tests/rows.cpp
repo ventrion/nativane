@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "support.hpp"
@@ -251,6 +252,9 @@ void a_row_that_changes_something_is_refused()
         return steps{
             [=] {
                 CHECK_SHOWN(at.shown(), "t0");
+                // They come when the rows are done.
+                if (!shown_by_now(at.told->size() >= 3))
+                    return;
                 const std::string errors = at.errors();
                 CHECK(std::ranges::count(errors, '\n') == 3);
                 CHECK(errors.find("ui.state: ") != std::string::npos);
@@ -280,6 +284,9 @@ void a_row_that_is_of_no_use_stays_empty()
         return steps{
             [=] {
                 CHECK_SHOWN(at.shown(), "? ? ?");
+                // They come when the rows are done.
+                if (!shown_by_now(at.told->size() >= 3))
+                    return;
                 const std::string errors = at.errors();
                 CHECK(errors.starts_with("list.records: "));
                 CHECK(std::ranges::count(errors, '\n') == 3);
@@ -340,6 +347,8 @@ void a_row_function_that_throws_leaves_the_row_empty()
         return steps{
             [=] {
                 CHECK_SHOWN(at.shown(), "t0 ? t2");
+                if (!shown_by_now(!at.told->empty()))
+                    return;
                 CHECK_EQUAL(at.errors(), "list.records: no row\n");
                 CHECK(*live == 0);
                 // The list lives on.
@@ -352,6 +361,300 @@ void a_row_function_that_throws_leaves_the_row_empty()
 }
 #endif
 
+// When the handler for errors runs: never while a signal or a row is made, so that it
+// can set states and open a message whatever the error is.
+
+/// An application with a list of tasks, without rows, and more room.
+struct failing {
+    nativane::ui ui;
+    nativane::records<task> tasks;
+    nativane::list list;
+    nativane::window window;
+    nativane::column column;
+};
+
+/// Runs an application with such a scene, and the steps that `build` returns.
+template <class F, class G>
+void run_failing(int count, F on_error, G build)
+{
+    auto scene = std::make_shared<std::optional<failing>>();
+    nativane::app app("org.example.Test");
+    app.on_error([=](const nativane::error& error) { on_error(**scene, error); });
+    CHECK(app.run([=](nativane::ui ui) {
+        auto tasks = ui.records(tasks_up_to(count), &task::key);
+        auto list = ui.list();
+        list.row_height(20).height(100);
+        auto column = ui.column();
+        column.child(list);
+        auto window = ui.window();
+        window.child(column);
+        scene->emplace(failing{ui, tasks, list, window, column});
+        run_steps(ui, build(**scene));
+    }) == 0);
+}
+
+std::string of(const nativane::error& error)
+{
+    return std::string(error.type()) + "." + error.method();
+}
+
+/// Runs `fail` in an application whose handler sets a state and opens a message, which
+/// is then answered. Returns what the handler was told and what was printed.
+template <class F>
+std::pair<std::string, std::string> handled(F fail)
+{
+    auto told = std::make_shared<std::string>();
+    auto log = std::make_shared<std::optional<nativane::state<std::string>>>();
+    auto message = std::make_shared<std::optional<nativane::message>>();
+    auto answered = std::make_shared<bool>(false);
+    const std::string all = printed([=] {
+        run_failing(
+            1,
+            [=](failing at, const nativane::error& error) {
+                *told += of(error) + " ";
+                (*log)->set((*log)->get() + of(error) + " ");
+                if (*message)
+                    return;
+                auto made = at.ui.message();
+                made.title(error.what()).confirm("OK").on_confirm([=] { *answered = true; });
+                made.open(at.window);
+                *message = made;
+            },
+            [=](failing at) {
+                *log = at.ui.state(std::string());
+                at.column.child(at.ui.label().text(**log));
+                return steps{
+                    [=] { fail(at); },
+                    [=] { shown_by_now(!told->empty()); },
+                    [] {},
+                    [] {},
+                    [=] {
+                        CHECK_EQUAL((*log)->get(), *told);
+                        CHECK(message->has_value());
+                        perform((*message)->handle(), "answer confirm");
+                    },
+                    [=] { CHECK(*answered); },
+                };
+            });
+    });
+    return {*told, all};
+}
+
+void the_handler_may_set_states_after_a_wrong_row()
+{
+    const auto [told, all] = handled([](failing at) {
+        at.list.records(at.tasks, [ui = at.ui](nativane::signal<task>) {
+            nativane::label no_node = ui.label();
+            no_node.destroy();
+            return no_node;
+        });
+    });
+    CHECK_EQUAL(told, "list.records ");
+    CHECK_EQUAL(all, "");
+}
+
+void wrong_calls_in_a_row_keep_their_order()
+{
+    const auto [told, all] = handled([](failing at) {
+        auto count = at.ui.state(0);
+        at.list.records(at.tasks, [=, ui = at.ui](nativane::signal<task>) {
+            count.set(1);
+            ui.row().gap(-1);
+            nativane::label no_node = ui.label();
+            no_node.destroy();
+            return no_node;
+        });
+    });
+    CHECK_EQUAL(told, "state.set row.gap list.records ");
+    CHECK_EQUAL(all, "");
+}
+
+#ifdef __cpp_exceptions
+void the_handler_may_set_states_after_the_texts_of_a_table_fail()
+{
+    const auto [told, all] = handled([](failing at) {
+        auto table = at.ui.table();
+        table.height(100).child(at.ui.table_column().text("Title"));
+        at.column.child(table);
+        table.records(at.tasks, [](const task&) -> std::vector<std::string> {
+            throw std::runtime_error("no texts");
+        });
+    });
+    CHECK_EQUAL(told, "table.records ");
+    CHECK_EQUAL(all, "");
+}
+
+void the_handler_may_set_states_after_a_computed_signal_fails()
+{
+    const auto [told, all] = handled([](failing at) {
+        auto count = at.ui.state(1);
+        at.column.child(at.ui.label().text(count.map([](int n) {
+            if (n == 0)
+                throw std::runtime_error("no inverse");
+            return std::to_string(1 / n);
+        })));
+        count.set(0);
+    });
+    CHECK_EQUAL(told, "signal.map ");
+    CHECK_EQUAL(all, "");
+}
+#endif
+
+void the_handler_may_set_states_after_a_value_is_refused()
+{
+    const auto [told, all] = handled([](failing at) {
+        auto gap = at.ui.state(1.0);
+        auto row = at.ui.row();
+        row.gap(gap);
+        at.column.child(row);
+        gap.set(-1);
+    });
+    CHECK_EQUAL(told, "row.gap ");
+    CHECK_EQUAL(all, "");
+}
+
+void the_handler_may_set_states_after_rows_are_too_many()
+{
+    const auto [told, all] = handled([](failing at) {
+        auto tasks = at.tasks;
+        tasks.set(tasks_up_to(100'000));
+        at.list.records(tasks, titles(at.ui));
+        at.ui.post([list = at.list] { list.row_height(1000); });
+    });
+    CHECK(std::ranges::count(told, ' ') == 1);
+    CHECK_EQUAL(all, "");
+}
+
+void errors_keep_their_order()
+{
+    const auto [told, all] = handled([](failing at) {
+        auto count = at.ui.state(0);
+        auto button = at.ui.button();
+        button.on_click([=, ui = at.ui] {
+            (void)count.map([=](int) {
+                count.set(1);
+                return std::string("once");
+            });
+            ui.row().gap(-1);
+        });
+        at.column.child(button);
+        at.ui.post([=] { click(button); });
+    });
+    CHECK_EQUAL(told, "state.set row.gap ");
+    CHECK_EQUAL(all, "");
+}
+
+void what_the_handler_computes_does_not_call_it_again()
+{
+    auto told = std::make_shared<std::string>();
+    auto count = std::make_shared<std::optional<nativane::state<int>>>();
+    const std::string all = printed([=] {
+        run_failing(
+            2,
+            [=](failing at, const nativane::error& error) {
+                *told += of(error) + " ";
+                at.tasks.sort_by([=](const task& a, const task& b) {
+                    (*count)->set(1);
+                    return a.key < b.key;
+                });
+                (void)(*count)->map([ui = at.ui](int) {
+                    ui.row().gap(-1);
+                    return std::string();
+                });
+            },
+            [=](failing at) {
+                *count = at.ui.state(0);
+                return steps{[=] { at.ui.row().gap(-2); }, [] {}, [] {}, [] {}, [] {}};
+            });
+    });
+    CHECK_EQUAL(*told, "row.gap ");
+    CHECK(all.find("state.set: ") != std::string::npos);
+    CHECK(all.find("not -1") != std::string::npos);
+}
+
+void an_error_of_the_last_turn_is_printed()
+{
+    auto told = std::make_shared<std::string>();
+    const std::string all = printed([=] {
+        run_failing(
+            1, [=](failing, const nativane::error& error) { *told += of(error); },
+            [](failing at) {
+                return steps{
+                    [=] {
+                        at.list.records(at.tasks, [ui = at.ui](nativane::signal<task>) {
+                            ui.quit();
+                            nativane::label no_node = ui.label();
+                            no_node.destroy();
+                            return no_node;
+                        });
+                    },
+                    [] { shown_by_now(false); },
+                };
+            });
+    });
+    CHECK_EQUAL(*told, "");
+    CHECK(all.find("list.records: ") != std::string::npos);
+}
+
+void a_row_function_may_destroy_its_list()
+{
+    auto live = std::make_shared<int>(0);
+    auto built = std::make_shared<int>(0);
+    auto told = std::make_shared<std::string>();
+    run_failing(
+        3,
+        [=](failing, const nativane::error& error) { *told += of(error) + ": " + error.message(); },
+        [=](failing at) {
+            at.list.records(at.tasks,
+                [=, mine = token(live), ui = at.ui, list = at.list](nativane::signal<task> item) {
+                    mine.use();
+                    ++*built;
+                    auto button = ui.button().on_click([mine = token(live)] { mine.use(); });
+                    button.text(item.map([](const task& t) { return t.title; }));
+                    list.destroy();
+                    mine.use();
+                    return button;
+                });
+            return steps{
+                [] {},
+                [] {},
+                [=] {
+                    CHECK(*built == 1);
+                    CHECK(*live == 0);
+                },
+            };
+        });
+    CHECK_EQUAL(*told, "list.records: the node was destroyed");
+}
+
+void records_are_not_given_from_a_row_of_the_list()
+{
+    auto live = std::make_shared<int>(0);
+    auto told = std::make_shared<std::string>();
+    run_failing(
+        1, [=](failing, const nativane::error& error) { *told += of(error) + " "; },
+        [=](failing at) {
+            auto tasks = at.tasks;
+            at.list.records(tasks, [=, ui = at.ui, list = at.list](nativane::signal<task> item) {
+                list.records(tasks, [mine = token(live), ui](nativane::signal<task>) {
+                    mine.use();
+                    return ui.label();
+                });
+                // The function that was refused is gone, and the present one is not.
+                CHECK(*live == 0);
+                return titles(ui)(item);
+            });
+            return steps{
+                [] {},
+                [] {},
+                [=] {
+                    CHECK(std::string(nva_test_rows(at.list.handle())).ends_with("0=t0"));
+                },
+            };
+        });
+    CHECK_EQUAL(*told, "list.records ");
+}
+
 } // namespace
 
 int main()
@@ -362,7 +665,18 @@ int main()
     RUN(a_row_that_changes_something_is_refused);
     RUN(a_row_that_is_of_no_use_stays_empty);
     RUN(another_thread_is_told_to_post);
+    RUN(the_handler_may_set_states_after_a_wrong_row);
+    RUN(wrong_calls_in_a_row_keep_their_order);
+    RUN(the_handler_may_set_states_after_a_value_is_refused);
+    RUN(the_handler_may_set_states_after_rows_are_too_many);
+    RUN(errors_keep_their_order);
+    RUN(what_the_handler_computes_does_not_call_it_again);
+    RUN(an_error_of_the_last_turn_is_printed);
+    RUN(a_row_function_may_destroy_its_list);
+    RUN(records_are_not_given_from_a_row_of_the_list);
 #ifdef __cpp_exceptions
     RUN(a_row_function_that_throws_leaves_the_row_empty);
+    RUN(the_handler_may_set_states_after_the_texts_of_a_table_fail);
+    RUN(the_handler_may_set_states_after_a_computed_signal_fails);
 #endif
 }

@@ -167,6 +167,7 @@ nva_bool recompute(void* user_data) noexcept
     auto& computation = **static_cast<std::shared_ptr<C>*>(user_data);
     bool has_changed = false;
     bool is_null = false;
+    const in_computation now;
     guard(computation.from, [&] { has_changed = computation.run(is_null); });
     if (is_null)
         fail(computation.from, null_text);

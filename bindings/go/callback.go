@@ -107,10 +107,12 @@ func nativaneGoValue(handle C.uintptr_t, out C.nva_value) {
 //export nativaneGoRecompute
 func nativaneGoRecompute(handle C.uintptr_t) (hasChanged C.nva_bool) {
 	c := callbackOf(handle)
-	c.guard(func() {
-		if c.run.(func() bool)() {
-			hasChanged = 1
-		}
+	c.app.whileComputed(func() {
+		c.guard(func() {
+			if c.run.(func() bool)() {
+				hasChanged = 1
+			}
+		})
 	})
 	return hasChanged
 }
@@ -120,10 +122,16 @@ func nativaneGoError(handle C.uintptr_t, status C.nva_status, message *C.char) {
 	app := cgo.Handle(handle).Value().(*application)
 	app.isToldByLibrary = true
 	defer func() { app.isToldByLibrary = false }()
+	// That of a turn, which belongs to no call, unless a callback has failed.
+	err := &Error{Message: C.GoString(message)}
+	// A List with too many rows for their height is told of while its rows are computed.
+	isComputed := status == C.NVA_ERROR_LIMIT
 	if status == C.NVA_ERROR_CALLBACK && app.failed != nil {
-		app.report(app.failed)
+		err, isComputed = app.failed, app.isFailedComputed
+	}
+	if isComputed {
+		app.whileComputed(func() { app.report(err) })
 		return
 	}
-	// That of a turn, which belongs to no call.
-	app.report(&Error{Message: C.GoString(message)})
+	app.report(err)
 }

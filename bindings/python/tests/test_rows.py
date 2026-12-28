@@ -3,7 +3,9 @@ binding for Rust are the model: `crates/nativane/tests/list.rs`."""
 
 from __future__ import annotations
 
+import contextlib
 import gc
+import io
 import threading
 import unittest
 import weakref
@@ -11,9 +13,9 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
-from support import click_child, rows, run, until
+from support import click_child, perform, rows, run, until
 
-from nativane import App, Child, Error, List, Records, Signal, Ui
+from nativane import App, Child, Error, List, Message, Records, Signal, State, Ui, Window
 from nativane._callbacks import held
 
 
@@ -48,7 +50,8 @@ class Scene:
         self.built: list[str] = []
         self.tasks: Records[Task] = ui.records(tasks_up_to(count), key_of)
         self.list = ui.list().row_height(20).height(100)
-        ui.window().child(self.list)
+        self.column = ui.column().child(self.list)
+        self.window: Window = ui.window().child(self.column)
 
     def titles(self, task: Signal[Task]) -> Child:
         self.built.append(task.get().title)
@@ -264,8 +267,224 @@ class Lifetime(Test):
         gc.collect()
         self.assertIsNone(kept[0]())
 
+def of(error: Error) -> str:
+    return f"{error.receiver}.{error.method}"
+
+
+class TheHandler(Test):
+    """When the handler for errors runs: never while a signal or a row is made, so
+    that it can set states and open a Message whatever the error is."""
+
+    def handled(
+        self, fail: Callable[[Scene], None], count: int = 1
+    ) -> tuple[list[str], str]:
+        """Runs `fail` in an application whose handler sets a state and opens a
+        Message, which is then answered. Returns what the handler was told, and what
+        was printed."""
+        told: list[str] = []
+        scenes: list[Scene] = []
+        log: list[State[str]] = []
+        asked: list[Message] = []
+        answered: list[bool] = []
+
+        def handle(error: Error) -> None:
+            told.append(of(error))
+            ui = scenes[0].ui
+            log[0].set(log[0].get() + of(error) + " ")
+            if not asked:
+                message = ui.message().title(str(error)).confirm("OK")
+                asked.append(message.on_confirm(lambda: answered.append(True)))
+                message.open(scenes[0].window)
+
+        def interface(ui: Ui) -> Iterator[None]:
+            scene = Scene(ui, count)
+            scenes.append(scene)
+            log.append(ui.state(""))
+            scene.column.child(ui.label().text(log[0]))
+            yield
+            fail(scene)
+            yield from until(lambda: bool(told))
+            for _ in range(3):
+                yield
+            self.assertEqual(log[0].get(), "".join(f"{one} " for one in told))
+            perform(asked[0], "answer confirm")
+            yield
+            self.assertEqual(answered, [True])
+
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            run(interface, handle)
+        return told, printed.getvalue()
+
+    def test_of_a_row_function_that_raises(self) -> None:
+        def fail(scene: Scene) -> None:
+            def row(task: Signal[Task]) -> Child:
+                raise ValueError("no row")
+
+            scene.list.records(scene.tasks, row)
+
+        self.assertEqual(self.handled(fail), (["List.records"], ""))
+
+    def test_of_wrong_calls_and_an_exception_in_a_row_in_their_order(self) -> None:
+        def fail(scene: Scene) -> None:
+            count = scene.ui.state(0)
+
+            def row(task: Signal[Task]) -> Child:
+                count.set(1)
+                scene.ui.row().gap(-1)
+                raise ValueError("no row")
+
+            scene.list.records(scene.tasks, row)
+
+        self.assertEqual(
+            self.handled(fail), (["State.set", "Row.gap", "List.records"], "")
+        )
+
+    def test_of_the_texts_of_a_table(self) -> None:
+        def fail(scene: Scene) -> None:
+            table = scene.ui.table().height(100)
+            table.child(scene.ui.table_column().text("Title"))
+            scene.column.child(table)
+            table.records(scene.tasks, lambda task: [str(1 // 0)])
+
+        self.assertEqual(self.handled(fail), (["Table.records"], ""))
+
+    def test_of_a_value_that_a_property_does_not_take(self) -> None:
+        def fail(scene: Scene) -> None:
+            gap = scene.ui.state(1)
+            scene.column.child(scene.ui.row().gap(gap))
+            gap.set(-1)
+
+        self.assertEqual(self.handled(fail), (["Row.gap"], ""))
+
+    def test_of_a_computed_signal(self) -> None:
+        def fail(scene: Scene) -> None:
+            count = scene.ui.state(1)
+            scene.column.child(scene.ui.label().text(count.map(lambda n: str(1 // n))))
+            count.set(0)
+
+        self.assertEqual(self.handled(fail), (["Signal.map"], ""))
+
+    def test_of_too_many_rows_for_their_height(self) -> None:
+        def fail(scene: Scene) -> None:
+            scene.tasks.set(tasks_up_to(100_000))
+            scene.list.records(scene.tasks, scene.titles)
+            scene.ui.post(scene.list.row_height, 1000)
+
+        told, printed = self.handled(fail)
+        self.assertEqual((len(told), printed), (1, ""))
+
+    def test_errors_keep_their_order(self) -> None:
+        def fail(scene: Scene) -> None:
+            count = scene.ui.state(0)
+
+            def inverse(n: int) -> str:
+                count.set(1)
+                return "once"
+
+            def both() -> None:
+                count.map(inverse)
+                scene.ui.row().gap(-1)
+
+            button = scene.ui.button().on_click(both)
+            scene.column.child(button)
+            scene.ui.post(perform, button, "click")
+
+        self.assertEqual(self.handled(fail), (["State.set", "Row.gap"], ""))
+
+    def test_what_it_computes_itself_is_printed_and_does_not_call_it_again(
+        self,
+    ) -> None:
+        told: list[str] = []
+        scenes: list[Scene] = []
+        counts: list[State[int]] = []
+
+        def key(task: Task) -> str:
+            counts[0].set(1)
+            return task.key
+
+        def handle(error: Error) -> None:
+            told.append(of(error))
+            scenes[0].tasks.sort(key=key)
+            counts[0].map(lambda n: str(scenes[0].ui.row().gap(-1)))
+
+        def interface(ui: Ui) -> Iterator[None]:
+            scenes.append(Scene(ui, 1))
+            counts.append(ui.state(0))
+            yield
+            ui.row().gap(-2)
+            for _ in range(5):
+                yield
+
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            run(interface, handle)
+        self.assertEqual(told, ["Row.gap"])
+        self.assertIn("State.set", printed.getvalue())
+        self.assertIn('property "gap" takes numbers >= 0, not -1', printed.getvalue())
+
+    def test_an_error_of_the_last_turn_is_printed(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            scene = Scene(ui, 1)
+            yield
+
+            def row(task: Signal[Task]) -> Child:
+                ui.quit()
+                raise ValueError("too late")
+
+            scene.list.records(scene.tasks, row)
+            while True:
+                yield
+
+        told: list[Error] = []
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            run(interface, told.append)
+        self.assertEqual(told, [])
+        self.assertIn("ValueError: too late", printed.getvalue())
+
 
 class Errors(Test):
+    def test_a_row_function_may_destroy_its_list(self) -> None:
+        def steps(scene: Scene) -> Iterator[None]:
+            def row(task: Signal[Task]) -> Child:
+                label = scene.titles(task)
+                scene.list.destroy()
+                return label
+
+            scene.list.records(scene.tasks, row)
+            yield from until(lambda: bool(self.errors))
+            yield
+            self.assertEqual(scene.built, ["t0"])
+
+        self.run_list(3, steps)
+        self.assertEqual(self.told(), ["List.records: the node was destroyed"])
+
+    def test_records_are_not_given_from_a_row_of_the_list(self) -> None:
+        class Token:
+            pass
+
+        made: weakref.WeakSet[Token] = weakref.WeakSet()
+
+        def steps(scene: Scene) -> Iterator[None]:
+            def row(task: Signal[Task]) -> Child:
+                token = Token()
+                made.add(token)
+
+                def other(one: Signal[Task]) -> Child:
+                    return scene.ui.label().text(repr(token))
+
+                scene.list.records(scene.tasks, other)
+                return scene.titles(task)
+
+            scene.list.records(scene.tasks, row)
+            yield from self.expect(scene, "t0")
+            yield from until(lambda: bool(self.errors))
+            (told,) = self.told()
+            self.assertEqual(told.partition(":")[0], "List.records")
+            gc.collect()
+            # The function that was refused is gone.
+            self.assertEqual(len(made), 0)
+
+        self.run_list(1, steps)
+        self.assertEqual(self.told(), [])
     def test_a_row_that_changes_something_is_refused(self) -> None:
         def steps(scene: Scene) -> Iterator[None]:
             tasks, ui = scene.tasks, scene.ui
@@ -279,6 +498,8 @@ class Errors(Test):
 
             scene.list.records(tasks, row)
             yield from self.expect(scene, "t0")
+            # They come when the row is done.
+            yield from until(lambda: len(self.errors) >= 3)
             told = self.told()
             self.assertEqual(
                 [error.partition(":")[0] for error in told],
@@ -310,6 +531,7 @@ class Errors(Test):
 
             scene.list.records(scene.tasks, row)
             yield from self.expect(scene, "t0 ? t2")
+            yield from until(lambda: bool(self.errors))
             (error,) = self.errors
             self.assertIsInstance(error.__cause__, ValueError)
             self.assertEqual(

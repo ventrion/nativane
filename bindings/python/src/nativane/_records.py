@@ -698,6 +698,7 @@ class _Built(_Shown):
         what was made and tell the application why."""
         ui = self._ui
         call = self._given.call
+        is_in_row, ui._is_building_row = ui._is_building_row, True
         try:
             reading = _Reading(self._items, place)
             inputs = (ctypes.c_uint64 * 1)(record)
@@ -728,10 +729,11 @@ class _Built(_Shown):
                 self._fail(call.error(message, error.with_traceback(None)))
         except BaseException as error:
             ui._failed(call, error)
+        finally:
+            ui._is_building_row = is_in_row
 
     def _fail(self, error: Error) -> None:
-        # `App.run` passes it on when the library says that the row has failed, which
-        # is after it has destroyed what was made.
+        # `App.run` passes it on when the library says that the row has failed.
         self._ui._row_error = error
         text = str(error).encode(errors="replace")
         library.nva_callback_fail(text, len(text))
@@ -844,7 +846,8 @@ class ShowsRows(_Shows):
 
         It runs for the rows in view and some around them. It gets a signal with the
         record of the row, which changes with the record, so bind the properties to it,
-        and read it with ``get`` in the handlers. It builds the row once and changes
+        and read it with ``get`` in the handlers. It runs once each time a row is
+        built, also again for one that comes back after scrolling, and changes
         nothing: ``ui.state``, ``set`` of a state and changes of records are errors
         within it. What it makes, such as nodes, signals and handlers with all that
         they capture, goes with the row. A row keeps its nodes while its record stays,

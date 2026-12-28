@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable, Iterable
 from threading import RLock, get_ident
 from typing import Final, TypeVar, TypeVarTuple
@@ -60,6 +61,8 @@ class UiBase:
         "_on_error",
         "_outcome",
         "_posted",
+        "_held",
+        "_is_building_row",
         "_recomputing",
         "_row_error",
         "_thread",
@@ -80,6 +83,9 @@ class UiBase:
         # How many functions are running that only compute, such as those given to
         # `map`.
         self._recomputing = 0
+        # The errors that wait until the library computes nothing any more.
+        self._held: deque[Error] = deque()
+        self._is_building_row = False
         # What was wrong with a row of a List, until the library asks for it.
         self._row_error: Error | None = None
         # Why it cannot be used any more.
@@ -256,8 +262,9 @@ class UiBase:
             # Its traceback has this frame, which would keep both.
             del outcome
 
-    def _report(self, error: Error) -> None:
-        """The one place where the errors of all calls arrive."""
+    def _report(self, error: Error, *, is_computed: bool = False) -> None:
+        """The one place where the errors of all calls arrive. `is_computed` says
+        that it comes with something that the library computes."""
         if self._ended is not None:
             show(error)
             return
@@ -265,12 +272,31 @@ class UiBase:
             if self._collected is not None:
                 self._collected.append(error)
                 return
-        if self._is_other_thread or self._recomputing:
-            # The handler may use states, but not on that thread, nor while a
-            # signal is computed. The next turn is soon enough.
+        if self._is_other_thread:
+            # The handler may use states, but not on this thread.
             self._posted.post(_Report(self, error))
+        elif is_computed or self._recomputing or self._is_building_row:
+            self._hold(error)
         else:
+            self._tell_held()
             self._tell(error)
+
+    def _hold(self, error: Error) -> None:
+        """Keeps an error until the library computes nothing any more, as the
+        handler could not set a state until then, and what it made for a row would
+        go with that. It gets it in the next turn, or before the next error."""
+        # One that the handler makes itself would call it again and again.
+        if self._on_error is None or self._is_telling:
+            show(error)
+            return
+        self._held.append(error)
+        if len(self._held) == 1:
+            # If the application ends before, `_end` prints them.
+            self._posted.post(_Held(self))
+
+    def _tell_held(self) -> None:
+        while self._held and not self._is_telling:
+            self._tell(self._held.popleft())
 
     def _tell(self, error: Error) -> None:
         handler = self._on_error
@@ -311,6 +337,8 @@ class UiBase:
             library.nva_app_destroy(self._app)
         finally:
             self._posted.drop()
+            while self._held:
+                show(self._held.popleft())
 
     def _enter_recomputation(self) -> None:
         self._recomputing += 1
@@ -340,6 +368,18 @@ class Task:
             self._given.run(*self._arguments)
         except BaseException as error:
             self._ui._failed(self._given.call, error)
+
+
+class _Held:
+    """Tells the errors that have waited for the library."""
+
+    __slots__ = ("_ui",)
+
+    def __init__(self, ui: UiBase) -> None:
+        self._ui = ui
+
+    def run(self) -> None:
+        self._ui._tell_held()
 
 
 class _Report:

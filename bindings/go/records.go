@@ -543,8 +543,9 @@ func TableRecords[T any](table Table, records *Records[T], row func(record T) []
 //
 // The function runs for the rows in view and some around them. It gets a signal with the
 // record of the row, which changes with the record, so bind the properties to it, and read
-// it with Get in the handlers. It builds the row once and changes nothing: [NewState],
-// setting a state and changing records are errors within it. What it makes, such as nodes,
+// it with Get in the handlers. It runs once each time a row is built, also again for one
+// that comes back after scrolling, and changes nothing: [NewState], setting a state and
+// changing records are errors within it. What it makes, such as nodes,
 // signals and handlers with all that they capture, goes with the row. A row keeps its nodes
 // while its record stays, also when the records are sorted.
 //
@@ -623,6 +624,12 @@ const differentApplications = "the signals or nodes belong to different applicat
 // tell the application why.
 func (l *listRows[T]) row(place int, record C.nva_signal, list C.nva_node) {
 	items, key := l.items, l.items.keys[place]
+	l.app.whileComputed(func() { l.fill(key, items, record, list) })
+}
+
+func (l *listRows[T]) fill(key string, items *recordItems[T], record C.nva_signal,
+	list C.nva_node,
+) {
 	l.guard(func() {
 		// A record that is put again may have been changed in place, so it counts as
 		// changed each time. Once it is gone, the signal keeps what it had.
@@ -647,6 +654,10 @@ func (l *listRows[T]) row(place int, record C.nva_signal, list C.nva_node) {
 }
 
 func (t *tableRows[T]) cells(first, count, columns int, out C.nva_value) {
+	t.app.whileComputed(func() { t.fill(first, count, columns, out) })
+}
+
+func (t *tableRows[T]) fill(first, count, columns int, out C.nva_value) {
 	texts := make([]string, 0, count*columns)
 	wrong := ""
 	isMade := false
@@ -674,7 +685,7 @@ func (t *tableRows[T]) cells(first, count, columns int, out C.nva_value) {
 
 func (t *shownRecords[T]) keys(first, count int, out C.nva_value) {
 	last := min(first+count, len(t.items.keys))
-	t.pass(t.items.keys[min(first, last):last], out)
+	t.app.whileComputed(func() { t.pass(t.items.keys[min(first, last):last], out) })
 }
 
 func (t *shownRecords[T]) pass(texts []string, out C.nva_value) {
