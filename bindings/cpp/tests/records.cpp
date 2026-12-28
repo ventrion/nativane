@@ -29,12 +29,6 @@ struct file {
     friend bool operator==(const file&, const file&) = default;
 };
 
-/// Whether the application has no screen, so that all is there after a turn.
-bool is_headless(nativane::ui ui)
-{
-    return nva_app_has(ui.handle(), NVA_CAPABILITY_NATIVE_HOST) == 0;
-}
-
 /// An application with a table of files, `a` to `d`, whose errors go to `told`.
 struct scene {
     nativane::ui ui;

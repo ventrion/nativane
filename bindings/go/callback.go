@@ -67,7 +67,12 @@ func nativaneGoStringsEvent(handle C.uintptr_t, starts **C.char, lengths *C.size
 
 //export nativaneGoCells
 func nativaneGoCells(handle C.uintptr_t, first, count, columns C.size_t, out C.nva_value) {
-	cgo.Handle(handle).Value().(rowSource).cells(int(first), int(count), int(columns), out)
+	cgo.Handle(handle).Value().(tableSource).cells(int(first), int(count), int(columns), out)
+}
+
+//export nativaneGoRow
+func nativaneGoRow(handle C.uintptr_t, place C.size_t, record C.nva_signal, list C.nva_node) {
+	cgo.Handle(handle).Value().(listSource).row(int(place), record, list)
 }
 
 //export nativaneGoKeys

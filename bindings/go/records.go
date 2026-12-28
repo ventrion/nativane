@@ -14,17 +14,17 @@ import (
 // Who holds what: recordItems has the records and finds them by their keys. The
 // Records that the application gets have these, the function that makes a key, and
 // the number of the signal that tells of a change, which is released when nobody has
-// them any more. What the library has for a Table is tableRows: the items and the
-// function that makes the texts of a row. So records live as long as somebody has
-// them, a signal is derived from them or a Table shows them.
+// them any more. What the library has for a Table is tableRows, and for a List listRows:
+// the items and the function that makes a row. So records live as long as somebody has
+// them, a signal is derived from them or a Table or a List shows them.
 
-// mostRecords is what a Table takes: MAX_RECORDS of the library.
+// mostRecords is what a Table or a List takes: MAX_RECORDS of the library.
 const mostRecords = 100_000_000
 
 const onlyComputes = "nothing can be changed while a signal, a text of a row or an order is computed"
 
-// Records are many items of the application, each with a key, which a [Table] shows.
-// [NewRecords] makes them, and [TableRecords] shows them:
+// Records are many items of the application, each with a key, which a [Table] or a [List]
+// shows. [NewRecords] makes them, and [TableRecords] or [ListRecords] shows them:
 //
 //	files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
 //	count := nativane.MapRecords(files, func(files []File) string {
@@ -44,9 +44,10 @@ const onlyComputes = "nothing can be changed while a signal, a text of a row or 
 //
 // The functions that make a key, the texts of a row or an order only compute: they
 // change nothing, like that of [Map]. A change from there is an error, as it is on
-// another goroutine than that of the application, and after its end. If such a function
-// panics, the panic goes on through the method that was given it, and nothing has
-// changed; that of the function for the rows becomes an [Error].
+// another goroutine than that of the application, and after its end, and so it is in the
+// function that builds a row of a [List]. If such a function panics, the panic goes on
+// through the method that was given it, and nothing has changed; that of the function for
+// the rows of a Table or a List becomes an [Error].
 //
 // [Records.Insert] and [Records.Remove] move every record after the one they are about.
 // So take many records out with one [Records.Set] of those that stay, and put many in
@@ -68,8 +69,8 @@ type recordItems[T any] struct {
 	// as large as this, and are set again when one of them is looked for. So many records
 	// can come in at the front with little work for each.
 	settled int
-	// What the library has for each Table that shows them.
-	tables []*tableRows[T]
+	// What the library has for each Table and List that shows them.
+	shown []*shownRecords[T]
 	// The calls of Update that are under way, the innermost last.
 	updating []*update
 }
@@ -369,7 +370,8 @@ func (r *Records[T]) SortFunc(compare func(a, b T) int) {
 // Set replaces all records by the elements of a slice, which it copies. Two with the same
 // key are an error, which changes nothing.
 //
-// A Table keeps its position by number, and shows those as selected whose key is selected.
+// A List keeps the rows of the keys that stay. A Table keeps its position by number, and
+// shows those as selected whose key is selected.
 func (r *Records[T]) Set(records []T) {
 	if !r.isChangeable("Set") {
 		return
@@ -464,7 +466,7 @@ func checkKey(key string) (wrong string) {
 
 func checkNumber(count int) (wrong string) {
 	if count > mostRecords {
-		return fmt.Sprintf("a Table takes at most %d records, not %d", mostRecords, count)
+		return fmt.Sprintf("a Table or List takes at most %d records, not %d", mostRecords, count)
 	}
 	return ""
 }
@@ -480,15 +482,15 @@ func (r *Records[T]) announce(method string) bool {
 // everywhere stands for all places.
 const everywhere = -1
 
-// tell tells the Tables that the record at this place has other texts, or everywhere:
+// tell tells the Tables and Lists that the record at this place has changed, or everywhere:
 // that there are other records or that their order has changed.
 func (r *Records[T]) tell(method string, place int) {
-	for _, table := range r.items.tables {
+	for _, one := range r.items.shown {
 		var result C.nativane_go_result
 		if place == everywhere {
-			result = C.nativane_go_reset_records(table.id, C.size_t(len(r.items.all)))
+			result = C.nativane_go_reset_records(one.id, C.size_t(len(r.items.all)))
 		} else {
-			result = C.nativane_go_update_record(table.id, C.size_t(place))
+			result = C.nativane_go_update_record(one.id, C.size_t(place))
 		}
 		r.app.check(result, "Records", method)
 	}
@@ -514,46 +516,134 @@ func (r *Records[T]) tell(method string, place int) {
 // it, and the rows that were asked for together stay empty until something changes.
 func TableRecords[T any](table Table, records *Records[T], row func(record T) []string) Table {
 	const of, method = "nativane", "TableRecords"
-	if !table.isUsable(of, method) {
-		return table
-	}
 	from := call{of, method, here()}
-	switch {
-	case records == nil || records.app == nil:
-		table.app.complain(&from, noRecords)
-	case row == nil:
-		table.app.complain(&from, nilFunction)
-	case records.app != table.app && records.app != nowhere:
-		table.app.complain(&from, "the signals or nodes belong to different applications")
-	case records.id != 0:
-		// The items are not to be looked at on another goroutine.
-		if !table.app.check(C.nativane_go_app_check(table.app.id), of, method) {
-			return table
-		}
-		items := records.items
-		rows := &tableRows[T]{callback{call: from, app: table.app}, table.id, items, row}
-		result := C.nativane_go_set_records(table.id, C.size_t(len(items.all)), newHandle(rows))
+	if isOpen(table.node, from, records, row == nil) {
+		rows := &tableRows[T]{shownRecords[T]{callback{call: from, app: table.app}, table.id, records.items}, row}
+		result := C.nativane_go_set_records(table.id, C.size_t(len(records.items.all)), newHandle(rows))
 		if table.app.check(result, of, method) {
-			items.tables = append(items.tables, rows)
+			records.items.shown = append(records.items.shown, &rows.shownRecords)
 		}
 	}
 	return table
 }
 
-// tableRows is what the library asks for the rows of a Table.
-type tableRows[T any] struct {
+// ListRecords shows records in a [List], each as a row of nodes, in place of those that it
+// has, and returns the List. The function builds the row of one and returns its node,
+// which may have others in it:
+//
+//	list := ui.List()
+//	nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Child {
+//		return ui.Checkbox().
+//			BindText(nativane.Map(task, func(t Task) string { return t.Title })).
+//			BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
+//			OnChange(func(isDone bool) {
+//				tasks.Update(task.Get().Key, func(t *Task) { t.IsDone = isDone })
+//			})
+//	})
+//
+// The function runs for the rows in view and some around them. It gets a signal with the
+// record of the row, which changes with the record, so bind the properties to it, and read
+// it with Get in the handlers. It builds the row once and changes nothing: [NewState],
+// setting a state and changing records are errors within it. What it makes, such as nodes,
+// signals and handlers with all that they capture, goes with the row. A row keeps its nodes
+// while its record stays, also when the records are sorted.
+//
+// If it panics, or returns no node, the handler of [App.OnError] learns of it, and the row
+// stays empty.
+func ListRecords[T any](list List, records *Records[T], row func(record Signal[T]) Child) List {
+	const of, method = "nativane", "ListRecords"
+	from := call{of, method, here()}
+	if isOpen(list.node, from, records, row == nil) {
+		rows := &listRows[T]{shownRecords[T]{callback{call: from, app: list.app}, list.id, records.items}, row}
+		result := C.nativane_go_set_list_records(list.id, C.size_t(len(records.items.all)), newHandle(rows))
+		if list.app.check(result, of, method) {
+			records.items.shown = append(records.items.shown, &rows.shownRecords)
+		}
+	}
+	return list
+}
+
+// isOpen says whether the node of a Table or a List can show these records, and reports the
+// error if not, unless they could not be made, which was reported.
+func isOpen[T any](in node, from call, records *Records[T], isMissing bool) bool {
+	if !in.isUsable(from.of, from.method) {
+		return false
+	}
+	switch {
+	case records == nil || records.app == nil:
+		in.app.complain(&from, noRecords)
+	case isMissing:
+		in.app.complain(&from, nilFunction)
+	case records.app != in.app && records.app != nowhere:
+		in.app.complain(&from, differentApplications)
+	case records.id != 0:
+		// The items are not to be looked at on another goroutine.
+		return in.app.check(C.nativane_go_app_check(in.app.id), from.of, from.method)
+	}
+	return false
+}
+
+// shownRecords is what the library asks a Table or a List for about its records.
+type shownRecords[T any] struct {
 	callback
 	id    C.nva_node
 	items *recordItems[T]
-	row   func(T) []string
 }
 
-// rowSource is a tableRows for records of any type.
+// tableRows is what the library asks for the rows of a Table.
+type tableRows[T any] struct {
+	shownRecords[T]
+	texts func(T) []string
+}
+
+// listRows is what the library asks for the rows of a List.
+type listRows[T any] struct {
+	shownRecords[T]
+	build func(Signal[T]) Child
+}
+
+// rowSource is a shownRecords for records of any type.
 type rowSource interface {
-	cells(first, count, columns int, out C.nva_value)
 	keys(first, count int, out C.nva_value)
 	find(key string) (place int, isThere bool)
 	released()
+}
+
+type tableSource interface {
+	cells(first, count, columns int, out C.nva_value)
+}
+
+type listSource interface {
+	row(place int, record C.nva_signal, list C.nva_node)
+}
+
+const differentApplications = "the signals or nodes belong to different applications"
+
+// row builds the row of the record at place, or has the library destroy what was made and
+// tell the application why.
+func (l *listRows[T]) row(place int, record C.nva_signal, list C.nva_node) {
+	items, key := l.items, l.items.keys[place]
+	l.guard(func() {
+		// A record that is put again may have been changed in place, so it counts as
+		// changed each time. Once it is gone, the signal keeps what it had.
+		follows := deriveComparing(l.app, l.call, [2]C.nva_signal{record}, func(out *cell[T]) {
+			if place, isThere := items.find(key); isThere {
+				out.value, out.isThere = items.all[place], true
+			}
+		}, func(T, T) bool { return false })
+		made := nodeOf(l.build(follows))
+		switch {
+		case made.app == nil:
+			l.fail(l.error("the function has returned no node"))
+		case made.app != l.app && made.app != nowhere:
+			l.fail(l.error(differentApplications))
+		// One without a number could not be made, which was reported.
+		case made.id != 0:
+			if result := C.nativane_go_append(list, made.id); result.status < 0 {
+				l.fail(l.error(message(result)))
+			}
+		}
+	})
 }
 
 func (t *tableRows[T]) cells(first, count, columns int, out C.nva_value) {
@@ -563,7 +653,7 @@ func (t *tableRows[T]) cells(first, count, columns int, out C.nva_value) {
 	t.app.compute(func() {
 		t.guard(func() {
 			for place, record := range t.items.all[first : first+count] {
-				row := t.row(record)
+				row := t.texts(record)
 				if len(row) != columns {
 					wrong = fmt.Sprintf("the function has to return a text for each column, of which "+
 						"there are %d, not %d as for the record %q", columns, len(row),
@@ -582,19 +672,19 @@ func (t *tableRows[T]) cells(first, count, columns int, out C.nva_value) {
 	}
 }
 
-func (t *tableRows[T]) keys(first, count int, out C.nva_value) {
+func (t *shownRecords[T]) keys(first, count int, out C.nva_value) {
 	last := min(first+count, len(t.items.keys))
 	t.pass(t.items.keys[min(first, last):last], out)
 }
 
-func (t *tableRows[T]) pass(texts []string, out C.nva_value) {
+func (t *shownRecords[T]) pass(texts []string, out C.nva_value) {
 	if result := passStrings(out, texts); result.status < 0 {
 		t.app.reportResult(result, &t.call)
 	}
 }
 
-func (t *tableRows[T]) find(key string) (place int, isThere bool) { return t.items.find(key) }
+func (t *shownRecords[T]) find(key string) (place int, isThere bool) { return t.items.find(key) }
 
-func (t *tableRows[T]) released() {
-	t.items.tables = slices.DeleteFunc(t.items.tables, func(one *tableRows[T]) bool { return one == t })
+func (t *shownRecords[T]) released() {
+	t.items.shown = slices.DeleteFunc(t.items.shown, func(one *shownRecords[T]) bool { return one == t })
 }

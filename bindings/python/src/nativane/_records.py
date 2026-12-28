@@ -1,29 +1,51 @@
-"""Records: many items with keys, which change in place (ADR 0022).
+"""Records: many items with keys, which change in place (ADR 0022), and the Tables
+and Lists that show them.
 
 Who holds what (ADR 0012, and `_signal.py` for signals):
 
 - `_Items` holds the records and finds them by their keys, and nothing else;
 - the `Records` that the application has holds these and the source that tells the
   signals of a change;
-- what a Table has, `_Rows`, holds the items and the function that makes the texts of a
-  row, never the `Records`, which know it by a weak reference.
+- what a Table or a List has, `_Cells` or `_Built`, holds the items and the function
+  that makes a row, never the `Records`, which know it by a weak reference;
+- the signal that the row of a List gets holds the value in a `Cell`, and what reads
+  it, `_Reading`, holds the items and the key of the record.
 
 The functions of the application that read the records only compute: nothing changes
-while one runs, so a place that was looked up stays right until it is used.
+while one runs, so a place that was looked up stays right until it is used. The library
+refuses to change records or states while a List builds a row, too.
 """
 
 from __future__ import annotations
 
+import ctypes
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from itertools import islice, repeat
 from typing import TYPE_CHECKING, Any, Generic, NoReturn, Self, TypeVar, overload
 
 from ._abi import OK
-from ._callbacks import hold, is_held, release, run_cells, run_find, run_keys
-from ._errors import ONLY_COMPUTES, OTHER_APPLICATION, Call, Error, Given
-from ._library import library
-from ._node import Node
+from ._callbacks import (
+    hold,
+    is_held,
+    release,
+    run_cells,
+    run_find,
+    run_keys,
+    run_recompute,
+    run_row,
+)
+from ._errors import (
+    ONLY_COMPUTES,
+    OTHER_APPLICATION,
+    Call,
+    Error,
+    Given,
+    summary,
+    without_our_frames,
+)
+from ._library import last_error, library
+from ._node import Child, Node
 from ._signal import Cell, Signal, derive, takes
 from ._values import STRINGS, Refused, Texts, shown, text_list, utf8
 
@@ -37,7 +59,7 @@ T_co = TypeVar("T_co", covariant=True)
 R = TypeVar("R")
 U = TypeVar("U")
 
-# What a Table takes: `MAX_RECORDS` of the library.
+# What a Table or a List takes: `MAX_RECORDS` of the library.
 _MOST = 100_000_000
 
 
@@ -49,7 +71,7 @@ class _Items(Generic[T]):
     """The records in their order, each with its key in UTF-8, as the library takes
     and gives it."""
 
-    __slots__ = ("_places", "_settled", "keys", "records", "tables", "updating")
+    __slots__ = ("_places", "_settled", "keys", "records", "showing", "updating")
 
     def __init__(self) -> None:
         self.records: list[T] = []
@@ -60,8 +82,8 @@ class _Items(Generic[T]):
         # many records can come in at the front with little work for each, and nobody
         # waits for the places after a sort who does not look for any.
         self._settled = 0
-        # What the Tables have that show them.
-        self.tables: list[weakref.ref[_Rows]] = []
+        # What the Tables and Lists have that show them.
+        self.showing: list[weakref.ref[_Shown]] = []
         # The keys of the records that `update` changes just now, the innermost last,
         # and whether that record was replaced meanwhile.
         self.updating: list[tuple[bytes, list[bool]]] = []
@@ -146,8 +168,8 @@ class _View(Sequence[T_co]):
 
 
 class Records(Generic[T]):
-    """Many items of the application, each with a key, which a ``Table`` shows.
-    ``Ui.records`` makes them::
+    """Many items of the application, each with a key, which a ``Table`` or a ``List``
+    shows. ``Ui.records`` makes them::
 
         files = ui.records(read_folder(), key=lambda file: file.path)
         ui.label().text(files.map(lambda files: f"{len(files)} files"))
@@ -160,6 +182,11 @@ class Records(Generic[T]):
 
         files.update("src/main.rs", lambda file: replace(file, size=12))
         files.sort(key=lambda file: file.size)
+
+    A List shows them as rows of nodes, which a function builds from the signal of a
+    record::
+
+        ui.list().records(files, lambda file: ui.label().text(file.map(str)))
 
     They are a signal like a ``State`` with a list, but a change copies and compares
     nothing except the record that it is about, and finds it by its key without a
@@ -176,16 +203,17 @@ class Records(Generic[T]):
 
     The functions that make a key, the texts of a row or an order only compute: they
     change nothing, like that of ``map``. A change from there is an error, as it is on
-    another thread than that of the application, and once that has ended. An exception
-    that a function raises leaves the method that was given it, except for that of
-    ``Table.records``, which runs later.
+    another thread than that of the application, and once that has ended, and so it is
+    in the function that builds a row of a List. An exception that a function raises
+    leaves the method that was given it, except for that of ``records`` of a Table or
+    a List, which runs later.
 
     ``insert`` and ``remove`` have to move every record after the one they are about. So
     take many records out with one ``set`` of those that stay, and put many in in the
     same way.
 
-    Records live as long as a handle, a signal or a Table needs them, and one that is
-    replaced or removed goes at once.
+    Records live as long as a handle, a signal, a Table or a List needs them, and one
+    that is replaced or removed goes at once.
     """
 
     __module__ = "nativane"
@@ -399,8 +427,8 @@ class Records(Generic[T]):
         """Replaces all records. Two with the same key are an error, which changes
         nothing.
 
-        A Table keeps its position by number, and shows those as selected whose key is
-        selected.
+        A List keeps the rows of the keys that stay. A Table keeps its position by
+        number, and shows those as selected whose key is selected.
         """
         if not self._is_open("set"):
             return
@@ -465,7 +493,8 @@ class Records(Generic[T]):
     @staticmethod
     def _check_number(count: int) -> None:
         if count > _MOST:
-            raise _Wrong(f"a Table takes at most {_MOST} records, not {count}")
+            message = f"a Table or List takes at most {_MOST} records, not {count}"
+            raise _Wrong(message)
 
     def _compute(self, function: Callable[..., object], run: Callable[[], R]) -> R:
         """Runs something that calls a function of the application, which must not
@@ -511,19 +540,19 @@ class Records(Generic[T]):
             is_replaced[0] |= updated == key
 
     def _tell(self, method: str, place: int | None = None) -> None:
-        """Tells the Tables that the record at this place has other texts, or without
-        one that there are other records or that their order has changed."""
+        """Tells the Tables and Lists that the record at this place has changed, or
+        without one that there are other records or that their order has changed."""
         items = self._items
-        tables = [rows for table in items.tables if (rows := table()) is not None]
+        all_shown = [one for other in items.showing if (one := other()) is not None]
         # One that has got other records, or is gone, does not have these any more.
-        tables = [rows for rows in tables if is_held(rows)]
-        if len(tables) < len(items.tables):
-            items.tables = [weakref.ref(rows) for rows in tables]
-        for rows in tables:
+        all_shown = [one for one in all_shown if is_held(one)]
+        if len(all_shown) < len(items.showing):
+            items.showing = [weakref.ref(one) for one in all_shown]
+        for one in all_shown:
             if place is None:
-                status = library.nva_node_reset_records(rows.table, len(items.keys))
+                status = library.nva_node_reset_records(one.node, len(items.keys))
             else:
-                status = library.nva_node_update_record(rows.table, place)
+                status = library.nva_node_update_record(one.node, place)
             if status != OK:
                 self._ui._refused(Call("Records", method))
 
@@ -559,22 +588,38 @@ def _equal(key: bytes) -> str:
     return f"two records have the key {_quoted(key)}"
 
 
-class _Rows:
-    """What the library asks for the rows of a Table."""
+class _Shown:
+    """What the library asks for the records of a Table or a List."""
 
-    __slots__ = ("__weakref__", "_given", "_items", "_ui", "table")
+    __slots__ = ("__weakref__", "_given", "_items", "_ui", "node")
 
     def __init__(
         self,
         ui: UiBase,
-        table: int,
+        node: int,
         items: _Items[Any],
         given: Given,
     ) -> None:
         self._ui = ui
-        self.table = table
+        self.node = node
         self._items = items
         self._given = given
+
+    def keys(self, first: int, count: int, out: int) -> None:
+        self._pass_on(out, text_list(self._items.keys[first : first + count]))
+
+    def find(self, keys: list[bytes]) -> list[int]:
+        return self._items.places(keys)
+
+    def _pass_on(self, out: int, arguments: tuple[object, ...]) -> None:
+        if library.nva_value_set_strings(out, *arguments) != OK:
+            self._ui._refused(self._given.call)
+
+
+class _Cells(_Shown):
+    """The rows of a Table, each a text for each column."""
+
+    __slots__ = ()
 
     def cells(self, first: int, count: int, columns: int, out: int) -> None:
         """Passes on the texts of some records, or reports why there are none. They
@@ -605,16 +650,6 @@ class _Rows:
         finally:
             self._ui._leave_recomputation()
 
-    def keys(self, first: int, count: int, out: int) -> None:
-        self._pass_on(out, text_list(self._items.keys[first : first + count]))
-
-    def find(self, keys: list[bytes]) -> list[int]:
-        return self._items.places(keys)
-
-    def _pass_on(self, out: int, arguments: tuple[object, ...]) -> None:
-        if library.nva_value_set_strings(out, *arguments) != OK:
-            self._ui._refused(self._given.call)
-
     def _checked(self, row: object, columns: int, place: int) -> Any:
         """The texts of a record, if they are some, and one for each column."""
         key = _quoted(self._items.keys[place])
@@ -631,7 +666,117 @@ class _Rows:
         return row
 
 
-class ShowsRecords(Node):
+class _Reading:
+    """Reads the record of a row by its key, for the signal of that row."""
+
+    __slots__ = ("_items", "_key", "cell")
+
+    def __init__(self, items: _Items[Any], place: int) -> None:
+        self._items = items
+        self._key = items.keys[place]
+        self.cell = Cell()
+        self.cell.value = items.records[place]
+
+    def run(self) -> int:
+        """Returns whether the value has changed. A record that the application puts
+        again may have been changed in place, so it counts as changed each time."""
+        place = self._items.place(self._key)
+        if place is None:
+            # The row is about to go, and keeps what it had.
+            return 0
+        self.cell.value = self._items.records[place]
+        return 1
+
+
+class _Built(_Shown):
+    """The rows of a List, which a function of the application builds."""
+
+    __slots__ = ()
+
+    def row(self, place: int, record: int, list_: int) -> None:
+        """Builds the row of the record at this place, or has the library destroy
+        what was made and tell the application why."""
+        ui = self._ui
+        call = self._given.call
+        try:
+            reading = _Reading(self._items, place)
+            inputs = (ctypes.c_uint64 * 1)(record)
+            functions = (run_recompute, hold(reading), release)
+            made = library.nva_derived_new(ui._app, inputs, 1, *functions)
+            if not made:
+                ui._refused(call)
+                return
+            node: Any = self._given.run(Signal(ui, made, reading.cell))
+            if not isinstance(node, Child):
+                raise _Wrong(f"the function has to return a node, not {shown(node)}")
+            if node._ui is not ui:
+                raise _Wrong(OTHER_APPLICATION)
+            # One without a number could not be made, which was reported.
+            if node._id and library.nva_node_append(list_, node._id) != OK:
+                raise _Wrong(last_error())
+        except _Wrong as wrong:
+            self._fail(call.error(str(wrong)))
+        except Exception as error:
+            # No name for what goes along with the error: its traceback has the frame
+            # of this method, which would keep what the row function has made until
+            # the garbage collector comes.
+            if takes(self._given.function, 1, error):
+                message = f"the function has raised {summary(error)}"
+                self._fail(call.error(message, without_our_frames(error)))
+            else:
+                message = f"takes a function with one parameter: {error}"
+                self._fail(call.error(message, error.with_traceback(None)))
+        except BaseException as error:
+            ui._failed(call, error)
+
+    def _fail(self, error: Error) -> None:
+        # `App.run` passes it on when the library says that the row has failed, which
+        # is after it has destroyed what was made.
+        self._ui._row_error = error
+        text = str(error).encode(errors="replace")
+        library.nva_callback_fail(text, len(text))
+
+
+class _Shows(Node):
+    """What a ``Table`` and a ``List`` have in common."""
+
+    __slots__ = ()
+
+    def scroll_to(self, key: str) -> Self:
+        """Scrolls to the record with this key, no further than needed to show its row,
+        when all changes made so far are shown. So it can be called right after the
+        record was put in. The last call before that counts.
+
+        Without effect if there is no such record then, or the Table or List is not
+        shown.
+        """
+        if not self._id or self._is_out_of_reach("scroll_to"):
+            return self
+        try:
+            text = utf8(key)
+        except Refused as refused:
+            message = f"takes a key, {refused}, not {shown(key)}"
+            self._ui._report(self._call("scroll_to").error(message))
+            return self
+        self._change("scroll_to", library.nva_node_scroll_to, text, len(text))
+        return self
+
+    def _takes_records(self, call: Call, records: object, row: object) -> bool:
+        """Whether these can be shown with this function. Reports the error if not,
+        unless the records could not be made, which was reported."""
+        if not isinstance(records, Records):
+            message = f"takes records, which `Ui.records` makes, not {shown(records)}"
+            self._ui._report(call.error(message))
+        elif not callable(row):
+            self._ui._report(call.error(f"takes a function, not {shown(row)}"))
+        elif records._ui is not self._ui:
+            self._ui._report(call.error(OTHER_APPLICATION))
+        else:
+            return records._source._id != 0
+        return False
+
+
+class ShowsRecords(_Shows):
     """What a ``Table`` has besides what is generated."""
 
     __slots__ = ()
@@ -663,40 +808,62 @@ class ShowsRecords(Node):
         if not self._id or self._is_out_of_reach("records"):
             return self
         call = self._call("records")
-        if not isinstance(records, Records):
-            message = f"takes records, which `Ui.records` makes, not {shown(records)}"
-            self._ui._report(call.error(message))
-        elif not callable(row):
-            self._ui._report(call.error(f"takes a function, not {shown(row)}"))
-        elif records._ui is not self._ui:
-            self._ui._report(call.error(OTHER_APPLICATION))
-        elif records._source._id:
-            self._show(call, records._items, row)
-        return self
-
-    def _show(self, call: Call, items: _Items[T], row: Callable[[T], Texts]) -> None:
-        rows = _Rows(self._ui, self._id, items, Given(call, row))
-        functions = (run_cells, run_keys, run_find, hold(rows), release)
+        if not self._takes_records(call, records, row):
+            return self
+        items = records._items
+        cells = _Cells(self._ui, self._id, items, Given(call, row))
+        functions = (run_cells, run_keys, run_find, hold(cells), release)
         count = len(items.keys)
         if library.nva_table_set_records(self._id, count, *functions) == OK:
-            items.tables.append(weakref.ref(rows))
+            items.showing.append(weakref.ref(cells))
         else:
             self._ui._refused(call)
+        return self
 
-    def scroll_to(self, key: str) -> Self:
-        """Scrolls to the record with this key, no further than needed to show its row,
-        when all changes made so far are shown. So it can be called right after the
-        record was put in. The last call before that counts.
 
-        Without effect if there is no such record then, or the Table is not shown.
+class ShowsRows(_Shows):
+    """What a ``List`` has besides what is generated."""
+
+    __slots__ = ()
+
+    def records(self, records: Records[T], row: Callable[[Signal[T]], Child]) -> Self:
+        """Shows these records, each as a row of nodes. ``row`` builds the row of one
+        and returns its node, which may have others in it::
+
+            def row(task: Signal[Task]) -> Checkbox:
+                return (
+                    ui.checkbox()
+                    .text(task.map(lambda task: task.title))
+                    .checked(task.map(lambda task: task.is_done))
+                    .on_change(
+                        lambda on: tasks.put(replace(task.get(), is_done=on))
+                    )
+                )
+
+            ui.list().records(tasks, row)
+
+        It runs for the rows in view and some around them. It gets a signal with the
+        record of the row, which changes with the record, so bind the properties to it,
+        and read it with ``get`` in the handlers. It builds the row once and changes
+        nothing: ``ui.state``, ``set`` of a state and changes of records are errors
+        within it. What it makes, such as nodes, signals and handlers with all that
+        they capture, goes with the row. A row keeps its nodes while its record stays,
+        also when the records are sorted.
+
+        If it raises an exception, or returns no node, the handler of ``App.on_error``
+        learns of it, and the row stays empty.
         """
-        if not self._id or self._is_out_of_reach("scroll_to"):
+        if not self._id or self._is_out_of_reach("records"):
             return self
-        try:
-            text = utf8(key)
-        except Refused as refused:
-            message = f"takes a key, {refused}, not {shown(key)}"
-            self._ui._report(self._call("scroll_to").error(message))
+        call = self._call("records")
+        if not self._takes_records(call, records, row):
             return self
-        self._change("scroll_to", library.nva_node_scroll_to, text, len(text))
+        items = records._items
+        built = _Built(self._ui, self._id, items, Given(call, row))
+        functions = (run_row, run_keys, run_find, hold(built), release)
+        count = len(items.keys)
+        if library.nva_list_set_records(self._id, count, *functions) == OK:
+            items.showing.append(weakref.ref(built))
+        else:
+            self._ui._refused(call)
         return self

@@ -277,6 +277,39 @@ The selection of a Table is a list of keys, also without `Multiple`, so it survi
 
 The Table does not sort: the application does, in `OnClick` of the [TableColumn](#tablecolumn), and `Sort` of the column shows the arrow. `table.ScrollTo(key)` brings a row into view.
 
+A [List](#list) shows the same records as rows of nodes: the function of `nativane.ListRecords(list, tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane.Signal[T]` of the record, which changes with it. It runs once for a row, for those in view and some around them, and changes nothing: `nativane.NewState` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+```go
+tasks := nativane.NewRecords(ui, readTasks(), func(t Task) string { return t.Key })
+open := nativane.MapRecords(tasks, func(tasks []Task) string {
+	count := 0
+	for _, t := range tasks {
+		if !t.IsDone {
+			count++
+		}
+	}
+	return fmt.Sprint(count, " open")
+})
+
+list := ui.List().RowHeight(30).Height(200)
+// The row is built once. What may change is bound to the signal of the record.
+nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Child {
+	return ui.Row().Children(
+		ui.Checkbox().
+			BindText(nativane.Map(task, func(t Task) string { return t.Title })).
+			BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
+			OnChange(func(isDone bool) {
+				tasks.Update(task.Get().Key, func(t *Task) { t.IsDone = isDone })
+			}),
+		ui.Button().Text("Remove").OnClick(func() { tasks.Remove(task.Get().Key) }),
+	)
+})
+
+tasks.Put(Task{Key: "3", Title: "Water the plants"})
+tasks.SortFunc(func(a, b Task) int { return cmp.Compare(a.Title, b.Title) })
+list.ScrollTo("3")
+```
+
 ## Menus and shortcuts
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
@@ -391,7 +424,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -1046,6 +1079,34 @@ item := ui.MenuItem().
 	OnClick(func() { wraps.Set(!wraps.Get()) })
 ```
 
+### List
+
+Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+
+`ui.List()` makes one, a `nativane.List`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `RowHeight(value Length)`<br>`BindRowHeight(value Signal[Length])` | `Auto` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `nativane.ListRecords(list, records, function)`, `ScrollTo(key)`, `Detach()`, `Destroy()`.
+
+```go
+tasks := nativane.NewRecords(ui, readTasks(), func(t Task) string { return t.Key })
+
+list := ui.List().Grow(1)
+nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Child {
+	return ui.Checkbox().
+		BindText(nativane.Map(task, func(t Task) string { return t.Title })).
+		BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
+		OnChange(func(isDone bool) {
+			tasks.Update(task.Get().Key, func(t *Task) { t.IsDone = isDone })
+		})
+})
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -1113,14 +1174,15 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `Children(first, second)` | Column, Row, Grid, Table, Menu | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row, Grid, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `ScrollIntoView()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `ScrollIntoView()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `nativane.TableRecords(table, records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
-| `ScrollTo(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
+| `nativane.ListRecords(list, records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |
+| `ScrollTo(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `Detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

@@ -61,6 +61,7 @@ class UiBase:
         "_outcome",
         "_posted",
         "_recomputing",
+        "_row_error",
         "_thread",
     )
 
@@ -79,6 +80,8 @@ class UiBase:
         # How many functions are running that only compute, such as those given to
         # `map`.
         self._recomputing = 0
+        # What was wrong with a row of a List, until the library asks for it.
+        self._row_error: Error | None = None
         # Why it cannot be used any more.
         self._ended: str | None = None
         # What `App.run` is to raise, such as the SystemExit of a handler.

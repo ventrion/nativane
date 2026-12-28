@@ -22,6 +22,7 @@ extern "C" {
 nva_status nva_test_perform(nva_node node, const char* action);
 const char* nva_test_property(nva_node node, const char* name);
 const char* nva_test_rows(nva_node table);
+nva_node nva_test_child(nva_node node, size_t index);
 }
 
 #define CHECK(condition)                                                              \
@@ -62,6 +63,12 @@ inline void perform(nva_node node, const char* action)
 inline void click(nativane::button button)
 {
     perform(button.handle(), "click");
+}
+
+/// Whether the application has no screen, so that all is there after a turn.
+inline bool is_headless(nativane::ui ui)
+{
+    return nva_app_has(ui.handle(), NVA_CAPABILITY_NATIVE_HOST) == 0;
 }
 
 using steps = std::vector<std::function<void()>>;

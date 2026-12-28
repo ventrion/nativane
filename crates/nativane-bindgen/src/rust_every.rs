@@ -68,6 +68,13 @@ fn call_chain(node: &SampleNode) -> String {
              |key: &String| [{cells}])"
         );
     }
+    if node.has_rows_of_records() {
+        let _ = write!(
+            out,
+            ".records(ui.records({RECORD_KEYS:?}.map(String::from), |key: &String| key.clone()), \
+             move |key| ui.label().text(key))"
+        );
+    }
     out
 }
 

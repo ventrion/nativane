@@ -1378,6 +1378,71 @@ FUNCTIONS: Final[dict[str, str]] = {
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_menu_item_on_click": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_list_new": "Node(App)",
+    "nva_list_set_id": "Status(Node, Text, Size)",
+    "nva_list_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_visible": "Status(Node, Bool)",
+    "nva_list_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_list_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_list_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_enabled": "Status(Node, Bool)",
+    "nva_list_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_width": "Status(Node, F64)",
+    "nva_list_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_height": "Status(Node, F64)",
+    "nva_list_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_min_width": "Status(Node, F64)",
+    "nva_list_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_min_height": "Status(Node, F64)",
+    "nva_list_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_max_width": "Status(Node, F64)",
+    "nva_list_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_max_height": "Status(Node, F64)",
+    "nva_list_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_grow": "Status(Node, F64)",
+    "nva_list_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_shrink": "Status(Node, F64)",
+    "nva_list_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_align_self": "Status(Node, I32)",
+    "nva_list_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_column_span": "Status(Node, F64)",
+    "nva_list_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_list_set_row_height": "Status(Node, F64)",
+    "nva_list_bind_row_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_native_host_new": "Node(App)",
     "nva_native_host_set_id": "Status(Node, Text, Size)",
     "nva_native_host_bind_id": (

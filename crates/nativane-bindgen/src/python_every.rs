@@ -68,6 +68,12 @@ fn methods(node: &SampleNode) -> Vec<String> {
             ".records(\n            ui.records([{keys}], str), lambda key: [key] * {columns}\n        )"
         ));
     }
+    if node.has_rows_of_records() {
+        let keys = crate::samples::list(&RECORD_KEYS.map(String::from), string);
+        calls.push(format!(
+            ".records(\n            ui.records([{keys}], str), lambda key: ui.label().text(key)\n        )"
+        ));
+    }
     calls
 }
 

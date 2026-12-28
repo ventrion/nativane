@@ -141,6 +141,9 @@ struct computation {
     call from;
     Compute compute;
     std::shared_ptr<cell<U>> output;
+    /// For the record of a row: a record that was put again, or changed where `==`
+    /// does not look, is a change too.
+    bool always_changes = false;
     bool has_run = false;
 
     /// Whether the value has changed.
@@ -148,7 +151,9 @@ struct computation {
     {
         has_run = true;
         std::shared_ptr<const U> next = compute(is_null);
-        if (next == nullptr || (output->value != nullptr && is_same_value(*output->value, *next)))
+        if (next == nullptr)
+            return false;
+        if (!always_changes && output->value != nullptr && is_same_value(*output->value, *next))
             return false;
         // The old value goes at the end, when the new one is there.
         output->value.swap(next);
@@ -183,7 +188,8 @@ inline bool refresh_inputs(const nva_signal* inputs, std::size_t count) noexcept
 
 /// Makes a signal that is computed from `inputs`. Those that are 0 never change.
 template <class U, class Compute>
-signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, const call& from)
+signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, const call& from,
+    bool always_changes = false)
 {
     using work = computation<U, Compute>;
     nva_signal live[2];
@@ -193,7 +199,8 @@ signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, co
             live[count++] = input;
     auto output = std::make_shared<cell<U>>();
     // Shared, to have it still if the library refuses the signal.
-    const std::shared_ptr<work> shared(new work{from, std::move(compute), output});
+    const std::shared_ptr<work> shared(
+        new work{from, std::move(compute), output, always_changes});
     const nva_signal id = nva_derived_new(app, live, count, &recompute<work>,
         new std::shared_ptr<work>(shared), &release<std::shared_ptr<work>>);
     if (id == 0) {
@@ -334,7 +341,7 @@ private:
     friend class property;
     template <class U, class Compute>
     friend signal<U> detail::derive(
-        nva_app, const nva_signal (&)[2], Compute, const detail::call&);
+        nva_app, const nva_signal (&)[2], Compute, const detail::call&, bool);
 };
 
 /// A signal whose value the application sets. `ui::state` makes it.

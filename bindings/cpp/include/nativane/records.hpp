@@ -4,9 +4,14 @@
 // Who holds what: `record_items` has the records and finds them by their keys, and
 // nothing else. The `records` that the application gets has these, the function that
 // makes a key, and the number of the signal that tells of a change. What the library
-// has for a Table holds the items and the function that makes the texts of a row.
-// So records live as long as a handle, a signal or a Table needs them, and nothing
-// keeps itself alive through the library.
+// has for a Table is `rows`: the items and the function that makes the texts of a row.
+// What it has for a List is `list_rows`: the items and the function that builds a row.
+// So records live as long as a handle, a signal, a Table or a List needs them, and
+// nothing keeps itself alive through the library.
+//
+// The record that a row follows is a signal of the binding, computed from the one that
+// the library has for the row. It reads the record by its key, so it goes with the row
+// and keeps its last value once the record is gone.
 //
 // The functions of the application that read the records run while a `computing`
 // lives, or in a callback that computes a signal. Nothing changes then, so none of
@@ -42,6 +47,9 @@ namespace nativane {
 template <class T>
 class records;
 
+/// Declared here, defined with the other handles.
+class child;
+
 namespace detail {
 
 /// What can be a record. Records take each other's places, so it is not enough that
@@ -59,6 +67,13 @@ concept key_of = std::is_invocable_v<std::decay_t<F>&, const T&>
 template <class F, class T>
 concept row_of = std::is_invocable_v<std::decay_t<F>&, const T&>
     && text_range<std::decay_t<std::invoke_result_t<std::decay_t<F>&, const T&>>>;
+
+/// What builds the row of a record in a List: a function of the signal of that record,
+/// which returns a node that can be in another one.
+template <class F, class T>
+concept builds_rows = requires(std::decay_t<F>& function, signal<T> record) {
+    { function(std::move(record)) } -> std::convertible_to<child>;
+};
 
 /// Whether the first of two records comes before the second.
 template <class F, class T>
@@ -233,9 +248,9 @@ private:
     std::size_t settled_ = 0;
 };
 
-/// A Table that shows some records.
+/// A Table or a List that shows some records.
 struct shown_in {
-    nva_node table;
+    nva_node node;
 };
 
 /// A call of `update` that is under way.
@@ -249,7 +264,7 @@ template <class T>
 struct record_items {
     record_list<T> list;
     /// Each ends with what the library has for it.
-    std::vector<const shown_in*> tables;
+    std::vector<const shown_in*> shown;
     update_frame* updating = nullptr;
 
     /// Tells the calls of `update` that their record is not the one they have a copy of.
@@ -316,44 +331,18 @@ struct records_handle {
     const std::shared_ptr<record_items<T>> items;
 };
 
-/// What the library asks for the rows of a Table.
-template <class T, class F>
-struct rows : shown_in {
-    rows(nva_node in_table, nva_app in, const call& given, F row, std::shared_ptr<record_items<T>> of)
-        : shown_in{in_table}, app(in), from(given), function(std::move(row)), items(std::move(of))
+/// What the library asks a Table and a List for in the same way: the keys of their
+/// records and the places of keys.
+template <class T>
+struct record_source : shown_in {
+    record_source(nva_node in_node, nva_app in, const call& given,
+        std::shared_ptr<record_items<T>> of)
+        : shown_in{in_node}, app(in), from(given), items(std::move(of))
     {
     }
-    rows(const rows&) = delete;
-    rows& operator=(const rows&) = delete;
-    ~rows() { std::erase(items->tables, this); }
-
-    /// Passes on the texts of some records. Without that they stay empty.
-    void cells(std::size_t first, std::size_t count, std::size_t columns, nva_value out)
-    {
-        using row = std::decay_t<std::invoke_result_t<F&, const T&>>;
-        using texts = transfer<std::vector<std::string>>;
-        const computing now(app);
-        const std::vector<T>& all = items->list.all();
-        // The library reads them when all are there.
-        std::vector<row> made;
-        made.reserve(count);
-        texts::raw list;
-        for (std::size_t place = first; place < first + count && place < all.size(); ++place) {
-            const row& last = made.emplace_back(std::invoke(function, all[place]));
-            const std::size_t before = list.starts.size();
-            for (auto&& each : last)
-                texts::add(list, transfer<std::string>::from(each));
-            const std::size_t added = list.starts.size() - before;
-            if (added != columns) {
-                fail(from,
-                    "the function has to return a text for each column, of which there are "
-                        + std::to_string(columns) + ", not " + std::to_string(added)
-                        + " as for the record " + detail::quoted(items->list.key(place)));
-                return;
-            }
-        }
-        check(texts::pass(out, list), from);
-    }
+    record_source(const record_source&) = delete;
+    record_source& operator=(const record_source&) = delete;
+    ~record_source() { std::erase(items->shown, this); }
 
     void keys(std::size_t first, std::size_t count, nva_value out) const
     {
@@ -376,9 +365,89 @@ struct rows : shown_in {
 
     const nva_app app;
     const call from;
-    F function;
     const std::shared_ptr<record_items<T>> items;
 };
+
+/// What the library asks for the rows of a Table.
+template <class T, class F>
+struct rows : record_source<T> {
+    rows(nva_node in_table, nva_app in, const call& given, F row, std::shared_ptr<record_items<T>> of)
+        : record_source<T>(in_table, in, given, std::move(of)), function(std::move(row))
+    {
+    }
+
+    /// Passes on the texts of some records. Without that they stay empty.
+    void cells(std::size_t first, std::size_t count, std::size_t columns, nva_value out)
+    {
+        using row = std::decay_t<std::invoke_result_t<F&, const T&>>;
+        using texts = transfer<std::vector<std::string>>;
+        const computing now(this->app);
+        const std::vector<T>& all = this->items->list.all();
+        // The library reads them when all are there.
+        std::vector<row> made;
+        made.reserve(count);
+        texts::raw list;
+        for (std::size_t place = first; place < first + count && place < all.size(); ++place) {
+            const row& last = made.emplace_back(std::invoke(function, all[place]));
+            const std::size_t before = list.starts.size();
+            for (auto&& each : last)
+                texts::add(list, transfer<std::string>::from(each));
+            const std::size_t added = list.starts.size() - before;
+            if (added != columns) {
+                fail(this->from,
+                    "the function has to return a text for each column, of which there are "
+                        + std::to_string(columns) + ", not " + std::to_string(added)
+                        + " as for the record " + detail::quoted(this->items->list.key(place)));
+                return;
+            }
+        }
+        check(texts::pass(out, list), this->from);
+    }
+
+    F function;
+};
+
+/// What the library asks for the rows of a List.
+template <class T, class F>
+struct list_rows : record_source<T> {
+    list_rows(nva_node in_list, nva_app in, const call& given, F row,
+        std::shared_ptr<record_items<T>> of)
+        : record_source<T>(in_list, in, given, std::move(of)), function(std::move(row))
+    {
+    }
+
+    /// Builds the row of the record at this place and puts it into the List. What
+    /// is made for a row that stays empty goes with it.
+    void build(std::size_t place, nva_signal record, nva_node list)
+    {
+        if (place >= this->items->list.size())
+            return;
+        auto compute = [items = this->items, key = this->items->list.key(place)](
+                           bool&) -> std::shared_ptr<const T> {
+            const auto found = items->list.find(key);
+            if (!found)
+                return nullptr;
+            return std::make_shared<const T>(items->list.all()[*found]);
+        };
+        auto follows = derive<T>(this->app, {record, 0}, std::move(compute), this->from, true);
+        const auto made = std::invoke(function, std::move(follows));
+        if (made.handle() != 0 && nva_node_append(list, made.handle()) < 0) {
+            // Said once, after this function, and what it has made goes at once.
+            const std::string why = nva_last_error_message();
+            this_thread.told = nullptr;
+            fail(this->from, why);
+        }
+    }
+
+    F function;
+};
+
+template <class Rows>
+void row_of_list(void* user_data, std::size_t place, nva_signal record, nva_node list) noexcept
+{
+    auto& rows = *static_cast<Rows*>(user_data);
+    guard(rows.from, [&] { rows.build(place, record, list); });
+}
 
 template <class Rows>
 void cells_of_rows(void* user_data, std::size_t first, std::size_t count, std::size_t columns,
@@ -426,7 +495,7 @@ std::vector<T> list_of(R&& range)
 
 } // namespace detail
 
-/// Many items of the application, each with a key, which a `table` shows.
+/// Many items of the application, each with a key, which a `table` or a `list` shows.
 /// `ui::records` makes them:
 ///
 ///     auto files = ui.records(read_folder(), [](const file& f) { return f.path; });
@@ -452,16 +521,18 @@ std::vector<T> list_of(R&& range)
 ///
 /// The functions that make a key, the texts of a row or an order only compute: they
 /// change nothing, like that of `map`. A change from there is an error, as it is on
-/// another thread than that of the application, and once that has ended. An exception
-/// that a function throws leaves the method that it was given to, and changes nothing;
-/// that of the function for the rows goes to the handler for errors.
+/// another thread than that of the application, and once that has ended. So it is from
+/// the function that builds a row of a `list`. An exception that a function throws
+/// leaves the method that it was given to, and changes nothing; that of the functions
+/// for the rows goes to the handler for errors.
 ///
 /// `insert` and `remove` move every record after the one they are about. So take many
 /// records out with one `set` of those that stay, and put many in in the same way.
 ///
-/// Copies refer to the same records. These live as long as a copy, a signal or a Table
-/// needs them, so a Table goes on to show them when the last copy is gone. A record
-/// that is replaced or removed is destroyed at once.
+/// Copies refer to the same records. These live as long as a copy, a signal, a Table or
+/// a List needs them, so these go on to show them when the last copy is gone. A record
+/// that is replaced or removed is destroyed at once, but a row of a List has a copy of
+/// its own, which goes with the row.
 ///
 /// T can be of any type that can be moved and assigned; `get` and `update` need a copy.
 template <class T>
@@ -649,8 +720,8 @@ public:
     /// Replaces all records by those of a range, such as a `std::vector`. Two with the
     /// same key are an error, which changes nothing.
     ///
-    /// A Table keeps its position by number, and shows those as selected whose key is
-    /// selected.
+    /// A Table and a List keep their position by number, and a Table shows those as
+    /// selected whose key is selected.
     template <std::ranges::input_range R>
         requires std::constructible_from<T, std::ranges::range_reference_t<R>>
         || std::constructible_from<T, std::ranges::range_rvalue_reference_t<R>>
@@ -674,23 +745,25 @@ public:
     void show_in(nva_node table, F&& row, const detail::call& from) const
     {
         using rows = detail::rows<T, std::decay_t<F>>;
-        if (table == 0 || handle_->id == 0)
-            return;
-        // Before anything of the records is looked at: another thread may be changing
-        // them, and the library only asks for the thread of the Table.
-        if (!detail::check(nva_signal_refresh(handle_->id), from))
-            return;
-        auto& tables = handle_->items->tables;
-        tables.reserve(tables.size() + 1);
-        auto* const made
-            = new rows(table, handle_->app, from, std::forward<F>(row), handle_->items);
-        const std::size_t count = list().size();
-        // The library releases it also if it refuses the call.
-        if (detail::check(nva_table_set_records(table, count, &detail::cells_of_rows<rows>,
-                              &detail::keys_of_rows<rows>, &detail::find_rows<rows>, made,
-                              &detail::release<rows>),
-                from))
-            tables.push_back(made);
+        give<rows>(table, std::forward<F>(row), from, [](nva_node node, std::size_t count,
+                                                          rows* made) {
+            return nva_table_set_records(node, count, &detail::cells_of_rows<rows>,
+                &detail::keys_of_rows<rows>, &detail::find_rows<rows>, made,
+                &detail::release<rows>);
+        });
+    }
+
+    /// For the binding itself: shows them in a List.
+    template <class F>
+    void build_in(nva_node list, F&& row, const detail::call& from) const
+    {
+        using rows = detail::list_rows<T, std::decay_t<F>>;
+        give<rows>(list, std::forward<F>(row), from, [](nva_node node, std::size_t count,
+                                                         rows* made) {
+            return nva_list_set_records(node, count, &detail::row_of_list<rows>,
+                &detail::keys_of_rows<rows>, &detail::find_rows<rows>, made,
+                &detail::release<rows>);
+        });
     }
 
 private:
@@ -734,6 +807,26 @@ private:
     static std::string equal_keys(const std::string& key)
     {
         return "two records have the key " + detail::quoted(key);
+    }
+
+    /// Gives a Table or a List these records, with `set` of the library.
+    template <class Rows, class F, class Set>
+    void give(nva_node node, F&& row, const detail::call& from, Set set) const
+    {
+        if (node == 0 || handle_->id == 0)
+            return;
+        // Before anything of the records is looked at: another thread may be changing
+        // them, and the library only asks for the thread of the node.
+        if (!detail::check(nva_signal_refresh(handle_->id), from))
+            return;
+        auto& shown = handle_->items->shown;
+        shown.reserve(shown.size() + 1);
+        auto* const made
+            = new Rows(node, handle_->app, from, std::forward<F>(row), handle_->items);
+        const std::size_t count = list().size();
+        // The library releases it also if it refuses the call.
+        if (detail::check(set(node, count, made), from))
+            shown.push_back(made);
     }
 
     /// Whether they can be changed here: on this thread, and not by a function that only
@@ -809,7 +902,7 @@ private:
         if (count <= detail::most_records)
             return true;
         complain(from,
-            "a Table takes at most " + std::to_string(detail::most_records) + " records, not "
+            "a Table or List takes at most " + std::to_string(detail::most_records) + " records, not "
                 + std::to_string(count));
         return false;
     }
@@ -853,13 +946,13 @@ private:
         return detail::check(nva_source_changed(handle_->id), from);
     }
 
-    /// Tells the Tables that the record at this place has other texts, or without one that
-    /// there are other records or that their order has changed.
+    /// Tells the Tables and Lists that the record at this place has another content, or
+    /// without one that there are other records or that their order has changed.
     void tell(const detail::call& from, std::optional<std::size_t> place = std::nullopt) const
     {
-        for (const detail::shown_in* const one : handle_->items->tables)
-            detail::check(place ? nva_node_update_record(one->table, *place)
-                                : nva_node_reset_records(one->table, list().size()),
+        for (const detail::shown_in* const one : handle_->items->shown)
+            detail::check(place ? nva_node_update_record(one->node, *place)
+                                : nva_node_reset_records(one->node, list().size()),
                 from);
     }
 
