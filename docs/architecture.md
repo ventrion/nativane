@@ -156,6 +156,7 @@ pub enum Op {
     SetFrame { node: NodeId, frame: Rect },
     SetMinSize { node: NodeId, size: Size },       // roots only
     SetRows { node: NodeId, rows: TableRows },     // of a Table: all that it is to show
+    SetListRows { node: NodeId, rows: ListRows },  // of a List: number, height, place of each child
     SetClickable { node: NodeId, is_clickable: bool }, // whether the header reacts
 }
 
@@ -282,6 +283,14 @@ The records of a Table stay with the application. The core knows their number, a
 - **A backend must not report other rows after each picture.** Texts never change which rows are in view, as all rows are equally high. A report that comes out of a call of the core is answered at most 8 times for one input or callback, so that an application still settles; one that comes with a picture cannot be told from scrolling, and each would have a turn of its own without end. The scenario `table_rest` of the conformance suite holds each backend to this.
 - **What the user selects** the backend pushes as `SelectRows`, by the places of the last `SetRows`; a selection that `apply` sets is no input. The core looks the keys of the rows up as they were in that batch.
 
+**The rows of a List** are nodes, its children ([ADR 0025](adr/0025-rows-of-nodes-are-built-in-a-turn.md)). The backend reports the rows in view in the same way, once it knows how high they are.
+
+- **In the turn** the core destroys the rows that are further from the view than twice the margin, with all that belongs to them, and has those built that are missing, the ones in view first. The margin is as many rows as are in view, at least three, on both sides, and is filled up when less than half of it is left. After 64 nodes the next turn goes on, so that the platform can draw in between; until the first report, 40 rows are built at once.
+- **A row belongs to one record.** When the order changes it moves, and keeps its controls and the focus. The one that has the focus stays, however far away it is.
+- **`SetListRows`** says how many rows there are, how high each is, and the place of each child. A List scrolls like a vertical ScrollView over a content of that height. With core layout the frame of a row has its place in that content.
+- **All rows have one height:** `row_height`, or else that of the first row that is ever made, at the width that the List has then. With platform layout the core observes that row. Together they are no higher than 33,554,432 pixels, or it is an error; if the height turns out only later, the List shows as many as it can.
+- **The function that builds a row** may make nodes and derived signals and bind properties. To make a source is refused, as is any change of one.
+
 **Errors.** An error ends the turn. The tree stays valid and complete, and what was not handled stays queued.
 
 | Error | State afterwards |
@@ -363,6 +372,7 @@ A **ScrollView** shows one child, which may be larger than the view on its `axis
 - **The containers around a vertical one that is measured by its content give way with it:** every node that has one in it, at any depth, has the smallest height 0 as well where `min_height` is `auto`. In CSS alone, a Column in a Column would keep the height of all that scrolls, and nothing would scroll. But such a container may get lower than what else is in it, which then sticks out over its neighbours: `shrink` shares what is missing by the size of the content. That happens where several of them share a height. A view that fills its container on its axis makes nothing give way, neither by itself nor by what is in it. For a horizontal one that needs no rule, as its `min-content` width is 0.
 - In a Row with `align` start, a ScrollView has the height of its content, like any child there. It scrolls with `stretch`, or with a height of its own.
 - **The room of the bar** is always kept where bars take room, also while there is nothing to scroll. Otherwise the bar would change the width, the width the height, and the height whether there is a bar. Bars that lie over the content take none.
+- **A List** follows these rules like a vertical ScrollView, but for the layout around it it is a leaf: 240 pixels wide by nature, and as high as its rows, but no more than ten of them. Its smallest width `auto` is 0. Each row is laid out by itself, as wide as the List and as high as all rows are.
 - What sticks out of the view is cut off. Across the axis nothing scrolls, so it cannot be reached there.
 - **Keys.** Tab and `scroll_into_view` bring a node into view. A ScrollView with something to scroll in which nothing takes the focus can be reached and scrolled with the keyboard, on macOS with the setting "Keyboard navigation", as a Button is. A control that uses a key keeps it. Which keys scroll a view is up to the platform.
 - The position stays when the content changes, as far as it still exists, and when the ScrollView is hidden or moved.

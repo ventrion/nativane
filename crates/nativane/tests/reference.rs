@@ -10,7 +10,7 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, List, ProgressBar, Row,
     RunError, Select, Separator, Slider, SortOrder, Table, TextAlign, TextInput, Toggle, Ui,
     Window,
 };
@@ -295,6 +295,40 @@ fn table(ui: Ui) -> Table {
     table
 }
 
+#[derive(Clone)]
+struct Task {
+    key: String,
+    title: String,
+    is_done: bool,
+}
+
+fn read_tasks() -> Vec<Task> {
+    let task = |key: &str, title: &str| Task {
+        key: key.to_owned(),
+        title: title.to_owned(),
+        is_done: false,
+    };
+    vec![task("1", "Buy milk"), task("2", "Call Ada")]
+}
+
+fn list(ui: Ui) -> List {
+    // snippet: List
+    let tasks = ui.records(read_tasks(), |task: &Task| task.key.clone());
+    // Builds the row of one record, whose signal it gets. `ui.state` is an error in
+    // there: what has to last belongs into the record.
+    let list = ui.list().id("tasks").accessible_label("Tasks").grow(1);
+    list.records(tasks, move |task| {
+        let row = ui.checkbox();
+        row.text(task.map(|task| task.title.clone()))
+            .checked(task.map(|task| task.is_done))
+            .on_change(move |on| {
+                tasks.update(&task.get().key, |task| task.is_done = on);
+            })
+    });
+    // end: List
+    list
+}
+
 fn sorted_table(ui: Ui) -> Table {
     // snippet: TableColumn
     let files = ui.records(read_folder(), |file: &File| file.path.clone());
@@ -444,6 +478,7 @@ fn every_kind_of_node_runs() {
     show(slider);
     show(progress_bar);
     show(select);
+    show(list);
     show(table);
     show(sorted_table);
     show(separator);

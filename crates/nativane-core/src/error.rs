@@ -108,9 +108,22 @@ pub enum UsageError {
     /// This kind shows no records.
     #[error("a {} takes no records", .0.name())]
     TakesNoRecords(WidgetKind),
-    /// A Table takes [`MAX_RECORDS`](crate::MAX_RECORDS).
-    #[error("a Table takes at most {} records, not {}", crate::MAX_RECORDS, .0)]
+    /// A Table or List takes at most [`MAX_RECORDS`](crate::MAX_RECORDS).
+    #[error("a Table or List takes at most {} records, not {}", crate::MAX_RECORDS, .0)]
     TooManyRecords(usize),
+    /// The rows of a List are together no higher than [`MAX_LENGTH`](crate::MAX_LENGTH).
+    #[error("a List shows at most {most} rows of this height, not {count}")]
+    TooManyRows {
+        /// The number given.
+        count: usize,
+        /// The largest number for the height of a row that this List has.
+        most: usize,
+    },
+    /// It would stay behind for every row that has come and gone.
+    #[error(
+        "a state cannot be made in the function that builds a row, as rows come and go; what has to last belongs into the record"
+    )]
+    SourceInRow,
     /// There is no record at this place.
     #[error("there is no record {index}, counted from 0, among {count}")]
     NoSuchRecord {

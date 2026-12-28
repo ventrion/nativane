@@ -9,11 +9,13 @@ use std::ops::Range;
 use std::rc::{Rc, Weak};
 
 use indexmap::IndexSet;
-use nativane_core::{Application, MAX_RECORDS, NodeId, RecordSource, SignalId, UsageError};
+use nativane_core::{
+    Application, MAX_RECORDS, NodeId, RecordSource, RowSource, SignalId, UsageError,
+};
 
 use crate::error::Call;
-use crate::generated::Table;
-use crate::node::Child as _;
+use crate::generated::{List, Table};
+use crate::node::Child;
 use crate::signal::{Signal, derive};
 use crate::ui::Ui;
 
@@ -267,7 +269,7 @@ impl<T: 'static> Records<T> {
                 drop(old);
                 return Ok(());
             }
-            check_number(count + 1)?;
+            self.check(app, count + 1)?;
             self.commit(app, Change::All, |items| {
                 items.all.push(record);
                 items.keys.insert(key);
@@ -290,7 +292,7 @@ impl<T: 'static> Records<T> {
             if index > count {
                 return Err(UsageError::NoSuchRecord { index, count });
             }
-            check_number(count + 1)?;
+            self.check(app, count + 1)?;
             self.commit(app, Change::All, |items| {
                 items.all.insert(index, record);
                 items.keys.shift_insert(index, key);
@@ -389,11 +391,20 @@ impl<T: 'static> Records<T> {
         let all: Vec<T> = records.into_iter().collect();
         self.change("set", |app| {
             let new = app.compute(|| Items::new(all, &self.0.key))?;
+            self.check(app, new.all.len())?;
             let old = self.commit(app, Change::All, |items| std::mem::replace(items, new))?;
             self.replaced(None);
             drop(old);
             Ok(())
         });
+    }
+
+    /// Whether all that show the records can take this many.
+    fn check(&self, app: &Application, count: usize) -> Result<(), UsageError> {
+        check_number(count)?;
+        let tables = self.0.tables.borrow();
+        let mut shown_in = tables.iter().filter_map(Weak::upgrade);
+        shown_in.try_for_each(|node| app.check_record_count(*node, count))
     }
 
     /// Where the record with this key is, and how many there are.
@@ -467,6 +478,87 @@ impl<T: 'static> Records<T> {
     }
 }
 
+/// What a List asks for its rows.
+struct ListRows<T: 'static, F> {
+    records: Records<T>,
+    row: F,
+    /// The call that gave the List its records, for errors that come later.
+    call: Call,
+    /// Says to the records that this List still shows them.
+    _list: Rc<NodeId>,
+}
+
+impl<T, F, C> RowSource for ListRows<T, F>
+where
+    T: Clone,
+    F: FnMut(Signal<T>) -> C,
+    C: Child,
+{
+    fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId) {
+        let (first, key) = {
+            let items = self.records.0.items.borrow();
+            let (first, key) = (items.all.get(place), items.keys.get_index(place));
+            (first.cloned(), key.cloned())
+        };
+        let (Some(first), Some(key)) = (first, key) else {
+            return;
+        };
+        let items = Rc::clone(&self.records.0.items);
+        // The last one stays when the record is gone, as a handler may still have it.
+        let read = move || {
+            let items = items.try_borrow().ok()?;
+            items.all.get(items.keys.get_index_of(&key)?).cloned()
+        };
+        let ui = self.records.0.ui;
+        let row = (self.row)(Signal::of_record(ui, record, first, read));
+        let row = row.node();
+        let result = match row.id() {
+            // It was reported.
+            None => return,
+            Some(_) if row.ui() != ui => Err(UsageError::OtherApplication),
+            Some(row) => app.append(list, row),
+        };
+        if let Err(error) = result {
+            ui.report(self.call.error(error));
+        }
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        self.records.keys(rows)
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        Some(self.records.find(keys))
+    }
+
+    fn refused(&mut self, _: &Application, error: UsageError) {
+        self.records.0.ui.report(self.call.error(error));
+    }
+}
+
+impl<T> Records<T> {
+    fn keys(&self, rows: Range<usize>) -> Vec<String> {
+        let items = self.0.items.borrow();
+        let keys = items.keys.get_range(rows);
+        keys.map(|keys| keys.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn find(&self, keys: &[String]) -> Vec<Option<usize>> {
+        let items = self.0.items.borrow();
+        keys.iter()
+            .map(|key| items.keys.get_index_of(key))
+            .collect()
+    }
+
+    /// Remembers a Table or List that shows them, for as long as the other part lives.
+    fn show_in(&self, node: Weak<NodeId>) {
+        let mut tables = self.0.tables.borrow_mut();
+        tables.retain(|table| table.strong_count() > 0);
+        tables.push(node);
+    }
+}
+
 /// What a Table asks for its rows.
 struct Rows<T: 'static, F> {
     records: Records<T>,
@@ -493,19 +585,11 @@ where
     }
 
     fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
-        let items = self.records.0.items.borrow();
-        let keys = items.keys.get_range(rows);
-        keys.map(|keys| keys.iter().cloned().collect())
-            .unwrap_or_default()
+        self.records.keys(rows)
     }
 
     fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
-        let items = self.records.0.items.borrow();
-        Some(
-            keys.iter()
-                .map(|key| items.keys.get_index_of(key))
-                .collect(),
-        )
+        Some(self.records.find(keys))
     }
 }
 
@@ -549,9 +633,7 @@ impl Table {
                 _table: table,
             };
             app.set_records(id, count, source)?;
-            let mut tables = records.0.tables.borrow_mut();
-            tables.retain(|table| table.strong_count() > 0);
-            tables.push(link);
+            records.show_in(link);
             Ok(())
         });
         *self
@@ -565,6 +647,74 @@ impl Table {
     /// platform that has not laid the Table out scrolls with its next picture.
     #[track_caller]
     pub fn scroll_to(&self, key: &str) -> Table {
+        self.node()
+            .change("scroll_to", |app, id, _| app.scroll_to_record(id, key));
+        *self
+    }
+}
+
+impl List {
+    /// Shows these records, each as a row that `row` builds: one node, with others in it
+    /// if it has room for them.
+    ///
+    /// `row` gets a signal of its record, which the row follows. It runs for the rows in
+    /// view and some around them; a row that is far from the view is destroyed with all
+    /// that belongs to it, and built again when it comes back. So what has to last, such
+    /// as a text that the user types, belongs into the record. Only the row that has the
+    /// focus stays.
+    ///
+    /// `row` only builds: a change of a state or of records is an error in there, and so
+    /// is [`Ui::state`], as a state is never freed. Calling `records` again replaces all
+    /// rows and keeps the position.
+    ///
+    /// ```
+    /// # #[derive(Clone)]
+    /// # struct Task { key: String, title: String, is_done: bool }
+    /// # fn build(ui: nativane::Ui, tasks: nativane::Records<Task>) {
+    /// ui.list().grow(1).records(tasks, move |task| {
+    ///     ui.checkbox()
+    ///         .text(task.map(|task| task.title.clone()))
+    ///         .checked(task.map(|task| task.is_done))
+    ///         .on_change(move |on| {
+    ///             tasks.update(&task.get().key, |task| task.is_done = on);
+    ///         })
+    /// });
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn records<T, C>(
+        &self,
+        records: Records<T>,
+        row: impl FnMut(Signal<T>) -> C + 'static,
+    ) -> List
+    where
+        T: Clone,
+        C: Child + 'static,
+    {
+        self.node().change("records", |app, id, call| {
+            if records.0.ui != self.node().ui() {
+                return Err(UsageError::OtherApplication);
+            }
+            let list = Rc::new(id);
+            let link = Rc::downgrade(&list);
+            let count = records.place("").1;
+            let source = ListRows {
+                records,
+                row,
+                call,
+                _list: list,
+            };
+            app.set_list_records(id, count, source)?;
+            records.show_in(link);
+            Ok(())
+        });
+        *self
+    }
+
+    /// Scrolls to the record with this key, no further than needed to show its row, at
+    /// the end of the current or next turn, as [`Table::scroll_to`] does.
+    #[track_caller]
+    pub fn scroll_to(&self, key: &str) -> List {
         self.node()
             .change("scroll_to", |app, id, _| app.scroll_to_record(id, key));
         *self

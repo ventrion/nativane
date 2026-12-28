@@ -144,6 +144,7 @@ impl FaultyBackend {
             Op::SetFrame { .. }
             | Op::SetMinSize { .. }
             | Op::SetRows { .. }
+            | Op::SetListRows { .. }
             | Op::SetClickable { .. } => {}
         }
         Ok(true)

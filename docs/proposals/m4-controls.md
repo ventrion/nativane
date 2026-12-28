@@ -519,7 +519,7 @@ So no application code runs while the platform draws or while `apply` runs, and 
 
 Slice 9 has measured whether empty rows are seen when scrolling (section 11): not with the wheel or Page Down at the speed of a hand, once the margin was larger in the direction of the movement. So the texts come in this way, and the direct call is not needed.
 
-**A row of a List belongs to one record:** it is destroyed when it leaves the margin, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
+**A row of a List belongs to one record:** it is destroyed when it is further away than twice the margin, which for a List is as many rows as are in view on both sides, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
 
 Using a row again for another record, as GTK does with its rows, was the alternative. It saves making controls, but what a row holds by itself would then turn up at another record. If making controls is too slow, a backend can keep a store of unused ones without a change of the API. This has to be measured in the first slice of the List.
 
@@ -952,6 +952,20 @@ The rows are then scrolled in the page itself, one step for each picture, and wh
 | the bar from top to bottom, 1000 rows a picture | 99 | 0 | 0 | 0 |
 
 Each picture had the rows of its position with their texts, as the scroll event, the turn, which is a microtask, and the new rows come before it is drawn. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
+
+**Measured in slice 13, before the List was built,** what rows of real controls cost: a ScrollView with rows of 40 pixels in a window of 800 by 600, where 15 are in view, with [scripts/measure/list.rs](../../scripts/measure/list.rs), 15 runs, the median and the longest. The first column is the library alone, without a screen; the others are GTK4, with the turns and all pictures.
+
+| Rows that go and come, of 45 | Library, three controls | GTK4, a Label | a Checkbox | a Button | a Checkbox, a Label and a Button |
+|---|---|---|---|---|---|
+| none, only scrolled | | 1.2 | 2.0 | 1.9 | 3.1, 3.6 |
+| 3, a step of the wheel | 0.24 | 3.5, 3.9 | 4.6, 5.2 | 4.9, 5.4 | 7.3, 7.8 |
+| 15, a page | 0.67 | 5.4, 5.7 | 7.4, 7.5 | 7.2, 7.9 | 13, 14 |
+| 3, of 120 | | 4.1, 4.4 | 5.4, 5.5 | 6.0, 6.2 | 9.2, 9.5 |
+| 40, a page of 40, of 120 | | 11, 11 | 15, 15 | 14, 15 | 30, 31 |
+| the bar to another place, 45 anew | 1.8 | 10, 14 | 14, 21 | 13, 19 | 27, 42 |
+| the same, only the 16 in view | | 5.7, 6.5 | 7.5, 10 | 6.9, 8.9 | 13, 18 |
+
+All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three controls each does not, if all are built at once: a control takes about 0.13 ms. So a turn builds 64 nodes, those in view first, and the next one goes on after the picture. The turns of the real List with GTK4 are still to be measured. A store of unused controls would save the making and destroying: of about 0.15 ms for a check box 0.066, for a Label a third.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
 

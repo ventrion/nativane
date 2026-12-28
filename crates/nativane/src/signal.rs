@@ -113,7 +113,34 @@ impl<T> Signal<T> {
     }
 }
 
-impl<T: PartialEq + 'static> Signal<T> {
+impl<T: 'static> Signal<T> {
+    /// The signal of a record in the function that builds its row. `record` changes with
+    /// it, and `read` returns it, or nothing if it is gone; then the last one stays.
+    ///
+    /// Records are not compared, so whatever follows it is computed for each change.
+    pub(crate) fn of_record(
+        ui: Ui,
+        record: SignalId,
+        first: T,
+        read: impl Fn() -> Option<T> + 'static,
+    ) -> Signal<T> {
+        let value: Cell<T> = Rc::new(RefCell::new(Some(Rc::new(first))));
+        let output = Rc::clone(&value);
+        let recompute = move |_: &Application| match read() {
+            Some(next) => {
+                drop(output.replace(Some(Rc::new(next))));
+                true
+            }
+            None => false,
+        };
+        // Cannot fail, the core has just made the source.
+        let made = ui
+            .upgrade()
+            .and_then(|app| app.create_derived(&[record], recompute));
+        let id = made.ok();
+        Signal(Rc::new(Handle { ui, id, value }))
+    }
+
     /// The current value: also right after a state it depends on was set.
     /// Once the application is gone, the last value that was computed.
     pub fn get(&self) -> T

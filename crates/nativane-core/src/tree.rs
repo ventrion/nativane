@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use crate::arena::Arena;
 use crate::event::Handler;
+use crate::list::{Building, ListState};
 use crate::rows::RowState;
 use crate::{Children, EffectId, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
 
@@ -28,6 +29,8 @@ pub(crate) struct Tree {
     pub(crate) unsent: Vec<NodeId>,
     /// Destroyed nodes that the mirror still has.
     pub(crate) destroyed: Vec<Destroyed>,
+    /// While the application builds a row of a List.
+    pub(crate) building: Option<Building>,
 }
 
 pub(crate) struct Node {
@@ -47,6 +50,8 @@ pub(crate) struct Node {
     closing: bool,
     /// Only of a Table.
     pub(crate) rows: Option<Box<RowState>>,
+    /// Only of a List.
+    pub(crate) list: Option<Box<ListState>>,
     pub(crate) sent: Sent,
 }
 
@@ -89,6 +94,7 @@ impl Tree {
             had_root: false,
             unsent: Vec::new(),
             destroyed: Vec::new(),
+            building: None,
         }
     }
 
@@ -163,6 +169,7 @@ impl Tree {
             owner: None,
             closing: false,
             rows: (kind == WidgetKind::Table).then(Box::default),
+            list: (kind == WidgetKind::List).then(Box::default),
             sent: Sent {
                 queued: false,
                 created: false,
@@ -173,6 +180,9 @@ impl Tree {
             },
         };
         let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
+        if let Some(building) = &mut self.building {
+            building.made.push(id);
+        }
         self.mark(id);
         if is_always_root(kind) {
             self.push_root(id);
@@ -332,7 +342,14 @@ impl Tree {
             Some(only) => only == kind,
             None => !WidgetKind::ALL.iter().any(takes_only),
         };
-        if child_node.kind.is_window() || kind.children() == Children::None || !is_at_home {
+        // A List takes the row that is being built for it, and nothing else.
+        let building = self
+            .building
+            .as_ref()
+            .filter(|building| building.list == parent);
+        let is_row = building.is_some_and(|building| building.row.is_none());
+        let takes_none = kind.children() == Children::None && !is_row;
+        if child_node.kind.is_window() || takes_none || !is_at_home {
             return Err(UsageError::InvalidParent {
                 parent: kind,
                 child: child_node.kind,
@@ -358,6 +375,9 @@ impl Tree {
         self.unlink(child);
         self.children_mut(parent)?.insert(index, child);
         self.node_mut(child)?.parent = Some(parent);
+        if is_row && let Some(building) = &mut self.building {
+            building.row = Some(child);
+        }
         Ok(())
     }
 
@@ -413,7 +433,7 @@ impl Tree {
     }
 
     /// The only way to change children, because the mirror's must be kept.
-    fn children_mut(&mut self, id: NodeId) -> Result<&mut Vec<NodeId>, UsageError> {
+    pub(crate) fn children_mut(&mut self, id: NodeId) -> Result<&mut Vec<NodeId>, UsageError> {
         self.mark(id);
         let node = self.node_mut(id)?;
         if node.sent.children.is_none() {
@@ -437,6 +457,11 @@ impl Tree {
         if old == value {
             return Ok(());
         }
+        if let (Value::Length(height), Some(list)) = (&value, &mut node.list)
+            && property == PropertyId::RowHeight
+        {
+            list.set_height(height.as_px());
+        }
         node.store(property, value);
         // The backend is told of positions instead.
         if matches!(property, PropertyId::Selection | PropertyId::Multiple)
@@ -444,7 +469,7 @@ impl Tree {
         {
             rows.selected = None;
         }
-        if property == PropertyId::Selection {
+        if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
             self.mark(id);
             return Ok(());
         }
@@ -518,11 +543,12 @@ impl Tree {
         }
     }
 
-    /// The ScrollViews that a node is in, from the inner to the outer ones.
+    /// The ScrollViews and Lists that a node is in, from the inner to the outer ones.
     pub fn views_around(&self, id: NodeId) -> Result<Vec<NodeId>, UsageError> {
         self.node(id)?;
         let around = self.path_to_top(id).skip(1);
-        let views = around.filter(|(_, node)| node.kind == WidgetKind::ScrollView);
+        let views = around
+            .filter(|(_, node)| matches!(node.kind, WidgetKind::ScrollView | WidgetKind::List));
         Ok(views.map(|(view, _)| view).collect())
     }
 

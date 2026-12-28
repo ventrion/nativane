@@ -3,7 +3,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::{Capability, Insets, NodeId, PropertyId, Rect, Size, TableRows, Value, WidgetKind};
+use crate::{
+    Capability, Insets, ListRows, NodeId, PropertyId, Rect, Size, TableRows, Value, WidgetKind,
+};
 
 /// Mirrors the core's tree onto one platform's controls.
 ///
@@ -312,6 +314,22 @@ pub enum Op {
         /// All its rows.
         rows: TableRows,
     },
+    /// Show the rows of a List: its children, each at the place that `rows` says for it,
+    /// counted from 0. It comes after the last `Insert` of the batch.
+    ///
+    /// A List scrolls vertically like a ScrollView, over a content of `count` rows of the
+    /// height that `rows` says, of which only its children have a node. With
+    /// [`LayoutMode::Core`] each of these has its place as its frame, which is relative to
+    /// the beginning of the content. The view keeps its position, as far as the content
+    /// goes. The backend reports the rows in view with
+    /// [`rows_in_view`](crate::InputSink::rows_in_view) once the height is known, whenever
+    /// they have changed.
+    SetListRows {
+        /// The List.
+        node: NodeId,
+        /// All its rows.
+        rows: ListRows,
+    },
     /// Whether the header of a TableColumn reacts to the user, because the application
     /// hears its `click`. It does not until this says so.
     SetClickable {
@@ -489,7 +507,7 @@ impl Action {
             Action::Submit => matches!(kind, WidgetKind::TextInput | WidgetKind::Table),
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),
-            Action::ScrollToKey(_) => kind == WidgetKind::Table,
+            Action::ScrollToKey(_) => matches!(kind, WidgetKind::Table | WidgetKind::List),
             // The core makes them itself.
             Action::ScrollToRow(_) | Action::SelectRows(_) => false,
             Action::Close | Action::Resize { .. } => kind.is_window(),

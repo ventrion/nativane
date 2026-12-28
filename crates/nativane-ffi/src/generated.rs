@@ -10539,6 +10539,593 @@ unsafe extern "C" fn nva_separator_bind_align_self(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn nva_list_new(app: u64) -> u64 {
+    export(c"nva_list_new", app, move || {
+        node::create(app, WidgetKind::List)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_list_set_id", node, move || {
+        node::set_string(WidgetKind::List, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_id", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Id, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_list_set_visible", node, move || {
+        node::set_bool(WidgetKind::List, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_visible", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Visible, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_list_set_accessible_label", node, move || {
+        node::set_string(WidgetKind::List, PropertyId::AccessibleLabel, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::List,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_list_set_accessible_description", node, move || {
+        node::set_string(
+            WidgetKind::List,
+            PropertyId::AccessibleDescription,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_accessible_description", node, move || {
+        node::bind(
+            WidgetKind::List,
+            PropertyId::AccessibleDescription,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_enabled(node: u64, value: i32) -> i32 {
+    export(c"nva_list_set_enabled", node, move || {
+        node::set_bool(WidgetKind::List, PropertyId::Enabled, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_enabled(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_enabled",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_enabled", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Enabled, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_width(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_width", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::Width, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_width", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Width, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_height(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_height", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::Height, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_height", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Height, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_min_width(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_min_width", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::MinWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_min_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_min_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_min_width", node, move || {
+        node::bind(WidgetKind::List, PropertyId::MinWidth, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_min_height(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_min_height", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::MinHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_min_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_min_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_min_height", node, move || {
+        node::bind(
+            WidgetKind::List,
+            PropertyId::MinHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_max_width(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_max_width", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::MaxWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_max_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_max_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_max_width", node, move || {
+        node::bind(WidgetKind::List, PropertyId::MaxWidth, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_max_height(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_max_height", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::MaxHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_max_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_max_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_max_height", node, move || {
+        node::bind(
+            WidgetKind::List,
+            PropertyId::MaxHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_grow(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_grow", node, move || {
+        node::set_f64(WidgetKind::List, PropertyId::Grow, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_grow(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_grow",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_grow", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Grow, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_shrink(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_shrink", node, move || {
+        node::set_f64(WidgetKind::List, PropertyId::Shrink, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_shrink(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_shrink",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_shrink", node, move || {
+        node::bind(WidgetKind::List, PropertyId::Shrink, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_align_self(node: u64, value: i32) -> i32 {
+    export(c"nva_list_set_align_self", node, move || {
+        node::set_enum(WidgetKind::List, PropertyId::AlignSelf, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_align_self(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_align_self",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_align_self", node, move || {
+        node::bind(
+            WidgetKind::List,
+            PropertyId::AlignSelf,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_list_set_row_height(node: u64, value: f64) -> i32 {
+    export(c"nva_list_set_row_height", node, move || {
+        node::set_length(WidgetKind::List, PropertyId::RowHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_bind_row_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_bind_row_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_list_bind_row_height", node, move || {
+        node::bind(
+            WidgetKind::List,
+            PropertyId::RowHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_native_host_new(app: u64) -> u64 {
     export(c"nva_native_host_new", app, move || {
         node::create(app, WidgetKind::NativeHost)

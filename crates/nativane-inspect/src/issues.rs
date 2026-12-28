@@ -49,7 +49,7 @@ fn is_control(kind: WidgetKind) -> bool {
     has_words(kind)
         || matches!(
             kind,
-            WidgetKind::Slider | WidgetKind::ProgressBar | WidgetKind::Table
+            WidgetKind::Slider | WidgetKind::ProgressBar | WidgetKind::Table | WidgetKind::List
         )
 }
 
@@ -155,7 +155,9 @@ fn name(entry: &Entry) -> Option<Issue> {
     let advice = match entry.kind {
         WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
         WidgetKind::Select => "set accessible_label, as the chosen option is not a name",
-        WidgetKind::Slider | WidgetKind::ProgressBar | WidgetKind::Table => "set accessible_label",
+        WidgetKind::Slider | WidgetKind::ProgressBar | WidgetKind::Table | WidgetKind::List => {
+            "set accessible_label"
+        }
         _ => "set text or accessible_label",
     };
     is_nameless.then(|| {
@@ -200,6 +202,9 @@ fn can_scroll(entry: &Entry, side: Side) -> bool {
     // Its columns.
     if entry.kind == WidgetKind::Table {
         return true;
+    }
+    if entry.kind == WidgetKind::List {
+        return matches!(side, Side::Top | Side::Bottom);
     }
     if entry.kind != WidgetKind::ScrollView {
         return false;

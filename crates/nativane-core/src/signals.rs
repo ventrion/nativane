@@ -151,6 +151,10 @@ impl Graph {
         versions.collect()
     }
 
+    pub fn add_source(&mut self) -> Result<SignalId, UsageError> {
+        self.add_signal(None)
+    }
+
     fn add_signal(&mut self, derived: Option<Derived>) -> Result<SignalId, UsageError> {
         self.created += 1;
         let order = self.created;
@@ -324,7 +328,10 @@ impl Application {
     /// Creates a source: a signal whose value the host language changes, and
     /// reports with [`source_changed`](Self::source_changed).
     pub fn create_source(&self) -> Result<SignalId, UsageError> {
-        self.inner.signals.borrow_mut().add_signal(None)
+        if self.inner.tree.borrow().building.is_some() {
+            return Err(UsageError::SourceInRow);
+        }
+        self.inner.signals.borrow_mut().add_source()
     }
 
     /// Creates a derived signal. `recompute` computes its value from those of

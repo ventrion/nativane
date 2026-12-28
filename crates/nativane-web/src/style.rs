@@ -341,6 +341,7 @@ pub(crate) fn inline_style(
                 css_keyword(name(PropertyId::Justify)),
             );
         }
+        WidgetKind::List => css.push_str("visibility:hidden;overflow:hidden;contain:size;"),
         WidgetKind::Label => {
             let wrap = value(PropertyId::Wrap) == Value::Bool(true);
             let white_space = if wrap { "pre-wrap" } else { "pre" };

@@ -61,6 +61,10 @@ path = "../../scripts/measure/records.rs"
 required-features = ["headless"]
 
 [[example]]
+name = "measure-list"
+path = "../../scripts/measure/list.rs"
+
+[[example]]
 name = "measure-table"
 path = "../../scripts/measure/table.rs"
 required-features = ["gtk"]

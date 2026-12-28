@@ -1090,6 +1090,8 @@ impl Shared {
                     table.show(rows.clone());
                 }
             }
+            // For the List, which this backend does not have yet.
+            Op::SetListRows { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -1769,6 +1771,7 @@ fn node_of(op: &Op) -> NodeId {
         | Op::SetFrame { node, .. }
         | Op::SetMinSize { node, .. }
         | Op::SetRows { node, .. }
+        | Op::SetListRows { node, .. }
         | Op::SetClickable { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }

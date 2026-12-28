@@ -117,6 +117,13 @@ pub(crate) fn create(
             });
             (window.upcast(), Some(content))
         }
+        // An empty place: `unfinished` in the API spec.
+        WidgetKind::List => {
+            let widget = container(true);
+            widget.set_opacity(0.0);
+            widget.set_sensitive(false);
+            (widget.clone().upcast(), Some(widget))
+        }
         WidgetKind::Column | WidgetKind::Row => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))

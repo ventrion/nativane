@@ -99,12 +99,17 @@ pub fn generate(
 ) -> Result<Vec<(&'static str, String)>, ReferenceError> {
     let languages: [Option<&dyn Spelling>; 5] =
         [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
+    // Rust is the only one that has it.
+    let without_list = spec.without_list();
     FILES
         .into_iter()
         .zip(languages)
         .map(|((template, path), language)| {
+            let has_list = !path.ends_with("cpp.md")
+                && !path.ends_with("python.md")
+                && !path.ends_with("go.md");
             let page = Page {
-                spec,
+                spec: if has_list { spec } else { &without_list },
                 read,
                 template,
                 language,
@@ -554,7 +559,7 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "open" => kind.owned,
             "close" => is_closable,
             "scroll_into_view" => kind.is_item(),
-            "records" | "scroll_to" => kind.name == TABLE,
+            "records" | "scroll_to" => kind.name == TABLE || kind.name == "List",
             "detach" | "destroy" => kind.is_child(),
             _ => is_host,
         })

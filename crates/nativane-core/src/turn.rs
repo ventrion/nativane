@@ -193,12 +193,14 @@ impl Application {
         let result = {
             inner.in_turn.set(true);
             inner.begin_work();
+            self.resume_rows();
             // Also when a panic unwinds that a binding catches.
             let _end = OnDrop(|| {
                 inner.in_turn.set(false);
                 let is_cut_short =
                     thread::panicking() && (inner.has_waiting() || inner.is_put_off.get());
-                if is_cut_short || inner.has_posted() || inner.has_to_quit() {
+                let has_rows_left = !inner.lists_behind.borrow().is_empty();
+                if is_cut_short || inner.has_posted() || inner.has_to_quit() || has_rows_left {
                     inner.shared.request_turn();
                 }
             });
@@ -288,6 +290,7 @@ impl Application {
                     }
                 }
             }
+            self.find_rows();
             self.settle_signals();
             if inner.has_quit.get() {
                 // Opened by the handlers, or by an effect just now.
@@ -310,6 +313,7 @@ impl Application {
                 // what is there.
                 inner.is_put_off.set(true);
                 self.fetch_rows();
+                self.build_rows();
                 inner.is_put_off.set(false);
                 self.send_ops()?;
                 inner.update_layout()?;

@@ -69,6 +69,12 @@ pub(crate) struct Inner {
     pub scroll: RefCell<Vec<NodeId>>,
     /// The records that Tables are scrolled to before that, by their keys.
     pub scroll_rows: RefCell<Vec<(NodeId, String)>>,
+    /// Whether the places of the rows of a List have to be looked up again.
+    pub has_outdated_list: Cell<bool>,
+    /// The Lists that the next turn builds more rows for, as this one has no time.
+    pub lists_behind: RefCell<Vec<NodeId>>,
+    /// How many nodes were built for rows in this turn.
+    pub nodes_built: Cell<usize>,
     /// Raised with each piece of work of a turn, such as an input or a posted
     /// callback.
     pub work: Cell<u64>,
@@ -132,6 +138,9 @@ impl Application {
             focus: Cell::new(None),
             scroll: RefCell::default(),
             scroll_rows: RefCell::default(),
+            has_outdated_list: Cell::new(false),
+            lists_behind: RefCell::default(),
+            nodes_built: Cell::new(0),
             work: Cell::new(0),
             refused: Cell::new(false),
             has_quit: Cell::new(false),
@@ -462,7 +471,7 @@ impl Application {
         if !self.inner.tree.borrow().node(root)?.sent.created {
             return Ok(true);
         }
-        if self.lacks_rows(root) {
+        if self.lacks_rows(root) || self.lacks_list_rows(root) {
             return Ok(false);
         }
         let is_current = self
@@ -586,6 +595,15 @@ impl Application {
         }
         let places = match self.kind(node) {
             Ok(WidgetKind::Table) => self.with_places(node, action)?,
+            Ok(WidgetKind::List) => match action {
+                Action::ScrollToKey(key) => {
+                    let failed = || ActionError::Failed(format!("no record has the key {key:?}"));
+                    Some(Action::ScrollToRow(
+                        self.find_row(node, key).ok_or_else(failed)?,
+                    ))
+                }
+                _ => None,
+            },
             _ => None,
         };
         let action = places.as_ref().unwrap_or(action);

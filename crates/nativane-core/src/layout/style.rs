@@ -56,6 +56,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Select
         | WidgetKind::Table
         | WidgetKind::TableColumn
+        | WidgetKind::List
         | WidgetKind::Separator
         | WidgetKind::NativeHost => tf::FlexDirection::Column,
     };
@@ -244,6 +245,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Options
         | PropertyId::Checked
         | PropertyId::Selection
+        | PropertyId::RowHeight
         | PropertyId::Multiple
         | PropertyId::TextAlign
         | PropertyId::Sort => {}

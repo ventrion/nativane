@@ -92,8 +92,9 @@ impl From<UsageError> for Failure {
             UsageError::TooManyNodes
             | UsageError::TooManySignals
             | UsageError::TooManyEffects
-            | UsageError::TooManyRecords(_) => status::LIMIT,
-            UsageError::Recomputing => status::STATE,
+            | UsageError::TooManyRecords(_)
+            | UsageError::TooManyRows { .. } => status::LIMIT,
+            UsageError::Recomputing | UsageError::SourceInRow => status::STATE,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };

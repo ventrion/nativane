@@ -14,6 +14,7 @@ use std::sync::Arc;
 use crate::application::{Inner, OnDrop};
 use crate::{
     Action, ActionError, Application, InputEvent, NodeId, PropertyId, Strings, UsageError, Value,
+    WidgetKind,
 };
 
 /// The largest number of records that a Table takes, which is what the list view of
@@ -359,6 +360,9 @@ impl Application {
     /// derived signal is recomputed.
     pub fn reset_records(&self, table: NodeId, count: usize) -> Result<(), UsageError> {
         self.check_not_computing()?;
+        if self.kind(table) == Ok(WidgetKind::List) {
+            return self.reset_list(table, count);
+        }
         self.change_rows(table, |rows| rows.reset(count))
     }
 
@@ -367,6 +371,9 @@ impl Application {
     /// [`reset_records`](Self::reset_records).
     pub fn update_record(&self, table: NodeId, index: usize) -> Result<(), UsageError> {
         self.check_not_computing()?;
+        if self.kind(table) == Ok(WidgetKind::List) {
+            return self.update_row(table, index);
+        }
         let is_known = self.with_rows(table, |rows| {
             let count = rows.known.count;
             if index >= count {
@@ -390,7 +397,9 @@ impl Application {
     /// the Table is not shown by then. A platform that has not laid the Table out
     /// scrolls with its next picture.
     pub fn scroll_to_record(&self, table: NodeId, key: &str) -> Result<(), UsageError> {
-        self.with_rows(table, |_| ())?;
+        if self.kind(table) != Ok(WidgetKind::List) {
+            self.with_rows(table, |_| ())?;
+        }
         let mut waiting = self.inner.scroll_rows.borrow_mut();
         waiting.retain(|(other, _)| *other != table);
         waiting.push((table, key.to_owned()));
@@ -451,7 +460,7 @@ impl Application {
         compute()
     }
 
-    fn check_not_computing(&self) -> Result<(), UsageError> {
+    pub(crate) fn check_not_computing(&self) -> Result<(), UsageError> {
         match self.inner.recomputing.get() {
             0 => Ok(()),
             _ => Err(UsageError::Recomputing),
@@ -728,6 +737,14 @@ impl Inner {
         // The backend caused this itself, by what the core has asked of it.
         let is_answer = self.in_turn.get() && self.is_backend_busy();
         let work = self.work.get();
+        if self
+            .tree
+            .borrow()
+            .node(table)
+            .is_ok_and(|node| node.list.is_some())
+        {
+            return self.set_list_view(table, view);
+        }
         let mut tree = self.tree.borrow_mut();
         let node = tree.nodes.get_mut(table);
         let Some(rows) = node.and_then(|node| node.rows.as_mut()) else {

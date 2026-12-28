@@ -14,6 +14,7 @@ use std::mem;
 use taffy::prelude as tf;
 
 use crate::application::Inner;
+use crate::list::NATURAL_ROWS;
 use crate::{Insets, LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
 use boxes::{Boxes, Way};
 pub use style::MAX_LENGTH;
@@ -37,6 +38,11 @@ struct Engine {
     /// The TableColumns, which have no box, with the Table that each is in: they
     /// count for its natural width.
     columns: HashMap<NodeId, Option<NodeId>>,
+    /// The Lists, whose rows are laid out one by one: for the layout around it, a List
+    /// is a leaf.
+    lists: HashMap<NodeId, List>,
+    /// The Lists whose rows have got a height since the last computation.
+    row_heights: Vec<(NodeId, f64)>,
     /// The roots of the last computation.
     roots: Vec<NodeId>,
     is_stale: bool,
@@ -46,6 +52,16 @@ struct Engine {
     has_way: bool,
     /// The first impossible measurement since the last computation.
     broken: Option<(NodeId, Size)>,
+}
+
+#[derive(Default)]
+struct List {
+    count: usize,
+    /// How high each row is, once that is known.
+    height: Option<f64>,
+    /// The children, in their order, and the place of each.
+    rows: Vec<NodeId>,
+    places: Vec<usize>,
 }
 
 struct Node {
@@ -119,7 +135,7 @@ impl Inner {
             return Ok(());
         }
         let roots = self.tree.borrow().roots().to_vec();
-        let (ops, broken) = {
+        let (ops, heights, broken) = {
             let mut engine = self.layout.engine.borrow_mut();
             engine.set_roots(&roots);
             self.layout.resized.borrow_mut().retain(|&(node, size)| {
@@ -141,8 +157,10 @@ impl Inner {
                 let size = self.call_backend(|backend| backend.measure(node, request));
                 size.unwrap_or_default()
             });
-            (ops, engine.broken.take())
+            let heights = mem::take(&mut engine.row_heights);
+            (ops, heights, engine.broken.take())
         };
+        self.set_row_heights(heights);
         if !ops.is_empty() {
             self.call_backend(|backend| backend.apply(&ops))
                 .unwrap_or(Ok(()))
@@ -194,6 +212,8 @@ impl Default for Engine {
             boxes: Boxes::new(style::base(WidgetKind::Window)),
             nodes: HashMap::new(),
             columns: HashMap::new(),
+            lists: HashMap::new(),
+            row_heights: Vec::new(),
             roots: Vec::new(),
             is_stale: false,
             with_views: 0,
@@ -261,17 +281,33 @@ impl Engine {
                     child,
                     index,
                 } => {
+                    if let Some(list) = self.lists.get_mut(&parent) {
+                        list.rows.insert(index.min(list.rows.len()), child);
+                        self.set_parent(child, Some(parent));
+                        continue;
+                    }
                     self.boxes.insert(parent, child, index);
                     self.set_parent(child, Some(parent));
                 }
                 Op::Remove { parent, child } => {
+                    self.forget_row(child);
                     self.boxes.remove(parent, child);
                     self.set_parent(child, None);
                 }
                 Op::Destroy { node } => {
+                    self.forget_row(node);
+                    self.lists.remove(&node);
                     self.boxes.destroy(node);
                     if let Some(entry) = self.nodes.remove(&node) {
                         self.with_views -= usize::from(may_give_way(entry.kind));
+                    }
+                }
+                Op::SetListRows { node, ref rows } => {
+                    if let Some(list) = self.lists.get_mut(&node) {
+                        list.count = rows.count;
+                        list.height = rows.height;
+                        list.places.clone_from(&rows.places);
+                        self.content_changed(node);
                     }
                 }
                 // The engine's own output, and what no size depends on.
@@ -305,7 +341,17 @@ impl Engine {
             root: Root::default(),
         };
         self.nodes.insert(node, entry);
+        if kind == WidgetKind::List {
+            self.lists.insert(node, List::default());
+        }
         self.restyle(node);
+    }
+
+    fn forget_row(&mut self, node: NodeId) {
+        let parent = self.nodes.get(&node).and_then(|entry| entry.parent);
+        if let Some(list) = parent.and_then(|parent| self.lists.get_mut(&parent)) {
+            list.rows.retain(|row| *row != node);
+        }
     }
 
     fn column_changed(&mut self, column: NodeId) {
@@ -332,8 +378,12 @@ impl Engine {
         };
         let mut style = entry.style.clone();
         let parent = entry.parent.map(|parent| self.nodes.get(&parent));
-        let is_content =
-            parent.is_none_or(|parent| parent.is_some_and(|parent| parent.kind.is_window()));
+        let is_content = parent.is_none_or(|parent| {
+            parent.is_some_and(|parent| {
+                // Each row of a List has an area of its own.
+                parent.kind.is_window() || parent.kind == WidgetKind::List
+            })
+        });
         let view = parent
             .flatten()
             .filter(|parent| parent.kind == WidgetKind::ScrollView);
@@ -367,7 +417,8 @@ impl Engine {
             style.min_size.height = tf::LengthPercentageAuto::length(0.0);
         }
         // A Table scrolls in both directions.
-        let is_horizontal = is_horizontal || entry.kind == WidgetKind::Table;
+        let is_horizontal =
+            is_horizontal || matches!(entry.kind, WidgetKind::Table | WidgetKind::List);
         if is_horizontal && style.min_size.width.is_auto() {
             style.min_size.width = tf::LengthPercentageAuto::length(0.0);
         }
@@ -377,7 +428,11 @@ impl Engine {
             scrolls,
             // No size of the style, as `stretch` has no effect on that.
             natural: entry.fills.then_some(FILLING_VIEW),
-            insets: entry.insets.unwrap_or_default(),
+            // The size of a List says all, as it is a leaf.
+            insets: entry
+                .insets
+                .filter(|_| entry.kind != WidgetKind::List)
+                .unwrap_or_default(),
         };
         self.boxes.set_style(node, style, way);
     }
@@ -509,6 +564,11 @@ impl Engine {
             gives_way |= self.settle_container(child, in_filling, ask);
         }
         gives_way &= !in_filling;
+        // What is in a row has no say in the size of the List.
+        let rows = self.lists.get(&node).map(|list| list.rows.clone());
+        for row in rows.unwrap_or_default() {
+            self.settle_container(row, false, ask);
+        }
         if let Some(entry) = self.nodes.get_mut(&node) {
             has_changed |= mem::replace(&mut entry.gives_way, gives_way) != gives_way;
         }
@@ -550,8 +610,14 @@ impl Engine {
             [None; 2]
         };
 
+        // What a List needs, as the solver cannot look into it.
+        let lists = self.lists.iter().map(|(node, list)| (*node, list.size()));
+        let lists: HashMap<NodeId, Size> = lists.collect();
         let broken = &mut self.broken;
         let mut checked = |node, request| {
+            if let Some(size) = lists.get(&node) {
+                return *size;
+            }
             let size = measure(node, request);
             if is_valid(size) {
                 Size {
@@ -581,6 +647,12 @@ impl Engine {
         };
         solver.place([width, height]);
 
+        if self.settle_row_heights(node, measure) {
+            // The Lists have their natural heights only now. Each has got the height of
+            // its rows for good, so this comes to an end.
+            return self.compute_root(node, measure, ops);
+        }
+
         let Some(entry) = self.nodes.get_mut(&node) else {
             return;
         };
@@ -597,10 +669,125 @@ impl Engine {
             min,
         };
         self.collect_frames(node, is_window.then_some([width, height]), ops);
+        for (list, width) in self.lists_below(node) {
+            self.compute_rows(list, width, measure, ops);
+        }
     }
 
-    /// Adds `SetFrame` for every shown node below a root whose frame changed.
+    /// The Lists that are shown in a root or a row, but not those in their rows, each
+    /// with the width that it has for them.
+    fn lists_below(&self, root: NodeId) -> Vec<(NodeId, f32)> {
+        if self.lists.is_empty() {
+            return Vec::new();
+        }
+        let (mut found, mut waiting) = (Vec::new(), vec![root]);
+        while let Some(node) = waiting.pop() {
+            let Some(entry) = self.nodes.get(&node) else {
+                continue;
+            };
+            if entry.style.display == tf::Display::None {
+                continue;
+            }
+            if self.lists.contains_key(&node) {
+                let insets = entry.insets.unwrap_or_default();
+                let bars = (insets.left() + insets.right()) as f32;
+                found.push((node, (self.boxes.frame(node)[2] - bars).max(0.0)));
+            }
+            waiting.extend(self.boxes.children(node));
+        }
+        found
+    }
+
+    /// Gives the Lists in a root or a row that do not have it the height of their rows:
+    /// that of the first one there is, at the width that it has now. Returns whether
+    /// there was one.
+    fn settle_row_heights(&mut self, root: NodeId, measure: &mut boxes::Measure) -> bool {
+        let mut has_settled = false;
+        for (node, width) in self.lists_below(root) {
+            let Some(list) = self.lists.get(&node).filter(|list| list.height.is_none()) else {
+                continue;
+            };
+            let is_shown = |row: &&NodeId| {
+                let entry = self.nodes.get(row);
+                entry.is_some_and(|entry| entry.style.display != tf::Display::None)
+            };
+            let Some(&row) = list.rows.iter().find(is_shown) else {
+                continue;
+            };
+            let mut sizes = |node, request| {
+                let size = measure(node, request);
+                if is_valid(size) {
+                    size
+                } else {
+                    Size::default()
+                }
+            };
+            let height = f64::from(self.boxes.solver(row, false, &mut sizes).height_at(width));
+            if let Some(list) = self.lists.get_mut(&node) {
+                list.height = Some(height);
+            }
+            self.row_heights.push((node, height));
+            self.content_changed(node);
+            has_settled = true;
+        }
+        has_settled
+    }
+
+    /// Lays out each row of a List by itself, at its place.
+    fn compute_rows(
+        &mut self,
+        list: NodeId,
+        width: f32,
+        measure: &mut boxes::Measure,
+        ops: &mut Vec<Op>,
+    ) {
+        let Some(entry) = self.lists.get(&list) else {
+            return;
+        };
+        let height = entry.height.unwrap_or_default();
+        let rows: Vec<_> = entry
+            .rows
+            .iter()
+            .copied()
+            .zip(entry.places.clone())
+            .collect();
+        for (row, place) in rows {
+            let broken = &mut self.broken;
+            let mut checked = |node, request| {
+                let size = measure(node, request);
+                if is_valid(size) {
+                    return size;
+                }
+                broken.get_or_insert((node, size));
+                Size::default()
+            };
+            let size = [width, height as f32];
+            self.boxes.solver(row, false, &mut checked).place(size);
+            // For a List in the row, as above.
+            while self.settle_row_heights(row, measure) {
+                self.boxes.solver(row, false, measure).place(size);
+            }
+            // Exact also where `f32` is not.
+            self.collect_frames_at(row, None, place as f64 * height, ops);
+            for (list, width) in self.lists_below(row) {
+                self.compute_rows(list, width, measure, ops);
+            }
+        }
+    }
+
     fn collect_frames(&mut self, root: NodeId, window: Option<[f32; 2]>, ops: &mut Vec<Op>) {
+        self.collect_frames_at(root, window, 0.0, ops);
+    }
+
+    /// Adds `SetFrame` for every shown node below a root, or a row that begins at `top`,
+    /// whose frame changed.
+    fn collect_frames_at(
+        &mut self,
+        root: NodeId,
+        window: Option<[f32; 2]>,
+        top: f64,
+        ops: &mut Vec<Op>,
+    ) {
         let mut waiting = vec![root];
         while let Some(node) = waiting.pop() {
             let Some(entry) = self.nodes.get_mut(&node) else {
@@ -609,13 +796,16 @@ impl Engine {
             if entry.style.display == tf::Display::None {
                 continue;
             }
-            let frame = match window.filter(|_| node == root) {
+            let mut frame = match window.filter(|_| node == root) {
                 Some(size) => rect([0.0; 2], size),
                 None => {
                     let [x, y, width, height] = self.boxes.frame(node);
                     rect([x, y], [width, height])
                 }
             };
+            if node == root {
+                frame.y += top;
+            }
             if entry.frame != Some(frame) {
                 entry.frame = Some(frame);
                 ops.push(Op::SetFrame { node, frame });
@@ -632,19 +822,40 @@ const FILLING_VIEW: f32 = 100.0;
 
 /// Whether it scrolls what is in it, so that it may get lower than that.
 fn may_give_way(kind: WidgetKind) -> bool {
-    matches!(kind, WidgetKind::ScrollView | WidgetKind::Table)
+    matches!(
+        kind,
+        WidgetKind::ScrollView | WidgetKind::Table | WidgetKind::List
+    )
 }
 
 /// Whether the control of a container may keep something for itself at its
 /// edges, see [`Backend::insets`](crate::Backend::insets).
 fn has_insets(kind: WidgetKind) -> bool {
-    kind == WidgetKind::ScrollView
+    matches!(kind, WidgetKind::ScrollView | WidgetKind::List)
 }
 
-/// The axis on which a ScrollView scrolls.
+/// The axis on which a ScrollView or a List scrolls.
 fn scrolls(entry: &Node) -> Option<tf::FlexDirection> {
+    if entry.kind == WidgetKind::List {
+        return Some(tf::FlexDirection::Column);
+    }
     (entry.kind == WidgetKind::ScrollView).then_some(entry.style.flex_direction)
 }
+
+impl List {
+    /// The natural size. It depends neither on the number of rows, beyond a few, nor on
+    /// what is in them, or it would change as the user scrolls.
+    fn size(&self) -> Size {
+        let rows = self.count.min(NATURAL_ROWS) as f64;
+        Size {
+            width: LIST_WIDTH,
+            height: rows * self.height.unwrap_or_default(),
+        }
+    }
+}
+
+/// How wide a List is that nothing else gives a width.
+const LIST_WIDTH: f64 = 240.0;
 
 impl Root {
     /// Forgets all but what the backend has.

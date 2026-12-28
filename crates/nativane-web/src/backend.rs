@@ -416,6 +416,11 @@ impl Page {
                 let element: HtmlElement = dialog.into();
                 (element.clone(), element, "nv-dialog", listeners)
             }
+            // An empty place: `unfinished` in the API spec.
+            WidgetKind::List => {
+                let element = create_element(document, "div")?;
+                (element.clone(), element, "nv-list", Vec::new())
+            }
             WidgetKind::Column | WidgetKind::Row => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
@@ -637,6 +642,8 @@ impl Page {
                     self.touch(table);
                 }
             }
+            // For the List, which this backend does not have yet.
+            Op::SetListRows { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
                 if let Some(column) = &state.column {
@@ -841,8 +848,8 @@ impl Page {
                     table.set_multiple(is_multiple)?;
                 }
             }
-            // The core sends the places of the selected rows instead.
-            PropertyId::Selection => {}
+            // The core sends the places of the selected rows, or the rows of a List, instead.
+            PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort => {}
             PropertyId::Align => {
