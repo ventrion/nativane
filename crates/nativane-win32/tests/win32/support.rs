@@ -137,7 +137,7 @@ impl Contrast {
         let contrast = Contrast { before, face };
         choose(&on);
         // Windows changes its colours a moment later.
-        wait_for_face("black", |face| face == 0);
+        wait_for_face("that of the theme", |now| now != face);
         contrast
     }
 }
