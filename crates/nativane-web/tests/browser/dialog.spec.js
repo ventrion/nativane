@@ -247,6 +247,43 @@ test('a key that is held down counts once', async ({ page }) => {
   expect(await log(page)).toEqual([]);
 });
 
+test('a held key presses no button again, also not in the Dialog that it has opened', async ({ page }) => {
+  await start(page);
+  await call(page, 'focus', '@below');
+  // Enter presses when it goes down.
+  await page.keyboard.down('Enter');
+  expect(await log(page)).toEqual(['click below']);
+  await open(page, ['alert', { title: 'Alert' }, alert]);
+  await listen(page, 'cancel', 'delete');
+  expect(await focused(page, 'delete')).toBe(true);
+  for (let time = 0; time < 3; time += 1) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await log(page)).toEqual([]);
+  // Held on the button itself, it presses once.
+  for (let time = 0; time < 3; time += 1) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await log(page)).toEqual(['click delete']);
+  await call(page, 'close', '@alert');
+
+  // Space presses when it comes up. One that went down in the window below
+  // and comes up in a Dialog presses nothing, also after it has repeated there.
+  for (const [title, repeats] of [['Once', 0], ['Repeated', 3]]) {
+    await call(page, 'focus', '@below');
+    await page.keyboard.down('Space');
+    await open(page, [title, { title }, column(button(`${title} cancel`), primary(`${title} ok`))]);
+    await listen(page, `${title} ok`);
+    expect(await focused(page, `${title} ok`)).toBe(true);
+    for (let time = 0; time < repeats; time += 1) await page.keyboard.down('Space');
+    await page.keyboard.up('Space');
+    expect(await log(page), title).toEqual([]);
+    // One that starts on the button presses it once, however long it is held.
+    for (let time = 0; time < 3; time += 1) await page.keyboard.down('Space');
+    await page.keyboard.up('Space');
+    expect(await log(page), title).toEqual([`click ${title} ok`]);
+    await call(page, 'close', `@${title}`);
+  }
+});
+
 test('Enter on nothing in an application that is the page presses the button of its Window', async ({ page }) => {
   await start(page);
   await page.keyboard.press('Enter');
@@ -441,4 +478,113 @@ test('the rest of a page is inert while an application in a part of it has a Dia
   await call(page, 'unmount');
   await click();
   expect(await page.evaluate(() => window.pageClicks)).toBe(1);
+});
+
+test('an application that the page hides has no modal Dialog, and takes no key for it', async ({ page }) => {
+  const body = '<button id="page">Page</button>'
+    + '<div id="router"><div id="part" style="width: 400px; height: 300px"></div></div>';
+  await start(page, { body, into: '#part' });
+  await page.evaluate(() => {
+    window.pageClicks = 0;
+    document.getElementById('page').addEventListener('click', () => { window.pageClicks += 1; });
+  });
+  await open(page, ['modal', { title: 'Modal' }, column(['TextInput', { name: 'name' }], primary('ok'))]);
+  await listen(page, 'ok');
+  await call(page, 'on', '@modal', 'close_requested');
+  // Kept, as no selector finds what is taken out of the document.
+  await page.evaluate(() => {
+    window.kept = {
+      router: document.getElementById('router'),
+      part: document.getElementById('part'),
+      dialog: document.querySelector('nativane-app').shadowRoot.querySelector('dialog'),
+    };
+  });
+  const isOpen = () => page.evaluate(() => kept.dialog.open);
+  const isModal = () => page.evaluate(() => kept.dialog.matches(':modal'));
+  const keys = async () => {
+    // The focus goes to the body, as the browser does it for what is hidden.
+    await page.evaluate(() => document.querySelector('nativane-app')?.shadowRoot.activeElement?.blur());
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    return log(page);
+  };
+  const clickPage = async () => {
+    const at = await page.locator('#page').boundingBox();
+    await page.mouse.click(at.x + 5, at.y + 5);
+    return page.evaluate(() => window.pageClicks);
+  };
+
+  for (const [hide, show] of [
+    ["kept.router.style.display = 'none'", "kept.router.style.display = ''"],
+    ['kept.part.remove()', 'kept.router.append(kept.part)'],
+  ]) {
+    await page.evaluate(hide);
+    // At once, while the Dialog may still be modal.
+    expect(await keys(), hide).toEqual([]);
+    // It is closed when the browser has seen that the element has no size.
+    await expect.poll(isOpen, hide).toBe(false);
+    await expect.poll(clickPage, hide).toBeGreaterThan(0);
+    await page.evaluate(() => { window.pageClicks = 0; });
+    await page.evaluate(show);
+    await expect.poll(isModal, show).toBe(true);
+    expect(await focused(page, 'name'), show).toBe(true);
+    expect(await clickPage(), show).toBe(0);
+  }
+});
+
+test('the Dialog that is in front of the page takes the keys, of whichever application', async ({ page }) => {
+  await start(page);
+  // A second application, mounted after the first, with a Window of its own.
+  // Its nodes have names of their own, as their numbers are those of the first.
+  await page.evaluate(async () => {
+    window.second = new Fixture();
+    window.buildSecond = (tree, parent) => {
+      const first = window.ids;
+      window.ids = window.others ??= {};
+      const node = build(second, tree, parent);
+      window.ids = first;
+      return node;
+    };
+    const other = buildSecond(['Window', { name: 'window' },
+      ['Column', {}, ['Button', { name: 'main', text: 'Other', primary: true }]]]);
+    second.on(others.main, 'click');
+    window.otherWindow = other;
+    await turns();
+  });
+  const logs = async () => [await log(page), await page.evaluate(() => second.log())];
+  const enter = async () => {
+    await page.evaluate(() => {
+      for (const element of document.querySelectorAll('nativane-app')) {
+        element.shadowRoot.activeElement?.blur();
+      }
+    });
+    await page.keyboard.press('Enter');
+    return logs();
+  };
+  const openSecond = () => page.evaluate(async () => {
+    window.secondDialog = buildSecond(['Dialog', { title: 'Second' },
+      ['Column', {}, ['Button', { name: 'ok', text: 'second ok', primary: true }]]]);
+    second.on(others.ok, 'click');
+    second.open(secondDialog, otherWindow);
+    await turns();
+  });
+
+  // The page is inert for the first one's Window too.
+  await openSecond();
+  const [first, other] = await enter();
+  expect(first).toEqual([]);
+  expect(other).toHaveLength(1);
+  await page.evaluate(async () => { second.close(secondDialog); await turns(); });
+
+  // Its Dialog is behind that of the second one, whose listener came later.
+  await open(page, ['first', { title: 'First' }, column(primary('first ok'))]);
+  await listen(page, 'first ok');
+  await openSecond();
+  const [behind, front] = await enter();
+  expect(behind).toEqual([]);
+  expect(front).toHaveLength(1);
+  await page.evaluate(async () => { second.close(secondDialog); await turns(); });
+  const [now, gone] = await enter();
+  expect(now).toEqual(['click first ok']);
+  expect(gone).toEqual([]);
 });

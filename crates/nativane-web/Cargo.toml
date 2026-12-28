@@ -55,6 +55,7 @@ features = [
     "KeyboardEvent",
     "KeyboardEventInit",
     "Node",
+    "ResizeObserver",
     "ShadowRoot",
     "ShadowRootInit",
     "ShadowRootMode",

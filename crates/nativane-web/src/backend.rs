@@ -17,7 +17,7 @@ use web_sys::{
     ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
-use crate::dialog::{self, Dialogs};
+use crate::dialog::{self, Dialogs, HostObserver};
 use crate::host::Hosts;
 use crate::input::{Input, Listener, Range};
 use crate::style::Place;
@@ -59,7 +59,7 @@ const HOST_STYLE: &str = "all: initial !important; display: block !important; \
 /// The part of the page that belongs to one application.
 pub(crate) struct Page {
     pub(crate) document: Document,
-    host: HtmlElement,
+    pub(crate) host: HtmlElement,
     pub(crate) shadow: ShadowRoot,
     /// Holds the texts that `aria-describedby` refers to.
     descriptions: Element,
@@ -71,6 +71,8 @@ pub(crate) struct Page {
     pub(crate) window: Rc<RefCell<Option<(NodeId, HtmlElement)>>>,
     /// For the keys while nothing has the focus.
     page_keys: RefCell<Option<Listener>>,
+    /// For the Dialogs of an application that the page hides.
+    host_observer: RefCell<Option<HostObserver>>,
     /// Whether the application is in the body, which makes the page its own.
     pub(crate) is_owned: bool,
     is_gone: Cell<bool>,
@@ -346,11 +348,14 @@ impl Page {
             dialogs: Dialogs::default(),
             window: Rc::default(),
             page_keys: RefCell::default(),
+            host_observer: RefCell::default(),
             is_owned,
             is_gone: Cell::new(false),
         };
         *page.page_keys.borrow_mut() = page.listen_to_the_page();
-        Ok(Rc::new(page))
+        let page = Rc::new(page);
+        *page.host_observer.borrow_mut() = Page::observe_host(&page);
+        Ok(page)
     }
 
     /// Removes everything from the page. During a call of the core to the
@@ -360,6 +365,7 @@ impl Page {
         page.host.remove();
         page.hosts.close();
         page.page_keys.borrow_mut().take();
+        page.host_observer.borrow_mut().take();
         if page.is_owned && !was_gone {
             disown(&page.document, &page.host);
         }

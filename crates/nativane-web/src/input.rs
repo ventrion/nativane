@@ -193,7 +193,18 @@ impl Input {
     pub fn button(self: &Rc<Self>, node: NodeId, button: &EventTarget) -> Vec<Listener> {
         let input = Rc::clone(self);
         let click = Listener::new(button, "click", move |_| input.report(Held::Click(node)));
-        click.into_iter().collect()
+        // A key that is held down does not press it again, nor the button that
+        // the focus has gone to meanwhile. The browser would click with each
+        // repeat of Enter, and when Space comes up after a repeat.
+        let repeat = Listener::new(button, "keydown", |event| {
+            let is_repeat = event
+                .dyn_ref::<KeyboardEvent>()
+                .is_some_and(|key| key.repeat() && matches!(key.key().as_str(), "Enter" | " "));
+            if is_repeat {
+                event.prevent_default();
+            }
+        });
+        [click, repeat].into_iter().flatten().collect()
     }
 
     pub fn checkbox(self: &Rc<Self>, node: NodeId, control: &HtmlInputElement) -> Vec<Listener> {

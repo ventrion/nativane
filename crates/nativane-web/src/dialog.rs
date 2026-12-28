@@ -3,17 +3,54 @@
 //!
 //! The browser puts the dialog that was shown last in front, so one that is
 //! shown again behind later ones has these shown after it. It makes the whole
-//! page inert, also what is around the application.
+//! page inert, also what is around the application and other applications, so
+//! a Dialog is closed while the page shows its application nowhere.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use nativane_core::{NodeId, PropertyId, WidgetKind};
 use wasm_bindgen::JsCast;
-use web_sys::{Element, FocusOptions, HtmlDialogElement, HtmlElement};
+use wasm_bindgen::closure::Closure;
+use web_sys::{
+    Element, FocusOptions, HtmlDialogElement, HtmlElement, KeyboardEvent, ResizeObserver,
+};
 
-use crate::backend::{Node, Page};
+use crate::backend::{Page, is_inert, is_shown};
 use crate::input::{Input, Listener};
+
+thread_local! {
+    /// The modal Dialogs of every application in the page, in the order in
+    /// which they were shown, which is that of the top layer.
+    static TOP_LAYER: RefCell<Vec<HtmlDialogElement>> = const { RefCell::new(Vec::new()) };
+}
+
+fn is_modal(dialog: &HtmlDialogElement) -> bool {
+    dialog.matches(":modal").unwrap_or_default()
+}
+
+/// Shows a `dialog` element as a modal one, in front. Returns whether it is one
+/// now, which it is not if it is outside the document.
+fn show_modal(dialog: &HtmlDialogElement) -> bool {
+    if dialog.show_modal().is_err() {
+        return false;
+    }
+    TOP_LAYER.with_borrow_mut(|layer| {
+        layer.retain(|other| other != dialog && is_modal(other));
+        layer.push(dialog.clone());
+    });
+    true
+}
+
+/// Whether a modal Dialog of any application makes the page inert, and the one
+/// in front that is to be seen.
+fn front_of_page() -> (bool, Option<HtmlDialogElement>) {
+    TOP_LAYER.with_borrow_mut(|layer| {
+        layer.retain(is_modal);
+        let front = layer.iter().rev().find(|dialog| is_shown(dialog));
+        (!layer.is_empty(), front.cloned())
+    })
+}
 
 /// The Dialogs of an application.
 #[derive(Default)]
@@ -64,7 +101,10 @@ pub(crate) fn listeners(
         let target = event.target();
         if target.is_some_and(|target| target.loose_eq(&own)) {
             event.prevent_default();
-            input.close_requested(node);
+            // Not while the page shows it nowhere.
+            if is_shown(&own) {
+                input.close_requested(node);
+            }
         }
     });
     // The browser or a script of the page has closed it all the same.
@@ -72,8 +112,7 @@ pub(crate) fn listeners(
     let close = Listener::new(dialog, "close", move |_| {
         let is_ours = modal.borrow().iter().any(|(open, _)| *open == node);
         if is_ours && !own.open() && own.is_connected() {
-            // Fails only for one that is not in the document.
-            let _ = own.show_modal();
+            show_modal(&own);
         }
     });
     [cancel, close].into_iter().flatten().collect()
@@ -133,6 +172,11 @@ impl Page {
 
     /// The Dialogs that are visible over a window that is.
     fn shown_dialogs(&self) -> Vec<NodeId> {
+        // None while the page shows the application nowhere: a modal one would
+        // leave the page inert, with nothing to see.
+        if self.host.get_client_rects().length() == 0 {
+            return Vec::new();
+        }
         let nodes = self.nodes.borrow();
         let is_visible = |id: &NodeId| {
             nodes
@@ -146,12 +190,7 @@ impl Page {
                 Some(WidgetKind::Dialog) => shown.contains(&opened.owner),
                 _ => is_visible(&opened.owner),
             };
-            // Not while the application is not in the document.
-            let is_connected = |node: &Node| node.element.is_connected();
-            if is_over_shown
-                && is_visible(&opened.node)
-                && nodes.get(&opened.node).is_some_and(is_connected)
-            {
+            if is_over_shown && is_visible(&opened.node) {
                 shown.push(opened.node);
             }
         }
@@ -163,8 +202,6 @@ impl Page {
     fn order_dialogs(&self, shown: &[NodeId]) -> bool {
         let kept = {
             let modal = self.dialogs.modal.borrow();
-            let is_modal =
-                |dialog: &HtmlDialogElement| dialog.matches(":modal").unwrap_or_default();
             let kept = modal.iter().zip(shown);
             kept.take_while(|((node, dialog), shown)| node == *shown && is_modal(dialog))
                 .count()
@@ -185,9 +222,8 @@ impl Page {
                 let element = nodes.get(&node).map(|node| node.element.clone());
                 element.and_then(|element| element.dyn_into::<HtmlDialogElement>().ok())
             };
-            // Fails only for one that is not in the document.
             if let Some(dialog) = dialog
-                && dialog.show_modal().is_ok()
+                && show_modal(&dialog)
             {
                 self.dialogs.modal.borrow_mut().push((node, dialog));
             }
@@ -274,7 +310,8 @@ impl Page {
     }
 
     /// Enter and Escape while nothing has the focus: they go to the Dialog in
-    /// front, or, if the application has the whole page, to its Window.
+    /// front of the page, or, without any Dialog, to the Window of an
+    /// application that has the whole page.
     pub(crate) fn listen_to_the_page(&self) -> Option<Listener> {
         let (input, modal) = (Rc::clone(&self.input), Rc::clone(&self.dialogs.modal));
         let (window, is_owned) = (Rc::clone(&self.window), self.is_owned);
@@ -286,17 +323,65 @@ impl Page {
             if target != body && target != root {
                 return;
             }
-            let front = modal.borrow().last().map(|(node, _)| *node);
-            if let Some(front) = front {
-                input.key(front, true, &event);
+            let (is_blocked, front) = front_of_page();
+            if is_blocked {
+                if let Some(front) = front {
+                    // Nothing if it is that of another application.
+                    let own = {
+                        let modal = modal.borrow();
+                        let own = modal.iter().find(|(_, dialog)| *dialog == front);
+                        own.map(|(node, _)| *node)
+                    };
+                    if let Some(node) = own {
+                        input.key(node, true, &event);
+                    }
+                } else if event
+                    .dyn_ref::<KeyboardEvent>()
+                    .is_some_and(|key| key.key() == "Escape")
+                {
+                    // What makes the page inert is not to be seen: it takes no
+                    // key, and the browser is not to close it.
+                    event.prevent_default();
+                }
             } else if is_owned
                 && let Some((node, element)) = window.borrow().clone()
-                && crate::backend::is_shown(&element)
-                && !crate::backend::is_inert(&element)
+                && is_shown(&element)
+                && !is_inert(&element)
             {
                 input.key(node, false, &event);
             }
         })
+    }
+
+    /// Follows the Dialogs when the page hides the application or shows it
+    /// again, of which no batch tells.
+    pub(crate) fn observe_host(page: &Rc<Page>) -> Option<HostObserver> {
+        let of = Rc::downgrade(page);
+        let callback = Closure::<dyn Fn()>::new(move || {
+            if let Some(page) = of.upgrade() {
+                page.follow_dialogs();
+            }
+        });
+        // Fails only for a callback that is no function.
+        let observer = ResizeObserver::new(callback.as_ref().unchecked_ref()).ok()?;
+        // Its size goes to nothing where it is shown nowhere.
+        observer.observe(&page.host);
+        Some(HostObserver {
+            observer,
+            _callback: callback,
+        })
+    }
+}
+
+/// Watches the size of the element of an application until it is dropped.
+pub(crate) struct HostObserver {
+    observer: ResizeObserver,
+    _callback: Closure<dyn Fn()>,
+}
+
+impl Drop for HostObserver {
+    fn drop(&mut self) {
+        self.observer.disconnect();
     }
 }
 
