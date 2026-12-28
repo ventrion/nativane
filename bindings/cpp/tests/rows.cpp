@@ -4,6 +4,7 @@
 
 #include <nativane.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>

@@ -11,6 +11,7 @@
 #include <nativane/win32.hpp>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
