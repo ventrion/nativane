@@ -9,13 +9,15 @@ use nativane_appkit::objc2_app_kit::{
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2_foundation::NSPoint;
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSArray, NSPoint};
 
-use crate::support::{Buttons, Key, RETURN, SPACE, Seen, Ui, handled};
+use crate::support::{Buttons, Key, RETURN, SPACE, Seen, Ui, handled, is_tracking};
 
 crate::tests![
     one_button_for_each_option_one_below_the_other,
     a_click_chooses_and_tells_once,
+    options_that_go_during_a_press_leave_the_value_shown,
     two_groups_are_independent,
     tab_enters_at_the_chosen_option_and_leaves_the_group,
     after_a_choice_without_the_focus_tab_enters_at_the_new_one,
@@ -190,6 +192,47 @@ fn a_click_chooses_and_tells_once() {
             .perform(group, &Action::SetValue("d".into()))
             .is_err()
     );
+}
+
+/// The press is on an option that the application takes away before the button of
+/// the mouse is let go: nothing is chosen, and the value is still shown. So it is if
+/// the button that is hidden now is clicked all the same, as by a screen reader that
+/// still has it.
+fn options_that_go_during_a_press_leave_the_value_shown() {
+    let ui = Ui::new();
+    let group = radio_group(&ui, &["a", "b", "c"]);
+    ui.set(group, PropertyId::Value, "a");
+    let (window, _) = ui.window(&[group]);
+    ui.listen(group, EventKind::Change);
+    ui.settle();
+    ui.wait_for_mouse(window);
+    let last = buttons(&ui, group).swap_remove(2);
+    let size = last.bounds().size;
+    let middle = NSPoint::new(size.width / 2.0, size.height / 2.0);
+    let place = last.convertPoint_toView(middle, None);
+    ui.mouse(window, NSEventType::LeftMouseDown, place);
+    let mut step = 0;
+    ui.wait_for("the end of the press", || {
+        if step == 0 && is_tracking() {
+            step = 1;
+            ui.set(group, PropertyId::Options, strings(&["a", "b"]));
+        } else if step == 1 && !ui.app.is_turn_requested() {
+            step = 2;
+            ui.mouse(window, NSEventType::LeftMouseUp, place);
+        }
+        step == 2 && !is_tracking()
+    });
+    ui.settle();
+    ui.pass();
+    for how in ["let go", "clicked all the same"] {
+        assert_eq!(marked(&ui, group), [0], "{how}");
+        assert_eq!(ui.take_events(), [], "{how}");
+        let value = ui.value(group, PropertyId::Value);
+        assert_eq!(value, Value::String("a".into()), "{how}");
+        // SAFETY: a button takes a click without a sender.
+        unsafe { last.performClick(None) };
+        ui.settle();
+    }
 }
 
 fn two_groups_are_independent() {
@@ -497,5 +540,19 @@ fn a_screen_reader_finds_the_group_and_its_options() {
         let value: Option<Retained<objc2_foundation::NSNumber>> =
             unsafe { msg_send![&*cell, accessibilityValue] };
         assert_eq!(value.unwrap().integerValue(), isize::from(place == 1));
+    }
+    // What a screen reader counts for the place of each: those of the options that
+    // there are, and no hidden button.
+    for (options, expected) in [
+        (&["a", "b", "c"][..], "(Size(a b c))"),
+        (&["a"], "(Size(a))"),
+    ] {
+        ui.set(group, PropertyId::Options, strings(options));
+        ui.settle();
+        assert_eq!(crate::input::outline(&content), expected);
+        // SAFETY: a view takes part in the accessibility.
+        let children: Option<Retained<NSArray<AnyObject>>> =
+            unsafe { msg_send![&*view, accessibilityChildren] };
+        assert_eq!(children.unwrap().len(), options.len());
     }
 }

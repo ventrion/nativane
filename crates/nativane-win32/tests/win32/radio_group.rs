@@ -451,14 +451,18 @@ fn two_groups_of_a_window_know_nothing_of_each_other() {
 /// but they choose nothing there.
 #[test]
 fn the_arrows_of_a_button_next_to_a_group_choose_nothing() {
-    let scene = Scene::new(&["One", "Two"], "Two");
-    for from in [scene.before, scene.after] {
-        for key in [VK_DOWN, VK_UP] {
-            scene.ui.app.perform(from, &Action::Focus).unwrap();
-            scene.ui.settle();
-            scene.key(key);
-            assert_eq!(scene.marked(), ["Two"]);
-            assert_eq!(scene.ui.take_events(), []);
+    // Whichever option an arrow would lead to, one of these does not show it.
+    for value in ["Two", "One", ""] {
+        let scene = Scene::new(&["One", "Two"], value);
+        let shown = Vec::from_iter((!value.is_empty()).then_some(value));
+        for from in [scene.before, scene.after] {
+            for key in [VK_DOWN, VK_UP] {
+                scene.ui.app.perform(from, &Action::Focus).unwrap();
+                scene.ui.settle();
+                scene.key(key);
+                assert_eq!(scene.marked(), shown, "{value:?}");
+                assert_eq!(scene.ui.take_events(), [], "{value:?}");
+            }
         }
     }
 }

@@ -1214,6 +1214,11 @@ impl Shared {
             && let Some(choice) = choice
             && !self.choose(node, choice)
         {
+            // A button that the options no longer need may still be clicked, which
+            // takes the mark from the one that is shown.
+            if matches!(native, Some(Native::RadioGroup(_))) {
+                self.write_value(node);
+            }
             return;
         }
         // The core does not send it back, and the next change of anything around the
