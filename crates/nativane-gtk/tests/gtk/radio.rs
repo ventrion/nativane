@@ -247,6 +247,157 @@ fn the_focus_stays_in_a_group_with_other_options() {
 }
 
 #[test]
+fn the_focus_goes_to_the_value_that_comes_with_or_after_the_options() {
+    gtk_test(|| {
+        let scene = scene(&["One", "Two"], "One");
+        let (ui, group) = (&scene.ui, scene.group);
+        let user = scene.user();
+        scene.focus(group);
+        // In one turn, the options first.
+        ui.set(group, PropertyId::Options, list(&["Four", "Five"]));
+        ui.set(group, PropertyId::Value, "Five");
+        ui.settle();
+        assert_eq!(focused(ui, group), Some(1));
+        // The value alone, and one that no option has moves nothing.
+        ui.set(group, PropertyId::Value, "Four");
+        ui.settle();
+        assert_eq!(focused(ui, group), Some(0));
+        ui.set(group, PropertyId::Value, "");
+        ui.settle();
+        assert_eq!(focused(ui, group), Some(0));
+        assert_eq!(ui.take_events(), []);
+        // Tab goes on out of the group from there, and comes back to what the
+        // user's tools have chosen meanwhile.
+        ui.app
+            .perform(group, &Action::SetValue("Five".into()))
+            .unwrap();
+        ui.settle();
+        user.press(TAB);
+        wait_until("the button below", || scene.has_focus(scene.below));
+        user.shift_press(TAB);
+        scene.wait_focused(1);
+        scene.focus(scene.above);
+        ui.app
+            .perform(group, &Action::SetValue("Four".into()))
+            .unwrap();
+        ui.settle();
+        assert!(scene.has_focus(scene.above));
+        user.press(TAB);
+        scene.wait_focused(0);
+    });
+}
+
+#[test]
+fn a_focused_group_that_moves_and_gets_other_options_keeps_the_focus() {
+    gtk_test(|| {
+        // With the button that had it and without.
+        for (options, value, place) in [
+            (&["Two", "One"][..], "Two", 0),
+            (&["Two", "One"][..], "One", 1),
+            (&["Six"][..], "One", 0),
+        ] {
+            let scene = scene(&["Three", "One"], "One");
+            let (ui, group) = (&scene.ui, scene.group);
+            let _user = scene.user();
+            scene.focus(group);
+            let column = ui.app.parent(group).unwrap().unwrap();
+            ui.app.detach(group).unwrap();
+            ui.app.insert(column, group, 0).unwrap();
+            ui.set(group, PropertyId::Value, value);
+            ui.set(group, PropertyId::Options, list(options));
+            ui.settle();
+            assert_eq!(focused(ui, group), Some(place), "{options:?} {value}");
+            assert_eq!(ui.take_events(), []);
+        }
+    });
+}
+
+#[test]
+fn a_group_that_is_disabled_or_hidden_loses_the_focus_and_takes_it_again_later() {
+    gtk_test(|| {
+        for property in [PropertyId::Enabled, PropertyId::Visible] {
+            let scene = scene(&["One", "Two"], "Two");
+            let (ui, group) = (&scene.ui, scene.group);
+            let user = scene.user();
+            scene.focus(group);
+            ui.set(group, property, false);
+            ui.settle();
+            assert_eq!(focused(ui, group), None, "{property:?}");
+            ui.set(group, property, true);
+            ui.settle();
+            scene.focus(scene.above);
+            user.press(TAB);
+            scene.wait_focused(1);
+            assert_eq!(ui.take_events(), [], "{property:?}");
+        }
+    });
+}
+
+/// A group that is higher than the ScrollView that it is in: what has the focus
+/// is in view, as that is what the arrows choose.
+#[test]
+fn the_option_with_the_focus_is_in_view() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(300.0, 200.0);
+        ui.set(window, PropertyId::Title, "Sides");
+        let view = ui.add(window, WidgetKind::ScrollView, &[]);
+        let column = ui.add(view, WidgetKind::Column, &[]);
+        let texts: Vec<String> = (0..40).map(|n| format!("Option {n}")).collect();
+        let options: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let set = [
+            (PropertyId::Options, list(&options)),
+            (PropertyId::Value, text("Option 25")),
+        ];
+        let group = ui.add(column, WidgetKind::RadioGroup, &set);
+        ui.settle();
+        let user = User::at(&ui.gtk_window(window));
+        let is_in_view = |place: usize| {
+            let view: gtk4::Widget = ui.widget(view);
+            let button = buttons(&ui, group)[place].clone();
+            let at = button.compute_bounds(&view).unwrap();
+            at.y() >= 0.0 && at.y() + at.height() <= view.height() as f32
+        };
+        assert!(!is_in_view(25));
+        ui.app.perform(group, &Action::Focus).unwrap();
+        ui.settle();
+        assert!(is_in_view(25), "after the action");
+        for place in 26..36 {
+            user.press(DOWN);
+            wait_until("the next option", || focused(&ui, group) == Some(place));
+            ui.settle();
+            assert!(is_in_view(place), "{place}");
+        }
+    });
+}
+
+#[test]
+fn a_dialog_gives_its_first_focus_to_the_option_that_tab_goes_to() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(300.0, 300.0);
+        let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+        let column = ui.add(dialog, WidgetKind::Column, &[]);
+        ui.add(column, WidgetKind::RadioGroup, &[]);
+        let set = [
+            (PropertyId::Options, list(&["One", "Two"])),
+            (PropertyId::Value, text("Two")),
+        ];
+        let group = ui.add(column, WidgetKind::RadioGroup, &set);
+        let set = [
+            (PropertyId::Text, text("OK")),
+            (PropertyId::Primary, true.into()),
+        ];
+        ui.add(column, WidgetKind::Button, &set);
+        ui.app.open(dialog, window).unwrap();
+        ui.settle();
+        // Which of its own has the focus, whether or not the Dialog has the keyboard.
+        let kept = gtk4::prelude::GtkWindowExt::focus(&ui.gtk_window(dialog));
+        assert_eq!(kept, Some(buttons(&ui, group)[1].clone().upcast()));
+    });
+}
+
+#[test]
 fn tab_passes_over_a_group_without_options() {
     gtk_test(|| {
         let scene = scene(&[], "");

@@ -1002,10 +1002,11 @@ impl Shared {
     }
 
     /// Takes the focus from what is in a node that these ops take out of its
-    /// parent, and returns the widgets that had it, each with its window. GTK
-    /// would hand it on to another control, also if the node gets a parent
-    /// again at once, as one that moves does.
-    fn take_focus_from_removed(&self, ops: &[Op]) -> Vec<(gtk4::Window, gtk4::Widget)> {
+    /// parent, and returns the widgets that had it, each with its window and the
+    /// RadioGroup that it is an option of. GTK would hand it on to another
+    /// control, also if the node gets a parent again at once, as one that moves
+    /// does.
+    fn take_focus_from_removed(&self, ops: &[Op]) -> Vec<Taken> {
         let removed = ops.iter().filter_map(|op| match *op {
             Op::Remove { child: node, .. } | Op::Destroy { node } => self.widget(node),
             _ => None,
@@ -1014,9 +1015,10 @@ impl Shared {
             .filter_map(|widget| {
                 let window = widget.root().and_downcast::<gtk4::Window>()?;
                 let focus = gtk4::prelude::GtkWindowExt::focus(&window)?;
+                let group = focus.parent().and_downcast::<RadioGroup>();
                 controls::take_focus_from(&widget);
                 let is_taken = gtk4::prelude::GtkWindowExt::focus(&window).is_none();
-                is_taken.then_some((window, focus))
+                is_taken.then_some((window, focus, group))
             })
             .collect()
     }
@@ -1624,7 +1626,9 @@ impl Shared {
         };
         let part = match kind {
             // It may be larger than the view.
-            WidgetKind::NativeHost => self.widget(node).and_then(|host| bounds(&focus, &host)),
+            WidgetKind::NativeHost | WidgetKind::RadioGroup => {
+                self.widget(node).and_then(|outer| bounds(&focus, &outer))
+            }
             // Has it itself if nothing in it takes it.
             WidgetKind::ScrollView => return,
             // As it is once GTK has scrolled to the row, which it does after this.
@@ -1846,6 +1850,9 @@ fn node_of(op: &Op) -> NodeId {
     }
 }
 
+/// A widget that had the focus of a window, see `Shared::take_focus_from_removed`.
+type Taken = (gtk4::Window, gtk4::Widget, Option<RadioGroup>);
+
 /// Where GTK has put a widget, relative to another.
 fn bounds(widget: &gtk4::Widget, to: &impl IsA<gtk4::Widget>) -> Option<Rect> {
     let bounds = widget.compute_bounds(to)?;
@@ -1892,7 +1899,12 @@ impl Backend for GtkBackend {
                 shared.outdate(node_of(op));
             }
             shared.follow_dialogs();
-            for (window, focus) in had_focus {
+            for (window, focus, group) in had_focus {
+                // Which option has it may be another one by now.
+                let focus = match group {
+                    Some(group) => group.focus_after_move(focus),
+                    None => focus,
+                };
                 // It has only moved, unless it has left the window or the user
                 // can no longer reach it.
                 let is_in_it =

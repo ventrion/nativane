@@ -96,6 +96,10 @@ impl RadioGroup {
     pub(crate) fn set_value(&self, value: &str) {
         value.clone_into(&mut self.imp().value.borrow_mut());
         self.show_value();
+        // The focus in the group is on the chosen option.
+        if self.focused().is_some() && self.chosen().is_some() {
+            self.take_focus();
+        }
     }
 
     pub(crate) fn set_options(&self, options: &Strings) {
@@ -204,6 +208,17 @@ impl RadioGroup {
     /// Whether there is an option that takes the focus.
     pub(crate) fn has_options(&self) -> bool {
         !self.imp().options.borrow().is_empty()
+    }
+
+    /// Where the focus belongs that `old` in this group had before the group
+    /// moved, and maybe got other options: the chosen one, else `old` if that is
+    /// still an option, else the first one.
+    pub(crate) fn focus_after_move(&self, old: gtk4::Widget) -> gtk4::Widget {
+        let is_kept = self.chosen().is_none() && old.parent().is_some_and(|parent| parent == *self);
+        match self.target() {
+            Some(target) if !is_kept => target.upcast(),
+            _ => old,
+        }
     }
 
     /// Gives the focus to the option that Tab goes to.
