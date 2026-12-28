@@ -15,22 +15,15 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
-extern "C" {
-// Does what a user does, such as "click". See crates/nativane-ffi/tests/c/support.h.
-nva_status nva_test_perform(nva_node node, const char* action);
-}
+#include "support.hpp"
+
+extern "C" nva_node nva_test_child(nva_node node, size_t index);
 
 namespace {
-
-#define CHECK(condition)                                                              \
-    do {                                                                              \
-        if (!(condition)) {                                                           \
-            std::fprintf(stderr, "%s:%d: not true: %s\n", __FILE__, __LINE__, #condition); \
-            std::exit(1);                                                             \
-        }                                                                             \
-    } while (false)
 
 nativane::window settings_window(nativane::ui ui)
 {
@@ -233,28 +226,75 @@ nativane::select select(nativane::ui ui)
     return format;
 }
 
+struct file {
+    std::string path;
+    std::string name;
+    int size;
+};
+
+std::vector<file> read_folder()
+{
+    return {{"src/main.rs", "main.rs", 12}, {"src/lib.rs", "lib.rs", 4}};
+}
+
+std::vector<std::string> opened;
+
+void open(const std::vector<std::string>& paths)
+{
+    opened = paths;
+}
+
 nativane::table table(nativane::ui ui)
 {
     // snippet: Table
+    // Each has a key, a text that no other one has.
+    auto files = ui.records(read_folder(), &file::path);
+    // The keys of the selected records.
     auto chosen = ui.state(std::vector<std::string>{});
-    auto files = ui.table()
+    auto table = ui.table()
                      .id("files")
                      .accessible_label("Files")
+                     .multiple(true)
                      .child(ui.table_column().text("Name").grow(1))
-                     .child(ui.table_column().text("Size").width(90).text_align(
-                         nativane::text_align::end))
-                     .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); });
+                     .child(ui.table_column().text("Size").width(90))
+                     .records(files,
+                         [](const file& f) {
+                             return std::vector{f.name, std::to_string(f.size) + " kB"};
+                         })
+                     .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+                     // Enter, or a double click.
+                     .on_submit([=] { open(chosen.get()); });
+    auto count = files.map(
+        [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+    // Changes one row, and copies nothing else.
+    files.update("src/main.rs", [](file& f) { f.size = 13; });
     // end: Table
-    return files;
+    ui.label().text(count);
+    return table;
 }
 
 nativane::table sorted_table(nativane::ui ui)
 {
     // snippet: TableColumn
-    auto by_name = ui.table_column().id("by_name").text("Name").grow(1);
-    by_name.on_click([=] { by_name.sort(nativane::sort_order::ascending); });
+    auto files = ui.records(read_folder(), &file::path);
+    auto name = ui.table_column().id("name").text("Name").grow(1);
+    auto size = ui.table_column().id("size").text("Size").width(90);
+    size.text_align(nativane::text_align::end);
+    // The application sorts, and says where the arrow is.
+    name.on_click([=] {
+        files.sort_by(&file::name);
+        name.sort(nativane::sort_order::ascending);
+        size.sort(nativane::sort_order::none);
+    });
+    size.on_click([=] {
+        files.sort_by([](const file& a, const file& b) { return a.size > b.size; });
+        size.sort(nativane::sort_order::descending);
+        name.sort(nativane::sort_order::none);
+    });
     // end: TableColumn
-    return ui.table().accessible_label("Sorted files").child(by_name);
+    auto table = ui.table().accessible_label("Sorted files").child(name).child(size);
+    return table.records(files,
+        [](const file& f) { return std::vector{f.name, std::to_string(f.size) + " kB"}; });
 }
 
 nativane::separator separator(nativane::ui ui)
@@ -409,6 +449,60 @@ void quitting_closes_every_window()
     CHECK(status == 0 && closed == 2);
 }
 
+/// The example of the proposal, as it stands there.
+void a_table_of_files()
+{
+    const int status = nativane::app("dev.nativane.Reference").run([](nativane::ui ui) {
+        // clang-format off
+        // snippet: records
+        auto files = ui.records(read_folder(), [](const file& f) { return f.path; });
+        auto chosen = ui.state(std::vector<std::string>{});
+
+        auto table = ui.table().grow(1)
+            .child(ui.table_column().text("Name").grow(1)
+                       .on_click([=] { files.sort_by(&file::name); }))
+            .child(ui.table_column().text("Size").width(90).text_align(nativane::text_align::end)
+                       .on_click([=] { files.sort_by(&file::size); }))
+            .records(files, [](const file& f) {
+                return std::vector{f.name, std::to_string(f.size) + " kB"};
+            })
+            .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+            .on_submit([=] { open(chosen.get()); });
+
+        files.update("src/main.rs", [](file& f) { f.size = 14; });
+        // end: records
+        // clang-format on
+        ui.window().child(ui.column().child(table));
+        const auto shows = [=](std::string_view rows) {
+            return shown_by_now(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
+        };
+        const auto check_shows = [=](std::string_view rows) {
+            CHECK(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
+        };
+        run_steps(ui, {
+            [=] {
+                const auto rows = " in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB";
+                if (!shows(rows))
+                    return;
+                check_shows(rows);
+                perform(table.handle(), "select src/main.rs");
+            },
+            // The header of the column "Name".
+            [=] { perform(nva_test_child(table.handle(), 0), "click"); },
+            [=] {
+                const auto rows = " in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB";
+                if (!shows(rows))
+                    return;
+                check_shows(rows);
+                perform(table.handle(), "submit");
+            },
+        });
+        opened.clear();
+    });
+    CHECK(status == 0);
+    CHECK(opened == std::vector<std::string>{"src/main.rs"});
+}
+
 #ifdef WIN32_BACKEND
 void a_calendar_of_windows_is_shown()
 {
@@ -474,6 +568,7 @@ int main()
     a_thread_brings_its_result_into_the_interface();
     wrong_calls_are_returned_together();
     quitting_closes_every_window();
+    a_table_of_files();
 #if defined(GTK)
     a_widget_of_gtk_is_shown();
 #elif defined(WIN32_BACKEND)

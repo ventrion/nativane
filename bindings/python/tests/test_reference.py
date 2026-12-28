@@ -7,8 +7,9 @@ from __future__ import annotations
 import io
 import threading
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import redirect_stdout
+from dataclasses import dataclass, replace
 
 import support
 
@@ -252,27 +253,73 @@ def select(ui: Ui) -> Select:
     return format
 
 
+@dataclass(frozen=True)
+class File:
+    path: str
+    name: str
+    size: int
+
+
+def read_folder() -> list[File]:
+    return [File("src/main.rs", "main.rs", 12), File("src/lib.rs", "lib.rs", 4)]
+
+
+opened: list[Sequence[str]] = []
+
+
+def open_all(paths: Sequence[str]) -> None:
+    opened.append(paths)
+
+
 def table(ui: Ui) -> Table:
     # snippet: Table
+    # Each has a key, a text that no other one has.
+    files = ui.records(read_folder(), key=lambda file: file.path)
+    # The keys of the selected records.
     chosen: State[list[str]] = ui.state([])
-    files = (
+    table = (
         ui.table()
         .id("files")
         .accessible_label("Files")
+        .multiple(True)
         .child(ui.table_column().text("Name").grow(1))
-        .child(ui.table_column().text("Size").width(90).text_align(TextAlign.END))
+        .child(ui.table_column().text("Size").width(90))
+        .records(files, lambda file: [file.name, f"{file.size} kB"])
         .on_change(chosen.set)
+        # Enter, or a double click.
+        .on_submit(lambda: open_all(chosen.get()))
     )
+    count = files.map(lambda files: f"{len(files)} files")
+    # Changes one row, and looks at nothing else.
+    files.update("src/main.rs", lambda file: replace(file, size=13))
     # end: Table
-    return files
+    ui.label().text(count)
+    return table
 
 
 def sorted_table(ui: Ui) -> Table:
     # snippet: TableColumn
-    by_name = ui.table_column().id("by_name").text("Name").grow(1)
-    by_name.on_click(lambda: by_name.sort(SortOrder.ASCENDING))
+    files = ui.records(read_folder(), key=lambda file: file.path)
+    name = ui.table_column().id("name").text("Name").grow(1)
+    size = ui.table_column().id("size").text("Size").width(90)
+    size.text_align(TextAlign.END)
+
+    # The application sorts, and says where the arrow is.
+    def sort_by_name() -> None:
+        files.sort(key=lambda file: file.name)
+        name.sort(SortOrder.ASCENDING)
+        size.sort(SortOrder.NONE)
+
+    def sort_by_size() -> None:
+        files.sort(key=lambda file: file.size, reverse=True)
+        size.sort(SortOrder.DESCENDING)
+        name.sort(SortOrder.NONE)
+
+    name.on_click(sort_by_name)
+    size.on_click(sort_by_size)
     # end: TableColumn
-    return ui.table().accessible_label("Sorted files").child(by_name)
+    table = ui.table().accessible_label("Sorted files").child(name).child(size)
+    return table.records(files, lambda file: [file.name, f"{file.size} kB"])
 
 
 def separator(ui: Ui) -> Separator:
@@ -372,6 +419,53 @@ class Reference(unittest.TestCase):
         errors: list[Error] = []
         support.run(interface, errors.append)
         self.assertEqual(errors, [])
+
+    def test_a_table_of_files(self) -> None:
+        """The example of the proposal, as it stands there."""
+
+        def interface(ui: Ui) -> Iterator[None]:
+            # fmt: off
+            # snippet: records
+            files = ui.records(read_folder(), key=lambda file: file.path)
+            chosen: State[list[str]] = ui.state([])
+
+            table = (
+                ui.table().grow(1)
+                .child(ui.table_column().text("Name").grow(1)
+                       .on_click(lambda: files.sort(key=lambda file: file.name)))
+                .child(ui.table_column().text("Size").width(90).text_align(TextAlign.END)
+                       .on_click(lambda: files.sort(key=lambda file: file.size)))
+                .records(files, lambda file: [file.name, f"{file.size} kB"])
+                .on_change(chosen.set)
+                .on_submit(lambda: open_all(chosen.get()))
+            )
+
+            files.update("src/main.rs", lambda file: replace(file, size=14))
+            # end: records
+            # fmt: on
+            ui.window().child(ui.column().child(table))
+            yield
+            yield
+            main, lib = "src/main.rs=main.rs|14 kB", "src/lib.rs=lib.rs|4 kB"
+            yield from support.until(
+                lambda: support.rows(table).endswith(f"{main}, {lib}")
+            )
+            self.assertTrue(support.rows(table).endswith(f"{main}, {lib}"))
+            support.perform(table, "select src/main.rs")
+            yield
+            # The header of the column "Name".
+            support.click_child(table, 0)
+            yield
+            yield from support.until(
+                lambda: support.rows(table).endswith(f"{lib}, *{main}")
+            )
+            self.assertTrue(support.rows(table).endswith(f"{lib}, *{main}"))
+            opened.clear()
+            support.perform(table, "submit")
+            yield
+            self.assertEqual(opened, [["src/main.rs"]])
+
+        support.run(interface)
 
     def test_the_window_stays_open_the_first_time(self) -> None:
         def interface(ui: Ui) -> Iterator[None]:

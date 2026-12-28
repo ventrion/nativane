@@ -4000,6 +4000,15 @@ func (n Table) ScrollIntoView() Table {
 	return n
 }
 
+// ScrollTo scrolls to the record with this key, no further than needed to show its row,
+// when all changes made so far are shown. So it can be called right after the record was
+// put in. The last call before that counts. Without effect if there is no such record
+// then, or the Table is not shown. [TableRecords] says which records it has.
+func (n Table) ScrollTo(key string) Table {
+	n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), "Table", "ScrollTo", key)
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Table.Destroy]

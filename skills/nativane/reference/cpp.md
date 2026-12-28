@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -199,7 +199,7 @@ int main()
 ## How it works
 
 - `nativane::app(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns the exit status for `main` when the last window has closed.
-- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- `ui` makes everything: a method for each kind of node, `state`, `records` for a table, `post` and `quit`.
 - A property takes a value, or a state or signal that it follows: that is `const property<T> &` in the signatures.
 - A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
 - `ui`, nodes, signals and states are small handles that are copied. **Capture them by value, `[=]`, never `[&]`**: a handler runs when the function that built the interface has long returned.
@@ -266,6 +266,49 @@ first.destroy();
 // Destroys all children.
 list.clear();
 ```
+
+## Many records
+
+A [table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `nativane::records<T>`, made by `ui.records(items, key)`; `items` is any range, and `key` returns a text that belongs to one item alone, such as a path, or points to the member that has it. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, one for each column, in a `std::vector` or `std::array`. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+```cpp
+auto files = ui.records(read_folder(), [](const file& f) { return f.path; });
+auto chosen = ui.state(std::vector<std::string>{});
+
+auto table = ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+               .on_click([=] { files.sort_by(&file::name); }))
+    .child(ui.table_column().text("Size").width(90).text_align(nativane::text_align::end)
+               .on_click([=] { files.sort_by(&file::size); }))
+    .records(files, [](const file& f) {
+        return std::vector{f.name, std::to_string(f.size) + " kB"};
+    })
+    .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+    .on_submit([=] { open(chosen.get()); });
+
+files.update("src/main.rs", [](file& f) { f.size = 14; });
+```
+
+| Method | What it does |
+|---|---|
+| `get(key)` | A copy of the record, in a `std::optional`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, [](T& record) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort_by(by)` | Sorts them by a member, `&file::name`, by what a function of one record returns, or with a function of two that says whether the first comes before the second. Records that come later are not sorted in. |
+| `set(records)` | Replaces all, by those of any range. |
+| `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
+
+`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and the handler of `app::on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The table does not sort: the application does, in `on_click` of the [table_column](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
 ## Other threads
 
@@ -345,7 +388,7 @@ Any `NSView` that is in no other view will do. The host retains it, so compile w
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
 
 ### Window
 
@@ -734,6 +777,90 @@ auto format = ui.select()
                   .on_change([=](const std::string& name) { paper.set(name); });
 ```
 
+### Table
+
+Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+`ui.table()` makes one, a `nativane::table`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `selection(const property<std::vector<std::string>>& selection)` | none | Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::vector<std::string>)` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `on_submit(handler)` | `void()` | The user confirmed the text input, or the selected rows. |
+
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```cpp
+// Each has a key, a text that no other one has.
+auto files = ui.records(read_folder(), &file::path);
+// The keys of the selected records.
+auto chosen = ui.state(std::vector<std::string>{});
+auto table = ui.table()
+                 .id("files")
+                 .accessible_label("Files")
+                 .multiple(true)
+                 .child(ui.table_column().text("Name").grow(1))
+                 .child(ui.table_column().text("Size").width(90))
+                 .records(files,
+                     [](const file& f) {
+                         return std::vector{f.name, std::to_string(f.size) + " kB"};
+                     })
+                 .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+                 // Enter, or a double click.
+                 .on_submit([=] { open(chosen.get()); });
+auto count = files.map(
+    [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+// Changes one row, and copies nothing else.
+files.update("src/main.rs", [](file& f) { f.size = 13; });
+```
+
+### TableColumn
+
+A column of a Table, with its header.
+
+`ui.table_column()` makes one, a `nativane::table_column`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `grow(const property<double>& grow)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `text_align(const property<nativane::text_align>& text_align)` | `text_align::start` | Where the texts of the column and its header are. |
+| `sort(const property<nativane::sort_order>& sort)` | `sort_order::none` | The arrow in the header. The rows are as the records are: the application sorts these. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `void()` | The user activated the button, or the header of a column. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```cpp
+auto files = ui.records(read_folder(), &file::path);
+auto name = ui.table_column().id("name").text("Name").grow(1);
+auto size = ui.table_column().id("size").text("Size").width(90);
+size.text_align(nativane::text_align::end);
+// The application sorts, and says where the arrow is.
+name.on_click([=] {
+    files.sort_by(&file::name);
+    name.sort(nativane::sort_order::ascending);
+    size.sort(nativane::sort_order::none);
+});
+size.on_click([=] {
+    files.sort_by([](const file& a, const file& b) { return a.size > b.size; });
+    size.sort(nativane::sort_order::descending);
+    name.sort(nativane::sort_order::none);
+});
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -791,7 +918,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` has these.
+Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -799,7 +926,7 @@ Every kind except `Window` and `Dialog` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -817,16 +944,18 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Dialog, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `children({first, second})` | Column, Row | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `child(node)` | Window, Dialog, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children({first, second})` | Column, Row, Table | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Table | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
+| `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
+| `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
@@ -874,3 +1003,23 @@ The direction in which the content of a ScrollView scrolls.
 |---|---|
 | `nativane::scroll_axis::vertical` | Up and down. |
 | `nativane::scroll_axis::horizontal` | To the left and to the right. |
+
+### TextAlign
+
+Where the texts of a TableColumn are.
+
+| Value | What it means |
+|---|---|
+| `nativane::text_align::start` | At the left. |
+| `nativane::text_align::center` | In the middle. |
+| `nativane::text_align::end` | At the right, as numbers are. |
+
+### SortOrder
+
+What the arrow in the header of a TableColumn says about the order of the rows.
+
+| Value | What it means |
+|---|---|
+| `nativane::sort_order::none` | No arrow: the rows are not sorted by this column. |
+| `nativane::sort_order::ascending` | The smallest first. |
+| `nativane::sort_order::descending` | The largest first. |

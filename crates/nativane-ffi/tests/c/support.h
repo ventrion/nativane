@@ -30,6 +30,8 @@ nva_bool nva_test_is_focused(nva_node node);
 nva_bool nva_test_is_out_of_view(nva_node node);
 /* Whether the platform does not have the kind of a node yet. */
 nva_bool nva_test_is_unfinished(nva_node node);
+/* The child of a node at a place, such as a column of a Table. 0 if there is none. */
+nva_node nva_test_child(nva_node node, size_t index);
 /* A bug in the library, at once or in the next turn. */
 nva_status nva_test_panic(nva_node node);
 nva_status nva_test_panic_in_turn(nva_app app);

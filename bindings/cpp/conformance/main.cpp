@@ -170,6 +170,56 @@ void windows(nativane::ui ui)
                 .child(log.label()));
 }
 
+/// A Table of records, with the name as the key. A click on a header sorts, the
+/// buttons change the records, and a Label counts them.
+void records(nativane::ui ui)
+{
+    struct file {
+        std::string name;
+        int size;
+    };
+    event_log log(ui);
+    auto files = ui.records({file{"b", 2}, file{"a", 3}, file{"c", 1}}, &file::name);
+    auto chosen = ui.state(std::vector<std::string>{});
+    auto table = ui.table()
+                     .id("files")
+                     .accessible_label("Files")
+                     .multiple(true)
+                     .height(200)
+                     .width(300)
+                     .child(ui.table_column().id("name").text("Name").grow(1).on_click([=] {
+                         log.event("name", "click");
+                         files.sort_by(&file::name);
+                     }))
+                     .child(ui.table_column().id("size").text("Size").width(90).on_click([=] {
+                         log.event("size", "click");
+                         files.sort_by(&file::size);
+                     }))
+                     .records(files,
+                         [](const file& f) {
+                             return std::vector{f.name, std::to_string(f.size) + " kB"};
+                         })
+                     .selection(chosen)
+                     .on_change([=](const std::vector<std::string>& keys) {
+                         log.event("files", "change", keys);
+                         chosen.set(keys);
+                     })
+                     .on_submit([=] { log.event("files", "submit"); });
+    auto count = files.map(
+        [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+    ui.window().child(
+        ui.column()
+            .child(table)
+            .child(ui.label().id("count").text(count))
+            .children({
+                button(ui, log, "change",
+                    [=] { files.update("b", [](file& f) { f.size = 5; }); }),
+                button(ui, log, "add", [=] { files.put({"d", 0}); }),
+                button(ui, log, "remove", [=] { files.remove("a"); }),
+            })
+            .child(log.label()));
+}
+
 /// A view with more in it than it shows.
 void scrolling(nativane::ui ui)
 {
@@ -469,6 +519,8 @@ int main(int count, char** arguments)
         return app.run(children);
     if (scenario == "windows")
         return app.run(windows);
+    if (scenario == "records")
+        return app.run(records);
     if (scenario == "scrolling")
         return app.run(scrolling);
     if (scenario == "quit")

@@ -36,6 +36,11 @@ enum class other { start = 101 };
 struct no_equality {
     int n;
 };
+struct file {
+    std::string name;
+    int size = 0;
+    no_equality unordered{0};
+};
 
 void test()
 {
@@ -188,6 +193,58 @@ void test()
     IMPOSSIBLE(u.ui().state(1).update([](int n) { return n + 1; }));
     POSSIBLE(u.ui().state(std::make_unique<int>(1)).set(nullptr));
     IMPOSSIBLE(u.ui().state(std::make_unique<int>(1)).get());
+
+    // Records: a key that is a text, and a text for each column.
+    const auto same = [](int) { return "key"; };
+    const auto words = [](const auto& all) { return std::to_string(all.size()); };
+    POSSIBLE(u.ui().records({1, 2}, same));
+    POSSIBLE(u.ui().template records<int>({}, same));
+    POSSIBLE(u.ui().records(std::vector{1, 2}, same));
+    POSSIBLE(u.ui().records(std::array{1, 2}, same));
+    POSSIBLE(u.ui().records(std::vector<file>{}, &file::name));
+    IMPOSSIBLE(u.ui().records(std::vector<file>{}, &file::size));
+    IMPOSSIBLE(u.ui().records({1, 2}, [](int n) { return n; }));
+    IMPOSSIBLE(u.ui().records({1, 2}, [](std::string) { return "key"; }));
+    IMPOSSIBLE(u.ui().records(1, same));
+    IMPOSSIBLE(u.ui().records({true, false}, [](bool) { return "key"; }));
+    POSSIBLE(u.ui().records({1, 2}, same).get("1"));
+    POSSIBLE(u.ui().records({1, 2}, same).get("1"s));
+    POSSIBLE(u.ui().records({1, 2}, same).get("1"sv));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).get(1));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).get(nullptr));
+    POSSIBLE(u.ui().records({1, 2}, same).put(1));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).put("1"));
+    POSSIBLE(u.ui().records({1, 2}, same).update("1", [](int& n) { ++n; }));
+    // These would change a copy.
+    IMPOSSIBLE(u.ui().records({1, 2}, same).update("1", [](int n) { ++n; (void)n; }));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).update("1", [](int n) { return n + 1; }));
+    POSSIBLE(u.ui().records({file{}}, &file::name).sort_by(&file::size));
+    POSSIBLE(u.ui().records({file{}}, &file::name).sort_by([](const file& f) { return f.size; }));
+    POSSIBLE(u.ui().records({file{}}, &file::name).sort_by(
+        [](const file& a, const file& b) { return a.size < b.size; }));
+    IMPOSSIBLE(u.ui().records({file{}}, &file::name).sort_by(&file::unordered));
+    IMPOSSIBLE(u.ui().records({file{}}, &file::name).sort_by([] { return 1; }));
+    POSSIBLE(u.ui().label().text(u.ui().records({1, 2}, same).map(words)));
+    IMPOSSIBLE(u.ui().label().text(u.ui().records({1, 2}, same)));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).map([](std::vector<int>& all) { return all.size(); }));
+    POSSIBLE(u.ui().table().records(
+        u.ui().records({1, 2}, same), [](int) { return std::vector{"a", "b"}; }));
+    POSSIBLE(u.ui().table().records(
+        u.ui().records({1, 2}, same), [](int) { return std::array{"a"s, "b"s}; }));
+    IMPOSSIBLE(u.ui().table().records(u.ui().records({1, 2}, same), [](int) { return "a"; }));
+    IMPOSSIBLE(u.ui().table().records(
+        u.ui().records({1, 2}, same), [](int n) { return std::vector{n}; }));
+    IMPOSSIBLE(u.ui().table().records(std::vector{1, 2}, [](int) { return std::vector{"a"}; }));
+    IMPOSSIBLE(u.ui().column().records(
+        u.ui().records({1, 2}, same), [](int) { return std::vector{"a"}; }));
+    POSSIBLE(u.ui().table().scroll_to("a"));
+    IMPOSSIBLE(u.ui().table().scroll_to(1));
+    // Without a copy there is neither `get` nor `update`.
+    const auto held = [](const std::unique_ptr<int>&) { return "key"; };
+    POSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).put(nullptr));
+    IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).get("a"));
+    IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).update(
+        "a", [](std::unique_ptr<int>&) {}));
 
     // Work for the thread of the application.
     POSSIBLE(u.ui().post([] {}));

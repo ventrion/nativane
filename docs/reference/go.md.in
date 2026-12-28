@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -33,7 +33,7 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 ## How it works
 
 - `nativane.NewApp(id)` takes an id with at least two parts, such as `org.example.Notes`. `Run` calls the function that builds the interface with a `nativane.UI`, shows it, and returns when the last window has closed. The function returns an `error`, which `Run` returns too.
-- `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`.
+- `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`, and the records of a table with `nativane.NewRecords(ui, items, key)`.
 - A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.Text("Done")`.
 - A property has a method for a value, such as `Text`, and one for a signal, `BindText`, which takes a state as well.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
@@ -57,6 +57,31 @@ A value that Go cannot compare, such as a map or a slice, always counts as a cha
 A list is a column that gets a row for each entry, made in a handler and removed with `Destroy`. Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
 
 {{snippet bindings/go/reference_test.go children}}
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `*nativane.Records[T]`, made by `nativane.NewRecords(ui, items, key)`, which copies the slice; `key` returns a string that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `nativane.TableRecords(table, files, ...)` returns the texts of one record, one for each column. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `TableRecords` again when that changes; selection and position stay.
+
+{{snippet bindings/go/reference_test.go records}}
+
+| Method | What it does |
+|---|---|
+| `Get(key)` | The record, and whether there is one. |
+| `Put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `Insert(index, record)` | Adds it at this place. |
+| `Update(key, func(record *T) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `Remove(key)` | Takes it out, and returns whether there was one. |
+| `SortFunc(func(a, b T) int { ... })` | Sorts them. Records that come later are not sorted in. |
+| `Set(records)` | Replaces all by the elements of a slice, which it copies. |
+| `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
+
+The selection of a Table is a list of keys, also without `Multiple`, so it survives sorting. `OnChange` gets all that are selected, and `OnSubmit` runs for Enter and a double click. A selection that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `Get` tells whether it is still there.
+
+The Table does not sort: the application does, in `OnClick` of the [TableColumn](#tablecolumn), and `Sort` of the column shows the arrow. `table.ScrollTo(key)` brings a row into view.
 
 ## Other goroutines
 

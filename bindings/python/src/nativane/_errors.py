@@ -16,6 +16,10 @@ WRONG_THREAD: Final = (
     "the application belongs to another thread: hand a function that does this to "
     "`ui.post`"
 )
+ONLY_COMPUTES: Final = (
+    "nothing can be changed while a signal, a text of a row or an order is computed"
+)
+OTHER_APPLICATION: Final = "the signals or nodes belong to different applications"
 
 _PACKAGE = "nativane."
 _STANDARD_LIBRARY = os.path.dirname(os.path.abspath(os.__file__)) + os.sep

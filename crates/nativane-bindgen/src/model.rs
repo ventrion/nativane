@@ -222,36 +222,6 @@ impl Kind {
     }
 }
 
-impl Spec {
-    /// Without a Table and its columns, and the enums that only they have: for what has
-    /// no records. Those are the kinds that can only be in one other, and that one.
-    pub(crate) fn without_records(&self) -> Spec {
-        let mut spec = self.clone();
-        let parts = self.kinds.iter().filter(|kind| kind.only_in.is_some());
-        let left_out: Vec<_> = parts
-            .flat_map(|kind| [Some(&kind.name), kind.only_in.as_ref()])
-            .flatten()
-            .collect();
-        spec.kinds.retain(|kind| !left_out.contains(&&kind.name));
-        let types = |kinds: &[Kind]| -> Vec<Type> {
-            let groups = self
-                .groups
-                .iter()
-                .filter(|group| kinds.iter().any(|kind| kind.groups.contains(&group.name)));
-            let names = groups.flat_map(|group| &group.properties);
-            let names = names.chain(kinds.iter().flat_map(|kind| &kind.properties));
-            let properties = names.filter_map(|name| self.property(name));
-            properties.map(|property| property.ty.clone()).collect()
-        };
-        let (before, after) = (types(&self.kinds), types(&spec.kinds));
-        spec.enums.retain(|of| {
-            let is_it = |ty: &Type| matches!(ty, Type::Enum(name) if *name == of.name);
-            after.iter().any(is_it) || !before.iter().any(is_it)
-        });
-        spec
-    }
-}
-
 /// The group of the kinds that every container takes.
 const ITEM: &str = "item";
 

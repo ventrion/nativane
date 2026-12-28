@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 )
@@ -29,6 +30,9 @@ func (l eventLog) event(id, event string) {
 
 // eventWith does the same for an event that carries a value.
 func (l eventLog) eventWith(id, event string, value any) {
+	if list, isList := value.([]string); isList {
+		value = strings.Join(list, " ")
+	}
 	l.write(fmt.Sprintf("%s.%s: %v", id, event, value))
 }
 

@@ -130,6 +130,9 @@ type application struct {
 	collected       []*Error
 	// The callback that is running, or nil.
 	running *callback
+	// How many functions are running that only compute and of which the library does
+	// not know that, such as those that make a key or an order of records.
+	computing int
 	// The last panic. The library tells of it when the callback has returned.
 	failed *Error
 
@@ -224,6 +227,24 @@ func (app *application) report(err *Error) {
 	if failed := from.try(func() { app.onError(err) }); failed != nil {
 		printError(failed)
 	}
+}
+
+// compute runs something that only computes: no state and no records can be changed
+// meanwhile.
+func (app *application) compute(function func()) {
+	app.computing++
+	// Also after a panic.
+	defer func() { app.computing-- }()
+	function()
+}
+
+// isComputing says whether a change is refused for that reason, which is reported then, in
+// the words of the library.
+func (app *application) isComputing(of, method string) bool {
+	if app.computing > 0 {
+		app.report((&call{of, method, here()}).error(onlyComputes))
+	}
+	return app.computing > 0
 }
 
 // check reports the error of a call, if it is one. Whether it is none.
@@ -329,6 +350,11 @@ func (c *callback) guard(function func()) {
 	if failed == nil {
 		return
 	}
+	c.fail(failed)
+}
+
+// fail says that the callback which is running has failed.
+func (c *callback) fail(failed *Error) {
 	c.app.failed = failed
 	C.nva_callback_fail(stringData(failed.Message), C.size_t(len(failed.Message)))
 }

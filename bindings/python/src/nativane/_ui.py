@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from threading import RLock, get_ident
 from typing import Final, TypeVar, TypeVarTuple
 
@@ -24,6 +24,7 @@ from ._errors import (
     without_our_frames,
 )
 from ._library import last_error, library
+from ._records import Records
 from ._signal import State
 from ._values import shown
 
@@ -75,7 +76,8 @@ class UiBase:
         # those of other threads.
         self._collected: list[Error] | None = []
         self._lock = RLock()
-        # How many functions given to `map` or `combine` are running.
+        # How many functions are running that only compute, such as those given to
+        # `map`.
         self._recomputing = 0
         # Why it cannot be used any more.
         self._ended: str | None = None
@@ -109,6 +111,26 @@ class UiBase:
             if not signal:
                 self._refused(Call("Ui", "state"))
         return State(self, signal, value)
+
+    def records(self, records: Iterable[T], key: Callable[[T], str]) -> Records[T]:
+        """Makes records, which a ``Table`` shows. ``key`` returns the key of one, a
+        ``str`` that no other one has and that stays the same::
+
+            files = ui.records(read_folder(), key=lambda file: file.path)
+        """
+        source = 0
+        if not self._is_out_of_reach("Ui", "records"):
+            if not callable(key):
+                message = f"takes a function, not {shown(key)}"
+                self._report(Call("Ui", "records").error(message))
+            else:
+                source = library.nva_source_new(self._app)
+                if not source:
+                    self._refused(Call("Ui", "records"))
+        made = Records(self, source, key)
+        if source:
+            made._begin(records)
+        return made
 
     def post(self, function: Callable[[*Ts], object], *arguments: *Ts) -> bool:
         """Runs a function on the thread of the application, with these arguments.
