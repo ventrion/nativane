@@ -42,6 +42,11 @@ impl Spec {
         kinds.any(|other| other.only_in.contains(&kind.name))
     }
 
+    /// Whether a Menu can open at nodes of this kind.
+    pub(crate) fn has_context_menu(&self, kind: &Kind) -> bool {
+        kind.is_item() && self.kinds.iter().any(|kind| kind.name == MENU)
+    }
+
     /// All properties of `kind`: those of its groups, then its own.
     pub fn properties_of<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
         self.kind_properties(kind)
@@ -275,6 +280,9 @@ const CLOSED: &str = "closed";
 
 /// The group of the kinds that every container takes.
 const ITEM: &str = "item";
+
+/// The kind that a context menu is.
+const MENU: &str = "Menu";
 
 /// An event as one widget kind emits it.
 #[derive(Clone, Debug, PartialEq)]

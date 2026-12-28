@@ -226,6 +226,11 @@ nativane_go_result nativane_go_open(nva_node dialog, nva_node owner)
     return finish(nva_node_open(dialog, owner));
 }
 
+nativane_go_result nativane_go_set_context_menu(nva_node node, nva_node menu)
+{
+    return finish(nva_node_set_context_menu(node, menu));
+}
+
 nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t index)
 {
     return finish(nva_node_insert(parent, child, index));

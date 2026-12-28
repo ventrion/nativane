@@ -545,7 +545,7 @@ Lays out its children from top to bottom.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let column = ui
@@ -575,7 +575,7 @@ Lays out its children from left to right.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let row = ui
@@ -598,7 +598,7 @@ Shows one child, which may be larger than the view, and lets the user scroll it.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let lines = ui.column();
@@ -626,7 +626,7 @@ A piece of read-only text.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let files = ui.state(3);
@@ -653,7 +653,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_click(handler)` | `FnMut() + 'static` | The user activated the button, the header of a column or the item of a menu. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let saved = ui.state(0);
@@ -683,7 +683,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 | `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input, or the selected rows. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let name = ui.state(String::new());
@@ -717,7 +717,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(bool) + 'static` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let is_accepted = ui.state(false);
@@ -746,7 +746,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(bool) + 'static` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let is_dark = ui.state(false);
@@ -777,7 +777,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(f64) + 'static` | The user changed the node's value. The handler gets `value`: The number the control shows: where a Slider stands, or how far a ProgressBar is. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let volume = ui.state(30.0);
@@ -804,7 +804,7 @@ A bar that shows how far some work is.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let done = ui.state(3.0);
@@ -833,7 +833,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let paper = ui.state(String::from("A4"));
@@ -863,7 +863,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let sides = ui.state(String::from("One"));
@@ -894,7 +894,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `on_change(handler)` | `FnMut(Vec<String>) + 'static` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
 | `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input, or the selected rows. |
 
-[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
 
 ```rust
 // Each has a key, a text that no other one has.
@@ -967,7 +967,7 @@ A line across its container, between what comes before and after it.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
 let line = ui.separator().id("line");
@@ -1058,7 +1058,7 @@ Shows many records as rows of nodes, which a function of the application builds:
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
 
 ```rust
 let tasks = ui.records(read_tasks(), |task: &Task| task.key.clone());
@@ -1083,7 +1083,7 @@ Hosts one platform widget supplied by the application.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -1152,6 +1152,8 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `clear()` | Column, Row, Table, Menu | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `context_menu(menu)` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Opens this Menu when the user asks for one here: with the right button, with Ctrl and a click on macOS, or with the key for it on Windows and Linux. Of several nodes at one place the innermost one with a menu counts. The Menu is no child, but goes with the node, and with another one in its place. A right click in a Table selects the row first, so the handler of an item finds it in the selection. |
+| `remove_context_menu()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Destroys the Menu that `context_menu` has set. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, \|record\| texts)` | Table, List | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |

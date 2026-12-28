@@ -275,6 +275,24 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             &methods.change("ScrollIntoView", "scroll_into_view"),
         );
     }
+    if spec.has_context_menu(kind) {
+        methods.chained(
+            out,
+            "ContextMenu opens this Menu when the user asks for one here, as with the right button.\n\
+             Where several nodes at one place have one, it is that of the innermost. A Menu that\n\
+             is in a Window or belongs to another node is an error.\n\n\
+             It goes with this node, and the one that this had so far is destroyed. A shortcut in\n\
+             it is shown and does nothing: give it to an item of the bar.",
+            "ContextMenu(menu Menu)",
+            &format!("n.contextMenu(\"{ty}\", \"ContextMenu\", menu.node)"),
+        );
+        methods.chained(
+            out,
+            "RemoveContextMenu destroys the Menu that ContextMenu has set.",
+            "RemoveContextMenu()",
+            &methods.change("RemoveContextMenu", "remove_context_menu"),
+        );
+    }
     if kind.name == TABLE {
         methods.chained(
             out,

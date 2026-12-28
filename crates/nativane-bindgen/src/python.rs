@@ -30,6 +30,7 @@ const TYPES: &[&str] = &[
     "Error",
     "False",
     "Focusable",
+    "HasContextMenu",
     "Openable",
     "HostContent",
     "Insets",
@@ -61,6 +62,7 @@ const HANDLE_METHODS: &[&str] = &[
     "clear",
     "close",
     "content",
+    "context_menu",
     "destroy",
     "detach",
     "focus",
@@ -69,6 +71,7 @@ const HANDLE_METHODS: &[&str] = &[
     "open",
     "records",
     "remove_content",
+    "remove_context_menu",
     "scroll_into_view",
     "scroll_to",
 ];
@@ -205,7 +208,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._callbacks import {}\n\
          from ._host import HostContent\n\
          from ._library import library\n\
-         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    Openable,\n    TakesChild,\n    \
+         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
          from ._records import ShowsRecords\n\
          from ._signal import Signal\n\
@@ -289,6 +292,9 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     }
     if kind.is_closable() {
         bases.push("Closable");
+    }
+    if spec.has_context_menu(kind) {
+        bases.push("HasContextMenu");
     }
     if kind.is_child() {
         bases.push("Child");
