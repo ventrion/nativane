@@ -2,7 +2,8 @@
 //! the user has changed in it and what it measures.
 
 use nativane_core::{
-    BackendError, MeasureRequest, Scale as Steps, Size, Value, WidgetKind, progress_shown,
+    BackendError, MeasureRequest, PropertyId, Scale as Steps, Size, Value, WidgetKind,
+    progress_shown,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -25,7 +26,7 @@ pub(crate) struct Look {
 }
 
 /// The numbers of a Slider or a ProgressBar.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Range {
     pub number: f64,
     pub minimum: f64,
@@ -36,6 +37,23 @@ pub(crate) struct Range {
 
 /// The positions of the trackbar of a Slider whose steps cannot be counted.
 const FINE_POSITIONS: u32 = 10_000;
+
+/// The numbers of a node that none were set for: those of the properties.
+impl Default for Range {
+    fn default() -> Range {
+        let number = |property: PropertyId| match property.default_value() {
+            Value::F64(number) => number,
+            _ => 0.0,
+        };
+        Range {
+            number: number(PropertyId::Number),
+            minimum: number(PropertyId::Minimum),
+            maximum: number(PropertyId::Maximum),
+            step: number(PropertyId::Step),
+            indeterminate: false,
+        }
+    }
+}
 
 impl Range {
     pub fn steps(&self) -> Steps {
