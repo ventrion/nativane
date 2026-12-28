@@ -304,9 +304,13 @@ impl Engine {
                 }
                 Op::SetListRows { node, ref rows } => {
                     if let Some(list) = self.lists.get_mut(&node) {
+                        let was_known = list.height.is_some();
                         list.count = rows.count;
                         list.height = rows.height;
                         list.places.clone_from(&rows.places);
+                        if was_known != rows.height.is_some() {
+                            self.restyle_rows(node);
+                        }
                         self.content_changed(node);
                     }
                 }
@@ -390,6 +394,14 @@ impl Engine {
         if entry.kind.is_window() {
             // Requests for a size, which `compute_root` handles.
             style.size = tf::Size::auto();
+        } else if self.is_row_of_known_height(entry) {
+            // As wide as the List and as high as every row, whatever it needs or says.
+            style.size = tf::Size::auto();
+            style.min_size = tf::Size::zero();
+            style.max_size = tf::Size::auto();
+            style.flex_grow = 1.0;
+            style.flex_shrink = 1.0;
+            style.align_self = None;
         } else if is_content {
             // The content area is a column that stretches its child.
             let fills = if style.size.height.is_auto() {
@@ -435,6 +447,20 @@ impl Engine {
                 .unwrap_or_default(),
         };
         self.boxes.set_style(node, style, way);
+    }
+
+    /// Whether this is a row of a List that knows how high its rows are. Before that, the
+    /// row is asked for the height that it needs.
+    fn is_row_of_known_height(&self, entry: &Node) -> bool {
+        let list = entry.parent.and_then(|parent| self.lists.get(&parent));
+        list.is_some_and(|list| list.height.is_some())
+    }
+
+    fn restyle_rows(&mut self, list: NodeId) {
+        let rows = self.lists.get(&list).map(|list| list.rows.clone());
+        for row in rows.unwrap_or_default() {
+            self.restyle(row);
+        }
     }
 
     /// Whether this is a ScrollView that fills its container along its own axis, so
@@ -730,6 +756,7 @@ impl Engine {
             if let Some(list) = self.lists.get_mut(&node) {
                 list.height = Some(height);
             }
+            self.restyle_rows(node);
             self.row_heights.push((node, height));
             self.content_changed(node);
             has_settled = true;

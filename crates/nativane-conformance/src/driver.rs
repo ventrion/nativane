@@ -904,7 +904,7 @@ impl Layout {
     }
 
     /// Adds a subtree. The two frames of each node have to agree, except for how
-    /// far a ScrollView around it is scrolled, on this axis: 0 for x and 1 for y.
+    /// far a ScrollView or a List around it is scrolled, on this axis: 0 for x and 1 for y.
     fn add(&mut self, node: &Node, parent: Frame, scrolls: Option<usize>, expected: &[String]) {
         let (Some(frame), Some(in_window)) = (node.frame, node.window_frame) else {
             return;
@@ -939,7 +939,8 @@ impl Layout {
                 self.equal(&what, actual, summed);
             }
         }
-        let scrolls = (node.kind == WidgetKind::ScrollView.name()).then(|| {
+        let views = [WidgetKind::ScrollView.name(), WidgetKind::List.name()];
+        let scrolls = views.contains(&&*node.kind).then(|| {
             let axis = node.properties.get(PropertyId::Axis.name());
             let sideways = PropertyValue::String(ScrollAxis::Horizontal.name().into());
             usize::from(axis != Some(&sideways))

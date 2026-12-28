@@ -61,6 +61,7 @@ pub(crate) fn application(fault: Fault) -> Result<(Application, Headless), Backe
             runner,
             copies: HashMap::new(),
             lists: HashMap::new(),
+            sized: HashMap::new(),
         })
     })?;
     let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
@@ -78,6 +79,8 @@ struct FaultyBackend {
     /// What the Lists show. The copy of a row is a root, as only the core puts one into a
     /// List, and is laid out in an area of its own like there.
     lists: HashMap<NodeId, ListRows>,
+    /// The rows that have their size, as resizing them all each time is slow.
+    sized: HashMap<NodeId, Size>,
 }
 
 /// Rows of which only the number and the height count.
@@ -119,10 +122,32 @@ impl FaultyBackend {
             let insets = self.controls.insets(*list);
             let width = observed.frame.width - insets.left() - insets.right();
             for (row, place) in children.iter().flatten().zip(&rows.places) {
+                if let Some(height) = rows.height {
+                    tops.insert(*row, *place as f64 * height);
+                    let size = Size { width, height };
+                    if self.sized.insert(*row, size) == Some(size) {
+                        continue;
+                    }
+                }
                 let copy = self.copy(*row).map_err(|error| fail(&error))?;
                 let resize = |height| self.runner.resize(copy, Size { width, height });
                 let height = match rows.height {
-                    Some(height) => height,
+                    Some(height) => {
+                        // All that it has, whatever it needs or says.
+                        let nothing = Length::px(0.0).map_err(|error| fail(&error))?;
+                        for (property, length) in [
+                            (PropertyId::Width, Length::AUTO),
+                            (PropertyId::Height, Length::AUTO),
+                            (PropertyId::MinWidth, nothing),
+                            (PropertyId::MinHeight, nothing),
+                            (PropertyId::MaxWidth, Length::AUTO),
+                            (PropertyId::MaxHeight, Length::AUTO),
+                        ] {
+                            let set = self.layout.set(copy, property, length);
+                            set.map_err(|error| fail(&error))?;
+                        }
+                        height
+                    }
                     // The least height of a row that is laid out by itself is what it needs.
                     None => {
                         resize(0.0).map_err(|error| fail(&error))?;
@@ -173,6 +198,7 @@ impl FaultyBackend {
                 if is_ignored {
                     return Ok(false);
                 }
+                self.sized.remove(&node);
                 self.layout.set(copy, property, value.clone())?;
             }
             Op::Insert {
@@ -194,6 +220,7 @@ impl FaultyBackend {
                 self.layout.destroy(self.copy(node)?)?;
                 self.copies.remove(&node);
                 self.lists.remove(&node);
+                self.sized.remove(&node);
             }
             Op::SetListRows { node, ref rows } => {
                 let copy = self.copy(node)?;

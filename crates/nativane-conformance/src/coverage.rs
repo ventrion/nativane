@@ -84,6 +84,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the core says what can be selected, and the inspection does not see how \
          the control lets the user select",
     ),
+    (
+        "List.row_height",
+        "the backend gets it with the rows, also where it is `auto`, and not as this value",
+    ),
     ("placeholder", "it changes no size, and it is no name"),
     (
         "accessible_label",
