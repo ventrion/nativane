@@ -12,6 +12,8 @@ package testsupport
 // See crates/nativane-ffi/tests/c/support.h.
 extern nva_status nva_test_perform(nva_node node, const char *action);
 extern const char *nva_test_property(nva_node node, const char *name);
+extern const char *nva_test_rows(nva_node table);
+extern nva_bool nva_test_is_unfinished(nva_node node);
 */
 import "C"
 
@@ -37,6 +39,13 @@ func Property(node uint64, name string) string {
 	defer C.free(unsafe.Pointer(text))
 	return C.GoString(C.nva_test_property(C.nva_node(node), text))
 }
+
+// Rows are those of a Table that the platform was sent: "3 rows, 0-2 in view, a=x|y,
+// *b=" with a * for a selected one and a ? for one without texts.
+func Rows(table uint64) string { return C.GoString(C.nva_test_rows(C.nva_node(table))) }
+
+// IsUnfinished says whether the platform does not have the kind of a node yet.
+func IsUnfinished(node uint64) bool { return C.nva_test_is_unfinished(C.nva_node(node)) != 0 }
 
 // IsReleased says whether a signal is gone. The library takes the question for a
 // wrong call, so the application must run already.

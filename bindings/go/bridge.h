@@ -95,6 +95,10 @@ nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn funct
 nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn function,
         nva_node node, uintptr_t callback);
 
+nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback);
+nativane_go_result nativane_go_reset_records(nva_node table, size_t count);
+nativane_go_result nativane_go_update_record(nva_node table, size_t index);
+
 nativane_go_result nativane_go_source_changed(nva_signal source);
 nativane_go_result nativane_go_refresh(nva_signal signal);
 /* Inputs that are 0 are left out. */

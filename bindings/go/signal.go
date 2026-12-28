@@ -196,7 +196,8 @@ func (s *State[T]) isMade(method string) bool {
 // must not do.
 func (s *State[T]) isChangeable(method string) bool {
 	return s.isMade(method) && s.signal.id != 0 &&
-		s.signal.app.check(C.nativane_go_refresh(s.signal.id), "State", method)
+		s.signal.app.check(C.nativane_go_refresh(s.signal.id), "State", method) &&
+		!s.signal.app.isComputing("State", method)
 }
 
 func (s *State[T]) store(value T, method string) {

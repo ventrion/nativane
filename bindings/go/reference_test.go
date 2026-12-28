@@ -5,9 +5,11 @@
 package nativane_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"testing"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
@@ -202,27 +204,71 @@ func exampleSelect(ui nativane.UI) nativane.Child {
 	return format
 }
 
+type File struct {
+	Path, Name string
+	Size       int
+}
+
+func readFolder() []File {
+	return []File{{"src/main.rs", "main.rs", 12}, {"src/lib.rs", "lib.rs", 4}}
+}
+
+var opened []string
+
+func open(paths []string) { opened = paths }
+
 func exampleTable(ui nativane.UI) nativane.Child {
 	// snippet: Table
+	// Each has a key, a text that no other one has.
+	files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+	// The keys of the selected records.
 	chosen := nativane.NewState(ui, []string{})
-	files := ui.Table().
+	table := ui.Table().
 		ID("files").
 		AccessibleLabel("Files").
+		Multiple(true).
 		Children(
 			ui.TableColumn().Text("Name").Grow(1),
-			ui.TableColumn().Text("Size").Width(90).TextAlign(nativane.TextAlignEnd),
+			ui.TableColumn().Text("Size").Width(90),
 		).
-		OnChange(chosen.Set)
+		OnChange(chosen.Set).
+		// Enter, or a double click.
+		OnSubmit(func() { open(chosen.Get()) })
+	nativane.TableRecords(table, files, func(f File) []string {
+		return []string{f.Name, fmt.Sprint(f.Size, " kB")}
+	})
+	count := nativane.MapRecords(files, func(files []File) string {
+		return fmt.Sprint(len(files), " files")
+	})
+	// Changes one row, and copies nothing else.
+	files.Update("src/main.rs", func(f *File) { f.Size = 13 })
 	// end: Table
-	return files
+	ui.Label().BindText(count)
+	return table
 }
 
 func exampleSortedTable(ui nativane.UI) nativane.Child {
 	// snippet: TableColumn
-	byName := ui.TableColumn().ID("by_name").Text("Name").Grow(1)
-	byName.OnClick(func() { byName.Sort(nativane.SortOrderAscending) })
+	files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+	name := ui.TableColumn().ID("name").Text("Name").Grow(1)
+	size := ui.TableColumn().ID("size").Text("Size").Width(90)
+	size.TextAlign(nativane.TextAlignEnd)
+	// The application sorts, and says where the arrow is.
+	name.OnClick(func() {
+		files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
+		name.Sort(nativane.SortOrderAscending)
+		size.Sort(nativane.SortOrderNone)
+	})
+	size.OnClick(func() {
+		files.SortFunc(func(a, b File) int { return cmp.Compare(b.Size, a.Size) })
+		size.Sort(nativane.SortOrderDescending)
+		name.Sort(nativane.SortOrderNone)
+	})
 	// end: TableColumn
-	return ui.Table().AccessibleLabel("Sorted files").Child(byName)
+	table := ui.Table().AccessibleLabel("Sorted files").Children(name, size)
+	return nativane.TableRecords(table, files, func(f File) []string {
+		return []string{f.Name, fmt.Sprint(f.Size, " kB")}
+	})
 }
 
 func exampleSeparator(ui nativane.UI) nativane.Child {
@@ -300,6 +346,51 @@ func TestReferenceKinds(t *testing.T) {
 	for _, err := range told {
 		t.Error(err)
 	}
+}
+
+// TestReferenceRecords has the example of the proposal, as it stands there.
+func TestReferenceRecords(t *testing.T) {
+	needsTable(t)
+	run(t, func(ui nativane.UI) []func() {
+		// snippet: records
+		files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+		chosen := nativane.NewState(ui, []string{})
+
+		table := ui.Table().Grow(1).Children(
+			ui.TableColumn().Text("Name").Grow(1).OnClick(func() {
+				files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
+			}),
+			ui.TableColumn().Text("Size").Width(90).TextAlign(nativane.TextAlignEnd).OnClick(func() {
+				files.SortFunc(func(a, b File) int { return cmp.Compare(a.Size, b.Size) })
+			}),
+		).OnChange(chosen.Set).OnSubmit(func() { open(chosen.Get()) })
+		nativane.TableRecords(table, files, func(f File) []string {
+			return []string{f.Name, fmt.Sprint(f.Size, " kB")}
+		})
+
+		files.Update("src/main.rs", func(f *File) { f.Size = 14 })
+		// end: records
+		window(ui, table)
+		shows := func(rows string) {
+			if found := testsupport.Rows(table.Handle()); !strings.HasSuffix(found, rows) {
+				t.Errorf("%s does not end with %s", found, rows)
+			}
+		}
+		return []func(){
+			func() {},
+			func() {
+				shows("in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB")
+				perform(t, table, "select src/main.rs")
+			},
+			func() { files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) }) },
+			func() {
+				shows("in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB")
+				opened = nil
+				perform(t, table, "submit")
+			},
+			func() { equal(t, strings.Join(opened, " "), "src/main.rs") },
+		}
+	})
 }
 
 func TestReferenceWindowStaysOpenTheFirstTime(t *testing.T) {

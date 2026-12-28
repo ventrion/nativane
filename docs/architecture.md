@@ -334,7 +334,7 @@ A key is a text, not empty, and no two records of a list have the same. A Table 
 
 `Records<T>`, made by `ui.records(items, key)`, is `Copy` and never freed either, but its records are dropped as soon as they are replaced or removed. It has `get`, `map`, `put`, `insert`, `update`, `remove`, `sort_by` and `set`; `update` and `remove` say whether there was a record with the key. A Table takes them with `records(records, cells)`, where `cells` makes the texts of one record, and `scroll_to(key)` shows one. Two equal keys, an empty one, a changed key, a place past the end, and an `update` whose record was replaced while its function ran are errors, which change nothing.
 
-In the other languages records have the same methods and the same errors. They live as long as a handle, a signal or a Table needs them. The functions that make a key or an order change nothing either: the binding refuses a change of a state or of records while one runs, as the library knows of its own callbacks only.
+In the other languages records have the same methods and the same errors. In Go the functions with type parameters are `nativane.NewRecords(ui, items, key)`, `nativane.MapRecords` and `nativane.TableRecords(table, records, row)`, and the method that sorts is `SortFunc`. They live as long as a handle, a signal or a Table needs them. The functions that make a key or an order change nothing either: the binding refuses a change of a state or of records while one runs, as the library knows of its own callbacks only.
 
 ## 5. Layout
 

@@ -18,6 +18,9 @@ pub(crate) const HEADER: &str = "\
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
+/// The kind that shows records.
+const TABLE: &str = "Table";
+
 /// Names in the package `nativane`, which has a type for each kind and enum
 /// besides.
 const NAMES: &[&str] = &[
@@ -31,17 +34,21 @@ const NAMES: &[&str] = &[
     "Insets",
     "Length",
     "Map",
+    "MapRecords",
     "NewApp",
+    "NewRecords",
     "NewState",
+    "Records",
     "Signal",
     "State",
+    "TableRecords",
     "UI",
     "UniformInsets",
 ];
 
 /// Methods of `UI` and of a typed handle that the binding for Rust does not
 /// have, whose names are taken already.
-const METHODS: &[&str] = &["Handle", "Post"];
+const METHODS: &[&str] = &["Handle", "Post", "ScrollTo"];
 
 /// Words that Go writes in capitals, as in `ID`.
 const INITIALISMS: &[&str] = &["id", "ui", "url"];
@@ -267,6 +274,17 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
              counts. Without effect if it is not shown by then.",
             "ScrollIntoView()",
             &methods.change("ScrollIntoView", "scroll_into_view"),
+        );
+    }
+    if kind.name == TABLE {
+        methods.chained(
+            out,
+            "ScrollTo scrolls to the record with this key, no further than needed to show its row,\n\
+             when all changes made so far are shown. So it can be called right after the record was\n\
+             put in. The last call before that counts. Without effect if there is no such record\n\
+             then, or the Table is not shown. [TableRecords] says which records it has.",
+            "ScrollTo(key string)",
+            "n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), \"Table\", \"ScrollTo\", key)",
         );
     }
     if kind.events.iter().any(|event| event.name == CLOSED) {
