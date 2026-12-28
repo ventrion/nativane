@@ -418,6 +418,11 @@ impl Shared {
             let place = self.place_over_owner(node, size);
             let place = place.unwrap_or_else(|| place_for(handle, size));
             sys::size_window(handle, Some(place), size);
+            // Windows may have made it larger.
+            let around = sys::place_on_screen(handle);
+            if let Some(place) = self.place_over_owner(node, (around.width, around.height)) {
+                sys::size_window(handle, Some(place), (around.width, around.height));
+            }
             if is_visible {
                 sys::show(handle, true, true);
             }

@@ -553,6 +553,20 @@ fn dialogs_go_and_come_back_with_an_owner_that_is_minimized() {
     ui.settle();
     assert!(!scene.is_visible(first) && !scene.is_visible(second));
     assert!(scene.is_enabled(scene.window));
+
+    // One that is opened meanwhile comes up alone.
+    show(below, wm::SW_SHOWMINNOACTIVE);
+    let alone = scene.dialog("alone", &[label("three")]);
+    ui.settle();
+    assert!(scene.is_visible(alone) && scene.is_enabled(alone));
+    // SAFETY: takes a handle.
+    assert!(unsafe { wm::IsIconic(below) }.as_bool());
+    show(below, wm::SW_RESTORE);
+    ui.settle();
+    assert!(scene.is_visible(alone) && !scene.is_enabled(scene.window));
+    ui.app.close(alone).unwrap();
+    ui.settle();
+    assert!(scene.is_enabled(scene.window) && scene.is_active(scene.window));
 }
 
 #[test]

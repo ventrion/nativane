@@ -1528,11 +1528,13 @@ impl Shared {
         };
         let focus = control.as_ref().and_then(|_| self.focus_in(window));
         let is_in = |focus| control.is_some_and(|c| sys::contains(c.handle, focus));
+        // A window behind a Dialog remembers its focus, and no key reaches it.
+        let is_covered = self.with_window(window, |window| window.is_covered);
         Some(Observed {
             frame: frame(area.x - parent.x, area.y - parent.y),
             window_frame: frame(area.x, area.y),
             content_size,
-            focused: focus.is_some_and(is_in),
+            focused: focus.is_some_and(is_in) && is_covered != Some(true),
         })
     }
 

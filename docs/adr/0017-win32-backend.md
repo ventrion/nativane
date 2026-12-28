@@ -30,6 +30,16 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **Enter and the focus:** the Button with the focus is the default button, as in a dialog, so its border shows the focus also while Windows hides the dotted line, before the first key. Tab and the arrow keys are left to `IsDialogMessage`.
 
+Enter and Escape are not: `IsDialogMessage` would press the default button of Windows and knows nothing of `submit`. The backend looks at them first and asks the control with the focus whether it wants the key (`WM_GETDLGCODE`), as `IsDialogMessage` does. So an open list, a text field with more lines in a NativeHost and an input method keep it. A primary Button always has the mark of a default button (`BS_DEFPUSHBUTTON`). `IsDialogMessage` takes that from every button that Tab does not lead to, so a Button accepts the mark from the backend alone. Where it is dark, that mark has no colour, and the backend draws the Button. A Button ignores Space that repeats: held while a Dialog comes up, it would press the Button there when it is let go.
+
+**A Dialog** is a window with an owner ([ADR 0022](0022-windows-with-an-owner.md)), with the frame of a dialog and a border to resize it with, over the middle of its owner. `DialogBox` runs a loop of its own and `CreateDialog` wants a template, so the backend does what they do:
+
+- It disables all windows behind the front one with `EnableWindow`. A click on one leads to the Dialog, which Windows does itself.
+- Before a Dialog goes, the next window is enabled and gets the keyboard. Windows gives that to no disabled window, but to one of another application.
+- It disables no window that is disabled already, and so does not enable it either: a message box of the application over the same window has done that.
+- One that is shown again behind another gets no keyboard, and is put directly behind that one.
+- While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does.
+
 **Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
 
 **A click by the inspection** has the Button send its window `BN_CLICKED`, as it does after a click. `BM_CLICK`, and the space bar as well, first take the focus and bring the window to the front, so an agent could not operate an application without disturbing what the user does. Real clicks and keys are in the tests of the crate.
