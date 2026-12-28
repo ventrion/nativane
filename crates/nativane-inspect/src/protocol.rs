@@ -124,8 +124,8 @@ fn optional_params(schema: &mut Schema) {
 pub struct NodeParams {
     /// The id or the path of a node.
     pub target: String,
-    /// For a Table: tell of these rows, and not of those in view, without scrolling.
-    /// The first and the last one, counted from 0, such as `500-599`, or one alone;
+    /// For a Table or a List: tell of these rows, and not of those in view, without
+    /// scrolling. The first and the last one, counted from 0, such as `500-599`, or one alone;
     /// at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<String>,
@@ -142,8 +142,8 @@ pub struct ActionParams {
     pub action: ActionKind,
     /// The new value for `set_value`, the size for `resize`: `400x300`,
     /// `400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have
-    /// one for a Table: the key of the record to scroll to. For a Message, `click` needs
-    /// the button: `confirm`, `reject` or `cancel`. No other action takes one.
+    /// one for a Table or a List: the key of the record to scroll to. For a Message,
+    /// `click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Argument>,
 }
@@ -187,8 +187,8 @@ pub enum ActionKind {
     Submit,
     /// Give it the keyboard focus.
     Focus,
-    /// Scroll the ScrollViews that it is in until it is in view, or a Table until the
-    /// record with the key in `value` is.
+    /// Scroll the ScrollViews that it is in until it is in view, or a Table or a
+    /// List until the record with the key in `value` is.
     ScrollTo,
     /// Ask to close a window, like its close button.
     Close,
@@ -396,8 +396,9 @@ pub struct Node {
     /// The node's own properties that differ from the default, and always the
     /// one that the user edits (`value`, `checked`).
     pub properties: BTreeMap<String, PropertyValue>,
-    /// The rows of a Table: those in view, or those that `node` was asked for. They are
-    /// no nodes. Left out for every other kind.
+    /// The rows of a Table or a List: those in view, or those that `node` was asked for.
+    /// Those of a Table are no nodes, and those of a List are among `children`, with
+    /// some around them that are not in view. Left out for every other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Rows>,
     /// What is wrong with the node.
@@ -413,10 +414,10 @@ pub struct Node {
     pub outdated: bool,
 }
 
-/// Rows of a Table.
+/// Rows of a Table or a List.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Rows {
-    /// How many the Table has.
+    /// How many there are.
     pub count: usize,
     /// The place of the first one in `shown`, counted from 0.
     pub first: usize,
@@ -424,14 +425,18 @@ pub struct Rows {
     pub shown: Vec<Row>,
 }
 
-/// A row of a Table.
+/// A row of a Table or a List.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Row {
     /// The key of the record, by which `selection` and actions name it.
     pub key: String,
     /// The texts, one for each TableColumn, also for those that are hidden. Empty if
-    /// they are missing.
+    /// they are missing, and for a List.
     pub cells: Vec<String>,
+    /// The path of the node that is the row of a List. Left out if there is none, and for
+    /// a Table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
     /// Whether it is selected. Left out if it is not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub selected: bool,
@@ -756,8 +761,8 @@ impl Request {
     }
 }
 
-pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table and \
-     \"click\" for a Message, and no other action takes one";
+pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table or a List \
+     and \"click\" for a Message, and no other action takes one";
 
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);

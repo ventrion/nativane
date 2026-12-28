@@ -212,6 +212,8 @@ mod suite {
                 self.launcher.backend(),
                 self.capabilities(),
             );
+            // Only Rust gives a List its records yet, see `Spec::without_list`.
+            differences.retain(|entry| !entry.contains(" List."));
             differences.retain(|d| !d.starts_with("action ") && !d.starts_with("capability "));
             if differences.is_empty() {
                 return Ok(());

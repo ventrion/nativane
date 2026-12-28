@@ -32,6 +32,7 @@
     KIND(separator, Separator, 0, 0) \
     KIND(menu, Menu, SIZE_MAX, 0) \
     KIND(menu_item, MenuItem, 0, 0) \
+    KIND(list, List, 0, 1) \
     KIND(native_host, NativeHost, 0, 1)
 
 /* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM the name of the enum */
@@ -311,6 +312,21 @@
     BOOL(menu_item, checked) \
     STRING(menu_item, shortcut) \
     ENUM(menu_item, role, MenuRole) \
+    STRING(list, id) \
+    BOOL(list, visible) \
+    STRING(list, accessible_label) \
+    STRING(list, accessible_description) \
+    BOOL(list, enabled) \
+    LENGTH(list, width) \
+    LENGTH(list, height) \
+    LENGTH(list, min_width) \
+    LENGTH(list, min_height) \
+    LENGTH(list, max_width) \
+    LENGTH(list, max_height) \
+    F64(list, grow, 0.0) \
+    F64(list, shrink, 0.0) \
+    ENUM(list, align_self, AlignSelf) \
+    LENGTH(list, row_height) \
     STRING(native_host, id) \
     BOOL(native_host, visible) \
     STRING(native_host, accessible_label) \
@@ -410,6 +426,7 @@
     FUNCTION(nva_node_close) \
     FUNCTION(nva_node_open) \
     FUNCTION(nva_table_set_records) \
+    FUNCTION(nva_list_set_records) \
     FUNCTION(nva_node_reset_records) \
     FUNCTION(nva_node_update_record) \
     FUNCTION(nva_node_scroll_to) \
@@ -1016,6 +1033,37 @@
     FUNCTION(nva_menu_item_set_role) \
     FUNCTION(nva_menu_item_bind_role) \
     FUNCTION(nva_menu_item_on_click) \
+    FUNCTION(nva_list_new) \
+    FUNCTION(nva_list_set_id) \
+    FUNCTION(nva_list_bind_id) \
+    FUNCTION(nva_list_set_visible) \
+    FUNCTION(nva_list_bind_visible) \
+    FUNCTION(nva_list_set_accessible_label) \
+    FUNCTION(nva_list_bind_accessible_label) \
+    FUNCTION(nva_list_set_accessible_description) \
+    FUNCTION(nva_list_bind_accessible_description) \
+    FUNCTION(nva_list_set_enabled) \
+    FUNCTION(nva_list_bind_enabled) \
+    FUNCTION(nva_list_set_width) \
+    FUNCTION(nva_list_bind_width) \
+    FUNCTION(nva_list_set_height) \
+    FUNCTION(nva_list_bind_height) \
+    FUNCTION(nva_list_set_min_width) \
+    FUNCTION(nva_list_bind_min_width) \
+    FUNCTION(nva_list_set_min_height) \
+    FUNCTION(nva_list_bind_min_height) \
+    FUNCTION(nva_list_set_max_width) \
+    FUNCTION(nva_list_bind_max_width) \
+    FUNCTION(nva_list_set_max_height) \
+    FUNCTION(nva_list_bind_max_height) \
+    FUNCTION(nva_list_set_grow) \
+    FUNCTION(nva_list_bind_grow) \
+    FUNCTION(nva_list_set_shrink) \
+    FUNCTION(nva_list_bind_shrink) \
+    FUNCTION(nva_list_set_align_self) \
+    FUNCTION(nva_list_bind_align_self) \
+    FUNCTION(nva_list_set_row_height) \
+    FUNCTION(nva_list_bind_row_height) \
     FUNCTION(nva_native_host_new) \
     FUNCTION(nva_native_host_set_id) \
     FUNCTION(nva_native_host_bind_id) \

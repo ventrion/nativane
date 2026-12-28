@@ -6,13 +6,15 @@
 //! right layout. So this backend does the layout itself, like that of the web,
 //! and only what it observes tells of the defect.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, EnumValue,
-    Image, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, UsageError,
-    Value, WidgetKind,
+    Image, Insets, LayoutMode, Length, ListRows, MeasureRequest, NodeId, Observed, Op, PropertyId,
+    Rect, RowSource, SignalId, Size, UsageError, Value, WidgetKind,
 };
 
 use crate::{Headless, HeadlessBackend};
@@ -59,6 +61,8 @@ pub(crate) fn application(fault: Fault) -> Result<(Application, Headless), Backe
             layout,
             runner,
             copies: HashMap::new(),
+            lists: HashMap::new(),
+            sized: HashMap::new(),
         })
     })?;
     let handle = handle.ok_or_else(|| BackendError::new("no backend was built"))?;
@@ -73,6 +77,30 @@ struct FaultyBackend {
     layout: Application,
     runner: Headless,
     copies: HashMap<NodeId, NodeId>,
+    /// What the Lists show. The copy of a row is a root, as only the core puts one into a
+    /// List, and is laid out in an area of its own like there.
+    lists: HashMap<NodeId, ListRows>,
+    /// The rows that have their size, as resizing them all each time is slow.
+    sized: HashMap<NodeId, Size>,
+}
+
+/// Rows of which only the number and the height count.
+struct EmptyRows;
+
+impl RowSource for EmptyRows {
+    fn build(&mut self, _: &Application, _: NodeId, _: usize, _: SignalId) -> bool {
+        true
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        rows.map(|place| place.to_string()).collect()
+    }
+
+    fn find(&mut self, _: &Application, _: &[String]) -> Option<Vec<Option<usize>>> {
+        None
+    }
+
+    fn refused(&mut self, _: &Application, _: UsageError) {}
 }
 
 impl FaultyBackend {
@@ -83,14 +111,102 @@ impl FaultyBackend {
 
     /// Lays out the copies and gives the controls their frames.
     fn show_layout(&mut self) -> Result<(), BackendError> {
-        let run = self.runner.run();
-        run.map_err(|error| BackendError::new(error.to_string()))?;
+        let fail = |error: &dyn std::error::Error| BackendError::new(error.to_string());
+        self.runner.run().map_err(|error| fail(&error))?;
+        // The place, the copy and the width of each row, and the height that all have.
+        let mut rows_shown = Vec::new();
+        for (list, rows) in &self.lists {
+            let copy = self.copy(*list).map_err(|error| fail(&error))?;
+            let Ok(Some(observed)) = self.layout.observe(copy) else {
+                continue;
+            };
+            let children = self.controls.0.control(*list).map(|list| list.children);
+            let insets = self.controls.insets(*list);
+            let width = observed.frame.width - insets.left() - insets.right();
+            for (row, place) in children.iter().flatten().zip(&rows.places) {
+                let copy = self.copy(*row).map_err(|error| fail(&error))?;
+                rows_shown.push((*row, *place, copy, width, rows.height));
+            }
+        }
+        // The least height of a row that is laid out by itself is what it needs.
+        let unknown = rows_shown.iter().filter(|(.., height)| height.is_none());
+        let sizes = unknown.map(|&(_, _, copy, width, _)| (copy, Size { width, height: 0.0 }));
+        self.resize(sizes.collect())?;
+        let mut tops = HashMap::new();
+        let mut sizes = Vec::new();
+        for (row, place, copy, width, height) in rows_shown {
+            let is_known = height.is_some();
+            let height = height.unwrap_or_else(|| {
+                let row = self.runner.control(copy);
+                row.map_or(0.0, |row| row.min_size.height)
+            });
+            tops.insert(row, place as f64 * height);
+            let size = Size { width, height };
+            if is_known && self.sized.insert(row, size) == Some(size) {
+                continue;
+            }
+            if is_known {
+                // All that it has, whatever it needs or says.
+                let nothing = Length::px(0.0).map_err(|error| fail(&error))?;
+                for (property, length) in [
+                    (PropertyId::Width, Length::AUTO),
+                    (PropertyId::Height, Length::AUTO),
+                    (PropertyId::MinWidth, nothing),
+                    (PropertyId::MinHeight, nothing),
+                    (PropertyId::MaxWidth, Length::AUTO),
+                    (PropertyId::MaxHeight, Length::AUTO),
+                ] {
+                    let set = self.layout.set(copy, property, length);
+                    set.map_err(|error| fail(&error))?;
+                }
+            }
+            sizes.push((copy, size));
+        }
+        self.resize(sizes)?;
         let copies = self.copies.iter();
         let frames = copies.filter_map(|(node, copy)| {
-            let frame = self.layout.observe(*copy).ok()??.frame;
+            let mut frame: Rect = self.layout.observe(*copy).ok()??.frame;
+            frame.y += tops.get(node).copied().unwrap_or_default();
             Some(Op::SetFrame { node: *node, frame })
         });
         self.controls.apply(&frames.collect::<Vec<_>>())
+    }
+
+    /// Gives copies that are roots their sizes, all in one turn: outside of one, each size
+    /// would lay out all roots.
+    fn resize(&self, sizes: Vec<(NodeId, Size)>) -> Result<(), BackendError> {
+        let fail = |error: &dyn std::error::Error| BackendError::new(error.to_string());
+        let Some(&(first, _)) = sizes.first() else {
+            return self.runner.run().map_err(|error| fail(&error));
+        };
+        let (runner, result) = (self.runner.clone(), Rc::new(RefCell::new(Ok(()))));
+        let of_all = Rc::clone(&result);
+        let effect = self.layout.create_effect(first, &[], move |_| {
+            let resize = |&(copy, size): &(NodeId, Size)| runner.resize(copy, size);
+            *of_all.borrow_mut() = sizes.iter().try_for_each(resize);
+        });
+        let effect = effect.map_err(|error| fail(&error))?;
+        self.runner.run().map_err(|error| fail(&error))?;
+        let released = self.layout.release_effect(effect);
+        released.map_err(|error| fail(&error))?;
+        result.replace(Ok(())).map_err(|error| fail(&error))
+    }
+
+    /// The backend gets the `row_height` of a List with its rows and not as a property, so
+    /// that is where it is ignored.
+    fn spoil_height(&self, op: &mut Op) {
+        let Op::SetListRows { node, rows } = op else {
+            return;
+        };
+        let of = (WidgetKind::List, PropertyId::RowHeight);
+        match self.fault {
+            Fault::Without(kind, property) if (kind, property) == of => rows.height = None,
+            Fault::OnlyAtFirst(kind, property) if (kind, property) == of => {
+                let first = self.lists.get(node).and_then(|rows| rows.height);
+                rows.height = first.or(rows.height);
+            }
+            _ => {}
+        }
     }
 
     /// Does the same to the copies. Returns `false` for what the backend
@@ -122,6 +238,7 @@ impl FaultyBackend {
                 if is_ignored {
                     return Ok(false);
                 }
+                self.sized.remove(&node);
                 self.layout.set(copy, property, value.clone())?;
             }
             Op::Insert {
@@ -129,8 +246,11 @@ impl FaultyBackend {
                 child,
                 index,
             } => {
-                let (parent, child) = (self.copy(parent)?, self.copy(child)?);
-                self.layout.insert(parent, child, index)?;
+                let (above, child) = (self.copy(parent)?, self.copy(child)?);
+                match self.layout.kind(above)? {
+                    WidgetKind::List => self.layout.add_root(child)?,
+                    _ => self.layout.insert(above, child, index)?,
+                }
             }
             Op::Open { node, owner } => {
                 self.layout.open(self.copy(node)?, self.copy(owner)?)?;
@@ -139,6 +259,19 @@ impl FaultyBackend {
             Op::Destroy { node } => {
                 self.layout.destroy(self.copy(node)?)?;
                 self.copies.remove(&node);
+                self.lists.remove(&node);
+                self.sized.remove(&node);
+            }
+            Op::SetListRows { node, ref rows } => {
+                let copy = self.copy(node)?;
+                let height = match rows.height {
+                    Some(height) => Length::px(height)?,
+                    None => Length::AUTO,
+                };
+                self.layout
+                    .set(copy, PropertyId::RowHeight, Value::Length(height))?;
+                self.layout.set_list_records(copy, rows.count, EmptyRows)?;
+                self.lists.insert(node, rows.clone());
             }
             // Come only from a core that does the layout.
             Op::SetFrame { .. }
@@ -167,11 +300,11 @@ impl Backend for FaultyBackend {
         let mut kept = Vec::new();
         let mut created = HashSet::new();
         for op in ops {
-            if self
-                .follow(op, &mut created)
-                .map_err(|error| fail(&error))?
-            {
-                kept.push(op.clone());
+            let mut op = op.clone();
+            self.spoil_height(&mut op);
+            let is_done = self.follow(&op, &mut created);
+            if is_done.map_err(|error| fail(&error))? {
+                kept.push(op);
             }
         }
         self.controls.apply(&kept)?;

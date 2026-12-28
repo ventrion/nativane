@@ -221,21 +221,22 @@ impl WidgetKind {
             WidgetKind::TextInput => !is_page && key != Key::Enter,
             // They open its list on Windows.
             WidgetKind::Select if shortcut.alt => matches!(key, Key::Up | Key::Down),
-            WidgetKind::Table | WidgetKind::Slider | WidgetKind::Select => {
-                !shortcut.alt && !matches!(key, Key::Enter | Key::Delete)
-            }
+            WidgetKind::Table
+            | WidgetKind::List
+            | WidgetKind::ScrollView
+            | WidgetKind::Slider
+            | WidgetKind::Select => !shortcut.alt && !matches!(key, Key::Enter | Key::Delete),
             // They choose among its options.
             WidgetKind::RadioGroup => {
                 !shortcut.alt && matches!(key, Key::Up | Key::Down | Key::Left | Key::Right)
             }
             WidgetKind::NativeHost => true,
-            // They take no focus, or only Enter and Space.
+            // They take no focus, or have a use only for Enter and Space.
             WidgetKind::Window
             | WidgetKind::Dialog
             | WidgetKind::Message
             | WidgetKind::Column
             | WidgetKind::Row
-            | WidgetKind::ScrollView
             | WidgetKind::Label
             | WidgetKind::Button
             | WidgetKind::Checkbox

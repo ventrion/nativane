@@ -35,6 +35,7 @@
 //! | ProgressBar | 160 x 8, whatever its numbers |
 //! | Table | a header 24 high and rows of 20 each. Ten of them and the header are its natural height, its visible columns its natural width, 120 for one without a `width`; it can be made as narrow as one likes |
 //! | Separator | 1 x 1, the thickness of its line |
+//! | List | 240 wide and as high as its rows, but no more than ten of them, which the core says; keeps 12 for its bar, at the right |
 //! | ScrollView | keeps 12 for its bar, at the right, or at the bottom if it scrolls horizontally |
 //! | NativeHost | that of the [`StandIn`] it was given with [`Headless::attach`]; empty 0 x 0 |
 //!
@@ -86,7 +87,7 @@ use std::thread::{self, Thread};
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
     CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, Key, LayoutMode,
-    MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PropertyId, Rect, Scale,
+    ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PropertyId, Rect, Scale,
     ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value, View, WidgetKind,
     column_widths, positions_to_show,
 };
@@ -164,6 +165,8 @@ struct Control {
     scrolled: f64,
     /// Of a Table.
     rows: TableRows,
+    /// What a List shows.
+    list: ListRows,
     /// The rows in view that the core was told last.
     reported: Range<usize>,
     /// Whether the header of a TableColumn reacts.
@@ -219,10 +222,12 @@ pub struct ControlState {
     pub enabled: bool,
     /// Whether it has the keyboard focus.
     pub focused: bool,
-    /// How far it is scrolled, if it is a ScrollView or a Table.
+    /// How far it is scrolled, if it is a ScrollView, a Table or a List.
     pub scrolled: f64,
     /// The rows it shows, if it is a Table.
     pub rows: TableRows,
+    /// The rows it shows, if it is a List.
+    pub list: ListRows,
     /// Those of them that are in view, wholly or in part.
     pub rows_in_view: Range<usize>,
     /// Whether it is the header of a TableColumn that reacts to a click.
@@ -345,7 +350,7 @@ impl Headless {
         resized
     }
 
-    /// The user scrolls a ScrollView or a Table to this position, as far as it goes.
+    /// The user scrolls a ScrollView, a Table or a List to this position, as far as it goes.
     /// Does nothing for any other node.
     pub fn scroll(&self, view: NodeId, position: f64) {
         self.move_to(view, position);
@@ -381,7 +386,9 @@ impl Headless {
     fn report_rows(&self) {
         let changed: Vec<(NodeId, Range<usize>)> = {
             let mut controls = self.0.controls.borrow_mut();
-            let is_table = |(_, control): &(&NodeId, &Control)| control.kind == WidgetKind::Table;
+            let is_table = |(_, control): &(&NodeId, &Control)| {
+                matches!(control.kind, WidgetKind::Table | WidgetKind::List)
+            };
             let tables: Vec<NodeId> = controls.iter().filter(is_table).map(|(n, _)| *n).collect();
             let shown = tables
                 .into_iter()
@@ -405,7 +412,7 @@ impl Headless {
         }
     }
 
-    /// Makes a Table show other rows with every batch about its rows, a thousand
+    /// Makes a Table or a List show other rows with every batch about its rows, a thousand
     /// further down each time and from the end at the top again, as a careless backend
     /// may whose rows get another height with their texts.
     pub fn be_restless(&self, is_restless: bool) {
@@ -437,8 +444,12 @@ impl Headless {
             let Some(control) = controls.get(&table) else {
                 return;
             };
-            let top = row as f64 * metrics::TABLE_ROW;
-            let room = control.frame.height - metrics::TABLE_HEADER - metrics::TABLE_ROW;
+            let (height, above) = match control.kind {
+                WidgetKind::List => (control.list.height.unwrap_or_default(), 0.0),
+                _ => (metrics::TABLE_ROW, metrics::TABLE_HEADER),
+            };
+            let top = row as f64 * height;
+            let room = control.frame.height - above - height;
             control.scrolled.max(top - room).min(top)
         };
         self.scroll(table, position);
@@ -456,14 +467,15 @@ impl Headless {
             let above = std::iter::successors(control.parent, parent);
             let around = above.filter_map(|node| {
                 let control = controls.get(&node)?;
-                let view = (control.kind == WidgetKind::ScrollView).then(|| {
-                    views.push(node);
-                    View {
-                        axis: axis(control),
-                        position: control.scrolled,
-                        insets: insets(control),
-                    }
-                });
+                let view =
+                    matches!(control.kind, WidgetKind::ScrollView | WidgetKind::List).then(|| {
+                        views.push(node);
+                        View {
+                            axis: axis(control),
+                            position: control.scrolled,
+                            insets: insets(control),
+                        }
+                    });
                 let frame = control.frame;
                 Some(Around { frame, view })
             });
@@ -513,6 +525,7 @@ impl Headless {
             focused: self.0.focus.get() == Some(node),
             scrolled: control.scrolled,
             rows: control.rows.clone(),
+            list: control.list.clone(),
             rows_in_view: rows_in_view(control),
             is_clickable: control.is_clickable,
             properties: control.properties.clone(),
@@ -612,6 +625,7 @@ impl Headless {
             | Op::Destroy { node }
             | Op::Open { node, .. }
             | Op::SetRows { node, .. }
+            | Op::SetListRows { node, .. }
             | Op::SetClickable { node, .. }
             | Op::SetFrame { node, .. }
             | Op::SetMinSize { node, .. } => node,
@@ -653,6 +667,7 @@ impl Headless {
                     min_size: Size::default(),
                     scrolled: 0.0,
                     rows: TableRows::default(),
+                    list: ListRows::default(),
                     reported: 0..0,
                     is_clickable: false,
                 };
@@ -685,6 +700,17 @@ impl Headless {
                         let next = control.scrolled + 1000.0 * metrics::TABLE_ROW;
                         let end = rows.count as f64 * metrics::TABLE_ROW;
                         control.scrolled = if next < end { next } else { 0.0 };
+                    }
+                }
+            }
+            Op::SetListRows { node, ref rows } => {
+                if let Some(control) = controls.get_mut(&node) {
+                    control.list = rows.clone();
+                    if self.0.is_restless.get() {
+                        let height = rows.height.unwrap_or_default();
+                        let next = control.scrolled + 1000.0 * height;
+                        let is_within = next < rows.count as f64 * height;
+                        control.scrolled = if is_within { next } else { 0.0 };
                     }
                 }
             }
@@ -742,7 +768,7 @@ impl Headless {
                     child.is_some_and(|child| child.kind.is_item())
                 };
                 let has_place = match above.kind.children() {
-                    Children::None => false,
+                    Children::None => above.kind == WidgetKind::List,
                     // Menus come besides.
                     Children::One => !below.kind.is_item() || !above.children.iter().any(is_item),
                     Children::Any => true,
@@ -766,6 +792,16 @@ impl Headless {
                 require(over.owner.is_none(), "it is open already")?;
                 require(below.kind.is_window(), "the owner is no window")?;
                 require(is_open, "the owner is not open")
+            }
+            Op::SetListRows { node, ref rows } => {
+                let list = find(node)?;
+                require(list.kind == WidgetKind::List, "it is no List")?;
+                let is_whole = rows.places.len() == list.children.len();
+                require(is_whole, "a child has no place, or a place no child")?;
+                let is_ascending = rows.places.windows(2).all(|pair| pair[0] < pair[1]);
+                require(is_ascending, "the places are not in ascending order")?;
+                let is_within = rows.places.last().is_none_or(|last| *last < rows.count);
+                require(is_within, "there are rows past the end")
             }
             Op::SetRows { node, ref rows } => {
                 require(find(node)?.kind == WidgetKind::Table, "it is no Table")?;
@@ -1148,7 +1184,7 @@ fn axis(control: &Control) -> ScrollAxis {
 /// The room for the bar of a ScrollView.
 fn insets(control: &Control) -> Insets {
     let bar = match control.kind {
-        WidgetKind::ScrollView => metrics::SCROLL_BAR,
+        WidgetKind::ScrollView | WidgetKind::List => metrics::SCROLL_BAR,
         _ => 0.0,
     };
     let insets = match axis(control) {
@@ -1167,6 +1203,10 @@ fn end_of_scrolling(controls: &HashMap<NodeId, Control>, view: NodeId) -> f64 {
         let rows = control.rows.count as f64 * metrics::TABLE_ROW;
         return (rows + metrics::TABLE_HEADER - control.frame.height).max(0.0);
     }
+    if control.kind == WidgetKind::List {
+        let height = control.list.height.unwrap_or_default();
+        return (control.list.count as f64 * height - control.frame.height).max(0.0);
+    }
     let shown = Rect {
         width: control.frame.width - insets(control).right(),
         height: control.frame.height - insets(control).bottom(),
@@ -1181,6 +1221,15 @@ fn end_of_scrolling(controls: &HashMap<NodeId, Control>, view: NodeId) -> f64 {
 }
 
 fn rows_in_view(control: &Control) -> Range<usize> {
+    if control.kind == WidgetKind::List {
+        let height = control.list.height.unwrap_or_default();
+        if height <= 0.0 || control.frame.height <= 0.0 {
+            return 0..0;
+        }
+        let end = ((control.scrolled + control.frame.height) / height).ceil() as usize;
+        let end = end.min(control.list.count);
+        return ((control.scrolled / height) as usize).min(end)..end;
+    }
     let height = control.frame.height - metrics::TABLE_HEADER;
     if height <= 0.0 || control.kind != WidgetKind::Table {
         return 0..0;
@@ -1280,7 +1329,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
             Size { width, height }
         }
         // A Table scrolls in both directions.
-        WidgetKind::TextInput | WidgetKind::Table => Size {
+        WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List => Size {
             width: frame.width,
             height: frame.height,
         },
@@ -1429,7 +1478,9 @@ impl Backend for HeadlessBackend {
             }
             (Action::SetValue(value), WidgetKind::Slider) => headless.choose(node, value)?,
             (Action::SelectRows(rows), WidgetKind::Table) => headless.select_rows(node, rows),
-            (&Action::ScrollToRow(row), WidgetKind::Table) => headless.scroll_to_row(node, row),
+            (&Action::ScrollToRow(row), WidgetKind::Table | WidgetKind::List) => {
+                headless.scroll_to_row(node, row)
+            }
             (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
             (Action::Submit, WidgetKind::Table) => push(InputEvent::Enter { node }),
             (
@@ -1440,7 +1491,8 @@ impl Backend for HeadlessBackend {
                 | WidgetKind::Toggle
                 | WidgetKind::Slider
                 | WidgetKind::Select
-                | WidgetKind::Table,
+                | WidgetKind::Table
+                | WidgetKind::List,
             ) => headless.0.focus.set(Some(node)),
             (Action::Focus, WidgetKind::RadioGroup) => {
                 if !headless.has_options(node) {

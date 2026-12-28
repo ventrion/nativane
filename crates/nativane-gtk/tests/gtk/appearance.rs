@@ -55,7 +55,7 @@ pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation
     let accessible: &gtk4::Accessible = widget.upcast_ref();
     let accessible = accessible.to_glib_none();
     let relation = relation.into_glib();
-    (0..100).find(|&number: &i32| {
+    (0..=1_000).find(|&number: &i32| {
         // SAFETY: the accessible is alive, such a relation takes one number
         // as its value, and the answer is ours to free.
         #[allow(unsafe_code)]

@@ -1,7 +1,8 @@
 //! The web backend of Nativane. Every node is a semantic HTML element, and the
 //! browser does the layout with flexbox (section 5 of the architecture
-//! document). There is no canvas and no absolute positioning, but for a Table: HTML
-//! has no such control, so its rows are ours, after the grid of the ARIA guide.
+//! document). There is no canvas and no absolute positioning, but for a Table and a
+//! List: HTML has no such controls, so the rows of a Table are ours, after the grid of the
+//! ARIA guide, and those of a List lie at their places in a box as high as all of them.
 //!
 //! ```no_run
 //! use nativane_core::{PropertyId, WidgetKind};
@@ -104,9 +105,11 @@ mod backend;
 mod dialog;
 mod host;
 mod input;
+mod list;
 mod message;
 mod radio;
 mod schedule;
+mod scroll;
 mod style;
 mod table;
 

@@ -691,9 +691,9 @@ impl Shared {
         }
     }
 
-    /// What the editing roles act on: what has the focus, or had it before a menu was
-    /// opened.
-    fn edited(&self, window: NodeId, widget: &gtk4::Window) -> Option<gtk4::Widget> {
+    /// What has the focus in a window, or had it before a menu was opened: it gets it
+    /// back, so it stays the control with the focus, and the editing roles act on it.
+    pub fn focus_of_content(&self, window: NodeId, widget: &gtk4::Window) -> Option<gtk4::Widget> {
         let focus = gtk4::prelude::GtkWindowExt::focus(widget);
         let bars = self.menus.bars.borrow();
         match bars.get(&window) {
@@ -706,7 +706,7 @@ impl Shared {
 
     /// Enables the items with an editing role that can do something now.
     fn refresh_edits(&self, window: NodeId, widget: &gtk4::Window) {
-        let focus = self.edited(window, widget);
+        let focus = self.focus_of_content(window, widget);
         let edits: Vec<(gio::SimpleAction, MenuRole, bool)> = {
             let entries = self.menus.entries.borrow();
             let edits = entries.iter().filter(|(node, entry)| {
@@ -755,7 +755,9 @@ impl Shared {
     }
 
     fn text_with_focus(&self, window: NodeId, widget: &gtk4::Window) -> Option<glib::GString> {
-        let text = self.edited(window, widget).and_downcast::<gtk4::Text>();
+        let text = self
+            .focus_of_content(window, widget)
+            .and_downcast::<gtk4::Text>();
         text.map(|text| text.text())
     }
 
@@ -768,7 +770,7 @@ impl Shared {
         };
         let window = self.top(item);
         let window = window.and_then(|window| Some((window, self.gtk_window(window)?)));
-        let focus = window.and_then(|(window, widget)| self.edited(window, &widget));
+        let focus = window.and_then(|(window, widget)| self.focus_of_content(window, &widget));
         if let Some(focus) = focus {
             let is_table = focus.ancestor(Table::static_type()).is_some();
             let edit = if is_table { "list.select-all" } else { edit };

@@ -4,6 +4,7 @@
 
 mod bind;
 mod drops;
+mod list;
 mod mirror;
 mod post;
 mod recording;

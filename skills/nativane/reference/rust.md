@@ -385,7 +385,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -1046,6 +1046,35 @@ let item = ui
     .on_click(move || wraps.update(|on| *on = !*on));
 ```
 
+### List
+
+Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+
+`ui.list()` makes one, a `List`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `row_height(row_height: impl IntoProperty<Length>)` | `Length::AUTO` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```rust
+let tasks = ui.records(read_tasks(), |task: &Task| task.key.clone());
+// Builds the row of one record, whose signal it gets. `ui.state` is an error in
+// there: what has to last belongs into the record.
+let list = ui.list().id("tasks").accessible_label("Tasks").grow(1);
+list.records(tasks, move |task| {
+    let row = ui.checkbox();
+    row.text(task.map(|task| task.title.clone()))
+        .checked(task.map(|task| task.is_done))
+        .on_change(move |on| {
+            tasks.update(&task.get().key, |task| task.is_done = on);
+        })
+});
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -1121,14 +1150,14 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `children(nodes_of_one_kind)` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row, Table, Menu | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
-| `records(records, \|record\| texts)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
-| `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
+| `records(records, \|record\| texts)` | Table, List | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
+| `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

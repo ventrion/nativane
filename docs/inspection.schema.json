@@ -40,7 +40,7 @@
           "const": "focus"
         },
         {
-          "description": "Scroll the ScrollViews that it is in until it is in view, or a Table until the\nrecord with the key in `value` is.",
+          "description": "Scroll the ScrollViews that it is in until it is in view, or a Table or a\nList until the record with the key in `value` is.",
           "type": "string",
           "const": "scroll_to"
         },
@@ -69,7 +69,7 @@
           "type": "string"
         },
         "value": {
-          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table: the key of the record to scroll to. For a Message, `click` needs\nthe button: `confirm`, `reject` or `cancel`. No other action takes one.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table or a List: the key of the record to scroll to. For a Message,\n`click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.",
           "anyOf": [
             {
               "$ref": "#/$defs/Argument"
@@ -765,7 +765,7 @@
           }
         },
         "rows": {
-          "description": "The rows of a Table: those in view, or those that `node` was asked for. They are\nno nodes. Left out for every other kind.",
+          "description": "The rows of a Table or a List: those in view, or those that `node` was asked for.\nThose of a Table are no nodes, and those of a List are among `children`, with\nsome around them that are not in view. Left out for every other kind.",
           "anyOf": [
             {
               "$ref": "#/$defs/Rows"
@@ -810,7 +810,7 @@
       "type": "object",
       "properties": {
         "rows": {
-          "description": "For a Table: tell of these rows, and not of those in view, without scrolling.\nThe first and the last one, counted from 0, such as `500-599`, or one alone;\nat most 1000.",
+          "description": "For a Table or a List: tell of these rows, and not of those in view, without\nscrolling. The first and the last one, counted from 0, such as `500-599`, or one alone;\nat most 1000.",
           "type": [
             "string",
             "null"
@@ -1052,11 +1052,11 @@
       ]
     },
     "Row": {
-      "description": "A row of a Table.",
+      "description": "A row of a Table or a List.",
       "type": "object",
       "properties": {
         "cells": {
-          "description": "The texts, one for each TableColumn, also for those that are hidden. Empty if\nthey are missing.",
+          "description": "The texts, one for each TableColumn, also for those that are hidden. Empty if\nthey are missing, and for a List.",
           "type": "array",
           "items": {
             "type": "string"
@@ -1065,6 +1065,13 @@
         "key": {
           "description": "The key of the record, by which `selection` and actions name it.",
           "type": "string"
+        },
+        "node": {
+          "description": "The path of the node that is the row of a List. Left out if there is none, and for\na Table.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "selected": {
           "description": "Whether it is selected. Left out if it is not.",
@@ -1077,11 +1084,11 @@
       ]
     },
     "Rows": {
-      "description": "Rows of a Table.",
+      "description": "Rows of a Table or a List.",
       "type": "object",
       "properties": {
         "count": {
-          "description": "How many the Table has.",
+          "description": "How many there are.",
           "type": "integer",
           "format": "uint",
           "minimum": 0

@@ -100,7 +100,7 @@ fn what_no_item_can_have_is_refused() {
 #[test]
 fn the_control_with_the_focus_keeps_what_it_needs() {
     let keeps = |kind: WidgetKind, text: &str| kind.keeps(&text.parse().unwrap());
-    use WidgetKind::{Button, NativeHost, Select, Slider, Table, TextInput};
+    use WidgetKind::{Button, List, NativeHost, ScrollView, Select, Slider, Table, TextInput};
     for text in ["Delete", "Ctrl+Left", "Alt+Up", "Ctrl+Home"] {
         assert!(keeps(TextInput, text), "{text}");
         assert!(keeps(NativeHost, text), "{text}");
@@ -109,7 +109,8 @@ fn the_control_with_the_focus_keeps_what_it_needs() {
     for text in ["Ctrl+S", "F5", "Ctrl+Enter", "Ctrl+PageUp", "Ctrl+Plus"] {
         assert!(!keeps(TextInput, text), "{text}");
     }
-    for kind in [Table, Slider] {
+    for kind in [Table, List, ScrollView, Slider] {
+        assert!(keeps(kind, "Ctrl+Up") && keeps(kind, "Ctrl+Down"));
         assert!(keeps(kind, "Ctrl+Home") && keeps(kind, "Ctrl+PageDown"));
         assert!(!keeps(kind, "Delete") && !keeps(kind, "Alt+Up") && !keeps(kind, "Ctrl+Enter"));
     }

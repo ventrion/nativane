@@ -520,6 +520,8 @@ pub enum PropertyId {
     Multiple,
     /// Where the texts of the column and its header are.
     TextAlign,
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+    RowHeight,
     /// The arrow in the header. The rows are as the records are: the application sorts these.
     Sort,
     /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
@@ -573,6 +575,7 @@ impl PropertyId {
         PropertyId::Selection,
         PropertyId::Multiple,
         PropertyId::TextAlign,
+        PropertyId::RowHeight,
         PropertyId::Sort,
         PropertyId::Shortcut,
         PropertyId::Role,
@@ -619,6 +622,7 @@ impl PropertyId {
             PropertyId::Selection => "selection",
             PropertyId::Multiple => "multiple",
             PropertyId::TextAlign => "text_align",
+            PropertyId::RowHeight => "row_height",
             PropertyId::Sort => "sort",
             PropertyId::Shortcut => "shortcut",
             PropertyId::Role => "role",
@@ -668,6 +672,7 @@ impl PropertyId {
             PropertyId::Selection => ValueType::Strings,
             PropertyId::Multiple => ValueType::Bool,
             PropertyId::TextAlign => ValueType::Enum(EnumId::TextAlign),
+            PropertyId::RowHeight => ValueType::Length,
             PropertyId::Sort => ValueType::Enum(EnumId::SortOrder),
             PropertyId::Shortcut => ValueType::String,
             PropertyId::Role => ValueType::Enum(EnumId::MenuRole),
@@ -715,6 +720,7 @@ impl PropertyId {
             PropertyId::Selection => None,
             PropertyId::Multiple => None,
             PropertyId::TextAlign => None,
+            PropertyId::RowHeight => None,
             PropertyId::Sort => None,
             PropertyId::Shortcut => None,
             PropertyId::Role => None,
@@ -762,6 +768,7 @@ impl PropertyId {
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
             PropertyId::TextAlign => false,
+            PropertyId::RowHeight => false,
             PropertyId::Sort => false,
             PropertyId::Shortcut => false,
             PropertyId::Role => false,
@@ -809,6 +816,7 @@ impl PropertyId {
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
             PropertyId::TextAlign => false,
+            PropertyId::RowHeight => false,
             PropertyId::Sort => false,
             PropertyId::Shortcut => true,
             PropertyId::Role => false,
@@ -857,6 +865,7 @@ impl PropertyId {
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
             PropertyId::TextAlign => false,
+            PropertyId::RowHeight => false,
             PropertyId::Sort => false,
             PropertyId::Shortcut => false,
             PropertyId::Role => false,
@@ -904,6 +913,7 @@ impl PropertyId {
             PropertyId::Selection => Value::Strings(Strings::default()),
             PropertyId::Multiple => Value::Bool(false),
             PropertyId::TextAlign => Value::from(TextAlign::Start),
+            PropertyId::RowHeight => Value::Length(Length::AUTO),
             PropertyId::Sort => Value::from(SortOrder::None),
             PropertyId::Shortcut => Value::String(String::new()),
             PropertyId::Role => Value::from(MenuRole::None),
@@ -980,6 +990,8 @@ pub enum WidgetKind {
     Menu,
     /// A command in a Menu.
     MenuItem,
+    /// Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+    List,
     /// Hosts one platform widget supplied by the application.
     NativeHost,
 }
@@ -1007,6 +1019,7 @@ impl WidgetKind {
         WidgetKind::Separator,
         WidgetKind::Menu,
         WidgetKind::MenuItem,
+        WidgetKind::List,
         WidgetKind::NativeHost,
     ];
 
@@ -1033,6 +1046,7 @@ impl WidgetKind {
             WidgetKind::Separator => "Separator",
             WidgetKind::Menu => "Menu",
             WidgetKind::MenuItem => "MenuItem",
+            WidgetKind::List => "List",
             WidgetKind::NativeHost => "NativeHost",
         }
     }
@@ -1062,6 +1076,7 @@ impl WidgetKind {
             WidgetKind::Separator => Children::None,
             WidgetKind::Menu => Children::Any,
             WidgetKind::MenuItem => Children::None,
+            WidgetKind::List => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
     }
@@ -1089,6 +1104,7 @@ impl WidgetKind {
             WidgetKind::Separator => false,
             WidgetKind::Menu => false,
             WidgetKind::MenuItem => false,
+            WidgetKind::List => true,
             WidgetKind::NativeHost => true,
         }
     }
@@ -1117,6 +1133,7 @@ impl WidgetKind {
             WidgetKind::Separator => false,
             WidgetKind::Menu => false,
             WidgetKind::MenuItem => false,
+            WidgetKind::List => false,
             WidgetKind::NativeHost => false,
         }
     }
@@ -1145,6 +1162,7 @@ impl WidgetKind {
             WidgetKind::Separator => true,
             WidgetKind::Menu => false,
             WidgetKind::MenuItem => false,
+            WidgetKind::List => true,
             WidgetKind::NativeHost => true,
         }
     }
@@ -1173,6 +1191,7 @@ impl WidgetKind {
             WidgetKind::Separator => &[],
             WidgetKind::Menu => &[WidgetKind::Window, WidgetKind::Menu],
             WidgetKind::MenuItem => &[WidgetKind::Menu],
+            WidgetKind::List => &[],
             WidgetKind::NativeHost => &[],
         }
     }
@@ -1205,6 +1224,7 @@ impl WidgetKind {
                 WidgetKind::Separator,
             ],
             WidgetKind::MenuItem => &[],
+            WidgetKind::List => &[],
             WidgetKind::NativeHost => &[],
         }
     }
@@ -1233,6 +1253,7 @@ impl WidgetKind {
             WidgetKind::Separator => &[],
             WidgetKind::Menu => &[],
             WidgetKind::MenuItem => &[],
+            WidgetKind::List => &["win32", "appkit"],
             WidgetKind::NativeHost => &[],
         }
     }
@@ -1555,6 +1576,23 @@ impl WidgetKind {
                 PropertyId::Shortcut,
                 PropertyId::Role,
             ],
+            WidgetKind::List => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::RowHeight,
+            ],
             WidgetKind::NativeHost => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -1689,6 +1727,7 @@ impl WidgetKind {
                 payload: None,
                 property: None,
             }],
+            WidgetKind::List => &[],
             WidgetKind::NativeHost => &[],
         }
     }

@@ -48,7 +48,7 @@ pub(crate) struct Entry {
     pub computed: Option<Rect>,
     pub issues: Vec<Issue>,
     pub properties: BTreeMap<String, PropertyValue>,
-    /// Those in view, for a Table.
+    /// Those in view, for a Table or a List.
     rows: Option<Rows>,
 }
 
@@ -112,12 +112,74 @@ impl Snapshot {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
             entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
-            entry.rows = shown_rows(app, entry.node);
             entry.computed = app.computed_frame(entry.node).ok().flatten();
+        }
+        for index in 0..self.entries.len() {
+            self.entries[index].rows = self.shown_rows(app, index);
         }
         let is_outdated = |root: &usize| app.is_current(self.entries[*root].node) == Ok(false);
         self.outdated = self.roots.iter().copied().filter(is_outdated).collect();
         issues::find(self);
+    }
+
+    /// The rows of a Table or a List that are in view, as the platform was told them.
+    fn shown_rows(&self, app: &Application, index: usize) -> Option<Rows> {
+        let entry = &self.entries[index];
+        match entry.kind {
+            WidgetKind::Table => shown_rows(app, entry.node),
+            WidgetKind::List => {
+                let (rows, view) = app.list_rows(entry.node).ok()?;
+                let first = view.start;
+                let shown = view.map(|place| self.list_row(app, entry.node, place, None));
+                Some(Rows {
+                    count: rows.count,
+                    first,
+                    shown: shown.collect(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// A row of a List, with this key if it is not built.
+    fn list_row(&self, app: &Application, list: NodeId, place: usize, key: Option<String>) -> Row {
+        let row = app.list_row(list, place).ok().flatten();
+        let (known, node) = row.unwrap_or_default();
+        let node = node.and_then(|node| self.position(node));
+        Row {
+            key: key.unwrap_or(known),
+            node: node.map(|node| self.path(node)),
+            ..Row::default()
+        }
+    }
+
+    /// Any rows of a Table or a List, for which the application is asked now. `None` for
+    /// another kind, or while the application answers another question.
+    pub fn read_rows(&self, app: &Application, node: NodeId, wanted: Range<usize>) -> Option<Rows> {
+        let known = app.table_rows(node).map(|(rows, _)| rows).ok();
+        let count = match &known {
+            Some(rows) => rows.count,
+            None => app.list_rows(node).ok()?.0.count,
+        };
+        let first = wanted.start.min(count);
+        let read = app.read_rows(node, wanted).ok()??;
+        let shown = read
+            .into_iter()
+            .zip(first..)
+            .map(|(row, place)| match &known {
+                Some(rows) => Row {
+                    key: row.key,
+                    cells: row.cells,
+                    selected: rows.is_selected(place),
+                    node: None,
+                },
+                None => self.list_row(app, node, place, Some(row.key)),
+            });
+        Some(Rows {
+            count,
+            first,
+            shown: shown.collect(),
+        })
     }
 
     /// The index of a node, if it still exists.
@@ -338,29 +400,12 @@ fn shown_rows(app: &Application, node: NodeId) -> Option<Rows> {
             key: row.map(|row| row.key.clone()).unwrap_or_default(),
             cells: row.map(|row| row.cells.clone()).unwrap_or_default(),
             selected: rows.is_selected(place),
+            node: None,
         }
     });
     Some(Rows {
         count: rows.count,
         first: view.start,
-        shown: shown.collect(),
-    })
-}
-
-/// Any rows of a Table, for which the application is asked now. `None` for another
-/// kind, or while the application answers another question.
-pub(crate) fn read_rows(app: &Application, node: NodeId, wanted: Range<usize>) -> Option<Rows> {
-    let (known, _) = app.table_rows(node).ok()?;
-    let first = wanted.start.min(known.count);
-    let read = app.read_rows(node, wanted).ok()??;
-    let shown = read.into_iter().zip(first..).map(|(row, place)| Row {
-        key: row.key,
-        cells: row.cells,
-        selected: known.is_selected(place),
-    });
-    Some(Rows {
-        count: known.count,
-        first,
         shown: shown.collect(),
     })
 }

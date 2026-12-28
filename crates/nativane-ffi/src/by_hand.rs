@@ -14,7 +14,7 @@ use crate::generated::{self, ABI_VERSION, status};
 use crate::handle;
 use crate::node::with_node;
 pub(crate) use crate::records::{
-    node_reset_records, node_scroll_to, node_update_record, table_set_records,
+    list_set_records, node_reset_records, node_scroll_to, node_update_record, table_set_records,
 };
 pub(crate) use crate::signal::{
     derived_new, effect_new, effect_release, signal_refresh, signal_release, source_changed,

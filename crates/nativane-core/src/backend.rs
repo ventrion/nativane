@@ -4,7 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, EventKind, Insets, NodeId, PropertyId, Rect, Size, TableRows, Value, WidgetKind,
+    Capability, EventKind, Insets, ListRows, NodeId, PropertyId, Rect, Size, TableRows, Value,
+    WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -142,13 +143,14 @@ pub trait Backend {
     /// bar would change the width, the width the height, and the height whether
     /// there is a bar.
     ///
-    /// Asked for a ScrollView that is shown, and with [`LayoutMode::Core`] kept
+    /// Asked for a ScrollView or a List that is shown, and with [`LayoutMode::Core`] kept
     /// like the answers of [`measure`](Self::measure): until its `axis` changes,
     /// or until
     /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements)
     /// or
     /// [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
-    /// The inspection asks too, to tell what is in view. Zero for any other kind.
+    /// The core and the inspection ask too, to tell what is in view. Zero for any other
+    /// kind.
     fn insets(&self, node: NodeId) -> Insets;
 
     /// What the platform really shows for a node, or `None` if it does not
@@ -158,6 +160,14 @@ pub trait Backend {
     /// of frames. While the root of the node is not
     /// [current](Self::is_current), this is what the platform showed before.
     fn observe(&self, node: NodeId) -> Option<Observed>;
+
+    /// Whether the control of a node, or what is in a NativeHost, has the focus, as
+    /// [`observe`](Self::observe) says it: a ScrollView only if it has it itself, and a
+    /// control also while a menu is open that gives it back. The core asks this for many
+    /// nodes at once, so a backend whose `observe` does more should answer it by itself.
+    fn has_focus(&self, node: NodeId) -> bool {
+        self.observe(node).is_some_and(|observed| observed.focused)
+    }
 
     /// Whether the platform shows a root as `apply` and `perform` have made it:
     /// everything they have changed is laid out and drawn, at the size that the
@@ -281,7 +291,9 @@ pub enum Op {
     },
     /// Take `child` away from its parent, and keep its control and its whole
     /// subtree: it is inserted elsewhere later in the batch, or in a later
-    /// one, or destroyed without having been inserted again.
+    /// one, or destroyed without having been inserted again. Until then the user neither
+    /// sees nor reaches it, and nothing that it says is heard: for the application the node
+    /// may be gone already, as the rows of a List are.
     Remove {
         /// The parent so far.
         parent: NodeId,
@@ -313,6 +325,27 @@ pub enum Op {
         node: NodeId,
         /// All its rows.
         rows: TableRows,
+    },
+    /// Show the rows of a List: its children, each at the place that `rows` says for it,
+    /// counted from 0. It comes after the last `Insert` of the batch, and whenever the
+    /// children, their order or their places have changed.
+    ///
+    /// A List scrolls vertically like a ScrollView, over a content that is `count` times
+    /// the height of a row high, whatever its children are: only they have a node, and
+    /// there may be gaps between them, as a row that has the focus is kept wherever it is.
+    /// With [`LayoutMode::Core`] each of them has its place as its frame, which is relative
+    /// to the beginning of the content. What sticks out of a row is cut off, also where it is
+    /// a Row or a Column. The view keeps its position, as far as the content goes.
+    ///
+    /// The backend reports the rows in view with
+    /// [`rows_in_view`](crate::InputSink::rows_in_view), whenever they have changed. While
+    /// the height is `None` or 0 it reports nothing, and with [`LayoutMode::Platform`] gives
+    /// the rows the height that they need, one below the other.
+    SetListRows {
+        /// The List.
+        node: NodeId,
+        /// All its rows.
+        rows: ListRows,
     },
     /// Whether the header of a TableColumn reacts to the user, because the application
     /// hears its `click`. It does not until this says so.
@@ -411,7 +444,8 @@ pub struct Observed {
     /// The size the content needs in order to be shown completely, at the
     /// current width if it wraps. Larger than the frame means clipped.
     pub content_size: Size,
-    /// Whether the node has the keyboard focus.
+    /// Whether the node has the keyboard focus of its window, which need not be the active
+    /// one. No node behind a Dialog or a Message has it.
     pub focused: bool,
 }
 
@@ -470,7 +504,7 @@ pub enum Action {
     Submit,
     /// Give it the keyboard focus.
     Focus,
-    /// Scroll every ScrollView around it, from the inner to the outer ones, no
+    /// Scroll every ScrollView and List around it, from the inner to the outer ones, no
     /// further than needed to show it whole: what is above or left of the view goes
     /// to its start, what is below or right of it to its end. Of a node that is
     /// larger than the view, the view then shows as much as fits, from the edge
@@ -478,15 +512,15 @@ pub enum Action {
     ///
     /// At once, without an animation, and by the frames that the core has sent:
     /// the platform may not have laid them out yet. Only for a node in a
-    /// ScrollView. It causes no input, and a disabled node can be shown too.
+    /// ScrollView or a List. It causes no input, and a disabled node can be shown too.
     ScrollTo,
-    /// Scroll a Table until the record with this key is in view. Only to be given to
-    /// [`Application::perform`](crate::Application::perform), from which the backend
-    /// gets a [`ScrollToRow`](Self::ScrollToRow).
+    /// Scroll a Table or a List until the record with this key is in view. Only to be
+    /// given to [`Application::perform`](crate::Application::perform), from which the
+    /// backend gets a [`ScrollToRow`](Self::ScrollToRow).
     ScrollToKey(String),
-    /// Scroll a Table, no further than needed to show the row at this place whole, at
-    /// once and without an animation. It causes no input but, if the view moves, a
-    /// report of the rows in view. For the backend alone.
+    /// Scroll a Table or a List, no further than needed to show the row at this place
+    /// whole, at once and without an animation. It causes no input but, if the view
+    /// moves, a report of the rows in view. For the backend alone.
     ScrollToRow(usize),
     /// Select these rows of a Table and no other, as the user would: in ascending
     /// order, and no more than one without `multiple`. For the backend alone, which
@@ -535,7 +569,7 @@ impl Action {
             Action::Submit => matches!(kind, WidgetKind::TextInput | WidgetKind::Table),
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),
-            Action::ScrollToKey(_) => kind == WidgetKind::Table,
+            Action::ScrollToKey(_) => matches!(kind, WidgetKind::Table | WidgetKind::List),
             Action::Answer(_) => kind == WidgetKind::Message,
             // The core makes them itself.
             Action::ScrollToRow(_) | Action::SelectRows(_) => false,

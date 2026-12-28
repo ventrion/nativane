@@ -7,9 +7,8 @@
 //! that it stops at its edge where a browser has scrolled further than the rows have
 //! followed: then the user sees rows that are late, and never an empty place.
 //!
-//! A browser does not let an element be as high as very many rows. Then the box is as
-//! high as it can be, and the position of the bar stands for one among all rows
-//! ([`Table::absorb`]).
+//! How it is scrolled, also with more rows than a browser has room for, is in
+//! [`Scroll`].
 //!
 //! The focus stays on the grid, and `aria-activedescendant` names the row that the keys
 //! go on from. The element of that row is never used for another one while it does.
@@ -29,6 +28,7 @@ use web_sys::{CssStyleDeclaration, Document, HtmlElement};
 
 use crate::backend::{create_element, failed, is_shown};
 use crate::input::{Input, Listener};
+use crate::scroll::Scroll;
 pub(crate) use column::Column;
 use line::Line;
 
@@ -38,11 +38,6 @@ const ROW: f64 = 28.0;
 
 /// How many rows a Table is high by nature.
 const NATURAL_ROWS: usize = 10;
-
-/// The largest height of the box of all rows. Browsers go up to 17 million pixels or
-/// twice that, but those are pixels of the screen, of which a page that is zoomed in
-/// has several for each of its own; and up to here a position is exact.
-const MAX_HEIGHT: f64 = 8_000_000.0;
 
 /// The least number of rows above and below those in view that are elements, too.
 const MIN_MARGIN: usize = 10;
@@ -76,16 +71,9 @@ struct State {
     apart: Option<Line>,
     /// How many elements for rows were made, for their ids.
     made: usize,
-    /// How far down the rows are scrolled, if each had its room.
-    top: f64,
-    /// What the browser said of the position when it was looked at last.
-    seen: i32,
+    scroll: Scroll,
     /// How far the rows were scrolled sideways before a batch of the core.
     left: i32,
-    /// How far the browser can scroll.
-    reach: f64,
-    /// The height that is there for rows, 0 while nothing is shown.
-    view: f64,
     /// The rows in view that were told last.
     told: Option<Range<usize>>,
     is_multiple: bool,
@@ -94,76 +82,9 @@ struct State {
 }
 
 impl State {
-    /// How far the rows can be scrolled.
-    fn most(&self) -> f64 {
-        (self.rows.count as f64 * ROW - self.view).max(0.0)
-    }
-
-    /// Whether there are more rows than the browser has room for.
-    fn is_scaled(&self) -> bool {
-        self.most() - self.reach > 1.0
-    }
-
-    /// Where there is no room for all rows: how far from either end the bar moves by as
-    /// much as the rows. So the rows above the view have their place there, too.
-    fn edge(&self) -> f64 {
-        (4.0 * self.view + 40.0 * ROW).min(self.reach / 4.0)
-    }
-
-    /// Where the browser is to be for the view.
-    fn position(&self) -> f64 {
-        let (top, most, edge) = (self.top, self.most(), self.edge());
-        if !self.is_scaled() || top <= edge {
-            top
-        } else if most - top <= edge {
-            self.reach - (most - top)
-        } else {
-            let part = (top - edge) / (most - 2.0 * edge);
-            edge + part * (self.reach - 2.0 * edge)
-        }
-    }
-
-    /// Where the view is for a position of the browser.
-    fn top_at(&self, position: f64) -> f64 {
-        let (most, edge) = (self.most(), self.edge());
-        let left = self.reach - position;
-        if position <= edge {
-            position
-        } else if left <= edge {
-            most - left
-        } else {
-            let part = (position - edge) / (self.reach - 2.0 * edge);
-            edge + part * (most - 2.0 * edge)
-        }
-    }
-
-    /// How far down in the box this row is, so that the first one in view is where the
-    /// browser is.
-    fn before(&self, row: usize) -> f64 {
-        let start = row as f64 * ROW;
-        if self.is_scaled() {
-            f64::from(self.seen) - self.top + start
-        } else {
-            start
-        }
-    }
-
-    /// Whether all rows that are to be elements are in the box.
-    fn has_room(&self) -> bool {
-        let slice = self.slice();
-        self.before(slice.start) >= 0.0 && self.before(slice.end) <= self.reach + self.view + 1.0
-    }
-
     /// The rows in view, also those that are partly.
     fn in_view(&self) -> Range<usize> {
-        if self.view <= 0.0 {
-            return 0..0;
-        }
-        // What a browser rounds is no row.
-        let first = ((self.top + 1.0) / ROW).floor() as usize;
-        let end = ((self.top + self.view - 1.0) / ROW).ceil() as usize;
-        let end = end.min(self.rows.count);
-        first.min(end)..end
+        self.scroll.in_view()
     }
 
     /// The rows that are to be elements: those that are, as long as they reach far
@@ -230,7 +151,13 @@ impl Table {
             before,
             slice,
             is_stale: Cell::new(true),
-            state: RefCell::default(),
+            state: RefCell::new(State {
+                scroll: Scroll {
+                    row: ROW,
+                    ..Scroll::default()
+                },
+                ..State::default()
+            }),
         });
         let listeners = Table::listeners(&table);
         Ok((table, element, listeners))
@@ -262,6 +189,7 @@ impl Table {
                     line.forget();
                 }
             }
+            state.scroll.count = rows.count;
             state.rows = rows;
         }
         if !is_longer {
@@ -308,8 +236,10 @@ impl Table {
         self.is_stale.set(false);
         self.absorb();
         self.show_columns();
-        let count = self.state.borrow().rows.count;
-        let height = (count as f64 * ROW).min(MAX_HEIGHT);
+        let (count, height) = {
+            let state = self.state.borrow();
+            (state.rows.count, state.scroll.height())
+        };
         set_style(&self.body.style(), "height", &format!("{height}px"));
         let _ = self
             .grid
@@ -352,12 +282,10 @@ impl Table {
 
     /// Reads the size, which has the browser lay out.
     fn measure(&self) {
-        let (width, height) = (self.grid.client_width(), self.grid.client_height());
-        let sideways = self.grid.scroll_width() > width;
+        let sideways = self.grid.scroll_width() > self.grid.client_width();
         let mut state = self.state.borrow_mut();
-        state.view = (f64::from(height) - HEADER).max(0.0);
-        state.reach = f64::from((self.grid.scroll_height() - height).max(0));
-        let is_scrolling = state.most() > 0.0;
+        state.scroll.measure(&self.grid, HEADER);
+        let is_scrolling = state.scroll.most() > 0.0;
         // At its end the wheel is not for what is around it, but where there is
         // nothing to scroll at all.
         let style = self.grid.style();
@@ -410,52 +338,22 @@ impl Table {
     // -------------------------------------------------------------- position -----
 
     /// Takes over how far the user has scrolled.
-    ///
-    /// Where the browser has no room for all rows, a small step is one of the wheel or
-    /// a finger, and moves the rows by as much. A large one is the bar, which at its
-    /// smallest moves by many times what is in view: its place in its way is that of
-    /// the view among all rows. After steps the bar is not where it belongs, which
-    /// [`place`](Self::place) repairs once the user has stopped.
     fn absorb(&self) {
-        let seen = self.grid.scroll_top();
-        let mut state = self.state.borrow_mut();
-        // A browser puts what it does not show to the start.
-        if state.view <= 0.0 || seen == state.seen || self.grid.client_height() == 0 {
-            return;
-        }
-        let step = f64::from(seen) - f64::from(state.seen);
-        state.seen = seen;
-        let most = state.most();
-        state.top = if !state.is_scaled() {
-            // Not held to what was there when the size was looked at last: the browser
-            // may know a new one already, and place() holds it to that one.
-            f64::from(seen)
-        } else if step.abs() < state.reach / state.view / 4.0 {
-            (state.top + step).clamp(0.0, most)
-        } else {
-            state.top_at(f64::from(seen))
-        };
+        self.state.borrow_mut().scroll.absorb(&self.grid);
     }
 
     /// Has the browser scroll to where the view is.
     fn place(&self) {
-        let mut state = self.state.borrow_mut();
-        // One that is hidden keeps its place.
-        if state.view <= 0.0 {
-            return;
-        }
-        state.top = state.top.min(state.most());
-        let to = state.position();
-        // Not for less, as it ends a movement of the browser.
-        if (to - f64::from(self.grid.scroll_top())).abs() >= 1.0 {
-            self.grid.set_scroll_top(to.round() as i32);
-        }
-        state.seen = self.grid.scroll_top();
+        self.state.borrow_mut().scroll.place(&self.grid);
     }
 
     fn scrolled(&self) {
         self.absorb();
-        if !self.state.borrow().has_room() {
+        let has_room = {
+            let state = self.state.borrow();
+            state.scroll.has_room(&state.slice())
+        };
+        if !has_room {
             self.place();
         }
         self.render();
@@ -464,7 +362,7 @@ impl Table {
 
     fn stopped(&self) {
         self.absorb();
-        if self.state.borrow().is_scaled() {
+        if self.state.borrow().scroll.is_scaled() {
             self.place();
             self.render();
         }
@@ -473,12 +371,7 @@ impl Table {
     /// Brings a row into view, no further than needed.
     pub fn scroll_to(&self, row: usize) {
         self.absorb();
-        {
-            let mut state = self.state.borrow_mut();
-            let start = row as f64 * ROW;
-            let least = (start + ROW - state.view).min(start);
-            state.top = state.top.clamp(least.max(0.0), start);
-        }
+        self.state.borrow_mut().scroll.show(row);
         self.place();
         self.render();
         self.tell();
@@ -490,7 +383,7 @@ impl Table {
         let view = {
             let mut state = self.state.borrow_mut();
             let view = state.in_view();
-            if state.view <= 0.0 || state.told.as_ref() == Some(&view) {
+            if state.scroll.view <= 0.0 || state.told.as_ref() == Some(&view) {
                 return;
             }
             state.told = Some(view.clone());
@@ -512,16 +405,16 @@ impl Table {
             line.show(&self.document, &state.rows, state.columns.len(), active);
         }
         let start = slice.start as f64 * ROW;
-        let before = state.before(slice.start);
+        let before = state.scroll.before(slice.start);
         set_style(&self.before.style(), "height", &format!("{before}px"));
         // It stops where its last row is the last one in view, or its first the first.
-        let beyond = (slice.len() as f64 * ROW - state.view).max(0.0);
+        let beyond = (slice.len() as f64 * ROW - state.scroll.view).max(0.0);
         let style = self.slice.style();
         set_style(&style, "top", &format!("{}px", HEADER - beyond));
         set_style(&style, "bottom", &format!("{}px", -beyond));
         if let Some(line) = &state.apart {
             let top = before + line.place as f64 * ROW - start;
-            let top = top.clamp(0.0, (state.reach + state.view - ROW).max(0.0));
+            let top = top.clamp(0.0, (state.scroll.reach + state.scroll.view - ROW).max(0.0));
             set_style(&line.element.style(), "top", &format!("{top}px"));
         }
         let mut lines = state.lines.iter().chain(&state.apart);
@@ -625,7 +518,7 @@ fn is_other(old: &TableRows, new: &TableRows) -> bool {
         })
 }
 
-fn set_style(style: &CssStyleDeclaration, name: &str, value: &str) {
+pub(crate) fn set_style(style: &CssStyleDeclaration, name: &str, value: &str) {
     // Fails only for a declaration that cannot be written.
     let _ = style.set_property(name, value);
 }

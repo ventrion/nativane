@@ -37,6 +37,7 @@
 //! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
 //! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
+//! | List | a `gtk::ScrolledWindow` with a widget of our own, which holds the rows that there are |
 //! | TableColumn | a `gtk::ColumnViewColumn` |
 //! | Separator | a `gtk::Separator` in a box, with the line in its middle |
 //! | Menu, MenuItem | an entry of a `gtk::PopoverMenuBar`, or of a menu in it, with a `gio::SimpleAction` |
@@ -85,6 +86,7 @@ mod controls;
 mod dialog;
 mod drawing;
 mod host;
+mod list;
 mod menu;
 mod message;
 mod progress;

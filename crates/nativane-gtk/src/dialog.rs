@@ -12,6 +12,7 @@ use nativane_core::{Answer, NodeId, WidgetKind};
 
 use crate::backend::{Shared, Signal};
 use crate::host::Host;
+use crate::list;
 use crate::radio::RadioGroup;
 use crate::select::Select;
 use crate::toggle::Toggle;
@@ -263,8 +264,11 @@ impl Shared {
         if let Some(widget) = widget.filter(|widget| !widget.is::<Host>()) {
             let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
             let select = widget.downcast_ref::<Select>();
+            let rows = list::rows_of(&widget);
             let inner = switch.map(|switch| switch.upcast_ref());
             let inner = inner.or(select.map(|select| select.drop_down().upcast_ref()));
+            // Those of a List have the focus, not its view.
+            let inner = inner.or(rows.as_ref().map(|rows| rows.upcast_ref()));
             match widget.downcast_ref::<RadioGroup>() {
                 Some(group) => group.take_focus(),
                 None => inner.unwrap_or(&widget).grab_focus(),

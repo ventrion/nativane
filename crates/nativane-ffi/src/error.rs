@@ -68,7 +68,8 @@ impl From<UsageError> for Failure {
             | UsageError::NotFocusable(_)
             | UsageError::NotAHost(_)
             | UsageError::TakesNoRecords(_)
-            | UsageError::NotASource(_) => status::KIND,
+            | UsageError::NotASource(_)
+            | UsageError::SignalOfRow(_) => status::KIND,
             UsageError::InvalidValue(_)
             | UsageError::InvalidContent(_)
             | UsageError::NoSuchRecord { .. }
@@ -88,13 +89,15 @@ impl From<UsageError> for Failure {
             | UsageError::NeedsOwner(_)
             | UsageError::OwnerNotOpen(_)
             | UsageError::AlreadyOpen(_)
-            | UsageError::Closing(_) => status::TREE,
+            | UsageError::Closing(_)
+            | UsageError::ListInRow => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
             UsageError::TooManyNodes
             | UsageError::TooManySignals
             | UsageError::TooManyEffects
-            | UsageError::TooManyRecords(_) => status::LIMIT,
-            UsageError::Recomputing => status::STATE,
+            | UsageError::TooManyRecords(_)
+            | UsageError::TooManyRows { .. } => status::LIMIT,
+            UsageError::Recomputing | UsageError::SourceInRow => status::STATE,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };
@@ -107,6 +110,9 @@ impl From<UsageError> for Failure {
             }
             UsageError::NotASource(_) => {
                 "the signal is computed from others, so the program cannot change it".to_owned()
+            }
+            UsageError::SignalOfRow(_) => {
+                "the signal belongs to a row of a List, which changes and releases it".to_owned()
             }
             error => error.to_string(),
         };

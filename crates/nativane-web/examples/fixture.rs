@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, Insets, Justify, Length,
-    NodeId, PropertyId, RecordSource, ScrollAxis, SortOrder, TextAlign, Value, ValueType,
-    WidgetKind,
+    NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder, TextAlign,
+    UsageError, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -223,6 +223,26 @@ impl Fixture {
         Ok(self.app()?.set_records(id(table)?, count, records)?)
     }
 
+    /// Gives a List records, with keys and places as `records` has them. `build` is called
+    /// with n and the List, and puts the row of the record n into that.
+    pub fn list_records(
+        &self,
+        list: f64,
+        count: usize,
+        build: js_sys::Function,
+        order: Option<js_sys::Function>,
+    ) -> Result<(), JsError> {
+        let rows = Rows {
+            build,
+            records: Numbered {
+                cells: js_sys::Function::default(),
+                order,
+            },
+            log: Rc::clone(&self.log),
+        };
+        Ok(self.app()?.set_list_records(id(list)?, count, rows)?)
+    }
+
     pub fn reset_records(&self, table: f64, count: usize) -> Result<(), JsError> {
         Ok(self.app()?.reset_records(id(table)?, count)?)
     }
@@ -373,6 +393,39 @@ impl RecordSource for Numbered {
         }
         let place = |key: &String| key.strip_prefix('k')?.parse().ok();
         Some(keys.iter().map(place).collect())
+    }
+}
+
+/// The rows of a List, which JavaScript builds.
+struct Rows {
+    build: js_sys::Function,
+    records: Numbered,
+    log: Log,
+}
+
+impl RowSource for Rows {
+    fn build(&mut self, _: &Application, list: NodeId, place: usize, _: SignalId) -> bool {
+        let record = self.records.record(place) as f64;
+        let list = number(list);
+        let built = self
+            .build
+            .call2(&JsValue::NULL, &record.into(), &list.into());
+        if let Err(error) = &built {
+            self.log.borrow_mut().push(format!("row failed {error:?}"));
+        }
+        built.is_ok()
+    }
+
+    fn keys(&mut self, app: &Application, rows: Range<usize>) -> Vec<String> {
+        self.records.keys(app, rows)
+    }
+
+    fn find(&mut self, app: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        self.records.find(app, keys)
+    }
+
+    fn refused(&mut self, _: &Application, error: UsageError) {
+        self.log.borrow_mut().push(format!("refused {error}"));
     }
 }
 

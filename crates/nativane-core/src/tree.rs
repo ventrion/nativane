@@ -4,11 +4,13 @@
 //! Each node also remembers how the backend's mirror differs from it, see
 //! [`Sent`]. [`Tree::take_ops`] in `diff.rs` turns that into ops.
 
+use std::collections::VecDeque;
 use std::mem;
 use std::rc::Rc;
 
 use crate::arena::Arena;
 use crate::event::Handler;
+use crate::list::{Building, ListState};
 use crate::rows::RowState;
 use crate::{
     Answer, Children, EffectId, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Shortcut,
@@ -31,6 +33,15 @@ pub(crate) struct Tree {
     pub(crate) unsent: Vec<NodeId>,
     /// Destroyed nodes that the mirror still has.
     pub(crate) destroyed: Vec<Destroyed>,
+    /// Rows of Lists that are destroyed here, and whose controls the mirror gives up in
+    /// pieces, the oldest first.
+    pub(crate) leaving: VecDeque<Leaving>,
+    /// How many more nodes of those the batches of this turn may destroy.
+    pub(crate) leaving_budget: usize,
+    /// The Lists that there are.
+    pub(crate) lists: Vec<NodeId>,
+    /// While the application builds a row of a List.
+    pub(crate) building: Option<Building>,
 }
 
 pub(crate) struct Node {
@@ -50,6 +61,8 @@ pub(crate) struct Node {
     closing: bool,
     /// Only of a Table.
     pub(crate) rows: Option<Box<RowState>>,
+    /// Only of a List.
+    pub(crate) list: Option<Box<ListState>>,
     pub(crate) sent: Sent,
 }
 
@@ -76,6 +89,14 @@ pub(crate) struct Destroyed {
     pub children: Vec<NodeId>,
 }
 
+/// What a row of a List has left in the mirror.
+pub(crate) struct Leaving {
+    pub list: NodeId,
+    pub nodes: Vec<Destroyed>,
+    /// Whether the mirror has it in nothing any more, and nothing else in it.
+    pub is_apart: bool,
+}
+
 /// Why the user cannot operate a node.
 pub(crate) enum Obstacle {
     Hidden,
@@ -92,6 +113,10 @@ impl Tree {
             had_root: false,
             unsent: Vec::new(),
             destroyed: Vec::new(),
+            leaving: VecDeque::new(),
+            leaving_budget: 0,
+            lists: Vec::new(),
+            building: None,
         }
     }
 
@@ -151,7 +176,12 @@ impl Tree {
 
     /// How many nodes the next batch may be about.
     pub fn unsent_len(&self) -> usize {
-        self.unsent.len() + self.destroyed.len()
+        let leaving = self
+            .leaving
+            .iter()
+            .map(|row| row.nodes.len())
+            .sum::<usize>();
+        self.unsent.len() + self.destroyed.len() + leaving.min(self.leaving_budget)
     }
 
     pub fn create(&mut self, kind: WidgetKind) -> Result<NodeId, UsageError> {
@@ -166,6 +196,7 @@ impl Tree {
             owner: None,
             closing: false,
             rows: (kind == WidgetKind::Table).then(Box::default),
+            list: (kind == WidgetKind::List).then(Box::default),
             sent: Sent {
                 queued: false,
                 created: false,
@@ -176,6 +207,12 @@ impl Tree {
             },
         };
         let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
+        if let Some(building) = &mut self.building {
+            building.made.push(id);
+        }
+        if kind == WidgetKind::List {
+            self.lists.push(id);
+        }
         self.mark(id);
         if is_always_root(kind) {
             self.push_root(id);
@@ -336,7 +373,14 @@ impl Tree {
         let (homes, takes) = (child_node.kind.only_in(), kind.takes());
         let is_at_home = (homes.is_empty() || homes.contains(&kind))
             && (takes.is_empty() || takes.contains(&child_node.kind));
-        if child_node.kind.has_own_window() || kind.children() == Children::None || !is_at_home {
+        // A List takes the row that is being built for it, and nothing else.
+        let building = self
+            .building
+            .as_ref()
+            .filter(|building| building.list == parent);
+        let is_row = building.is_some_and(|building| building.row.is_none());
+        let takes_none = kind.children() == Children::None && !is_row;
+        if child_node.kind.has_own_window() || takes_none || !is_at_home {
             return Err(UsageError::InvalidParent {
                 parent: kind,
                 child: child_node.kind,
@@ -359,6 +403,10 @@ impl Tree {
         if index > len {
             return Err(UsageError::IndexOutOfRange { index, len });
         }
+        let is_list = |node: &Node| node.kind == WidgetKind::List;
+        if self.path_to_top(parent).any(|(_, node)| is_list(node)) && self.has_list(child) {
+            return Err(UsageError::ListInRow);
+        }
         let above = self.path_to_top(parent).count();
         if !self.fits(child, MAX_DEPTH.saturating_sub(above)) {
             return Err(UsageError::TooDeep);
@@ -367,6 +415,9 @@ impl Tree {
         self.unlink(child);
         self.children_mut(parent)?.insert(index, child);
         self.node_mut(child)?.parent = Some(parent);
+        if is_row && let Some(building) = &mut self.building {
+            building.row = Some(child);
+        }
         Ok(())
     }
 
@@ -433,6 +484,15 @@ impl Tree {
                 continue;
             };
             waiting.extend(&node.children);
+            if node.list.is_some() {
+                self.lists.retain(|list| *list != id);
+                let (own, others) = mem::take(&mut self.leaving)
+                    .into_iter()
+                    .partition::<VecDeque<_>, _>(|row| row.list == id);
+                self.leaving = others;
+                self.destroyed
+                    .extend(own.into_iter().flat_map(|row| row.nodes));
+            }
             if node.sent.created {
                 let sent = node.sent.children.take();
                 self.destroyed.push(Destroyed {
@@ -441,6 +501,27 @@ impl Tree {
                 });
             }
             removed.push(node);
+        }
+        Ok(removed)
+    }
+
+    /// Destroys what belongs to a row of a List. The controls go with the batches of the
+    /// next turns, some with each, see [`take_ops`](Self::take_ops).
+    #[must_use = "drop the nodes only when the tree is no longer borrowed"]
+    pub fn destroy_of_row(&mut self, list: NodeId, id: NodeId) -> Result<Vec<Node>, UsageError> {
+        let before = self.destroyed.len();
+        let removed = self.destroy(id)?;
+        // The application may want its widget back at once, for the next row.
+        let has_host = |node: &Node| node.kind == WidgetKind::NativeHost;
+        let nodes = self.destroyed.split_off(before);
+        if removed.iter().any(has_host) || self.nodes.get(list).is_none() {
+            self.destroyed.extend(nodes);
+        } else if !nodes.is_empty() {
+            self.leaving.push_back(Leaving {
+                list,
+                nodes,
+                is_apart: false,
+            });
         }
         Ok(removed)
     }
@@ -459,7 +540,7 @@ impl Tree {
     }
 
     /// The only way to change children, because the mirror's must be kept.
-    fn children_mut(&mut self, id: NodeId) -> Result<&mut Vec<NodeId>, UsageError> {
+    pub(crate) fn children_mut(&mut self, id: NodeId) -> Result<&mut Vec<NodeId>, UsageError> {
         self.mark(id);
         let node = self.node_mut(id)?;
         if node.sent.children.is_none() {
@@ -483,6 +564,11 @@ impl Tree {
         if old == value {
             return Ok(());
         }
+        if let (Value::Length(height), Some(list)) = (&value, &mut node.list)
+            && property == PropertyId::RowHeight
+        {
+            list.set_height(height.as_px());
+        }
         node.store(property, value);
         // The backend is told of positions instead.
         if matches!(property, PropertyId::Selection | PropertyId::Multiple)
@@ -490,7 +576,7 @@ impl Tree {
         {
             rows.selected = None;
         }
-        if property == PropertyId::Selection {
+        if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
             self.mark(id);
             return Ok(());
         }
@@ -601,16 +687,29 @@ impl Tree {
         }
     }
 
-    /// The ScrollViews that a node is in, from the inner to the outer ones.
+    /// The ScrollViews and Lists that a node is in, from the inner to the outer ones.
     pub fn views_around(&self, id: NodeId) -> Result<Vec<NodeId>, UsageError> {
         self.node(id)?;
         let around = self.path_to_top(id).skip(1);
-        let views = around.filter(|(_, node)| node.kind == WidgetKind::ScrollView);
+        let views = around
+            .filter(|(_, node)| matches!(node.kind, WidgetKind::ScrollView | WidgetKind::List));
         Ok(views.map(|(view, _)| view).collect())
     }
 
+    /// Whether another window is in front of the one that a node is in.
+    pub fn is_covered(&self, id: NodeId) -> bool {
+        let root = self.top(id);
+        root.is_some_and(|root| self.in_front_of(root).is_some())
+    }
+
+    /// Whether a List is in the subtree of a node, or is it.
+    fn has_list(&self, id: NodeId) -> bool {
+        let mut lists = self.lists.iter();
+        lists.any(|list| self.path_to_top(*list).any(|(above, _)| above == id))
+    }
+
     /// The node, its parent and so on.
-    fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
+    pub(crate) fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let entry = |id| Some((id, self.nodes.get(id)?));
         std::iter::successors(entry(id), move |(_, node)| entry(node.parent?))
     }

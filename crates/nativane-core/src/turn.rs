@@ -193,12 +193,14 @@ impl Application {
         let result = {
             inner.in_turn.set(true);
             inner.begin_work();
+            self.resume_rows();
             // Also when a panic unwinds that a binding catches.
             let _end = OnDrop(|| {
                 inner.in_turn.set(false);
                 let is_cut_short =
                     thread::panicking() && (inner.has_waiting() || inner.is_put_off.get());
-                if is_cut_short || inner.has_posted() || inner.has_to_quit() {
+                if is_cut_short || inner.has_posted() || inner.has_to_quit() || self.has_rows_left()
+                {
                     inner.shared.request_turn();
                 }
             });
@@ -288,6 +290,7 @@ impl Application {
                     }
                 }
             }
+            self.find_rows();
             self.settle_signals();
             if inner.has_quit.get() {
                 // Opened by the handlers, or by an effect just now.
@@ -309,10 +312,13 @@ impl Application {
                 // Should a function of the application for rows panic, the next turn sends
                 // what is there.
                 inner.is_put_off.set(true);
+                // A row may have a Table in it.
+                self.build_rows();
                 self.fetch_rows();
                 inner.is_put_off.set(false);
                 self.send_ops()?;
                 inner.update_layout()?;
+                self.settle_heights();
                 is_shared = false;
                 // The batch and the layout have taken some of the time.
                 is_posted = may_post();
@@ -439,6 +445,7 @@ impl Application {
         if ops.is_empty() {
             return Ok(());
         }
+        self.note_focus();
         // Before the backend, which counts as told whatever `apply` returns.
         if self.inner.info.layout == LayoutMode::Core {
             self.inner.layout.apply(&ops);

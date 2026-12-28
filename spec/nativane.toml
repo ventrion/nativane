@@ -341,6 +341,12 @@ default = "start"
 doc = "Where the texts of the column and its header are."
 
 [[property]]
+name = "row_height"
+type = "length"
+default = "auto"
+doc = "Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect."
+
+[[property]]
 name = "sort"
 type = "SortOrder"
 default = "none"
@@ -644,6 +650,15 @@ properties = ["text", "checked", "shortcut", "role"]
 events = [
   { name = "click" },
 ]
+
+[[kind]]
+name = "List"
+doc = "Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["row_height"]
+unfinished = ["win32", "appkit"]
 
 [[kind]]
 name = "NativeHost"

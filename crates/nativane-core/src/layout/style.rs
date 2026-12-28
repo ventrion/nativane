@@ -58,6 +58,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::RadioGroup
         | WidgetKind::Table
         | WidgetKind::TableColumn
+        | WidgetKind::List
         | WidgetKind::Separator
         | WidgetKind::Menu
         | WidgetKind::MenuItem
@@ -251,6 +252,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Options
         | PropertyId::Checked
         | PropertyId::Selection
+        | PropertyId::RowHeight
         | PropertyId::Multiple
         | PropertyId::TextAlign
         | PropertyId::Sort

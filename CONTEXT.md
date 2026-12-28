@@ -34,6 +34,10 @@ _Avoid_: Switch (a keyword of several host languages), toggle button
 The widget kind that shows the texts of many records as rows, which the user can select.
 _Avoid_: List view, grid, tree view
 
+**List**:
+A control that shows records as rows of nodes, all equally high, which a function of the application builds. Only those in view and some around them exist.
+_Avoid_: list view, virtual list, repeater
+
 **TableColumn**:
 A column of a Table, with its header. It is a child of the Table and of nothing else.
 _Avoid_: Field, header

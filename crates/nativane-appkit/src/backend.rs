@@ -951,6 +951,8 @@ impl Shared {
             Op::SetRows { node, ref rows } => {
                 self.with_node(node, |entry| entry.table.next = Some(rows.clone()));
             }
+            // For the List, which this backend does not have yet.
+            Op::SetListRows { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 self.with_node(node, |entry| entry.column.is_clickable = is_clickable);
             }
