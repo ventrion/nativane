@@ -7,5 +7,6 @@ mod native_host;
 mod properties;
 mod refusals;
 mod scrolling;
+mod select;
 mod support;
 mod turns;

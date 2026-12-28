@@ -308,6 +308,8 @@ pub(crate) fn default_value(property: &Property, link: fn(&str) -> String) -> St
         Default::Length(Some(value)) => value.to_string(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("{t} on all sides"),
         Default::Insets([t, r, b, l]) => format!("Insets{{{t}, {r}, {b}, {l}}}"),
+        Default::Strings(texts) if texts.is_empty() => "none".into(),
+        Default::Strings(texts) => format!("{texts:?}"),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => link(&constant(of, value)),
             _ => value.clone(),
@@ -320,6 +322,7 @@ pub(crate) fn set_signature(property: &Property) -> String {
     let method = name(&property.name);
     match property.ty {
         Type::Insets => format!("{method}(all float64)"),
+        Type::Strings => format!("{method}(texts ...string)"),
         _ => format!("{method}(value {})", go_type(&property.ty)),
     }
 }
@@ -356,6 +359,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
         Type::F64 => ("setNumber", "number", "value", "passF64"),
         Type::Length => ("setNumber", "number", "float64(value)", "passLength"),
         Type::Insets => ("setInsets", "insets", "UniformInsets(all)", "passInsets"),
+        Type::Strings => ("setStrings", "strings", "texts", "passStrings"),
         Type::String => ("setString", "string", "value", "passString"),
         Type::Enum(_) => ("setEnum", "enum", "int32(value)", "passEnum"),
     };
@@ -503,6 +507,7 @@ fn go_type(ty: &Type) -> String {
         Type::String => "string".into(),
         Type::Length => "Length".into(),
         Type::Insets => "Insets".into(),
+        Type::Strings => "[]string".into(),
         Type::Enum(of) => name(of),
     }
 }

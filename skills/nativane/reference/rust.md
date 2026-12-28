@@ -340,7 +340,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Select`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -527,14 +527,14 @@ A single-line text field.
 
 | Property | Default | What it is |
 |---|---|---|
-| `value(value: impl IntoProperty<String>)` | `""` | Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `value(value: impl IntoProperty<String>)` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 | `placeholder(placeholder: impl IntoProperty<String>)` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 | `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
@@ -610,6 +610,36 @@ let dark = ui
     .text("Dark mode")
     .checked(is_dark)
     .on_change(move |is_on| is_dark.set(is_on));
+```
+
+### Select
+
+Shows one of several options and lets the user choose another from a list.
+
+`ui.select()` makes one, a `Select`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `options(options: impl IntoProperty<Vec<String>>)` | none | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
+| `value(value: impl IntoProperty<String>)` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```rust
+let paper = ui.state(String::from("A4"));
+let format = ui
+    .select()
+    .id("format")
+    .accessible_label("Paper")
+    .options(["A4", "Letter", "Legal"])
+    .value(paper)
+    .on_change(move |name| paper.set(name));
 ```
 
 ### Separator
@@ -701,7 +731,7 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 | `children(nodes_of_one_kind)` | Column, Row | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |

@@ -11,7 +11,7 @@ use crate::error::{Failure, Outcome};
 use crate::generated::status;
 use crate::handle::{self, MAX_VALUE};
 use crate::node::{code, length};
-use crate::text::Text;
+use crate::text::{Text, Texts};
 
 /// Where a callback that is running puts its value.
 struct Slot {
@@ -100,6 +100,14 @@ pub(crate) fn value_set_string(out: u64, value: Text) -> Outcome<()> {
         out,
         |ty| ty == ValueType::String,
         |_| Ok(value.read()?.into()),
+    )
+}
+
+pub(crate) fn value_set_strings(out: u64, texts: Texts) -> Outcome<()> {
+    set(
+        out,
+        |ty| ty == ValueType::Strings,
+        |_| Ok(texts.read()?.into()),
     )
 }
 

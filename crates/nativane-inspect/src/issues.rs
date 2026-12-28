@@ -48,7 +48,11 @@ fn issue(defect: Defect, message: String) -> Issue {
 fn is_control(kind: WidgetKind) -> bool {
     matches!(
         kind,
-        WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox | WidgetKind::Toggle
+        WidgetKind::Button
+            | WidgetKind::TextInput
+            | WidgetKind::Checkbox
+            | WidgetKind::Toggle
+            | WidgetKind::Select
     )
 }
 
@@ -141,6 +145,7 @@ fn name(entry: &Entry) -> Option<Issue> {
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {
         WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
+        WidgetKind::Select => "set accessible_label, as the chosen option is not a name",
         _ => "set text or accessible_label",
     };
     is_nameless.then(|| {

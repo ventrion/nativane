@@ -21,11 +21,12 @@
     KIND(text_input, TextInput, 0, 1) \
     KIND(checkbox, Checkbox, 0, 1) \
     KIND(toggle, Toggle, 0, 1) \
+    KIND(select, Select, 0, 1) \
     KIND(separator, Separator, 0, 0) \
     KIND(native_host, NativeHost, 0, 1)
 
 /* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM the name of the enum */
-#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, ENUM) \
+#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, ENUM) \
     STRING(window, id) \
     BOOL(window, visible) \
     STRING(window, accessible_label) \
@@ -163,6 +164,22 @@
     ENUM(toggle, align_self, AlignSelf) \
     STRING(toggle, text) \
     BOOL(toggle, checked) \
+    STRING(select, id) \
+    BOOL(select, visible) \
+    STRING(select, accessible_label) \
+    STRING(select, accessible_description) \
+    BOOL(select, enabled) \
+    LENGTH(select, width) \
+    LENGTH(select, height) \
+    LENGTH(select, min_width) \
+    LENGTH(select, min_height) \
+    LENGTH(select, max_width) \
+    LENGTH(select, max_height) \
+    F64(select, grow, 0.0) \
+    F64(select, shrink, 0.0) \
+    ENUM(select, align_self, AlignSelf) \
+    STRINGS(select, options) \
+    STRING(select, value) \
     STRING(separator, id) \
     BOOL(separator, visible) \
     STRING(separator, accessible_label) \
@@ -200,7 +217,8 @@
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
     BOOL(checkbox, change, "checked") \
-    BOOL(toggle, change, "checked")
+    BOOL(toggle, change, "checked") \
+    STRING(select, change, "value")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
@@ -257,6 +275,7 @@
     FUNCTION(nva_value_set_string) \
     FUNCTION(nva_value_set_length) \
     FUNCTION(nva_value_set_insets) \
+    FUNCTION(nva_value_set_strings) \
     FUNCTION(nva_value_set_enum) \
     FUNCTION(nva_window_new) \
     FUNCTION(nva_window_set_id) \
@@ -548,6 +567,40 @@
     FUNCTION(nva_toggle_set_checked) \
     FUNCTION(nva_toggle_bind_checked) \
     FUNCTION(nva_toggle_on_change) \
+    FUNCTION(nva_select_new) \
+    FUNCTION(nva_select_set_id) \
+    FUNCTION(nva_select_bind_id) \
+    FUNCTION(nva_select_set_visible) \
+    FUNCTION(nva_select_bind_visible) \
+    FUNCTION(nva_select_set_accessible_label) \
+    FUNCTION(nva_select_bind_accessible_label) \
+    FUNCTION(nva_select_set_accessible_description) \
+    FUNCTION(nva_select_bind_accessible_description) \
+    FUNCTION(nva_select_set_enabled) \
+    FUNCTION(nva_select_bind_enabled) \
+    FUNCTION(nva_select_set_width) \
+    FUNCTION(nva_select_bind_width) \
+    FUNCTION(nva_select_set_height) \
+    FUNCTION(nva_select_bind_height) \
+    FUNCTION(nva_select_set_min_width) \
+    FUNCTION(nva_select_bind_min_width) \
+    FUNCTION(nva_select_set_min_height) \
+    FUNCTION(nva_select_bind_min_height) \
+    FUNCTION(nva_select_set_max_width) \
+    FUNCTION(nva_select_bind_max_width) \
+    FUNCTION(nva_select_set_max_height) \
+    FUNCTION(nva_select_bind_max_height) \
+    FUNCTION(nva_select_set_grow) \
+    FUNCTION(nva_select_bind_grow) \
+    FUNCTION(nva_select_set_shrink) \
+    FUNCTION(nva_select_bind_shrink) \
+    FUNCTION(nva_select_set_align_self) \
+    FUNCTION(nva_select_bind_align_self) \
+    FUNCTION(nva_select_set_options) \
+    FUNCTION(nva_select_bind_options) \
+    FUNCTION(nva_select_set_value) \
+    FUNCTION(nva_select_bind_value) \
+    FUNCTION(nva_select_on_change) \
     FUNCTION(nva_separator_new) \
     FUNCTION(nva_separator_set_id) \
     FUNCTION(nva_separator_bind_id) \

@@ -172,6 +172,8 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Size => "Size",
         CType::Text => "Text",
         CType::Signals => "Signals",
+        CType::Texts => "TextList",
+        CType::Lengths => "Lengths",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -317,6 +319,10 @@ pub(crate) fn default_value(property: &Property) -> String {
         Default::Length(None) => "Length.AUTO".to_owned(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => t.to_string(),
         Default::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
+        Default::Strings(texts) => {
+            let texts: Vec<_> = texts.iter().map(|text| string(text)).collect();
+            format!("[{}]", texts.join(", "))
+        }
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
@@ -361,6 +367,7 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         Type::String => "STRING".to_owned(),
         Type::Length => "LENGTH".to_owned(),
         Type::Insets => "INSETS".to_owned(),
+        Type::Strings => "STRINGS".to_owned(),
         Type::Enum(name) => converter(name),
     };
     let prefix = format!("library.nva_{}", snake(&kind.name));
@@ -467,6 +474,7 @@ fn python_type(ty: &Type) -> String {
         Type::String => "str",
         Type::Length => "float | Length",
         Type::Insets => "float | Insets",
+        Type::Strings => "Texts",
         Type::Enum(name) => name,
     }
     .to_owned()

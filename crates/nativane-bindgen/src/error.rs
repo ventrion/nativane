@@ -65,6 +65,12 @@ pub enum SpecError {
         /// The offending entry.
         entry: String,
     },
+    /// `distinct` on a type other than strings, or with a default that is not.
+    #[error("{entry}: only strings can be distinct, with a default of different texts")]
+    InvalidDistinct {
+        /// The offending entry.
+        entry: String,
+    },
     /// A default is smaller than the `min` of its property.
     #[error("{entry}: the default must not be less than {min}")]
     DefaultBelowMin {

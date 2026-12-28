@@ -34,4 +34,4 @@ pub use post::{POST_BUDGET, Poster};
 pub use scroll::{Around, View, positions_to_show};
 pub use signals::{EffectId, SignalId, WeakApplication};
 pub use tree::MAX_DEPTH;
-pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Value, ValueType};
+pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Strings, Value, ValueType};

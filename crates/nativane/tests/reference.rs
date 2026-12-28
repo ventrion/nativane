@@ -8,7 +8,7 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, Row, RunError,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, Row, RunError, Select,
     Separator, TextInput, Toggle, Ui, Window,
 };
 
@@ -167,6 +167,20 @@ fn toggle(ui: Ui) -> Toggle {
     dark
 }
 
+fn select(ui: Ui) -> Select {
+    // snippet: Select
+    let paper = ui.state(String::from("A4"));
+    let format = ui
+        .select()
+        .id("format")
+        .accessible_label("Paper")
+        .options(["A4", "Letter", "Legal"])
+        .value(paper)
+        .on_change(move |name| paper.set(name));
+    // end: Select
+    format
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");
@@ -248,6 +262,7 @@ fn every_kind_of_node_runs() {
     show(text_input);
     show(checkbox);
     show(toggle);
+    show(select);
     show(separator);
     show(states);
     show(children);

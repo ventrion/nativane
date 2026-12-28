@@ -3,7 +3,7 @@
 
 //! Types generated from the API spec.
 
-use crate::{Insets, Length, Value, ValueType};
+use crate::{Insets, Length, Strings, Value, ValueType};
 
 /// How a container places its children on the cross axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -330,10 +330,12 @@ pub enum PropertyId {
     Text,
     /// Whether the text breaks into several lines when it does not fit.
     Wrap,
-    /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
     Value,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    Options,
     /// Whether the box is checked.
     Checked,
 }
@@ -365,6 +367,7 @@ impl PropertyId {
         PropertyId::Wrap,
         PropertyId::Value,
         PropertyId::Placeholder,
+        PropertyId::Options,
         PropertyId::Checked,
     ];
 
@@ -395,6 +398,7 @@ impl PropertyId {
             PropertyId::Wrap => "wrap",
             PropertyId::Value => "value",
             PropertyId::Placeholder => "placeholder",
+            PropertyId::Options => "options",
             PropertyId::Checked => "checked",
         }
     }
@@ -428,6 +432,7 @@ impl PropertyId {
             PropertyId::Wrap => ValueType::Bool,
             PropertyId::Value => ValueType::String,
             PropertyId::Placeholder => ValueType::String,
+            PropertyId::Options => ValueType::Strings,
             PropertyId::Checked => ValueType::Bool,
         }
     }
@@ -459,7 +464,40 @@ impl PropertyId {
             PropertyId::Wrap => None,
             PropertyId::Value => None,
             PropertyId::Placeholder => None,
+            PropertyId::Options => None,
             PropertyId::Checked => None,
+        }
+    }
+
+    /// Whether the texts of a list must all be different, and none empty.
+    pub const fn is_distinct(self) -> bool {
+        match self {
+            PropertyId::Id => false,
+            PropertyId::Visible => false,
+            PropertyId::AccessibleLabel => false,
+            PropertyId::AccessibleDescription => false,
+            PropertyId::Enabled => false,
+            PropertyId::Width => false,
+            PropertyId::Height => false,
+            PropertyId::MinWidth => false,
+            PropertyId::MinHeight => false,
+            PropertyId::MaxWidth => false,
+            PropertyId::MaxHeight => false,
+            PropertyId::Grow => false,
+            PropertyId::Shrink => false,
+            PropertyId::AlignSelf => false,
+            PropertyId::Title => false,
+            PropertyId::Gap => false,
+            PropertyId::Padding => false,
+            PropertyId::Align => false,
+            PropertyId::Justify => false,
+            PropertyId::Axis => false,
+            PropertyId::Text => false,
+            PropertyId::Wrap => false,
+            PropertyId::Value => false,
+            PropertyId::Placeholder => false,
+            PropertyId::Options => true,
+            PropertyId::Checked => false,
         }
     }
 
@@ -491,6 +529,7 @@ impl PropertyId {
             PropertyId::Wrap => true,
             PropertyId::Value => false,
             PropertyId::Placeholder => false,
+            PropertyId::Options => true,
             PropertyId::Checked => false,
         }
     }
@@ -522,6 +561,7 @@ impl PropertyId {
             PropertyId::Wrap => Value::Bool(true),
             PropertyId::Value => Value::String(String::new()),
             PropertyId::Placeholder => Value::String(String::new()),
+            PropertyId::Options => Value::Strings(Strings::default()),
             PropertyId::Checked => Value::Bool(false),
         }
     }
@@ -570,6 +610,8 @@ pub enum WidgetKind {
     Checkbox,
     /// A switch that is on or off, with a label.
     Toggle,
+    /// Shows one of several options and lets the user choose another from a list.
+    Select,
     /// A line across its container, between what comes before and after it.
     Separator,
     /// Hosts one platform widget supplied by the application.
@@ -588,6 +630,7 @@ impl WidgetKind {
         WidgetKind::TextInput,
         WidgetKind::Checkbox,
         WidgetKind::Toggle,
+        WidgetKind::Select,
         WidgetKind::Separator,
         WidgetKind::NativeHost,
     ];
@@ -604,6 +647,7 @@ impl WidgetKind {
             WidgetKind::TextInput => "TextInput",
             WidgetKind::Checkbox => "Checkbox",
             WidgetKind::Toggle => "Toggle",
+            WidgetKind::Select => "Select",
             WidgetKind::Separator => "Separator",
             WidgetKind::NativeHost => "NativeHost",
         }
@@ -623,6 +667,7 @@ impl WidgetKind {
             WidgetKind::TextInput => Children::None,
             WidgetKind::Checkbox => Children::None,
             WidgetKind::Toggle => Children::None,
+            WidgetKind::Select => Children::None,
             WidgetKind::Separator => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
@@ -640,6 +685,7 @@ impl WidgetKind {
             WidgetKind::TextInput => true,
             WidgetKind::Checkbox => true,
             WidgetKind::Toggle => true,
+            WidgetKind::Select => true,
             WidgetKind::Separator => false,
             WidgetKind::NativeHost => true,
         }
@@ -658,6 +704,7 @@ impl WidgetKind {
             WidgetKind::TextInput => true,
             WidgetKind::Checkbox => true,
             WidgetKind::Toggle => true,
+            WidgetKind::Select => true,
             WidgetKind::Separator => true,
             WidgetKind::NativeHost => true,
         }
@@ -676,6 +723,7 @@ impl WidgetKind {
             WidgetKind::TextInput => &[],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
+            WidgetKind::Select => &[],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }
@@ -839,6 +887,24 @@ impl WidgetKind {
                 PropertyId::Text,
                 PropertyId::Checked,
             ],
+            WidgetKind::Select => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Options,
+                PropertyId::Value,
+            ],
             WidgetKind::Separator => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -919,6 +985,11 @@ impl WidgetKind {
                 kind: EventKind::Change,
                 payload: Some(ValueType::Bool),
                 property: Some(PropertyId::Checked),
+            }],
+            WidgetKind::Select => &[EventSignature {
+                kind: EventKind::Change,
+                payload: Some(ValueType::String),
+                property: Some(PropertyId::Value),
             }],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],

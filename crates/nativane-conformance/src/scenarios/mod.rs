@@ -15,6 +15,7 @@ mod row;
 mod rows;
 mod screenshot;
 mod scrolling;
+mod select;
 mod separator;
 mod text;
 mod text_input;
@@ -31,6 +32,7 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
     toggle::TOGGLE,
+    select::SELECT,
     separator::SEPARATOR,
     closing::CLOSING,
     quit::QUIT,
@@ -44,6 +46,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::TEXT_INPUT,
     items::CHECKBOX,
     items::TOGGLE,
+    items::SELECT,
     items::SEPARATOR,
     items::NATIVE_HOST,
     native_host::EMPTY_HOST,

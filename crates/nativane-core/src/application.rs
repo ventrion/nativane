@@ -528,7 +528,15 @@ impl Application {
                 _ => {}
             }
             let kind = self.kind(node);
-            action.check(kind.map_err(|_| ActionError::StaleNode(node))?)?;
+            let kind = kind.map_err(|_| ActionError::StaleNode(node))?;
+            action.check(kind)?;
+            if let Action::SetValue(Value::String(text)) = action
+                && let Ok(Value::Strings(options)) = self.property(node, PropertyId::Options)
+                && !options.contains(text)
+            {
+                let reason = format!("{text:?} is none of the options");
+                return Err(ActionError::Failed(reason));
+            }
         }
         let views = self.inner.tree.borrow().views_around(node);
         let is_in_none = views.is_ok_and(|views| views.is_empty());

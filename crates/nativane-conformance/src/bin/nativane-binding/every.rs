@@ -163,6 +163,28 @@ pub(crate) fn every(ui: Ui) {
             .on_change(move |value| log.event_with("toggle", "change", value)),
     );
     all.child(
+        ui.select()
+            .id("select")
+            .accessible_label("accessible_label of Select é🙂")
+            .accessible_description("accessible_description of Select é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .options([
+                "value of Select é🙂",
+                "options of Select é🙂",
+                "last of Select é🙂",
+            ])
+            .value("value of Select é🙂")
+            .on_change(move |value| log.event_with("select", "change", value)),
+    );
+    all.child(
         ui.separator()
             .id("separator")
             .accessible_label("accessible_label of Separator é🙂")
@@ -212,6 +234,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.checkbox().id("checkbox_enabled").enabled(false));
     all.child(ui.toggle().id("toggle_visible").visible(false));
     all.child(ui.toggle().id("toggle_enabled").enabled(false));
+    all.child(ui.select().id("select_visible").visible(false));
+    all.child(ui.select().id("select_enabled").enabled(false));
     all.child(ui.separator().id("separator_visible").visible(false));
     all.child(ui.separator().id("separator_enabled").enabled(false));
     all.child(ui.native_host().id("native_host_visible").visible(false));

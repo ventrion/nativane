@@ -89,6 +89,8 @@ pub enum Type {
     Length,
     /// `insets`: four numbers.
     Insets,
+    /// `strings`: a list of texts, each UTF-8.
+    Strings,
     /// The enum of this name.
     Enum(String),
 }
@@ -106,6 +108,8 @@ pub enum Default {
     Length(Option<f64>),
     /// Default of `insets`: top, right, bottom, left, all finite.
     Insets([f64; 4]),
+    /// Default of `strings`.
+    Strings(Vec<String>),
     /// Name of the default value of the property's enum.
     Enum(String),
 }
@@ -123,6 +127,8 @@ pub struct Property {
     pub default: Default,
     /// The smallest allowed number, for `f64` and `insets`.
     pub min: Option<f64>,
+    /// Whether the texts of `strings` must all be different, and none empty.
+    pub distinct: bool,
     /// Whether the value changes the natural size of a leaf.
     pub affects_size: bool,
 }

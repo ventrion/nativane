@@ -443,6 +443,8 @@ pub(crate) fn default_text(property: &Property) -> String {
         Default::Length(Some(value)) => format!("`{value}`"),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("`{t}` on all sides"),
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
+        Default::Strings(texts) if texts.is_empty() => "none".into(),
+        Default::Strings(texts) => format!("`{texts:?}`"),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
@@ -597,6 +599,7 @@ pub(crate) fn cpp_type(ty: &Type) -> String {
         Type::String => "std::string".into(),
         Type::Length => "nativane::length".into(),
         Type::Insets => "nativane::insets".into(),
+        Type::Strings => "std::vector<std::string>".into(),
         Type::Enum(of) => format!("nativane::{}", name(of)),
     }
 }

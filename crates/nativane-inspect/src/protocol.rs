@@ -462,7 +462,7 @@ fn serialize_number<S: Serializer>(number: &f64, serializer: S) -> Result<S::Ok,
 }
 
 /// The value of a property. An enum value is a string, insets are top, right,
-/// bottom and left.
+/// bottom and left, and texts to choose from are a list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum PropertyValue {
@@ -474,6 +474,8 @@ pub enum PropertyValue {
     String(String),
     /// Distances from the four edges.
     Insets([Pixels; 4]),
+    /// A list of texts.
+    Strings(Vec<String>),
 }
 
 /// A defect that the inspection has found by itself.
