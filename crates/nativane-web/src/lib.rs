@@ -74,6 +74,9 @@
 //!
 //! # Dialogs
 //!
+//! A Message is one as well, with `role="alertdialog"` and three buttons of our own, of
+//! which the last one confirms.
+//!
 //! A Dialog is a `<dialog>` element in the shadow root, shown with
 //! `showModal()`: it is in the middle of the page, over everything, with its
 //! title as a heading and as its name. While one is open the whole page is
