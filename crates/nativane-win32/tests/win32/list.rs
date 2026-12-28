@@ -15,8 +15,8 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
 };
 use nativane_win32::windows::Win32::UI::Controls::TBM_GETTHUMBRECT;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, GetFocus, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_NEXT, VK_PRIOR,
-    VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    GetCapture, GetFocus, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_NEXT,
+    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::BOOL;
@@ -688,28 +688,29 @@ fn ui_automation_has_the_list_and_the_places_of_the_rows_in_view() {
     }
 }
 
-/// The keys that scroll the List come before a shortcut, where the List itself has the focus.
+/// The List keeps the keys that scroll, with whatever is held, while it has the focus itself.
 #[test]
 fn a_shortcut_on_a_key_of_the_list_is_for_the_controls_in_its_rows() {
     let scene = menu::Scene::new();
     let ui = &scene.ui;
     let (list, records) = list_of(ui, 1_000, 40.0, WidgetKind::Button, Align::Center);
     handled(ui.app.append(scene.column, list));
-    let end = scene.item(scene.file, &[menu::titled("Last"), menu::keys("End")]);
+    let end = scene.item(scene.file, &[menu::titled("Last"), menu::keys("Ctrl+End")]);
     let delete = scene.item(scene.file, &[menu::titled("Delete"), menu::keys("Delete")]);
     scene.show();
     ui.app.perform(list, &Action::Focus).unwrap();
     ui.settle();
     press(&[], VK_END);
     ui.wait_for("the end", || position(ui, list) == 39_800);
-    // The List has no use for this one.
+    // The List has no use for the second one, and the first chooses nothing.
+    press(&[VK_CONTROL], VK_END);
     press(&[], VK_DELETE);
     assert_eq!(scene.chosen(1), [delete]);
     let row = records.row(999);
     ui.app.perform(row.other, &Action::Focus).unwrap();
     ui.settle();
     let before = position(ui, list);
-    press(&[], VK_END);
+    press(&[VK_CONTROL], VK_END);
     assert_eq!(scene.chosen(1), [end]);
     assert_eq!(position(ui, list), before);
 }
