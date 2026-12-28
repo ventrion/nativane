@@ -1203,3 +1203,34 @@ fn a_disabled_view_keeps_the_focus_that_tab_gave_it() {
     press(&[], VK_DOWN);
     ui.wait_for("a line", || position(&ui, view) > 0);
 }
+
+/// Not a test: how long a step of the wheel takes. To be taken out again.
+#[test]
+fn measure_a_step_of_the_wheel() {
+    use std::io::Write;
+    for count in [1_000, 9_500] {
+        let ui = Ui::new();
+        let view = ui.app.create(WidgetKind::ScrollView).unwrap();
+        let column = ui.app.create(WidgetKind::Column).unwrap();
+        for index in 0..count {
+            let check = ui.text(WidgetKind::Checkbox, &format!("Check box {index}"));
+            handled(ui.app.append(column, check));
+        }
+        handled(ui.app.append(view, column));
+        window_of(&ui, view);
+        ui.settle();
+        let handle = ui.handle(view);
+        let mut times: Vec<Duration> = (0..41)
+            .map(|step| {
+                let amount = if step % 2 == 0 { -120 } else { 120 };
+                let start = Instant::now();
+                wheel(handle, wm::WM_MOUSEWHEEL, amount, 0);
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        let line = format!("MEASURE {count} controls: median {:?}\n", times[20]);
+        // Not captured, unlike what the macros print.
+        std::io::stderr().write_all(line.as_bytes()).unwrap();
+    }
+}
