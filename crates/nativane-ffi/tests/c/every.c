@@ -247,7 +247,7 @@ struct run {
     struct scene scene;
     struct arrival arrivals[COUNT(events)];
     size_t step, next_event;
-    int kind, errors, steps_released;
+    int kind, errors, steps_released, has_no_dialog;
 };
 
 static void failed(void *user_data, nva_status status, nva_bool is_returned)
@@ -262,6 +262,7 @@ static int open_the_dialog(struct run *run)
 {
     nva_node dialog = run->scene.nodes[KIND_dialog];
     if (nva_test_is_unfinished(dialog)) {
+        run->has_no_dialog = 1;
         CHECK(USE(nva_node_open)(dialog, 0) == NVA_ERROR_HANDLE);
         return 1;
     }
@@ -406,7 +407,8 @@ static void every_kind_property_and_event_works(void)
     CHECK(part == COUNT(parts) && run.errors == 0);
     CHECK(run.steps_released > (int)COUNT(parts));
     for (size_t i = 0; i < COUNT(events); i++) {
-        CHECK(run.arrivals[i].calls == 1);
+        int is_left_out = run.has_no_dialog && events[i].kind == KIND_dialog;
+        CHECK(run.arrivals[i].calls == !is_left_out);
         CHECK(run.arrivals[i].releases == 1);
     }
 }
