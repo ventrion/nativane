@@ -219,3 +219,66 @@ pub(crate) fn quit(ui: Ui) {
         .title("Main")
         .child(ui.column().children([open, quit]).child(log.label()));
 }
+
+/// A Table of records: `(name, size)`, with the name as the key, and the texts
+/// name and `<size> kB`. A click on a header sorts, the buttons `change` (b gets
+/// the size 5), `add` (d of size 0) and `remove` (a) change the records, and a
+/// Label counts them. What the user selects goes into a state that the Table is
+/// bound to.
+pub(crate) fn records(ui: Ui) {
+    let log = Log::new(ui);
+    let files = ui.records(
+        [("b", 2), ("a", 3), ("c", 1)].map(|(name, size)| (name.to_owned(), size)),
+        |file: &(String, i32)| file.0.clone(),
+    );
+    let chosen = ui.state(Vec::new());
+    let table = ui
+        .table()
+        .id("files")
+        .accessible_label("Files")
+        .multiple(true)
+        .height(200)
+        .width(300)
+        .child(
+            ui.table_column()
+                .id("name")
+                .text("Name")
+                .grow(1)
+                .on_click(move || {
+                    log.event("name", "click");
+                    files.sort_by(|a, b| a.0.cmp(&b.0));
+                }),
+        )
+        .child(
+            ui.table_column()
+                .id("size")
+                .text("Size")
+                .width(90)
+                .on_click(move || {
+                    log.event("size", "click");
+                    files.sort_by(|a, b| a.1.cmp(&b.1));
+                }),
+        )
+        .records(files, |file| [file.0.clone(), format!("{} kB", file.1)])
+        .selection(chosen)
+        .on_change(move |keys| {
+            log.event_with("files", "change", keys.join(" "));
+            chosen.set(keys);
+        })
+        .on_submit(move || log.event("files", "submit"));
+    let change = button(ui, log, "change", move || {
+        files.update("b", |file| file.1 = 5);
+    });
+    let add = button(ui, log, "add", move || files.put(("d".to_owned(), 0)));
+    let remove = button(ui, log, "remove", move || {
+        files.remove("a");
+    });
+    let count = files.map(|files| format!("{} files", files.len()));
+    ui.window().child(
+        ui.column()
+            .child(table)
+            .child(ui.label().id("count").text(count))
+            .children([change, add, remove])
+            .child(log.label()),
+    );
+}

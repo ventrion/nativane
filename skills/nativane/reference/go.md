@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -169,7 +169,7 @@ func row(
 ## How it works
 
 - `nativane.NewApp(id)` takes an id with at least two parts, such as `org.example.Notes`. `Run` calls the function that builds the interface with a `nativane.UI`, shows it, and returns when the last window has closed. The function returns an `error`, which `Run` returns too.
-- `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`.
+- `ui` makes everything: a method for each kind of node, `Post` and `Quit`. States are made with `nativane.NewState(ui, value)`, and the records of a table with `nativane.NewRecords(ui, items, key)`.
 - A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.Text("Done")`.
 - A property has a method for a value, such as `Text`, and one for a signal, `BindText`, which takes a state as well.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
@@ -234,6 +234,48 @@ first.Destroy()
 // Destroys all children.
 list.Clear()
 ```
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `*nativane.Records[T]`, made by `nativane.NewRecords(ui, items, key)`, which copies the slice; `key` returns a string that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `nativane.TableRecords(table, files, ...)` returns the texts of one record, one for each column. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `TableRecords` again when that changes; selection and position stay.
+
+```go
+files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+chosen := nativane.NewState(ui, []string{})
+
+table := ui.Table().Grow(1).Children(
+	ui.TableColumn().Text("Name").Grow(1).OnClick(func() {
+		files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
+	}),
+	ui.TableColumn().Text("Size").Width(90).TextAlign(nativane.TextAlignEnd).OnClick(func() {
+		files.SortFunc(func(a, b File) int { return cmp.Compare(a.Size, b.Size) })
+	}),
+).OnChange(chosen.Set).OnSubmit(func() { open(chosen.Get()) })
+nativane.TableRecords(table, files, func(f File) []string {
+	return []string{f.Name, fmt.Sprint(f.Size, " kB")}
+})
+
+files.Update("src/main.rs", func(f *File) { f.Size = 14 })
+```
+
+| Method | What it does |
+|---|---|
+| `Get(key)` | The record, and whether there is one. |
+| `Put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `Insert(index, record)` | Adds it at this place. |
+| `Update(key, func(record *T) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `Remove(key)` | Takes it out, and returns whether there was one. |
+| `SortFunc(func(a, b T) int { ... })` | Sorts them. Records that come later are not sorted in. |
+| `Set(records)` | Replaces all by the elements of a slice, which it copies. |
+| `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
+
+The selection of a Table is a list of keys, also without `Multiple`, so it survives sorting. `OnChange` gets all that are selected, and `OnSubmit` runs for Enter and a double click. A selection that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `Get` tells whether it is still there.
+
+The Table does not sort: the application does, in `OnClick` of the [TableColumn](#tablecolumn), and `Sort` of the column shows the arrow. `table.ScrollTo(key)` brings a row into view.
 
 ## Other goroutines
 
@@ -343,7 +385,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -732,6 +774,92 @@ format := ui.Select().
 	OnChange(paper.Set)
 ```
 
+### Table
+
+Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+`ui.Table()` makes one, a `nativane.Table`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Selection(texts ...string)`<br>`BindSelection(value Signal[[]string])` | `none` | Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `Multiple(value bool)`<br>`BindMultiple(value Signal[bool])` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnChange(handler)` | `func(selection []string)` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `OnSubmit(handler)` | `func()` | The user confirmed the text input, or the selected rows. |
+
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Focus()`, `ScrollIntoView()`, `nativane.TableRecords(table, records, function)`, `ScrollTo(key)`, `Detach()`, `Destroy()`.
+
+```go
+// Each has a key, a text that no other one has.
+files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+// The keys of the selected records.
+chosen := nativane.NewState(ui, []string{})
+table := ui.Table().
+	ID("files").
+	AccessibleLabel("Files").
+	Multiple(true).
+	Children(
+		ui.TableColumn().Text("Name").Grow(1),
+		ui.TableColumn().Text("Size").Width(90),
+	).
+	OnChange(chosen.Set).
+	// Enter, or a double click.
+	OnSubmit(func() { open(chosen.Get()) })
+nativane.TableRecords(table, files, func(f File) []string {
+	return []string{f.Name, fmt.Sprint(f.Size, " kB")}
+})
+count := nativane.MapRecords(files, func(files []File) string {
+	return fmt.Sprint(len(files), " files")
+})
+// Changes one row, and copies nothing else.
+files.Update("src/main.rs", func(f *File) { f.Size = 13 })
+```
+
+### TableColumn
+
+A column of a Table, with its header.
+
+`ui.TableColumn()` makes one, a `nativane.TableColumn`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `TextAlign(value TextAlign)`<br>`BindTextAlign(value Signal[TextAlign])` | `TextAlignStart` | Where the texts of the column and its header are. |
+| `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are: the application sorts these. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnClick(handler)` | `func()` | The user activated the button, or the header of a column. |
+
+[Other methods](#other-methods): `Detach()`, `Destroy()`.
+
+```go
+files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
+name := ui.TableColumn().ID("name").Text("Name").Grow(1)
+size := ui.TableColumn().ID("size").Text("Size").Width(90)
+size.TextAlign(nativane.TextAlignEnd)
+// The application sorts, and says where the arrow is.
+name.OnClick(func() {
+	files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
+	name.Sort(nativane.SortOrderAscending)
+	size.Sort(nativane.SortOrderNone)
+})
+size.OnClick(func() {
+	files.SortFunc(func(a, b File) int { return cmp.Compare(b.Size, a.Size) })
+	size.Sort(nativane.SortOrderDescending)
+	name.Sort(nativane.SortOrderNone)
+})
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -782,7 +910,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` has these.
+Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -790,7 +918,7 @@ Every kind except `Window` and `Dialog` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -808,16 +936,18 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `Child(node)` | Window, Dialog, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
-| `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `Clear()` | Column, Row | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `Child(node)` | Window, Dialog, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `Children(first, second)` | Column, Row, Table | Adds several nodes, as `child` does. |
+| `Insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `Clear()` | Column, Row, Table | Destroys all children. |
+| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
+| `nativane.TableRecords(table, records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
+| `ScrollTo(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
-| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
@@ -865,3 +995,23 @@ The direction in which the content of a ScrollView scrolls.
 |---|---|
 | `nativane.ScrollAxisVertical` | Up and down. |
 | `nativane.ScrollAxisHorizontal` | To the left and to the right. |
+
+### TextAlign
+
+Where the texts of a TableColumn are.
+
+| Value | What it means |
+|---|---|
+| `nativane.TextAlignStart` | At the left. |
+| `nativane.TextAlignCenter` | In the middle. |
+| `nativane.TextAlignEnd` | At the right, as numbers are. |
+
+### SortOrder
+
+What the arrow in the header of a TableColumn says about the order of the rows.
+
+| Value | What it means |
+|---|---|
+| `nativane.SortOrderNone` | No arrow: the rows are not sorted by this column. |
+| `nativane.SortOrderAscending` | The smallest first. |
+| `nativane.SortOrderDescending` | The largest first. |

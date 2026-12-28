@@ -17,6 +17,7 @@ INTERFACES = {
     "every": every,
     "signals": scenarios.signals,
     "children": scenarios.children,
+    "records": scenarios.records,
     "windows": scenarios.windows,
     "scrolling": scenarios.scrolling,
     "quit": scenarios.quit,

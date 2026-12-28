@@ -18,6 +18,8 @@ pub(crate) const HEADER: &str = "\
 const CLOSED: &str = "closed";
 /// The kind whose content is a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
+/// The kind that shows records.
+const TABLE: &str = "Table";
 
 /// Names in the namespace `nativane`, which has a type for each kind and enum
 /// besides.
@@ -31,6 +33,7 @@ const NAMES: &[&str] = &[
     "length",
     "nativane",
     "property",
+    "records",
     "run_error",
     "signal",
     "state",
@@ -231,7 +234,7 @@ fn ui(out: &mut String, spec: &Spec) {
         "/// Makes the nodes and the states of an application.\n///\n\
          /// The function given to `app::run` gets it. It is a small value, so a handler\n\
          /// that makes nodes later just captures it. Besides one method for each widget\n\
-         /// kind, it has `state`, `post` and `quit`.\n\
+         /// kind, it has `state`, `records`, `post` and `quit`.\n\
          class ui : public detail::ui_base {\npublic:\n",
     );
     for kind in &spec.kinds {
@@ -350,6 +353,9 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     if kind.name == NATIVE_HOST {
         content(out, &class);
     }
+    if kind.name == TABLE {
+        records(out, &class);
+    }
     if kind.events.iter().any(|event| event.name == CLOSED) {
         class.plain(
             out,
@@ -412,6 +418,48 @@ impl Class {
             self.call(method)
         );
     }
+}
+
+/// The methods of a Table for its records.
+fn records(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Shows these records, each as a row, in place of those that it has. `row` returns\n\
+         the texts of one, one for each column, in a range such as a `std::vector` or a\n\
+         `std::array`. Selection and position stay.\n\n    \
+         ui.table()\n        \
+         .child(ui.table_column().text(\"Name\").grow(1))\n        \
+         .child(ui.table_column().text(\"Size\").width(90))\n        \
+         .records(files, [](const file& f) {\n            \
+         return std::vector{f.name, std::to_string(f.size) + \" kB\"};\n        \
+         });\n\n\
+         It runs for the rows in view and some around them, and again when a record has\n\
+         changed. It only computes. If it uses anything else, such as a unit that the\n\
+         user can choose, call `records` again when that changes.\n\n\
+         If it throws, or returns another number of texts, the handler for errors learns\n\
+         of it, and the rows that were asked for together stay empty until something\n\
+         changes.",
+        "    template <class T, class F>\n        requires detail::row_of<F, T>\n",
+        &format!("records(const nativane::records<T>& records, F&& row,\n        {WHERE})"),
+        &format!(
+            "        records.show_in(handle(), std::forward<F>(row), {});\n",
+            class.call("records")
+        ),
+    );
+    class.method(
+        out,
+        "Scrolls to the record with this key, no further than needed to show its row, when\n\
+         all changes made so far are shown. So it can be called right after the record was\n\
+         put in. The last call before that counts. Without effect if there is no such\n\
+         record then, or the table is not shown.",
+        "",
+        &format!("scroll_to(const detail::listed_text& key,\n        {WHERE})"),
+        &format!(
+            "        if (handle() != 0)\n            \
+             detail::check(nva_node_scroll_to(handle(), key.text.start, key.text.size), {});\n",
+            class.call("scroll_to")
+        ),
+    );
 }
 
 /// The methods for a widget of the platform, whose type its header adds.

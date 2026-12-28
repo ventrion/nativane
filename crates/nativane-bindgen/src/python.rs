@@ -17,6 +17,9 @@ pub(crate) const HEADER: &str = "\
 /// The width of a line, as formatters of Python have it.
 const WIDTH: usize = 88;
 
+/// The kind that shows records.
+const TABLE: &str = "Table";
+
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
@@ -37,7 +40,9 @@ const TYPES: &[&str] = &[
     "Length",
     "Node",
     "None",
+    "Records",
     "RunError",
+    "ShowsRecords",
     "Signal",
     "State",
     "TakesChild",
@@ -48,7 +53,7 @@ const TYPES: &[&str] = &[
 ];
 
 /// Attributes of `Ui`, which has one for each kind besides.
-const UI_METHODS: &[&str] = &["application", "post", "quit", "state"];
+const UI_METHODS: &[&str] = &["application", "post", "quit", "records", "state"];
 
 /// Attributes of a typed handle, which has one for each property besides, and
 /// one that begins with `on_` for each event.
@@ -64,8 +69,10 @@ const HANDLE_METHODS: &[&str] = &[
     "insert",
     "node_id",
     "open",
+    "records",
     "remove_content",
     "scroll_into_view",
+    "scroll_to",
 ];
 
 /// The keywords in lower case. Those that are one only in some places can be the
@@ -202,6 +209,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._library import library\n\
          from ._node import (\n    Child,\n    Closable,\n    Focusable,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
+         from ._records import ShowsRecords\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
          from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type\n\n\
@@ -271,6 +279,9 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     // The functions written by hand for each platform are in a section of that name.
     if c_abi::gtk_section().title == *name {
         bases.push("HostContent");
+    }
+    if kind.name == TABLE {
+        bases.push("ShowsRecords");
     }
     if kind.focusable {
         bases.push("Focusable");

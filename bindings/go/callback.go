@@ -22,7 +22,12 @@ func textOf(start *C.char, size C.size_t) string {
 }
 
 //export nativaneGoRelease
-func nativaneGoRelease(handle C.uintptr_t) { cgo.Handle(handle).Delete() }
+func nativaneGoRelease(handle C.uintptr_t) {
+	if rows, isRows := cgo.Handle(handle).Value().(rowSource); isRows {
+		rows.released()
+	}
+	cgo.Handle(handle).Delete()
+}
 
 //export nativaneGoRun
 func nativaneGoRun(handle C.uintptr_t) {
@@ -58,6 +63,30 @@ func nativaneGoStringsEvent(handle C.uintptr_t, starts **C.char, lengths *C.size
 		texts[i] = textOf(start, unsafe.Slice(lengths, count)[i])
 	}
 	c.guard(func() { c.run.(func([]string))(texts) })
+}
+
+//export nativaneGoCells
+func nativaneGoCells(handle C.uintptr_t, first, count, columns C.size_t, out C.nva_value) {
+	cgo.Handle(handle).Value().(rowSource).cells(int(first), int(count), int(columns), out)
+}
+
+//export nativaneGoKeys
+func nativaneGoKeys(handle C.uintptr_t, first, count C.size_t, out C.nva_value) {
+	cgo.Handle(handle).Value().(rowSource).keys(int(first), int(count), out)
+}
+
+//export nativaneGoFind
+func nativaneGoFind(handle C.uintptr_t, starts **C.char, lengths *C.size_t, count C.size_t,
+	places *C.int64_t,
+) {
+	rows := cgo.Handle(handle).Value().(rowSource)
+	for i, start := range unsafe.Slice(starts, count) {
+		// The key is only looked at, so it is no copy.
+		key := unsafe.String((*byte)(unsafe.Pointer(start)), unsafe.Slice(lengths, count)[i])
+		if place, isThere := rows.find(key); isThere {
+			unsafe.Slice(places, count)[i] = C.int64_t(place)
+		}
+	}
 }
 
 //export nativaneGoValue

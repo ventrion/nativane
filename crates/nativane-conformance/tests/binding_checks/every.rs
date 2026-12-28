@@ -14,9 +14,16 @@ fn nodes() -> Vec<SampleNode> {
     samples::every(&spec.expect("the spec of the project is valid"))
 }
 
+/// The nodes with all that are only in them.
+fn with_parts(nodes: &[SampleNode]) -> impl Iterator<Item = &SampleNode> {
+    nodes
+        .iter()
+        .flat_map(|node| std::iter::once(node).chain(&node.parts))
+}
+
 pub(crate) fn check(ui: &mut Driver) {
     let nodes = nodes();
-    for node in &nodes {
+    for node in with_parts(&nodes) {
         let properties = expected(node);
         ui.expect_node(&node.id, &node.kind, &properties);
     }
@@ -24,11 +31,15 @@ pub(crate) fn check(ui: &mut Driver) {
     let ids = inside.map(|node| node.id.as_str()).chain(["log"]);
     let around = format!("{WINDOW}/column[0]");
     ui.expect_children(&around, &ids.collect::<Vec<_>>());
+    for node in nodes.iter().filter(|node| !node.parts.is_empty()) {
+        let ids: Vec<_> = node.parts.iter().map(|part| part.id.as_str()).collect();
+        ui.expect_children(&node.id, &ids);
+    }
 
     let is_there = |node: &&SampleNode| !ui.lacks(&node.kind);
     // Of those that are opened, only the last one can be operated.
     let opened = nodes.iter().rev().filter(|node| node.is_opened);
-    let others = nodes.iter().filter(|node| !node.is_opened);
+    let others = with_parts(&nodes).filter(|node| !node.is_opened);
     for node in opened.chain(others).filter(is_there).collect::<Vec<_>>() {
         node.events.iter().for_each(|event| cause(ui, node, event));
     }
@@ -52,6 +63,12 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
         }
         ("change", Some("String")) => {
             ui.set_value(id, "typed é", &[&format!("{line}: typed é")]);
+        }
+        // Named backwards, and reported in the order of the rows.
+        ("change", Some("Strings")) => {
+            let [first, second] = samples::RECORD_KEYS;
+            let line = format!("{line}: {first} {second}");
+            ui.select(id, &[second, first], &[&line]);
         }
         ("change", Some("Bool")) => {
             let property = property(&node.kind, "checked");
@@ -116,9 +133,9 @@ fn expected(node: &SampleNode) -> BTreeMap<String, PropertyValue> {
 /// in the wrong order, another value of an enum, and each handler left out.
 pub(crate) fn faults() -> Vec<String> {
     let mut faults = Vec::new();
-    for node in nodes() {
+    for node in with_parts(&nodes()) {
         let id = &node.id;
-        let shown: Vec<_> = expected(&node)
+        let shown: Vec<_> = expected(node)
             .into_iter()
             .map(|(name, value)| (property(&node.kind, &name), value))
             .filter(|(property, value)| *value != property.default_value().into())

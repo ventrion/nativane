@@ -68,6 +68,20 @@ pub struct SampleNode {
     pub sets: Vec<(String, Sample)>,
     /// The events that get a handler.
     pub events: Vec<SampleEvent>,
+    /// The nodes of the kinds that can only be in this one, such as the columns of a
+    /// Table, to be put into it in their order.
+    pub parts: Vec<SampleNode>,
+}
+
+/// The keys of the records of a Table, which are also the texts of their rows.
+pub const RECORD_KEYS: [&str; 2] = ["a", "b"];
+
+impl SampleNode {
+    /// The number of columns of a Table that needs records: a program gives it those
+    /// of [`RECORD_KEYS`], each in a row that has its key in every column.
+    pub fn columns_of_records(&self) -> Option<usize> {
+        (self.kind == "Table" && !self.parts.is_empty()).then_some(self.parts.len())
+    }
 }
 
 /// An event with a handler, which writes `<id>.<event>` to the log, or
@@ -84,12 +98,10 @@ pub struct SampleEvent {
 /// The nodes of the interface, in the order in which they are made. The first
 /// is the window [`WINDOW`]. Its child is a column without an id, whose
 /// children are the other nodes that are no windows, in their order, and after
-/// them the log. Those that are opened over [`OWNER`] come last. A Table and its
-/// columns are left out, with the enums that only they have: without records nothing
-/// in it can be operated, and each binding makes these in its own way.
+/// them the log. Those that are opened over [`OWNER`] come last. The nodes of a kind
+/// that can only be in another one, such as TableColumn, are not in this list but
+/// among the [`parts`](SampleNode::parts) of the main node of that one.
 pub fn every(spec: &Spec) -> Vec<SampleNode> {
-    let spec = spec.without_records();
-    let spec = &spec;
     let mut nodes = Vec::new();
     for kind in &spec.kinds {
         nodes.push(main_node(spec, kind));
@@ -110,6 +122,7 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     }
     values_of_enums(spec, &mut nodes);
     other_forms(spec, &mut nodes);
+    put_parts_in(spec, &mut nodes);
     if let Some(owner) = spec
         .kinds
         .iter()
@@ -129,6 +142,24 @@ fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
         .collect();
     let events = events(kind).into_iter().filter(|e| e.name != CLOSED);
     node(crate::rust::snake(&kind.name), kind, sets, events.collect())
+}
+
+/// Moves the nodes of each kind that can only be in one other into the main node of
+/// that one.
+fn put_parts_in(spec: &Spec, nodes: &mut Vec<SampleNode>) {
+    for kind in &spec.kinds {
+        let Some(around) = &kind.only_in else {
+            continue;
+        };
+        let id = crate::rust::snake(around);
+        let (parts, mut others): (Vec<_>, Vec<_>) = std::mem::take(nodes)
+            .into_iter()
+            .partition(|node| node.kind == kind.name);
+        if let Some(around) = others.iter_mut().find(|node| node.id == id) {
+            around.parts.extend(parts);
+        }
+        *nodes = others;
+    }
 }
 
 /// A node for each value of each enum, of the first kind that has a property of
@@ -208,6 +239,7 @@ fn node(
         is_opened: kind.owned,
         sets,
         events,
+        parts: Vec::new(),
     }
 }
 
@@ -291,9 +323,13 @@ mod tests {
     fn every_property_and_event_of_every_kind_is_used() {
         let spec = spec();
         let nodes = every(&spec);
-        let kinds = spec.without_records().kinds;
-        for kind in &kinds {
-            let of_kind = || nodes.iter().filter(|n| n.kind == kind.name);
+        let all = || {
+            nodes
+                .iter()
+                .flat_map(|node| std::iter::once(node).chain(&node.parts))
+        };
+        for kind in &spec.kinds {
+            let of_kind = || all().filter(|n| n.kind == kind.name);
             for property in properties(&spec, kind).filter(|p| p.name != "id") {
                 let is_set = of_kind().any(|n| n.sets.iter().any(|s| s.0 == property.name));
                 assert!(is_set, "{}.{}", kind.name, property.name);
@@ -304,8 +340,8 @@ mod tests {
             }
         }
         assert!(nodes.first().is_some_and(|n| n.id == WINDOW));
-        let ids: BTreeSet<_> = nodes.iter().map(|n| &n.id).collect();
-        assert_eq!(ids.len(), nodes.len(), "the ids are unique");
+        let ids: BTreeSet<_> = all().map(|n| &n.id).collect();
+        assert_eq!(ids.len(), all().count(), "the ids are unique");
     }
 
     #[test]
