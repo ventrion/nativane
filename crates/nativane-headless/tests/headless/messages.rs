@@ -319,6 +319,66 @@ fn a_question_that_goes_with_its_window_has_no_answer() {
 }
 
 #[test]
+fn a_message_is_hidden_with_its_owner_and_waits() {
+    let scene = Scene::new();
+    let message = scene.open(ALL);
+    let app = &scene.ui.app;
+    app.set(scene.window, PropertyId::Visible, false).unwrap();
+    scene.run();
+    assert_eq!(app.observe(message), Ok(None));
+    let answer = Action::Answer(Answer::Confirm);
+    assert_eq!(app.perform(message, &answer), Err(ActionError::Hidden));
+    // A click that was on its way.
+    scene.push(InputEvent::Answer {
+        node: message,
+        answer: Answer::Confirm,
+    });
+    scene.run();
+    assert_eq!(scene.logged(), [""; 0]);
+    assert_eq!(app.roots(), [scene.window, message]);
+
+    app.set(scene.window, PropertyId::Visible, true).unwrap();
+    scene.run();
+    assert!(app.observe(message).unwrap().is_some());
+    app.perform(message, &answer).unwrap();
+    scene.run();
+    assert_eq!(scene.logged(), ["confirm"]);
+}
+
+#[test]
+fn a_message_goes_without_an_answer_with_an_owner_that_is_destroyed() {
+    let scene = Scene::new();
+    let message = scene.open(ALL);
+    scene.ui.app.destroy(scene.window).unwrap();
+    scene.run();
+    assert_eq!(scene.logged(), [""; 0]);
+    assert!(!scene.is_there(message));
+    assert_eq!(scene.ui.app.roots(), []);
+}
+
+#[test]
+fn a_handler_destroys_the_window_under_its_question() {
+    let scene = Scene::new();
+    let message = scene.open(ALL);
+    let (app, window) = (scene.ui.app.clone(), scene.window);
+    let log = Rc::clone(&scene.log);
+    let handler = move |_: &_| {
+        log.borrow_mut().push("confirm".into());
+        app.destroy(window).unwrap();
+    };
+    scene
+        .ui
+        .app
+        .set_handler(message, EventKind::Confirm, handler)
+        .unwrap();
+    scene.push(InputEvent::Enter { node: message });
+    scene.run();
+    // The window is destroyed, not closed, and nothing is wrong.
+    assert_eq!(scene.logged(), ["confirm"]);
+    assert!(!scene.is_there(message) && !scene.is_there(window));
+}
+
+#[test]
 fn what_a_message_cannot_do_is_refused_and_changes_nothing() {
     let scene = Scene::new();
     let app = &scene.ui.app;
