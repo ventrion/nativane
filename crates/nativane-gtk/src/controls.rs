@@ -12,6 +12,7 @@ use nativane_core::{
 use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::select::Select;
 use crate::separator::Separator;
 use crate::toggle::Toggle;
 
@@ -65,8 +66,11 @@ pub(crate) fn create(
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
         }
-        // Not finished: an empty place.
-        WidgetKind::Select => (container(false).upcast(), None),
+        WidgetKind::Select => {
+            let select = Select::new();
+            select.connect_choice(report(Signal::Change));
+            (select.upcast(), None)
+        }
         WidgetKind::ScrollView => {
             let content = container(false);
             let viewport = gtk4::Viewport::new(None::<&Adjustment>, None::<&Adjustment>);
@@ -196,7 +200,7 @@ pub(crate) fn insets(view: &gtk4::ScrolledWindow, axis: ScrollAxis) -> Insets {
 /// GTK mirrors a widget by its own direction, which is that of the locale
 /// unless it is set, and which children do not inherit. This has to be called
 /// again when a control has built new widgets inside itself.
-fn keep_left_to_right(widget: &gtk4::Widget) {
+pub(crate) fn keep_left_to_right(widget: &gtk4::Widget) {
     widget.set_direction(gtk4::TextDirection::Ltr);
     let children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
     children.for_each(|child| keep_left_to_right(&child));
@@ -210,7 +214,7 @@ fn is_right_to_left(text: &str) -> bool {
 /// finds to be left to right in every paragraph, as the direction of CSS is.
 /// Right-to-left words are still shaped and ordered as such. A left-to-right
 /// mark, which takes no space, does that.
-fn left_to_right(text: String) -> String {
+pub(crate) fn left_to_right(text: String) -> String {
     let paragraphs = text.split_inclusive(['\n', '\r', '\u{2029}']);
     if !paragraphs.clone().any(is_right_to_left) {
         return text;
@@ -227,9 +231,14 @@ fn left_to_right(text: String) -> String {
 }
 
 /// A text as GTK can hold it: without U+0000.
+pub(crate) fn without_nul(text: &str) -> String {
+    text.replace('\0', "\u{fffd}")
+}
+
+/// The text of a value as GTK can hold it.
 pub(crate) fn text(value: &Value) -> String {
     match value {
-        Value::String(text) => text.replace('\0', "\u{fffd}"),
+        Value::String(text) => without_nul(text),
         _ => String::new(),
     }
 }
@@ -240,6 +249,8 @@ pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
         Some(Value::String(entry.text().into()))
     } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
         Some(Value::Bool(toggle.switch().is_active()))
+    } else if let Some(select) = widget.downcast_ref::<Select>() {
+        Some(Value::String(select.value()))
     } else {
         let check = widget.downcast_ref::<gtk4::CheckButton>()?;
         Some(Value::Bool(check.is_active()))
@@ -340,6 +351,17 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 if entry.text() != text.as_str() {
                     entry.set_text(&text);
                 }
+            } else if let Some(select) = widget.downcast_ref::<Select>()
+                && let Value::String(value) = value
+            {
+                select.set_value(value);
+            }
+        }
+        PropertyId::Options => {
+            if let Some(select) = widget.downcast_ref::<Select>()
+                && let Value::Strings(options) = value
+            {
+                select.set_options(options);
             }
         }
         PropertyId::Placeholder => {
@@ -408,6 +430,14 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     }
     if let Some(separator) = widget.downcast_ref::<Separator>() {
         describe_one(separator.line().upcast_ref(), label, description);
+        return;
+    }
+    // The keyboard focus of a Select is on the button inside it.
+    if let Some(select) = widget.downcast_ref::<Select>() {
+        describe_one(select.drop_down().upcast_ref(), label, description);
+        if let Some(button) = select.button() {
+            describe_one(&button, label, description);
+        }
         return;
     }
     describe_one(widget, label, description);
@@ -513,8 +543,11 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
     let (width, height) = match request {
         // The text of a Toggle can be cut off, but the layout is not to make a
-        // Toggle narrower than it is for that.
-        MeasureRequest::MinContent if widget.is::<Toggle>() => (widths(widget).1, 0),
+        // Toggle narrower than it is for that. So can the chosen option of a
+        // Select, which is as wide as its longest one.
+        MeasureRequest::MinContent if widget.is::<Toggle>() || widget.is::<Select>() => {
+            (widths(widget).1, 0)
+        }
         MeasureRequest::MinContent => (widths(widget).0, 0),
         MeasureRequest::MaxContent => (widths(widget).1, 0),
         MeasureRequest::Width(width) => (0, height_at(widget, width)),
