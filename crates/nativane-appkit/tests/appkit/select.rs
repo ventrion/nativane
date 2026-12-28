@@ -333,6 +333,17 @@ fn an_open_menu_closes_without_a_choice() {
             assert_eq!(shown(&ui, node).0, "Two", "{name}");
         }
     }
+    // The window with the Select, as a whole.
+    let (node, window) = shown_select(&ui, &options, "Two");
+    let poster = ui.app.poster();
+    with_open_menu(&ui, node, move || {
+        poster
+            .post(move |app| app.destroy(window).unwrap())
+            .unwrap();
+    });
+    ui.settle();
+    assert!(!ui.app.roots().contains(&window));
+    assert_eq!(ui.take_events(), []);
 }
 
 fn the_menu_of_another_select_stays_open() {

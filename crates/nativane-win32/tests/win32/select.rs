@@ -8,13 +8,16 @@ use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Strings, Value
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use nativane_win32::windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY, SelectObject,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, HDC,
+    IntersectClipRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC,
+    SRCCOPY, SelectObject,
 };
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationValuePattern, UIA_ComboBoxControlTypeId,
-    UIA_ValuePatternId,
+    CUIAutomation8, IUIAutomation, IUIAutomationExpandCollapsePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationValuePattern, TreeScope_Descendants,
+    UIA_ComboBoxControlTypeId, UIA_ExpandCollapsePatternId, UIA_ListItemControlTypeId,
+    UIA_SelectionItemPatternId, UIA_ValuePatternId,
 };
 use nativane_win32::windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -95,7 +98,31 @@ fn size(area: RECT) -> (i32, i32) {
 
 /// What is on the screen there, as rows of red, green and blue.
 pub fn on_screen(area: RECT) -> Vec<Vec<[u8; 3]>> {
-    let (width, height) = size(area);
+    drawn(size(area), |context, screen| {
+        let (width, height) = size(area);
+        let (x, y) = (area.left, area.top);
+        // SAFETY: both contexts are there while this runs.
+        unsafe { BitBlt(context, 0, 0, width, height, Some(screen), x, y, SRCCOPY) }.unwrap();
+    })
+}
+
+/// What a control prints of itself, but for what is right of `right`, which is not
+/// to be drawn on, as if it were off the screen.
+fn printed(control: HWND, right: Option<i32>) -> Vec<Vec<[u8; 3]>> {
+    let (width, height) = size(outer(control));
+    drawn((width, height), |context, _| {
+        if let Some(right) = right {
+            // SAFETY: the context is there while this runs.
+            unsafe { IntersectClipRect(context, 0, 0, right, height) };
+        }
+        // `PRF_CLIENT`.
+        send(control, wm::WM_PRINTCLIENT, context.0 as usize, 4);
+    })
+}
+
+/// A picture of this size, which `draw` paints with a context for it and one of the
+/// screen.
+fn drawn((width, height): (i32, i32), draw: impl FnOnce(HDC, HDC)) -> Vec<Vec<[u8; 3]>> {
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -116,8 +143,7 @@ pub fn on_screen(area: RECT) -> Vec<Vec<[u8; 3]>> {
         let context = CreateCompatibleDC(Some(screen));
         let bitmap = CreateCompatibleBitmap(screen, width, height);
         let before = SelectObject(context, bitmap.into());
-        let (x, y) = (area.left, area.top);
-        BitBlt(context, 0, 0, width, height, Some(screen), x, y, SRCCOPY).unwrap();
+        draw(context, screen);
         SelectObject(context, before);
         let place = Some(bytes.as_mut_ptr().cast());
         let lines = GetDIBits(
@@ -559,6 +585,45 @@ fn an_open_list_closes_without_a_choice() {
 }
 
 #[test]
+fn an_open_list_closes_when_its_select_moves_to_another_window() {
+    let ui = Ui::new();
+    let (node, _) = shown_select(&ui, &["One", "Two", "Three"], "Two");
+    let label = ui.text(WidgetKind::Label, "There");
+    let (_, there) = ui.window(&[label]);
+    ui.settle();
+    handled(ui.app.focus(node));
+    open(&ui, node);
+    key(&ui, node, VK_DOWN);
+    let list = info(ui.handle(node)).hwndList;
+    handled(ui.app.append(there, node));
+    ui.settle();
+    assert!(!is_open(&ui, node));
+    // SAFETY: takes a handle.
+    assert!(!unsafe { wm::IsWindowVisible(list) }.as_bool());
+    assert_eq!(shown(&ui, node), ("Two".into(), 1));
+    assert_eq!(ui.take_events(), []);
+}
+
+#[test]
+fn a_window_is_destroyed_while_a_list_in_it_is_open() {
+    let ui = Ui::new();
+    let (node, window) = shown_select(&ui, &["One", "Two", "Three"], "Two");
+    handled(ui.app.focus(node));
+    open(&ui, node);
+    key(&ui, node, VK_DOWN);
+    let combo = ui.handle(node);
+    let list = info(combo).hwndList;
+    handled(ui.app.destroy(window));
+    ui.settle();
+    // SAFETY: take handles, valid or not.
+    unsafe {
+        assert!(!wm::IsWindow(Some(combo)).as_bool());
+        assert!(!wm::IsWindowVisible(list).as_bool());
+    }
+    assert_eq!(ui.take_events(), []);
+}
+
+#[test]
 fn an_open_list_stays_when_the_value_changes_or_the_control_moves() {
     let ui = Ui::new();
     let label = ui.text(WidgetKind::Label, "Above");
@@ -718,6 +783,110 @@ fn ui_automation_has_the_name_and_the_value_of_a_select() {
         assert_eq!(ui.events(1), [chosen(node, "Colour")]);
         assert_eq!(text(), "Colour");
     }
+}
+
+#[test]
+fn ui_automation_selects_an_option_with_the_list_open_and_closed() {
+    let ui = Ui::new();
+    let (node, _) = shown_select(&ui, &["One", "Two", "Three"], "Two");
+    // SAFETY: the class is that of the interface, and the calls are those of one that
+    // is there.
+    unsafe {
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
+        let element = automation.ElementFromHandle(ui.handle(node)).unwrap();
+        let expand: IUIAutomationExpandCollapsePattern = element
+            .GetCurrentPatternAs(UIA_ExpandCollapsePatternId)
+            .unwrap();
+        let everything = automation.CreateTrueCondition().unwrap();
+        let item = |name: &str| -> IUIAutomationSelectionItemPattern {
+            let all = element.FindAll(TreeScope_Descendants, &everything).unwrap();
+            let mut all = (0..all.Length().unwrap()).map(|at| all.GetElement(at).unwrap());
+            let found = all.find(|element| {
+                element.CurrentControlType().unwrap() == UIA_ListItemControlTypeId
+                    && String::from_utf16_lossy(&element.CurrentName().unwrap()) == name
+            });
+            let found = found.unwrap_or_else(|| panic!("no item {name}"));
+            found
+                .GetCurrentPatternAs(UIA_SelectionItemPatternId)
+                .unwrap()
+        };
+        for (is_open_first, option, place) in [(false, "Three", 2), (true, "One", 0)] {
+            if is_open_first {
+                expand.Expand().unwrap();
+                ui.wait_for("the list is open", || is_open(&ui, node));
+            }
+            item(option).Select().unwrap();
+            ui.settle();
+            let was_open = is_open(&ui, node);
+            expand.Collapse().unwrap();
+            ui.settle();
+            let what = format!("open before: {is_open_first}, after: {was_open}");
+            assert_eq!(shown(&ui, node), (option.into(), place), "{what}");
+            assert_eq!(ui.take_events(), [chosen(node, option)], "{what}");
+            assert_eq!(ui.value(node, PropertyId::Value), option.into(), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_select_follows_a_change_between_light_and_dark() {
+    let ui = Ui::dark();
+    let [node, disabled] = [(); 2].map(|()| select(&ui, &["Letter", "Legal"], "Letter"));
+    ui.set(disabled, PropertyId::Enabled, false);
+    for node in [node, disabled] {
+        ui.length(node, PropertyId::Width, 160.0);
+    }
+    let (window, column) = ui.window(&[node, disabled]);
+    ui.set(column, PropertyId::Align, Align::Start);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let is_of = |ground: [u8; 3], is_dark: bool| match is_dark {
+        true => luminance(ground) <= 0.1,
+        false => luminance(ground) >= 0.4,
+    };
+    for is_dark in [true, false, true] {
+        // With the list open, which closes without a choice.
+        open(&ui, node);
+        key(&ui, node, VK_DOWN);
+        ui.choose_dark(is_dark);
+        if is_open(&ui, node) {
+            key(&ui, node, VK_ESCAPE);
+        }
+        assert_eq!(shown(&ui, node), ("Letter".into(), 0), "dark {is_dark}");
+        assert_eq!(ui.take_events(), [], "dark {is_dark}");
+        ui.wait_for("the closed controls have the look", || {
+            let (ground, ratio) = contrast(&ui.picture(node), 4..60);
+            let (other, _) = contrast(&ui.picture(disabled), 4..60);
+            is_of(ground, is_dark) && ratio >= 3.0 && is_of(other, is_dark)
+        });
+        open(&ui, node);
+        let area = outer(info(ui.handle(node)).hwndList);
+        let height = size(area).1 / 2;
+        ui.wait_for("the list has the look", || {
+            let (ground, ratio) = contrast(&on_screen(area)[height as usize..], 4..60);
+            is_of(ground, is_dark) && ratio >= 4.5
+        });
+        key(&ui, node, VK_ESCAPE);
+        assert_eq!(ui.take_events(), [], "dark {is_dark}");
+    }
+}
+
+#[test]
+fn a_disabled_dark_select_that_is_partly_off_the_screen_keeps_its_ground() {
+    let ui = Ui::dark();
+    let node = select(&ui, &["Letter"], "Letter");
+    ui.set(node, PropertyId::Enabled, false);
+    ui.length(node, PropertyId::Width, 160.0);
+    ui.window(&[node]);
+    ui.settle();
+    let combo = ui.handle(node);
+    let field = info(combo).rcItem;
+    // A point of the field without text, and left of the corner.
+    let (x, y) = ((field.right - 3) as usize, (field.top + 1) as usize);
+    let ground = printed(combo, None)[y][x];
+    assert!(luminance(ground) <= 0.1, "{ground:?}");
+    assert_eq!(printed(combo, Some(field.right - 1))[y][x], ground);
 }
 
 #[test]
