@@ -10,10 +10,10 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
 #[allow(dead_code)]
-#[path = "../win32/support.rs"]
+#[path = "../common/support.rs"]
 mod support;
 #[allow(dead_code)]
-#[path = "../win32/user.rs"]
+#[path = "../common/user.rs"]
 mod user;
 
 use std::cell::RefCell;

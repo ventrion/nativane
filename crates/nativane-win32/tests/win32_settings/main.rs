@@ -1,0 +1,18 @@
+//! The tests that change a setting of the session: a contrast theme, dark
+//! applications, how windows are dragged. Windows announces some of that late, so
+//! they are a program of their own, which cargo runs after `win32`, as its name
+//! comes after that one.
+#![cfg(windows)]
+#![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
+
+#[path = "../common/mod.rs"]
+mod common;
+use common::{support, user};
+
+mod looks;
+mod resize;
+mod scrolling;
+mod select;
+mod settings;
+mod slider;
+mod toggle;

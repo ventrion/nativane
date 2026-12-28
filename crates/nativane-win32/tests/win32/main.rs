@@ -3,6 +3,10 @@
 #![cfg(windows)]
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
+#[path = "../common/mod.rs"]
+mod common;
+use common::{support, user};
+
 mod checkbox;
 mod input;
 mod layout;
@@ -13,7 +17,5 @@ mod resize;
 mod scrolling;
 mod select;
 mod slider;
-mod support;
 mod text_input;
 mod toggle;
-mod user;
