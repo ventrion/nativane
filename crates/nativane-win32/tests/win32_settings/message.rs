@@ -3,7 +3,7 @@
 use nativane_core::{NodeId, PropertyId, WidgetKind};
 
 use crate::common::looks::{contrast, luminance};
-use crate::common::message::{ask, parts};
+use crate::common::message::{ask, button, buttons, parts};
 use crate::support::{Ui, outer};
 
 fn question(ui: &Ui) -> NodeId {
@@ -79,4 +79,50 @@ fn a_message_can_be_read_in_a_contrast_theme() {
     for (ground, ratio) in looks(&ui, message) {
         assert!(luminance(ground) < 0.1 && ratio > 7.0, "{ground:?} {ratio}");
     }
+}
+
+/// The width and height of each button of a Message.
+fn button_sizes(ui: &Ui, message: NodeId) -> Vec<(i32, i32)> {
+    let handle = ui.handle(message);
+    let labels = buttons(handle);
+    let places = labels.iter().map(|label| outer(button(handle, label)));
+    places
+        .map(|place| (place.right - place.left, place.bottom - place.top))
+        .collect()
+}
+
+/// The texts are as long as buttons that are wider than the least.
+fn long_question(ui: &Ui) -> NodeId {
+    let (window, _) = ui.window(&[ui.text(WidgetKind::Label, "below")]);
+    let message = ask(
+        ui,
+        window,
+        &[
+            (PropertyId::Text, "They are lost otherwise."),
+            (PropertyId::Confirm, "Save all of the changes"),
+            (PropertyId::Cancel, "Go back to the changes"),
+        ],
+    );
+    ui.settle();
+    message
+}
+
+#[test]
+fn an_open_message_has_the_sizes_of_a_new_one_after_a_change_of_theme() {
+    let ui = Ui::new();
+    let message = long_question(&ui);
+    let before = button_sizes(&ui, message);
+    ui.choose_contrast(true);
+    ui.wait_for("the contrast theme", || {
+        ui.settle();
+        luminance(looks(&ui, message)[0].0) < 0.1
+    });
+    let changed = button_sizes(&ui, message);
+    ui.app.destroy(message).unwrap();
+    ui.settle();
+    let new = long_question(&ui);
+    let sizes = button_sizes(&ui, new);
+    // Else this shows nothing.
+    assert_ne!(before, sizes);
+    assert_eq!(changed, sizes);
 }

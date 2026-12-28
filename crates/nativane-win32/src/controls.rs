@@ -771,3 +771,25 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         height: scale.logical(height),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Else a Label with much text adds a copy of it for each width that its window has
+    /// while it is resized.
+    #[test]
+    fn a_long_text_is_not_remembered() {
+        let fonts = FontSet::new(sys::font_key(96));
+        let mut measured = 0;
+        for text in ["short".to_owned(), "long ".repeat(1_000)] {
+            for _ in 0..3 {
+                fonts.size(Asked::Label(Some(100)), &text, || {
+                    measured += 1;
+                    (0, 0)
+                });
+            }
+        }
+        assert_eq!(measured, 1 + 3);
+    }
+}

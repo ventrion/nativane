@@ -16,7 +16,7 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
 use nativane_win32::windows::Win32::UI::Controls::TBM_GETTHUMBRECT;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetFocus, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_NEXT,
-    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::BOOL;
@@ -25,9 +25,10 @@ use crate::common::layout::rescale;
 use crate::common::list::*;
 use crate::common::menu;
 use crate::common::scrolling::{bar_width, px};
+use crate::common::table::{Records as TableRecords, record};
 use crate::scrolling::until;
 use crate::support::{Ui, client, content, handled, outer, select, send};
-use crate::user::{bring_to_front, click, drag, press, turn_wheel_over, type_text};
+use crate::user::{bring_to_front, click, drag, middle, press, turn_wheel_over, type_text};
 
 fn position(ui: &Ui, list: NodeId) -> i32 {
     let mut info = wm::SCROLLINFO {
@@ -458,6 +459,186 @@ fn a_row_goes_while_its_control_is_at_work() {
     }
 }
 
+/// A press ends with its row, and one that moves from under the pointer clicks nothing.
+#[test]
+fn a_pressed_button_moves_or_goes_with_its_row() {
+    for goes in [false, true] {
+        let ui = Ui::new();
+        let scene = scene(&ui, 1_000, 40.0, WidgetKind::Button, Align::Center);
+        let button = scene.row(1).other;
+        ui.listen(button, EventKind::Click);
+        bring_to_front(&ui, scene.window);
+        let handle = ui.handle(button);
+        let place = middle(handle);
+        let places = [(place.x, place.y), (place.x + 1, place.y)];
+        drag(&ui, &places, |index| {
+            if index == 0 {
+                return;
+            }
+            // SAFETY: takes nothing.
+            ui.wait_for("the press", || unsafe { GetCapture() } == handle);
+            if goes {
+                scene.records.first.set(500);
+                ui.app.reset_records(scene.list, 500).unwrap();
+                ui.settle();
+                assert!(!is_window(handle));
+                // SAFETY: takes nothing.
+                assert!(unsafe { GetCapture() }.is_invalid());
+            } else {
+                // Far out of view, where it stays as it has the focus.
+                scene.scroll_to(&ui, 700);
+                assert!(ui.app.kind(button).is_ok());
+            }
+        });
+        assert_eq!(ui.take_events(), [], "goes: {goes}");
+        if !goes {
+            // It is pressed as before once it is back.
+            scene.scroll_to(&ui, 0);
+            click(handle, 1);
+            assert_eq!(ui.events(1), [(button, EventKind::Click, None)]);
+        }
+    }
+}
+
+/// What the user does in a control, with the keys, and the event that comes of it.
+fn use_control(ui: &Ui, control: NodeId, kind: WidgetKind) {
+    ui.app.perform(control, &Action::Focus).unwrap();
+    ui.settle();
+    ui.take_events();
+    match kind {
+        WidgetKind::TextInput => type_text("a"),
+        WidgetKind::Slider => press(&[], VK_RIGHT),
+        _ => press(&[], VK_DOWN),
+    }
+    let events = ui.events(1);
+    let (node, event, _) = &events[0];
+    assert_eq!((*node, *event), (control, EventKind::Change), "{kind:?}");
+}
+
+/// Some controls tell the window that they were made in what the user does, which for
+/// one that was built in a row is the window around the row.
+#[test]
+fn a_control_taken_out_of_a_row_is_heard_once_the_row_is_gone() {
+    for kind in [
+        WidgetKind::TextInput,
+        WidgetKind::Slider,
+        WidgetKind::Select,
+        WidgetKind::Table,
+    ] {
+        let ui = Ui::new();
+        let scene = scene(&ui, 1_000, 60.0, kind, Align::Center);
+        bring_to_front(&ui, scene.window);
+        let row = scene.row(0);
+        let control = row.other;
+        if kind == WidgetKind::Table {
+            let column = ui.text(WidgetKind::TableColumn, "Name");
+            ui.set(column, PropertyId::Grow, 1.0);
+            handled(ui.app.append(control, column));
+            let records = TableRecords::default();
+            records.0.borrow_mut().extend((0..3).map(record));
+            handled(ui.app.set_records(control, 3, records));
+            ui.length(control, PropertyId::Height, 100.0);
+        }
+        let around = parent(ui.handle(row.check));
+        let column = ui.app.parent(scene.list).unwrap().unwrap();
+        handled(ui.app.append(column, control));
+        ui.settle();
+        scene.scroll_to(&ui, 500);
+        assert!(ui.app.kind(row.row).is_err(), "{kind:?}: the row stays");
+        ui.listen(control, EventKind::Change);
+        use_control(&ui, control, kind);
+        // It goes with the last control that was made in it.
+        ui.app.destroy(control).unwrap();
+        ui.settle();
+        assert!(!is_window(around), "{kind:?}");
+    }
+}
+
+/// A row that was detached lives on when its List goes, and can be put anywhere.
+#[test]
+fn a_detached_row_outlives_its_list() {
+    for in_one_turn in [false, true] {
+        let ui = Ui::new();
+        let scene = scene(&ui, 100, 40.0, WidgetKind::Button, Align::Center);
+        bring_to_front(&ui, scene.window);
+        let column = ui.app.parent(scene.list).unwrap().unwrap();
+        let row = scene.row(1);
+        let handles = [ui.handle(row.check), ui.handle(row.other)];
+        ui.app.detach(row.row).unwrap();
+        if !in_one_turn {
+            ui.settle();
+        }
+        ui.app.destroy(scene.list).unwrap();
+        ui.settle();
+        assert!(handles.into_iter().all(is_window), "{in_one_turn}");
+        handled(ui.app.append(column, row.row));
+        ui.settle();
+        assert!(handles.into_iter().all(is_visible), "{in_one_turn}");
+        ui.listen(row.other, EventKind::Click);
+        click(ui.handle(row.other), 1);
+        assert_eq!(ui.events(1), [(row.other, EventKind::Click, None)]);
+    }
+}
+
+/// The same as the two tests above, with a List in a Dialog that is destroyed with all in
+/// it: what was taken out of the List goes on.
+#[test]
+fn what_was_taken_out_of_a_dialog_that_is_gone_goes_on() {
+    for kind in [WidgetKind::TextInput, WidgetKind::Select] {
+        let ui = Ui::new();
+        let (window, column) = ui.window(&[]);
+        ui.settle();
+        bring_to_front(&ui, window);
+        let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+        let inside = ui.app.create(WidgetKind::Column).unwrap();
+        handled(ui.app.append(dialog, inside));
+        let (list, records) = list_of(&ui, 100, 40.0, kind, Align::Center);
+        handled(ui.app.append(inside, list));
+        ui.app.open(dialog, window).unwrap();
+        ui.settle();
+        let (first, second) = (records.row(0), records.row(1));
+        ui.app.detach(second.row).unwrap();
+        handled(ui.app.append(column, first.other));
+        ui.settle();
+        ui.app.destroy(dialog).unwrap();
+        ui.settle();
+        handled(ui.app.append(column, second.row));
+        ui.settle();
+        bring_to_front(&ui, window);
+        for control in [first.other, second.other] {
+            assert!(is_window(ui.handle(control)), "{kind:?}");
+            ui.listen(control, EventKind::Change);
+            use_control(&ui, control, kind);
+        }
+    }
+}
+
+/// A row that was detached and used again, turns later, leaves with its next parent.
+#[test]
+fn a_row_that_is_used_again_is_hidden_when_it_is_detached_again() {
+    let ui = Ui::new();
+    let scene = scene(&ui, 100, 40.0, WidgetKind::Button, Align::Center);
+    let column = ui.app.parent(scene.list).unwrap().unwrap();
+    let row = scene.row(1);
+    let handles = [ui.handle(row.check), ui.handle(row.other)];
+    ui.app.detach(row.row).unwrap();
+    ui.settle();
+    assert!(!handles.into_iter().any(is_visible));
+    handled(ui.app.append(column, row.row));
+    ui.settle();
+    assert!(handles.into_iter().all(is_visible));
+    ui.app.detach(row.row).unwrap();
+    ui.settle();
+    assert!(!handles.into_iter().any(is_visible));
+    // What is put into a row in the turn in which that leaves is gone with it.
+    let row = scene.row(2);
+    let after = ui.handle(scene.after);
+    ui.app.detach(row.row).unwrap();
+    handled(ui.app.append(row.row, scene.after));
+    ui.settle();
+    assert!(!is_visible(after));
+}
+
 /// `has_focus` keeps the row, and `observe` says the same.
 #[test]
 fn a_row_stays_whatever_in_it_has_the_focus() {
@@ -471,6 +652,7 @@ fn a_row_stays_whatever_in_it_has_the_focus() {
         WidgetKind::Slider,
         WidgetKind::Table,
         WidgetKind::ScrollView,
+        WidgetKind::NativeHost,
     ] {
         let ui = Ui::new();
         let scene = scene(&ui, 1_000, 60.0, kind, Align::Stretch);
