@@ -1,0 +1,11 @@
+//! What the test programs share. Each uses a part of it.
+#![allow(dead_code)]
+
+pub mod layout;
+pub mod looks;
+pub mod resize;
+pub mod scrolling;
+pub mod select;
+pub mod support;
+pub mod toggle;
+pub mod user;

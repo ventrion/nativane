@@ -1,6 +1,7 @@
 //! ScrollViews: where their content is, how far it may reach, what scrolls it, and
 //! what becomes of a control that moves into or out of one.
 
+use crate::common::scrolling::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -14,7 +15,6 @@ use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use nativane_win32::windows::Win32::UI::Controls::{EM_CANUNDO, EM_UNDO, SetScrollInfo};
-use nativane_win32::windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetFocus, IsWindowEnabled, SetFocus, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_NEXT,
     VK_PRIOR, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
@@ -29,55 +29,9 @@ use crate::layout::rescale;
 use crate::native_host::two_fields;
 use crate::support::{Ui, client, content, handled, outer, select, selection, send, thread};
 use crate::user::{
-    bring_to_front, click, drag, move_pointer, press, press_button, turn_wheel_over, type_text,
+    bring_to_front, click, drag, move_pointer, press, press_button, send_until, turn_wheel_over,
+    type_text,
 };
-
-fn px(pixels: f64) -> Value {
-    nativane_core::Length::px(pixels).unwrap().into()
-}
-
-/// A Window of 300 x 200 that a ScrollView fills, with a Column of Buttons, each
-/// 50 high.
-struct List {
-    window: NodeId,
-    view: NodeId,
-    column: NodeId,
-    buttons: Vec<NodeId>,
-}
-
-fn list(ui: &Ui, count: usize) -> List {
-    let view = ui.app.create(WidgetKind::ScrollView).unwrap();
-    let column = ui.node(
-        WidgetKind::Column,
-        &[(PropertyId::Align, Align::Stretch.into())],
-    );
-    let buttons = (0..count).map(|index| {
-        let button = ui.text(WidgetKind::Button, &format!("Button {index}"));
-        ui.set(button, PropertyId::Height, px(50.0));
-        handled(ui.app.append(column, button));
-        button
-    });
-    let buttons = buttons.collect();
-    handled(ui.app.append(view, column));
-    let window = window_of(ui, view);
-    List {
-        window,
-        view,
-        column,
-        buttons,
-    }
-}
-
-/// A Window of 300 x 200 that a node fills.
-fn window_of(ui: &Ui, node: NodeId) -> NodeId {
-    let size = [
-        (PropertyId::Width, px(300.0)),
-        (PropertyId::Height, px(200.0)),
-    ];
-    let window = ui.node(WidgetKind::Window, &size);
-    handled(ui.app.append(window, node));
-    window
-}
 
 fn info(view: HWND, bar: wm::SCROLLBAR_CONSTANTS) -> wm::SCROLLINFO {
     let mut info = wm::SCROLLINFO {
@@ -119,11 +73,6 @@ fn focus() -> HWND {
 fn capture() -> HWND {
     // SAFETY: takes nothing.
     unsafe { GetCapture() }
-}
-
-fn bar_width() -> i32 {
-    // SAFETY: takes numbers.
-    unsafe { GetSystemMetricsForDpi(wm::SM_CXVSCROLL, 96) }
 }
 
 /// What is under a place of the content area of a window.
@@ -818,10 +767,16 @@ fn drag_bar(ui: &Ui, view: HWND, during: impl FnOnce((i32, i32), i32) + Send + '
     let over = Arc::clone(&is_over);
     move_pointer(x, y);
     let user = std::thread::spawn(move || {
-        press_button(true);
         // Else the test would not end.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            until("the drag", || {
+            let press = |is_again| {
+                if is_again {
+                    press_button(false);
+                    move_pointer(x, y);
+                }
+                press_button(true);
+            };
+            send_until("the drag", press, || {
                 capture_of(own) == HWND(raw as *mut _) && !capture_of(own).is_invalid()
             });
             during((x, y), way);
@@ -1012,48 +967,6 @@ fn another_scale_keeps_what_is_in_view() {
         let below = outer(handle).top - outer(ui.handle(view)).top;
         assert_eq!(below, (now * f64::from(dpi) / 96.0).round() as i32, "{dpi}");
     }
-}
-
-/// The colours of the bar of a view, from its dark or light parts, and those beside.
-fn bar_colors(ui: &Ui, view: NodeId) -> Vec<[u8; 3]> {
-    let picture = ui.picture(view);
-    let from = picture[0].len() - bar_width() as usize;
-    let rows = picture.iter().map(|row| row[from + 2..].to_vec());
-    let mut colors: Vec<_> = rows.flatten().collect();
-    colors.sort_unstable();
-    colors.dedup();
-    colors
-}
-
-#[test]
-fn the_bar_is_dark_where_the_window_is() {
-    let brightness = |color: &[u8; 3]| color.iter().map(|part| u32::from(*part)).sum::<u32>() / 3;
-    let ui = Ui::dark();
-    let List { view, .. } = list(&ui, 20);
-    ui.settle();
-    let dark = bar_colors(&ui, view);
-    let darkest = dark.iter().map(brightness).min().unwrap();
-    assert!(darkest < 64, "{dark:?}");
-    let track = ui.picture(view);
-    let track = track[150][track[150].len() - 8];
-    assert!(brightness(&track) < 100, "the track is {track:?}");
-    ui.choose_dark(false);
-    let track = ui.picture(view);
-    let track = track[150][track[150].len() - 8];
-    assert!(brightness(&track) > 200, "the track is {track:?}");
-}
-
-#[test]
-fn the_bar_can_be_seen_in_a_contrast_theme() {
-    let ui = Ui::high_contrast();
-    let List { view, buttons, .. } = list(&ui, 20);
-    ui.settle();
-    assert!(bar_colors(&ui, view).len() > 1);
-    for button in &buttons[1..] {
-        handled(ui.app.destroy(*button));
-    }
-    ui.settle();
-    assert_eq!(client(ui.handle(view)).0, 300 - bar_width());
 }
 
 /// What leaves the view and comes back is drawn as it was, and nothing of it is left
