@@ -509,7 +509,7 @@ A key is a text, not empty, and must be unique; two equal ones are an error. `up
 So no application code runs while the platform draws or while `apply` runs, and rule 2 of section 3 stays as it is.
 
 - **The margin** is as many rows as are in view, above and below, and at least 20 in a Table. In the direction in which the user scrolls it is three times that. So the wheel and Page Down reach rows that are there, and each turn asks only for a few new ones. It is filled up when less than half of it is left. The first 40 rows come with the records, so that a window opens filled.
-- **Dragging the bar from top to bottom:** with 100,000 rows on 400 pixels, each pixel is 250 rows. So the rows are empty while the bar moves, with the header and the lines of the platform, and have their texts one picture after it rests.
+- **Dragging the bar from top to bottom:** with 100,000 rows on 400 pixels, each pixel is 250 rows. So rows may be empty while the bar moves, with the header and the lines of the platform, and have their texts one picture after it rests.
 - **The texts are kept** while their row is no further from the view than three times the margin, on either side. So a view that moves back and forth, by a row or by a page, asks once in each direction and then no more. A Table with 40 rows in view holds the texts of 120 after a jump, and of at most 280 while it is scrolled.
 - **When the records have changed,** the core asks again for the whole range, once in a turn. A range that was reported before counts by position: the core cuts it to the number that there is now, and asks for what is there now. So the function never gets an old index. The new number and the texts are in one batch; if the view moves by it, the backend reports again.
 - **A click that waits** while the records change means the row that the user saw: the core has its key. Rows that it does not hold, as after Ctrl+A, count by position.
@@ -904,9 +904,9 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 | a new record at the front | 5 ms | 8 ms | 5 ms |
 | Ctrl+A | 22 ms | 26 ms | 13 ms |
 | one selected after all | 18 ms | 18 ms | 13 ms |
-| sorting by a number | 21 ms | 25 ms | 6 ms |
-| sorting by a text | 46 ms | 52 ms | 7 ms |
-| sorting by a number, all selected | 37 ms | 41 ms | 6 ms |
+| sorting by a number | 21 ms | 23 ms | 7 ms |
+| sorting by a text | 44 ms | 51 ms | 6 ms |
+| sorting by a number, all selected | 37 ms | 42 ms | 7 ms |
 
 The window is open 0.1 s after the records were given, and 0.18 s after the start of the program. Scrolling and changes are far below the target of 16 ms. Ctrl+A is above it, divided between a turn, which makes the 100,000 keys for `change`, and a picture. Sorting is above it, nearly all of it in the library.
 
@@ -915,13 +915,13 @@ The window is open 0.1 s after the records were given, and 0.18 s after the star
 | | Pictures | With empty rows |
 |---|---|---|
 | the wheel, 100 steps a second | 180 | 0 |
-| the wheel, 300 steps a second | 168 | 0 |
-| the wheel, 1000 steps a second | 140 | 1, with one row |
+| the wheel, 300 steps a second | 170 | 0 |
+| the wheel, 1000 steps a second | 138 | 1, with one row |
 | Page Down held, 25 a second | 130 | 0 |
-| the bar from top to bottom in 1.6 s, 1000 rows a step | 95 | 10 to 22, all rows |
+| the bar from top to bottom in 1.6 s, 1000 rows a step | 95 | 5 to 15 from run to run, all rows |
 | the bar, a page a step, 60 a second | 95 | 0 |
 
-With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one.
+With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one. How many, depends on what else the machine does: in one run beside other work, the wheel with 1000 steps a second drew 98 pictures in place of 138, and 27 of them had empty rows.
 
 ## 12. Left out
 
