@@ -703,9 +703,11 @@ fn the_row_whose_scroll_view_has_the_focus_stays() {
         let scene = scene("Viewing", 1_000, 40.0, WidgetKind::ScrollView);
         let ui = &scene.ui;
         let row = scene.row(0);
+        // Its connection has to last: what it has sent may be dropped with it.
+        let user = scene.user();
         ui.app.perform(row.check, &Action::Focus).unwrap();
         ui.settle();
-        scene.user().press(TAB);
+        user.press(TAB);
         wait_until("Tab", || scene.has_focus(row.other));
         scene.scroll_to(500);
         assert!(ui.app.kind(row.other).is_ok(), "the row has gone");

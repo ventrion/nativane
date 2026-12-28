@@ -396,11 +396,13 @@ for (const [what, style] of [['a zoom of 1.75', 'zoom: 1.75'],
     await start(page, { list: { row_height: 'auto' } });
     const natural = await height();
     await start(page, { list: { row_height: 'auto' }, body: `<div style="${style}"><div id="app"></div></div>`, into: '#app' });
-    expect(await height()).toBe(natural);
-    expect((await observe(page, 'row3')).frame[1]).toBeCloseTo(3 * natural, 0);
-    expect((await observe(page, 'row3')).frame[3]).toBeCloseTo(natural, 0);
+    // Zoomed, what is in a row is rounded to other pixels, by less than one of the layout.
+    const [, y, , row] = (await observe(page, 'row3')).frame;
+    expect(Math.abs(row - natural)).toBeLessThan(1);
+    expect(Math.abs(await height() - row)).toBeLessThan(1);
+    expect(y).toBeCloseTo(3 * row, 0);
     expect(await call(page, 'perform', '@button15', 'scroll_to')).toBe('ok');
-    expect(Math.abs(await position(page) - (16 * natural - 400))).toBeLessThan(2);
+    expect(Math.abs(await position(page) - (16 * row - 400))).toBeLessThan(2);
   });
 }
 

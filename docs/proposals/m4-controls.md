@@ -987,24 +987,24 @@ All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three control
 
 All in ms. With the 0.13 ms for a control of GTK4, a turn of 64 nodes adds about 6 to 8. So Page Down with 40 rows, 160 nodes, takes three turns of up to 10 ms, with a picture between them, and the rows in view need the first two or three.
 
-**Measured with the real List on GTK4,** with `scripts/measure/run.sh list` in the container on a machine almost at rest: 100,000 records, the same rows of a check box, a Label and a Button, 24 pixels high, so that 40 are in view on its screen. Opening takes 84 ms with the records. A turn is one with all controls that it makes and destroys, the median of 15 runs and the longest.
+**Measured with the real List on GTK4,** with `scripts/measure/run.sh list` in the container on a machine with a load of 3 to 4 on its 4 processors from other work: 100,000 records, the same rows of a check box, a Label and a Button, 24 pixels high, so that 40 are in view on its screen. Opening takes 82 ms with the records. A turn is one with all controls that it makes and destroys, the median of 15 runs and the longest.
 
 | | 25 in view: turns | Longest turn | 40 in view: turns | Longest turn |
 |---|---|---|---|---|
-| a step of the wheel by three rows, one in five or in eight | 1 | 6.5, 8.0 | 2 | 6.2, 6.2 |
-| Page Down | 2 | 9, 10 | 3 | 10, 12 |
-| sorting | 4 | 10, 11 | 5 | 12, 12 |
-| the bar to another place | 7 | 14, 15 | 10 | 18, 20 |
+| a step of the wheel by three rows, one in five or in eight | 1 | 6.2, 7.1 | 2 | 6.3, 6.3 |
+| Page Down | 2 | 8, 9 | 3 | 10, 10 |
+| sorting | 4 | 9, 10 | 5 | 11, 12 |
+| the bar to another place | 7 | 10, 12 | 10 | 13, 15 |
 
 | Seen in the pictures | 25 in view: with empty rows | One after the other | 40 in view | One after the other |
 |---|---|---|---|---|
-| the wheel, 1 or 3 steps every 16 ms | 0 of 282 | | 0 of 248 | |
-| the wheel, 10 steps every 16 ms | 80 of 86 | 21 | 83 of 84 | 83 |
-| Page Down, 4 or 25 times a second | 0 of 207 | | 0 of 241 | |
-| the bar to another place, every 250 ms | 20 of 71, 15 jumps | 2 | 30 of 102, 15 jumps | 2 |
-| the bar from top to bottom in 1.6 s | 78 of 80 | 54 | all | 82 |
+| the wheel, 1 or 3 steps every 16 ms | 0 of 279 | | 0 of 235 | |
+| the wheel, 10 steps every 16 ms | 72 of 82 | 38 | all of 86 | 86 |
+| Page Down, 4 or 25 times a second | 1 of 222 | 1 | 0 of 242 | |
+| the bar to another place, every 250 ms | 28 of 88, 15 jumps | 3 | 28 of 98, 15 jumps | 2 |
+| the bar from top to bottom in 1.6 s | all of 78 | 78 | all of 84 | 84 |
 
-Times in ms. A picture takes about 13 ms to draw at most. So the wheel with 1 or 3 steps for each picture and Page Down show no empty row, and all but a jump keep to 16 ms. The rows that a jump shows are empty for two pictures, 33 ms.
+Times in ms. From the start of painting to its end, by the clock, a picture takes at most 13 ms with the wheel at 1 or 3 steps for each, and the longest one of all, with 10 steps, 24 ms. So the wheel with 1 or 3 steps and Page Down at 4 a second show no empty row, and the turns of all but a jump keep to 12 ms. The rows that a jump shows are empty for two or three pictures.
 
 **What a jump cost before,** with 40 rows in view, its longest turn, the median and the longest of 15 runs:
 
@@ -1013,10 +1013,10 @@ Times in ms. A picture takes about 13 ms to draw at most. So the wheel with 1 or
 | as the List was built first | 32, 38 | 8 |
 | GTK does not allocate the rows that stay anew for each one that goes | 33, 38 | 8 |
 | and the core asks only the controls that can have it for the focus | 26, 30 | 8 |
-| and rows go in pieces, as it is now | 18, 20 | 10 |
-| with a `has_focus` of the backend of its own, tried and not in there yet | 12, 15 | 10 |
+| and rows go in pieces | 18, 20 | 10 |
+| and GTK answers `has_focus` by itself, as it is now | 13, 15 | 10 |
 
-All rows of the place before went in the first turn, up to 200 with 40 in view. Two things took longer than thought: to ask 800 nodes whether they have the focus, for which GTK measured each of them, and to destroy their controls. Now the rows leave the List at once, with all that the application has given them, and at most 64 controls, and the rest of a row, are destroyed with each turn, as many as it builds. So they do not pile up while the bar is dragged. A backend may answer `has_focus` by itself, as the web does; GTK has none of its own so far, and measures all the same.
+All rows of the place before went in the first turn, up to 200 with 40 in view. Two things took longer than thought: to ask 800 nodes whether they have the focus, for which GTK measured each of them, and to destroy their controls. Now the rows leave the List at once, with all that the application has given them, and at most 64 controls, and the rest of a row, are destroyed with each turn, as many as it builds. So they do not pile up while the bar is dragged. A backend may answer `has_focus` by itself. The web does, and so does GTK, which measures only a node that is around the focus.
 
 **Measured in the browser** with the same List in headless Chromium, with `scripts/measure/run.sh list-web` ([scripts/measure/list-web.js](../../scripts/measure/list-web.js)) on the same machine, with a load of 2 to 3 on its 4 processors. The work is that of the thread of the page until nothing is left to do, in several turns with pictures between them, with style and layout; 3 ms of each is there without a change. The median and the longest of 15 runs, in ms. Opening takes 110 ms from the start of the page's script.
 
