@@ -80,11 +80,15 @@ test('the first answer counts and gives the focus back', async ({ page }) => {
   await call(page, 'focus', '@note');
   for (const [name, answer] of [['Save', 'confirm'], ["Don't save", 'reject'], ['Cancel', 'cancel']]) {
     await ask(page, answer, three);
-    await button(page, name).dblclick({ noWaitAfter: true });
+    await button(page, name).click();
     expect(await log(page)).toEqual([`${answer} ${answer}`]);
     await expect(message(page)).toHaveCount(0);
     expect((await observe(page, 'note')).focused).toBe(true);
   }
+  // The second click finds no Message any more, and falls on the window.
+  await ask(page, 'twice', three);
+  await button(page, 'Save').dblclick();
+  expect(await log(page)).toEqual(['confirm twice']);
 });
 
 test('Enter confirms or presses the button with the focus, and Escape cancels', async ({ page }) => {
@@ -145,7 +149,7 @@ test('an action goes through the button, and the window behind is refused', asyn
     window.clicks = [];
     root.addEventListener('click', (event) => window.clicks.push(event.target.textContent));
   });
-  expect(await call(page, 'perform', '@ask', 'answer', 'cancel')).toBe('');
+  expect(await call(page, 'perform', '@ask', 'answer', 'cancel')).toBe('ok');
   expect(await page.evaluate(() => window.clicks)).toEqual(['Cancel']);
   expect(await log(page)).toEqual(['cancel ask']);
 });

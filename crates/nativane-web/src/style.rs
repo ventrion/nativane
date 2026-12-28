@@ -74,7 +74,7 @@ label { display: block; border: 0; padding: 0; }
     overflow-wrap: anywhere; }
 .nv-content { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
     flex: 0 1 auto; min-width: min-content; min-height: min-content; max-width: 100%; }
-.nv-message { min-width: min(280px, calc(100% - 16px)); max-width: min(480px, calc(100% - 16px)); }
+.nv-message[open] { min-width: min(280px, calc(100% - 16px)); max-width: min(480px, calc(100% - 16px)); }
 .nv-said { flex: 0 1 auto; min-height: 48px; overflow: auto; padding: 16px 16px 0;
     overflow-wrap: anywhere; }
 .nv-said > .nv-title { padding: 0; white-space: pre-wrap; }
