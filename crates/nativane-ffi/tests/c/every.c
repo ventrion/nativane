@@ -63,14 +63,16 @@ static void f64_arrives(nva_node node, const char *name, nva_status (*set)(nva_n
 static void string_arrives(nva_node node, const char *name,
                            nva_status (*set)(nva_node, const char *, size_t))
 {
+    /* A Message always has the button that confirms. */
+    const char *empty = strcmp(name, "confirm") == 0 ? "String(\"OK\")" : "String(\"\")";
     CHECK(set(node, "Gr\303\274\303\237e \360\237\221\213", NVA_STRLEN) == NVA_OK);
     CHECK_PROPERTY(node, name, "String(\"Gr\303\274\303\237e \360\237\221\213\")");
     CHECK(set(node, NULL, 0) == NVA_OK);
-    CHECK_PROPERTY(node, name, "String(\"\")");
+    CHECK_PROPERTY(node, name, empty);
     CHECK(set(node, "Cut off", 3) == NVA_OK);
     CHECK_PROPERTY(node, name, "String(\"Cut\")");
     CHECK(set(node, "", NVA_STRLEN) == NVA_OK);
-    CHECK_PROPERTY(node, name, "String(\"\")");
+    CHECK_PROPERTY(node, name, empty);
     /* A length may count a NUL, which is a character like others. */
     CHECK(set(node, "a\0b", 3) == NVA_OK);
     CHECK_PROPERTY(node, name, "String(\"a\\0b\")");
@@ -288,6 +290,12 @@ static const char *action_for(const struct event *event)
         return "number 2000"; /* The end of the range that has_a_range gives. */
     if (strcmp(event->name, "change") == 0)
         return strcmp(event->type, "bool") == 0 ? "toggle" : "type W\303\266rter";
+    if (strcmp(event->name, "confirm") == 0)
+        return "answer confirm";
+    if (strcmp(event->name, "reject") == 0)
+        return "answer reject";
+    if (strcmp(event->name, "cancel") == 0)
+        return "answer cancel";
     if (strcmp(event->name, "closed") == 0)
         return NULL;
     fprintf(stderr, "say in action_for what causes the event %s\n", event->name);
@@ -299,7 +307,8 @@ static const char *action_for(const struct event *event)
 struct run {
     struct scene scene;
     struct arrival arrivals[COUNT(events)];
-    size_t step, next_event;
+    size_t step, next_event, next_answer;
+    nva_node message;
     int kind, errors, steps_released;
 };
 
@@ -348,12 +357,41 @@ static int ask_to_close_the_dialog(struct run *run)
     return 1;
 }
 
+/* Each on a Message of its own, as the first answer destroys it. */
+static int answer_every_message(struct run *run)
+{
+    while (run->next_answer < COUNT(events)
+           && (events[run->next_answer].kind != KIND_message || is_left_out(run, run->next_answer)))
+        run->next_answer++;
+    if (run->next_answer == COUNT(events))
+        return 1;
+    const struct event *event = &events[run->next_answer];
+    struct arrival *arrival = &run->arrivals[run->next_answer];
+    switch (run->step % 3) {
+    case 0:
+        run->message = nva_message_new(run->scene.app);
+        CHECK(nva_message_set_reject(run->message, "Reject", NVA_STRLEN) == NVA_OK);
+        CHECK(nva_message_set_cancel(run->message, "Cancel", NVA_STRLEN) == NVA_OK);
+        CHECK(event->handle(run->message, arrival) == NVA_OK);
+        CHECK(nva_node_open(run->message, run->scene.nodes[KIND_window]) == NVA_OK);
+        break;
+    case 1:
+        CHECK(nva_test_perform(run->message, action_for(event)) == NVA_OK);
+        break;
+    default:
+        CHECK(arrival->calls == 1 && arrival->node == run->message && arrival->releases == 1);
+        run->next_answer++;
+    }
+    return 0;
+}
+
 /* Returns whether the step is done; otherwise it is repeated. */
 static int cause_and_check_an_event(struct run *run)
 {
     if (run->step % 2 == 0) {
         while (run->next_event < COUNT(events)
                && (events[run->next_event].kind == KIND_dialog
+                   || events[run->next_event].kind == KIND_message
                    || action_for(&events[run->next_event]) == NULL || is_left_out(run, run->next_event)))
             run->next_event++;
         if (run->next_event == COUNT(events))
@@ -457,7 +495,7 @@ static int close_the_window(struct run *run)
 
 static int (*const parts[])(struct run *) = {
     shows_every_property, has_normal_texts, has_a_range, has_a_record, open_the_dialog,
-    ask_to_close_the_dialog, cause_and_check_an_event,
+    ask_to_close_the_dialog, answer_every_message, cause_and_check_an_event,
     focus_every_kind,
     close_the_window,
 };
@@ -487,7 +525,8 @@ static void every_kind_property_and_event_works(void)
     CHECK(USE(nva_app_on_error)(run.scene.app, failed, &run, NULL) == NVA_OK);
     every_property_arrives(&run.scene);
     for (size_t i = 0; i < COUNT(events); i++)
-        CHECK(events[i].handle(run.scene.nodes[events[i].kind], &run.arrivals[i]) == NVA_OK);
+        if (events[i].kind != KIND_message || is_left_out(&run, i))
+            CHECK(events[i].handle(run.scene.nodes[events[i].kind], &run.arrivals[i]) == NVA_OK);
 
     /* Asked now, as the nodes are gone at the end. */
     int left_out[COUNT(events)];

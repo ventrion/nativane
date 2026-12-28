@@ -347,7 +347,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -357,7 +357,7 @@ A top-level window of the application.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(title: str \| Signal[str])` | `""` | Title of the window. |
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
 | `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `height(height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -398,7 +398,7 @@ A small window over another one, which the user cannot operate meanwhile.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(title: str \| Signal[str])` | `""` | Title of the window. |
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
 | `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `height(height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -439,6 +439,53 @@ def rename() -> None:
     dialog.open(window)
 
 button = ui.button().id("rename").text("Rename").on_click(rename)
+```
+
+### Message
+
+A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.message()` makes one, a `Message`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+| `confirm(confirm: str \| Signal[str])` | `"OK"` | Text of the button that confirms, which is always there: an empty text is "OK". |
+| `reject(reject: str \| Signal[str])` | `""` | Text of the button that says no, such as "Don't save"; empty means that there is none. |
+| `cancel(cancel: str \| Signal[str])` | `""` | Text of the button that leaves everything as it is; empty means that there is none. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `Callable[[], object]` | The user confirmed, with the button or with Enter. |
+| `on_reject(handler)` | `Callable[[], object]` | The user chose the button that says no. |
+| `on_cancel(handler)` | `Callable[[], object]` | The user cancelled, with the button or with Escape. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```python
+def save_and_close() -> None:
+    save()
+    window.close()
+
+def ask() -> None:
+    (
+        ui.message()
+        .title("Save the changes?")
+        .text("They are lost otherwise.")
+        .confirm("Save")
+        .on_confirm(save_and_close)
+        .reject("Don't save")
+        .on_reject(window.close)
+        # Without a handler, all stays as it is.
+        .cancel("Cancel")
+        # Returns at once: what follows the answer is in the handlers.
+        .open(window)
+    )
+
+window.on_close_requested(ask)
 ```
 
 ### Column
@@ -931,7 +978,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` and `TableColumn` has these.
+Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -939,7 +986,7 @@ Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `TableColumn` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -963,12 +1010,12 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `clear()` | Column, Row, Table | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
+| `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
-| `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
+| `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
 | `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

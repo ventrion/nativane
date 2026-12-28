@@ -13,9 +13,9 @@ use crate::signals::Graph;
 use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
-    Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Event,
-    EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, Rect, UsageError, Value,
-    WidgetKind,
+    Action, ActionError, Answer, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Event, EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, Rect, UsageError,
+    Value, WidgetKind,
 };
 
 /// A running application: its tree, its handlers and its backend.
@@ -205,7 +205,7 @@ impl Application {
         self.change(|tree| tree.add_root(node))
     }
 
-    /// Shows a Dialog over a Window or another Dialog, its owner. It is a root at once,
+    /// Shows a Dialog or a Message over a Window or a Dialog, its owner. It is a root at once,
     /// and on the screen after the current or next turn; nothing waits for it.
     ///
     /// While it is shown, the user can operate neither the owner nor any other window
@@ -213,9 +213,18 @@ impl Application {
     /// last one that is shown. Everything else goes on.
     ///
     /// It is open until it is destroyed, by [`close`](Self::close) for example, or
-    /// together with its owner. Opening it again before that is an error.
+    /// together with its owner, and a Message by the first answer, after the handler for
+    /// that. Opening it again before that is an error.
     pub fn open(&self, node: NodeId, owner: NodeId) -> Result<(), UsageError> {
         self.change(|tree| tree.open(node, owner))
+    }
+
+    /// The buttons that a Message has: always the one that confirms, and those of the
+    /// others that have a text. None for any other kind.
+    pub fn answers(&self, node: NodeId) -> Result<Vec<Answer>, UsageError> {
+        let tree = self.inner.tree.borrow();
+        tree.node(node)?;
+        Ok(tree.answers(node))
     }
 
     /// The root that a root was [opened](Self::open) over.
@@ -576,6 +585,15 @@ impl Application {
                 let reason = format!("{text:?} is none of the options");
                 return Err(ActionError::Failed(reason));
             }
+        }
+        if let Action::Answer(answer) = action
+            && let Ok(answers) = self.answers(node)
+            && !answers.contains(answer)
+        {
+            let names: Vec<_> = answers.iter().map(|there| there.name()).collect();
+            let (asked, there) = (answer.name(), names.join(", "));
+            let reason = format!("the Message has no button {asked}, only: {there}");
+            return Err(ActionError::Failed(reason));
         }
         // Whether anybody hears the click is what its header shows.
         if self.kind(node) == Ok(WidgetKind::TableColumn)

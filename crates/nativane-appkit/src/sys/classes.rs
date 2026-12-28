@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow, NSWindowDelegate,
 };
 use objc2_foundation::{
-    NSArray, NSNotification, NSNotificationCenter, NSSize, NSString,
+    NSArray, NSNotification, NSNotificationCenter, NSRect, NSSize, NSString,
     NSUndoManagerDidRedoChangeNotification, NSUndoManagerDidUndoChangeNotification, NSValue,
 };
 
@@ -123,6 +123,10 @@ define_class!(
 
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
+            self.asks(|shared| {
+                shared.note_click(self, event);
+                false
+            });
             if !self.asks(|shared| shared.is_key_taken(self, event)) {
                 // SAFETY: with what this method was called with.
                 unsafe { msg_send![super(self), sendEvent: event] }
@@ -152,9 +156,9 @@ define_class!(
 );
 
 define_class!(
-    /// The control of a Button. The key equivalent of a primary one gives it the colour
+    /// The control of a Button, and one in a Message. The key equivalent of a primary one gives it the colour
     /// of a default button, and is not to press it: the core decides on Return.
-    // SAFETY: `NSButton` has no requirements for this method, and there is no `Drop`.
+    // SAFETY: `NSButton` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSButton)]
     #[thread_kind = MainThreadOnly]
     pub(super) struct Button;
@@ -163,6 +167,19 @@ define_class!(
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, _: &NSEvent) -> bool {
             false
+        }
+
+        /// It also follows the mouse until that is let go, so nothing is pressed.
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let window = self.window().and_then(|window| window.downcast().ok());
+            let is_astray = window.is_some_and(|window: Retained<TabWindow>| {
+                window.asks(|shared| shared.is_astray(&window, event))
+            });
+            if !is_astray {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), mouseDown: event] }
+            }
         }
     }
 );
@@ -212,7 +229,7 @@ define_class!(
     impl Listener {
         #[unsafe(method(clicked:))]
         fn clicked(&self, sender: &NSControl) {
-            self.tell(|shared| shared.signal_of(sender, Signal::Click));
+            self.tell(|shared| shared.pressed(sender));
         }
 
         /// The mark of a Checkbox, or the state of a Toggle.
@@ -355,6 +372,18 @@ define_class!(
         #[unsafe(method(windowWillResize:toSize:))]
         fn window_will_resize(&self, window: &NSWindow, size: NSSize) -> NSSize {
             self.tell(|shared| shared.limit(window, size)).unwrap_or(size)
+        }
+
+        /// Where the upper edge of a sheet goes: the rectangle is a line in the window.
+        #[unsafe(method(window:willPositionSheet:usingRect:))]
+        fn window_will_position_sheet(
+            &self,
+            window: &NSWindow,
+            sheet: &NSWindow,
+            line: NSRect,
+        ) -> NSRect {
+            let raised = self.tell(|shared| shared.raise_sheet(window, sheet, line));
+            raised.unwrap_or(line)
         }
 
         #[unsafe(method(windowDidResize:))]

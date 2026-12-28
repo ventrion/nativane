@@ -64,13 +64,13 @@ pub enum UsageError {
     /// This kind is shown by [`open`](crate::Application::open) alone.
     #[error("a {} is shown by opening it over a window", .0.name())]
     NeedsOwner(WidgetKind),
-    /// Only a Dialog is opened over a window.
+    /// Only a Dialog and a Message are opened over a window.
     #[error("a {} cannot be opened", .0.name())]
     NotOpened(WidgetKind),
-    /// A Dialog is opened over a Window or another Dialog.
+    /// They are opened over a Window or a Dialog.
     #[error("nothing can be opened over a {}", .0.name())]
     InvalidOwner(WidgetKind),
-    /// A Dialog can only be over one that is open itself.
+    /// They can only be over one that is open itself.
     #[error("the {} over which it is to be opened is not open", .0.name())]
     OwnerNotOpen(WidgetKind),
     /// It is open until it is closed or destroyed.

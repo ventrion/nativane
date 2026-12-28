@@ -25,6 +25,7 @@
 //! |---|---|
 //! | Window | `gtk::Window` with one container for its content |
 //! | Dialog | a modal `gtk::Window`, transient for that of its owner |
+//! | Message | such a window of our own, which looks like GTK's message dialog |
 //! | Column, Row | a container with Nativane's layout manager |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
@@ -48,6 +49,8 @@
 //! only that one. Enter is taken on its way to the focus, before GTK toggles
 //! a CheckButton or activates a default widget, and Escape after the controls
 //! have had it. A window manager draws the title of a Dialog, as of a Window.
+//! The second click of a double click that began in another window presses no
+//! Button and no button of a Message.
 //!
 //! GTK allocates whole logical pixels. The edges of a frame are rounded, not
 //! its size, so neighbours neither overlap nor drift apart. A control that
@@ -67,11 +70,13 @@
 //! embedding it in a foreign GTK application has no API yet.
 
 mod backend;
+mod click;
 mod container;
 mod controls;
 mod dialog;
 mod drawing;
 mod host;
+mod message;
 mod progress;
 mod radio;
 mod select;

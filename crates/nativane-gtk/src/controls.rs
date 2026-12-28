@@ -10,8 +10,10 @@ use nativane_core::{
 };
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
+use crate::click;
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::message::{self, Message};
 use crate::progress::Progress;
 use crate::radio::RadioGroup;
 use crate::select::Select;
@@ -53,7 +55,7 @@ fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window:
     });
     window.add_controller(before);
     // Escape never closes a Window.
-    if kind == WidgetKind::Dialog {
+    if kind.is_owned() {
         let after = gtk4::EventControllerKey::new();
         let shared = shared.clone();
         after.connect_key_pressed(move |_, key, _, modifiers| match shared.upgrade() {
@@ -69,7 +71,8 @@ pub(crate) fn create(
     shared: Weak<Shared>,
     node: NodeId,
     kind: WidgetKind,
-) -> (gtk4::Widget, Option<Container>) {
+) -> (gtk4::Widget, Option<Container>, Option<Message>) {
+    let mut message = None;
     let container = |is_content| {
         Container::new(Role {
             shared: shared.clone(),
@@ -87,6 +90,19 @@ pub(crate) fn create(
         }
     };
     let (widget, children): (gtk4::Widget, _) = match kind {
+        WidgetKind::Message => {
+            let made = message::create(&shared, node);
+            let window = made.window().clone();
+            listen_to_keys(&shared, node, kind, &window);
+            click::watch(&shared, node, &window);
+            let close = report(Signal::Close);
+            window.connect_close_request(move |_| {
+                close();
+                glib::Propagation::Stop
+            });
+            message = Some(made);
+            (window.upcast(), None)
+        }
         WidgetKind::Window | WidgetKind::Dialog => {
             let window = if kind == WidgetKind::Dialog {
                 let builder = gtk4::Window::builder();
@@ -98,6 +114,7 @@ pub(crate) fn create(
             };
             window.set_title(Some(""));
             listen_to_keys(&shared, node, kind, &window);
+            click::watch(&shared, node, &window);
             let content = container(true);
             keep_left_to_right(content.upcast_ref());
             // The theme paints the background of a window behind it; with the
@@ -178,7 +195,12 @@ pub(crate) fn create(
         WidgetKind::Button => {
             let button = gtk4::Button::with_label("");
             let click = report(Signal::Click);
-            button.connect_clicked(move |_| click());
+            let shared = shared.clone();
+            button.connect_clicked(move |_| {
+                if !shared.upgrade().is_some_and(|s| s.clicks.take_astray()) {
+                    click();
+                }
+            });
             (button.upcast(), None)
         }
         WidgetKind::TextInput => {
@@ -211,10 +233,11 @@ pub(crate) fn create(
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.
-    if !kind.is_window() {
+    // Of a Message, its content, which `message` has seen to.
+    if !kind.has_own_window() {
         keep_left_to_right(&widget);
     }
-    (widget, children)
+    (widget, children, message)
 }
 
 /// Turns a Separator across the container of this kind that it is put into:

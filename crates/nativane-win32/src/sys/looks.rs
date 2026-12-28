@@ -499,6 +499,44 @@ impl Theme {
         self.brush.0 as isize
     }
 
+    /// The same for a text in a Message, which is on the colour of a text field: that
+    /// of its question, or that of the text below.
+    pub fn color_message(&self, context: HDC, is_title: bool) -> isize {
+        let is_plain = self.is_dark || self.colors.is_contrast;
+        let color = match (is_title, self.is_dark) {
+            // That of a main instruction in the guidelines of Windows.
+            (true, _) if !is_plain => rgb(0x00, 0x33, 0x99),
+            (_, true) => self.colors.text,
+            // SAFETY: takes a constant.
+            (_, false) => COLORREF(unsafe { GetSysColor(COLOR_WINDOWTEXT) }),
+        };
+        // SAFETY: Windows refuses a context that is none.
+        unsafe {
+            SetTextColor(context, color);
+            SetBkColor(context, self.colors.field);
+        }
+        self.field_brush.0 as isize
+    }
+
+    /// Fills the background of a Message: that of its texts, a line, and below that
+    /// the strip with the buttons.
+    pub fn erase_message(&self, context: HDC, (width, height): (i32, i32), strip: i32) {
+        let part = |top, bottom| RECT {
+            left: 0,
+            top,
+            right: width,
+            bottom,
+        };
+        self.fill(context, part(0, strip), self.colors.field);
+        self.fill(context, part(strip, height), self.colors.background);
+        let line = match (self.is_dark, self.colors.is_contrast) {
+            (true, _) => rgb(0x50, 0x50, 0x50),
+            (_, true) => self.colors.text,
+            _ => rgb(0xdf, 0xdf, 0xdf),
+        };
+        self.fill(context, part(strip, strip + 1), line);
+    }
+
     /// The same for a TextInput. Windows has the right ones itself where it is
     /// light, also for one that is disabled.
     pub fn color_input(&self, context: HDC, is_enabled: bool) -> Option<isize> {

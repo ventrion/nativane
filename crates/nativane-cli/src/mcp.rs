@@ -274,13 +274,16 @@ fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Co
     }
     let takes_one = matches!(
         action,
-        ActionKind::SetValue | ActionKind::Resize | ActionKind::ScrollTo
+        ActionKind::SetValue | ActionKind::Resize | ActionKind::ScrollTo | ActionKind::Click
     );
     if !takes_one && value.is_some() {
-        return Err("`value` is for set_value, scroll_to and resize only".into());
+        return Err("`value` is for click, set_value, scroll_to and resize only".into());
     }
     Ok(match action {
-        ActionKind::Click => Command::Click { target },
+        ActionKind::Click => Command::Click {
+            target,
+            button: value,
+        },
         ActionKind::SetValue => Command::SetValue {
             target,
             value: match &mut keys {
@@ -400,7 +403,7 @@ fn tools() -> Vec<Tool> {
                 "value": {
                     "type": ["string", "array"],
                     "items": { "type": "string" },
-                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table. scroll_to: a row key, for a Table only. resize: \"400x300\", \"400x\" or \"x300\""
+                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table. scroll_to: a row key, for a Table only. click: confirm, reject or cancel, for a Message only. resize: \"400x300\", \"400x\" or \"x300\""
                 },
                 "pid": pid
             }),

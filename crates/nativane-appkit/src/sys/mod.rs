@@ -16,14 +16,16 @@ mod view;
 
 use std::ptr::NonNull;
 
+use nativane_core::WidgetKind;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
-    NSLayoutPriorityRequired, NSMenuItem, NSProgressIndicator, NSSwitch, NSTextField, NSView,
-    NSWindow, NSWindowStyleMask,
+    NSBitmapImageRep, NSBorderType, NSButton, NSControl, NSEvent, NSEventModifierFlags,
+    NSEventType, NSImage, NSImageNameApplicationIcon, NSLayoutPriorityRequired, NSMenuItem,
+    NSProgressIndicator, NSScrollView, NSSwitch, NSTextField, NSTextView, NSView, NSWindow,
+    NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
@@ -44,18 +46,23 @@ pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, un
 pub(crate) use toggle::{ToggleView, flip};
 pub(crate) use view::{ScrollingView, Way, bar_size};
 
-/// A window with a title bar and a border to resize it with, or one that is to be a
-/// sheet. Nobody sees it yet.
+/// A window with a title bar and a border to resize it with, or that of a Dialog or a
+/// Message, which is to be a sheet. Nobody sees it yet.
 pub(crate) fn new_window(
     main: MainThreadMarker,
     listener: &Listener,
-    is_sheet: bool,
+    kind: WidgetKind,
 ) -> Retained<NSWindow> {
-    let buttons = match is_sheet {
-        true => NSWindowStyleMask::empty(),
-        false => NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable,
+    let (border, buttons) = (
+        NSWindowStyleMask::Resizable,
+        NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable,
+    );
+    let styles = match kind {
+        WidgetKind::Message => NSWindowStyleMask::empty(),
+        WidgetKind::Dialog => border,
+        _ => border | buttons,
     };
-    let styles = NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable | buttons;
+    let styles = NSWindowStyleMask::Titled | styles;
     let area = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
     // SAFETY: it is not released when it closes, which the next call sees to, so
     // that only the owner of the returned pointer releases it.
@@ -106,6 +113,11 @@ pub(crate) fn end_sheet(sheet: &NSWindow) {
     sheet.orderOut(None);
 }
 
+/// The window that a sheet is over, below all others. `None` for one that is no sheet.
+pub(crate) fn under_sheets(sheet: &NSWindow) -> Option<Retained<NSWindow>> {
+    std::iter::successors(sheet.sheetParent(), |over| over.sheetParent()).last()
+}
+
 /// The keys that a window or a button itself has a use for, without another one that is
 /// held with them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +158,39 @@ pub(crate) enum Command {
 pub(crate) fn repeats(event: &NSEvent) -> Option<bool> {
     // AppKit refuses the question for other events.
     (event.r#type() == NSEventType::KeyDown).then(|| event.isARepeat())
+}
+
+/// Which one in a row of clicks an event of the left button is, if it goes down.
+pub(crate) fn clicks(event: &NSEvent) -> Option<isize> {
+    // AppKit refuses the question for other events.
+    (event.r#type() == NSEventType::LeftMouseDown).then(|| event.clickCount())
+}
+
+/// The icon of the application, or the one that macOS has for a program without a bundle.
+pub(crate) fn application_icon() -> Option<Retained<NSImage>> {
+    // SAFETY: a constant of the system.
+    NSImage::imageNamed(unsafe { NSImageNameApplicationIcon })
+}
+
+/// A text that the user can only read, and scrolls.
+pub(crate) fn new_long_text(main: MainThreadMarker) -> Retained<NSScrollView> {
+    let view = NSTextView::scrollableTextView(main);
+    view.setBorderType(NSBorderType::LineBorder);
+    if let Some(text) = text_in(&view) {
+        text.setEditable(false);
+        text.setRichText(false);
+    }
+    view
+}
+
+/// The view with the text in that.
+pub(crate) fn text_in(view: &Retained<NSScrollView>) -> Option<Retained<NSTextView>> {
+    view.documentView()?.downcast().ok()
+}
+
+/// Puts a view right in front of one that is there, and so after it for a screen reader.
+pub(crate) fn add_after(content: &NSView, view: &NSView, there: &NSView) {
+    content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Above, Some(there));
 }
 
 /// A check box that tells `listener` of each change of its mark.

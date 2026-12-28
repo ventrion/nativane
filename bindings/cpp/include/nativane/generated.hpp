@@ -133,7 +133,7 @@ public:
         return *this;
     }
 
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
     ///
     /// Default: `""`.
     nativane::window title(const property<std::string>& title,
@@ -263,7 +263,7 @@ public:
         return *this;
     }
 
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
     ///
     /// Default: `""`.
     nativane::dialog title(const property<std::string>& title,
@@ -338,9 +338,9 @@ public:
         change(&nva_node_close, {"dialog", "close", where});
     }
 
-    /// Shows it over `below`, a `window` or another `dialog`, and does not wait for it
-    /// to be closed. While it is shown, the user cannot operate the windows that it is
-    /// in front of, and everything else goes on.
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// closed. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
     ///
     /// It is open until it is closed, by `close` or with `below`. Opening it again is an
     /// error: make a new one.
@@ -353,6 +353,174 @@ public:
 private:
     friend class ui;
     explicit dialog(nva_node handle) noexcept : nativane::owner(handle) {}
+};
+
+/// A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by `ui::message`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class message : public nativane::detail::node {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::message id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_message_set_id, &nva_message_bind_id,
+            {"message", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::message visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_message_set_visible, &nva_message_bind_visible,
+            {"message", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::message accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_message_set_accessible_label, &nva_message_bind_accessible_label,
+            {"message", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::message accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_message_set_accessible_description, &nva_message_bind_accessible_description,
+            {"message", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    ///
+    /// Default: `""`.
+    nativane::message title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_message_set_title, &nva_message_bind_title,
+            {"message", "title", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::message text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_message_set_text, &nva_message_bind_text,
+            {"message", "text", where});
+        return *this;
+    }
+
+    /// Text of the button that confirms, which is always there: an empty text is "OK".
+    ///
+    /// Default: `"OK"`.
+    nativane::message confirm(const property<std::string>& confirm,
+        std::source_location where = std::source_location::current()) const
+    {
+        confirm.apply(handle(), &nva_message_set_confirm, &nva_message_bind_confirm,
+            {"message", "confirm", where});
+        return *this;
+    }
+
+    /// Text of the button that says no, such as "Don't save"; empty means that there is none.
+    ///
+    /// Default: `""`.
+    nativane::message reject(const property<std::string>& reject,
+        std::source_location where = std::source_location::current()) const
+    {
+        reject.apply(handle(), &nva_message_set_reject, &nva_message_bind_reject,
+            {"message", "reject", where});
+        return *this;
+    }
+
+    /// Text of the button that leaves everything as it is; empty means that there is none.
+    ///
+    /// Default: `""`.
+    nativane::message cancel(const property<std::string>& cancel,
+        std::source_location where = std::source_location::current()) const
+    {
+        cancel.apply(handle(), &nva_message_set_cancel, &nva_message_bind_cancel,
+            {"message", "cancel", where});
+        return *this;
+    }
+
+    /// The user confirmed, with the button or with Enter.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::message on_confirm(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_message_on_confirm, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"message", "on_confirm", where});
+        return *this;
+    }
+
+    /// The user chose the button that says no.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::message on_reject(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_message_on_reject, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"message", "on_reject", where});
+        return *this;
+    }
+
+    /// The user cancelled, with the button or with Escape.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::message on_cancel(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_message_on_cancel, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"message", "on_cancel", where});
+        return *this;
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `below` or by `destroy` it
+    /// goes without one. Opening it again is an error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"message", "open", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"message", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit message(nva_node handle) noexcept : nativane::detail::node(handle) {}
 };
 
 /// Lays out its children from top to bottom.
@@ -4140,6 +4308,15 @@ public:
     nativane::dialog dialog(std::source_location where = std::source_location::current()) const
     {
         return nativane::dialog(make(&nva_dialog_new, {"ui", "dialog", where}));
+    }
+
+    /// Makes a `message`. A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    nativane::message message(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::message(make(&nva_message_new, {"ui", "message", where}));
     }
 
     /// Makes a `column`. Lays out its children from top to bottom.

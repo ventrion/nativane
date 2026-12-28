@@ -42,6 +42,10 @@ pub(crate) fn check(ui: &mut Driver) {
     let others = with_parts(&nodes).filter(|node| !node.is_opened);
     for node in opened.chain(others).filter(is_there).collect::<Vec<_>>() {
         node.events.iter().for_each(|event| cause(ui, node, event));
+        // It has only shown its texts, and is in front of the others.
+        if node.kind == "Message" && node.events.is_empty() && node.id == "message" {
+            ui.answer(&node.id, "confirm", &[]);
+        }
     }
 }
 
@@ -53,6 +57,7 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
     match (name, payload.as_deref()) {
         ("click", None) => ui.click(id, &[&line]),
         ("submit", None) => ui.submit(id, &[&line]),
+        ("confirm" | "reject" | "cancel", None) => ui.answer(id, name, &[&line]),
         ("close_requested" | "closed", None) => ui.close(id, &[&line]),
         // One of the options, and not the one that the program has set.
         ("change", Some("String")) if expected(node).contains_key("options") => {
@@ -95,11 +100,14 @@ fn property(kind: &str, name: &str) -> PropertyId {
 }
 
 /// What the inspection says of a node: the values that differ from the default,
-/// and those that the user edits.
+/// those that the user edits, and always the button that a Message has at least.
 fn expected(node: &SampleNode) -> BTreeMap<String, PropertyValue> {
     let kind = WidgetKind::ALL.iter().find(|k| k.name() == node.kind);
     let events = kind.expect("a kind").events().iter();
-    let edited: Vec<_> = events.filter_map(|event| event.property).collect();
+    let mut edited: Vec<_> = events.filter_map(|event| event.property).collect();
+    if node.kind == "Message" {
+        edited.push(PropertyId::Confirm);
+    }
     let default = |property: PropertyId| PropertyValue::from(property.default_value());
     let mut expected: BTreeMap<String, PropertyValue> = edited
         .iter()

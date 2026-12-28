@@ -392,11 +392,35 @@ func every(ui nativane.UI) error {
 		Height(106).
 		OnCloseRequested(func() { log.event("dialog", "close_requested") }).
 		Open(owner)
+	ui.Message().ID("message").
+		AccessibleLabel("accessible_label of Message é🙂").
+		AccessibleDescription("accessible_description of Message é🙂").
+		Title("title of Message é🙂").
+		Text("text of Message é🙂").
+		Confirm("confirm of Message é🙂").
+		Reject("reject of Message é🙂").
+		Cancel("cancel of Message é🙂").
+		Open(owner)
 	ui.Dialog().ID("dialog_visible").
 		Visible(false).
 		Open(owner)
 	ui.Dialog().ID("dialog_closed").
 		OnClosed(func() { log.event("dialog_closed", "closed") }).
+		Open(owner)
+	ui.Message().ID("message_visible").
+		Visible(false).
+		Open(owner)
+	ui.Message().ID("message_confirm").
+		Confirm("confirm of Message é🙂").
+		OnConfirm(func() { log.event("message_confirm", "confirm") }).
+		Open(owner)
+	ui.Message().ID("message_reject").
+		Reject("reject of Message é🙂").
+		OnReject(func() { log.event("message_reject", "reject") }).
+		Open(owner)
+	ui.Message().ID("message_cancel").
+		Cancel("cancel of Message é🙂").
+		OnCancel(func() { log.event("message_cancel", "cancel") }).
 		Open(owner)
 	all.Child(log.label())
 	return nil

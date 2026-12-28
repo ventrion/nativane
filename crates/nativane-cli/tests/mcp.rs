@@ -477,7 +477,7 @@ fn arguments_that_do_not_fit_are_told_as_the_sdk_does() {
             ("action", json!({"target": "x", "action": "resize"})),
             (
                 "action",
-                json!({"target": "x", "action": "click", "value": "y"}),
+                json!({"target": "x", "action": "toggle", "value": "y"}),
             ),
             (
                 "action",

@@ -290,11 +290,24 @@ impl User {
         self.send(MOTION, 0, x as i16 + left, y as i16 + top);
     }
 
+    /// Moves the pointer by a pixel and back, so that what has come under it
+    /// hears of it.
+    pub fn nudge(&self) {
+        // With the detail 1, a motion is relative.
+        self.send(MOTION, 1, 1, 0);
+        self.send(MOTION, 1, -1, 0);
+    }
+
+    /// Clicks where the pointer is, as the second click of a double click.
+    pub fn click_again(&self) {
+        self.send(BUTTON_PRESS, 1, 0, 0);
+        self.send(BUTTON_RELEASE, 1, 0, 0);
+    }
+
     /// Clicks in the middle of a widget.
     pub fn click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         self.point(window, widget);
-        self.send(BUTTON_PRESS, 1, 0, 0);
-        self.send(BUTTON_RELEASE, 1, 0, 0);
+        self.click_again();
     }
 
     /// Where on the screen a window is.

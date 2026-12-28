@@ -394,11 +394,35 @@ inline void every(nativane::ui ui)
         .height(106)
         .on_close_requested([=] { log.event("dialog", "close_requested"); })
         .open(owner);
+    ui.message().id("message")
+        .accessible_label("accessible_label of Message é🙂")
+        .accessible_description("accessible_description of Message é🙂")
+        .title("title of Message é🙂")
+        .text("text of Message é🙂")
+        .confirm("confirm of Message é🙂")
+        .reject("reject of Message é🙂")
+        .cancel("cancel of Message é🙂")
+        .open(owner);
     ui.dialog().id("dialog_visible")
         .visible(false)
         .open(owner);
     ui.dialog().id("dialog_closed")
         .on_closed([=] { log.event("dialog_closed", "closed"); })
+        .open(owner);
+    ui.message().id("message_visible")
+        .visible(false)
+        .open(owner);
+    ui.message().id("message_confirm")
+        .confirm("confirm of Message é🙂")
+        .on_confirm([=] { log.event("message_confirm", "confirm"); })
+        .open(owner);
+    ui.message().id("message_reject")
+        .reject("reject of Message é🙂")
+        .on_reject([=] { log.event("message_reject", "reject"); })
+        .open(owner);
+    ui.message().id("message_cancel")
+        .cancel("cancel of Message é🙂")
+        .on_cancel([=] { log.event("message_cancel", "cancel"); })
         .open(owner);
     all.child(log.label());
 }

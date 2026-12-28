@@ -119,11 +119,7 @@ impl Native {
     /// of the window, and takes the key from the others.
     pub fn color(&self, is_primary: bool) {
         if let Native::Button(button) = self {
-            // It does not press the button, see its class.
-            let key = NSString::from_str(if is_primary { "\r" } else { "" });
-            if button.keyEquivalent() != key {
-                button.setKeyEquivalent(&key);
-            }
+            set_key(button, if is_primary { "\r" } else { "" });
         }
     }
 
@@ -224,6 +220,15 @@ impl Native {
     }
 }
 
+/// Gives a button this key equivalent. It does not press it, see its class: with Return
+/// it has the colour of a default button.
+pub(crate) fn set_key(button: &NSButton, key: &str) {
+    let key = NSString::from_str(key);
+    if button.keyEquivalent() != key {
+        button.setKeyEquivalent(&key);
+    }
+}
+
 fn is_checked(button: &NSButton) -> bool {
     button.state() == NSControlStateValueOn
 }
@@ -273,6 +278,7 @@ pub(crate) fn has_control(kind: WidgetKind) -> bool {
             kind,
             WidgetKind::Window
                 | WidgetKind::Dialog
+                | WidgetKind::Message
                 | WidgetKind::Column
                 | WidgetKind::Row
                 | WidgetKind::TableColumn
@@ -322,7 +328,10 @@ fn prepare(control: &NSControl) {
     control.setBaseWritingDirection(NSWritingDirection::LeftToRight);
 }
 
-fn new_button(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<NSButton> {
+pub(crate) fn new_button(
+    main: MainThreadMarker,
+    listener: Option<&Listener>,
+) -> Retained<NSButton> {
     let button = sys::new_button(main, listener);
     prepare(&button);
     button
@@ -405,14 +414,14 @@ fn new_input(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<Te
     input
 }
 
-fn new_label(main: MainThreadMarker) -> Retained<NSTextField> {
+pub(crate) fn new_label(main: MainThreadMarker) -> Retained<NSTextField> {
     let label = NSTextField::labelWithString(&NSString::new(), main);
     prepare(&label);
     label.setAlignment(NSTextAlignment::Left);
     label
 }
 
-fn wrap(label: &NSTextField, wraps: bool) {
+pub(crate) fn wrap(label: &NSTextField, wraps: bool) {
     if let Some(cell) = label.cell() {
         cell.setUsesSingleLineMode(false);
         cell.setWraps(wraps);
@@ -854,7 +863,7 @@ fn name(text: &str) -> Option<Retained<NSString>> {
 }
 
 /// The size of the text of a Label at a width of its node, in whole points.
-fn text_size(label: &NSTextField, width: f64) -> NSSize {
+pub(crate) fn text_size(label: &NSTextField, width: f64) -> NSSize {
     let Some(cell) = label.cell() else {
         return NSSize::ZERO;
     };

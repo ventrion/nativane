@@ -380,7 +380,8 @@ fn properties(
 ) -> BTreeMap<String, PropertyValue> {
     let is_edited = |property| {
         let mut events = kind.events().iter();
-        events.any(|event| event.property == Some(property))
+        // The buttons of a Message are what the user has to know of it, also "OK".
+        property == PropertyId::Confirm || events.any(|event| event.property == Some(property))
     };
     let own = kind.properties().iter().filter(|p| **p != PropertyId::Id);
     own.filter_map(|property| {

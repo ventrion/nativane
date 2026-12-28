@@ -103,8 +103,13 @@ enum Command {
     },
     /// The defects the application finds in itself; exit code 1 if there are any
     Issues,
-    /// Click a control
-    Click { target: String },
+    /// Click a control, or answer a Message
+    Click {
+        target: String,
+        /// Of a Message, which button
+        #[arg(value_parser = ["confirm", "reject", "cancel"])]
+        button: Option<String>,
+    },
     /// Replace the content of a control; one of the options for a Select or RadioGroup, `true`
     /// or `false` for a Checkbox or Toggle, a number for a Slider, the keys of the rows to
     /// select for a Table

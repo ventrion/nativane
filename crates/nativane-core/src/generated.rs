@@ -338,6 +338,12 @@ pub enum EventKind {
     Change,
     /// The user confirmed the text input, or the selected rows.
     Submit,
+    /// The user confirmed, with the button or with Enter.
+    Confirm,
+    /// The user chose the button that says no.
+    Reject,
+    /// The user cancelled, with the button or with Escape.
+    Cancel,
 }
 
 impl EventKind {
@@ -348,6 +354,9 @@ impl EventKind {
         EventKind::Click,
         EventKind::Change,
         EventKind::Submit,
+        EventKind::Confirm,
+        EventKind::Reject,
+        EventKind::Cancel,
     ];
 
     /// The name in the API spec.
@@ -358,6 +367,9 @@ impl EventKind {
             EventKind::Click => "click",
             EventKind::Change => "change",
             EventKind::Submit => "submit",
+            EventKind::Confirm => "confirm",
+            EventKind::Reject => "reject",
+            EventKind::Cancel => "cancel",
         }
     }
 }
@@ -393,7 +405,7 @@ pub enum PropertyId {
     Shrink,
     /// Placement on the cross axis, overriding the container's `align`.
     AlignSelf,
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
     Title,
     /// Space between adjacent children in logical pixels.
     Gap,
@@ -437,6 +449,12 @@ pub enum PropertyId {
     Sort,
     /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
     Indeterminate,
+    /// Text of the button that confirms, which is always there: an empty text is "OK".
+    Confirm,
+    /// Text of the button that says no, such as "Don't save"; empty means that there is none.
+    Reject,
+    /// Text of the button that leaves everything as it is; empty means that there is none.
+    Cancel,
 }
 
 impl PropertyId {
@@ -478,6 +496,9 @@ impl PropertyId {
         PropertyId::TextAlign,
         PropertyId::Sort,
         PropertyId::Indeterminate,
+        PropertyId::Confirm,
+        PropertyId::Reject,
+        PropertyId::Cancel,
     ];
 
     /// The name in the API spec.
@@ -519,6 +540,9 @@ impl PropertyId {
             PropertyId::TextAlign => "text_align",
             PropertyId::Sort => "sort",
             PropertyId::Indeterminate => "indeterminate",
+            PropertyId::Confirm => "confirm",
+            PropertyId::Reject => "reject",
+            PropertyId::Cancel => "cancel",
         }
     }
 }
@@ -563,6 +587,9 @@ impl PropertyId {
             PropertyId::TextAlign => ValueType::Enum(EnumId::TextAlign),
             PropertyId::Sort => ValueType::Enum(EnumId::SortOrder),
             PropertyId::Indeterminate => ValueType::Bool,
+            PropertyId::Confirm => ValueType::String,
+            PropertyId::Reject => ValueType::String,
+            PropertyId::Cancel => ValueType::String,
         }
     }
 
@@ -605,6 +632,9 @@ impl PropertyId {
             PropertyId::TextAlign => None,
             PropertyId::Sort => None,
             PropertyId::Indeterminate => None,
+            PropertyId::Confirm => None,
+            PropertyId::Reject => None,
+            PropertyId::Cancel => None,
         }
     }
 
@@ -647,6 +677,9 @@ impl PropertyId {
             PropertyId::TextAlign => false,
             PropertyId::Sort => false,
             PropertyId::Indeterminate => false,
+            PropertyId::Confirm => false,
+            PropertyId::Reject => false,
+            PropertyId::Cancel => false,
         }
     }
 
@@ -690,6 +723,9 @@ impl PropertyId {
             PropertyId::TextAlign => false,
             PropertyId::Sort => false,
             PropertyId::Indeterminate => false,
+            PropertyId::Confirm => false,
+            PropertyId::Reject => false,
+            PropertyId::Cancel => false,
         }
     }
 
@@ -732,6 +768,9 @@ impl PropertyId {
             PropertyId::TextAlign => Value::from(TextAlign::Start),
             PropertyId::Sort => Value::from(SortOrder::None),
             PropertyId::Indeterminate => Value::Bool(false),
+            PropertyId::Confirm => Value::String(String::from("OK")),
+            PropertyId::Reject => Value::String(String::new()),
+            PropertyId::Cancel => Value::String(String::new()),
         }
     }
 }
@@ -765,6 +804,8 @@ pub enum WidgetKind {
     Window,
     /// A small window over another one, which the user cannot operate meanwhile.
     Dialog,
+    /// A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    Message,
     /// Lays out its children from top to bottom.
     Column,
     /// Lays out its children from left to right.
@@ -804,6 +845,7 @@ impl WidgetKind {
     pub const ALL: &'static [WidgetKind] = &[
         WidgetKind::Window,
         WidgetKind::Dialog,
+        WidgetKind::Message,
         WidgetKind::Column,
         WidgetKind::Row,
         WidgetKind::ScrollView,
@@ -827,6 +869,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => "Window",
             WidgetKind::Dialog => "Dialog",
+            WidgetKind::Message => "Message",
             WidgetKind::Column => "Column",
             WidgetKind::Row => "Row",
             WidgetKind::ScrollView => "ScrollView",
@@ -853,6 +896,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => Children::One,
             WidgetKind::Dialog => Children::One,
+            WidgetKind::Message => Children::None,
             WidgetKind::Column => Children::Any,
             WidgetKind::Row => Children::Any,
             WidgetKind::ScrollView => Children::One,
@@ -877,6 +921,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => false,
             WidgetKind::Dialog => false,
+            WidgetKind::Message => false,
             WidgetKind::Column => false,
             WidgetKind::Row => false,
             WidgetKind::ScrollView => false,
@@ -902,6 +947,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => false,
             WidgetKind::Dialog => true,
+            WidgetKind::Message => true,
             WidgetKind::Column => false,
             WidgetKind::Row => false,
             WidgetKind::ScrollView => false,
@@ -927,6 +973,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => false,
             WidgetKind::Dialog => false,
+            WidgetKind::Message => false,
             WidgetKind::Column => true,
             WidgetKind::Row => true,
             WidgetKind::ScrollView => true,
@@ -952,6 +999,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => None,
             WidgetKind::Dialog => None,
+            WidgetKind::Message => None,
             WidgetKind::Column => None,
             WidgetKind::Row => None,
             WidgetKind::ScrollView => None,
@@ -977,6 +1025,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => &[],
             WidgetKind::Dialog => &[],
+            WidgetKind::Message => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::ScrollView => &[],
@@ -1016,6 +1065,17 @@ impl WidgetKind {
                 PropertyId::Title,
                 PropertyId::Width,
                 PropertyId::Height,
+            ],
+            WidgetKind::Message => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Title,
+                PropertyId::Text,
+                PropertyId::Confirm,
+                PropertyId::Reject,
+                PropertyId::Cancel,
             ],
             WidgetKind::Column => &[
                 PropertyId::Id,
@@ -1326,6 +1386,23 @@ impl WidgetKind {
                 },
                 EventSignature {
                     kind: EventKind::Closed,
+                    payload: None,
+                    property: None,
+                },
+            ],
+            WidgetKind::Message => &[
+                EventSignature {
+                    kind: EventKind::Confirm,
+                    payload: None,
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::Reject,
+                    payload: None,
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::Cancel,
                     payload: None,
                     property: None,
                 },

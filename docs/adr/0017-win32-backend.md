@@ -32,6 +32,8 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 Enter and Escape are not: `IsDialogMessage` would press the default button of Windows and knows nothing of `submit`. The backend looks at them first and asks the control with the focus whether it wants the key (`WM_GETDLGCODE`), as `IsDialogMessage` does. So an open list, a text field with more lines in a NativeHost and an input method keep it. A primary Button always has the mark of a default button (`BS_DEFPUSHBUTTON`). `IsDialogMessage` takes that from every button that Tab does not lead to, so a Button accepts the mark from the backend alone. Where it is dark, that mark has no colour, and the backend draws the Button. A Button ignores Space that repeats: held while a Dialog comes up, it would press the Button there when it is let go.
 
+**The second click of a double click** that would press a Button, or answer a Message, in another window than the first is not handed on. Windows calls a click a double click only where both are in one window, so the backend follows them in its own loop. In a loop of Windows itself, as of a message box of the application, they are not followed.
+
 **A Dialog** is a window with an owner ([ADR 0024](0024-windows-with-an-owner.md)), with the frame of a dialog and a border to resize it with, over the middle of its owner. `DialogBox` runs a loop of its own and `CreateDialog` wants a template, so the backend does what they do:
 
 - It disables all windows behind the front one with `EnableWindow`. A click on one leads to the Dialog, which Windows does itself.
@@ -39,6 +41,22 @@ Enter and Escape are not: `IsDialogMessage` would press the default button of Wi
 - It disables no window that is disabled already, and so does not enable it either: a message box of the application over the same window has done that. The box enables the window again when it ends, also if a Dialog has come up over it meanwhile. So each time a window behind a Dialog gets the keyboard, it is disabled and the one in front gets it, from a message that is posted, not from within the change of the active window.
 - One that is shown again behind another gets no keyboard, and is put directly behind that one.
 - While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does. When that goes, the keyboard goes to the minimized Window and not to a Dialog that is hidden with it, where Enter would press a button that nobody sees.
+
+**A Message** is a window of our own on the code of the Dialog, built like a task dialog: the question in the larger font and the blue of a main instruction, the text, and a strip with the buttons, the confirming one first and Cancel last. The title bar has the title of the owner, and UI Automation gets the question as the name and the text as the description. One that grows is moved back onto the screen, and else stays where the user has put it. Only the text scrolls: a title that would be higher than half of the room on the screen is cut off, and so is a word in it that is wider than the screen.
+
+`TaskDialogIndirect` was tried first, on Windows Server 2025:
+
+- **A key that is held down answers it.** Enter, pressed in the window before the dialog was there and only repeated since, pressed the default button, and Space, let go in the dialog, did so too. This is what the contract forbids first of all. A callback can refuse an answer, but is not told where it comes from.
+- **Buttons change only with a new page** (`TDM_NAVIGATE_PAGE`). That makes all controls anew, so a counting "Delete (5)" would take the focus back to the default button each time.
+- **The call returns only when the dialog is closed.** With two over different windows, the call for the first one returned only after the second had been answered, too.
+- **It is light also where applications are dark,** and an `&` in a button is a shortcut unless it is doubled.
+- Escape does nothing without a button with the number `IDCANCEL` or the flag for it, and `EndDialog` closes it cleanly from outside. That would have fitted.
+
+With our own window all rules of the Dialog hold without another line, and dark mode and a contrast theme come with it. What it costs is a layout of a few texts and buttons, and that a new look of task dialogs would not reach it.
+
+- **Its size** follows from what is in it, and the user cannot change it. Texts break at 400 logical pixels, or at 800 if they would be higher than the screen. A text that has no room then is in an `EDIT` that only scrolls, which Tab reaches, and buttons that are too wide for a row are below each other. So the buttons are always on the screen.
+- **While it is open** a change is shown at once. The window grows to the right and down, and stays on the screen.
+- **The button of the frame** is grey where Escape does nothing.
 
 **Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
 

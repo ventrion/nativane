@@ -1,6 +1,6 @@
 //! The sizes of the headless controls: the table in the crate documentation.
 
-use nativane_core::{MeasureRequest, PropertyId, Size, Value, WidgetKind};
+use nativane_core::{Answer, MeasureRequest, PropertyId, Size, Value, WidgetKind};
 
 use crate::{Properties, StandIn};
 
@@ -39,6 +39,9 @@ const SEPARATOR: Size = Size {
     width: 1.0,
     height: 1.0,
 };
+
+/// How many characters a line of a Message has.
+const MESSAGE_LINE: usize = 40;
 
 /// How much smaller than a line a width may be and still hold it. The core
 /// adds and subtracts lengths as `f32`.
@@ -134,6 +137,28 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             Size {
                 width: options.fold(0.0, f64::max) + 2.0 * BUTTON_PADDING[0] + SELECT_ARROW,
                 height: LINE + 2.0 * BUTTON_PADDING[1],
+            }
+        }
+        // Title and text above a row of buttons.
+        WidgetKind::Message => {
+            let shown = |property| match properties.get(&property) {
+                Some(Value::String(text)) => text.as_str(),
+                _ => "",
+            };
+            let block = |text: &str| match text.is_empty() {
+                true => 0.0,
+                false => lines(text, Some(MESSAGE_LINE)).1 as f64 * LINE,
+            };
+            let [horizontal, vertical] = BUTTON_PADDING;
+            let buttons = Answer::ALL.map(|answer| match shown(answer.property()) {
+                "" => 0.0,
+                text => line_width(text) + 2.0 * horizontal,
+            });
+            let line = lines(text, Some(MESSAGE_LINE)).0 as f64 * CHARACTER;
+            let title = lines(shown(PropertyId::Title), Some(MESSAGE_LINE)).0 as f64 * CHARACTER;
+            Size {
+                width: line.max(title).max(buttons.iter().sum()),
+                height: block(shown(PropertyId::Title)) + block(text) + LINE + 4.0 * vertical,
             }
         }
         WidgetKind::Separator => SEPARATOR,
