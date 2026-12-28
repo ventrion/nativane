@@ -433,7 +433,7 @@ pub enum PropertyId {
     Multiple,
     /// Where the texts of the column and its header are.
     TextAlign,
-    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off.
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
     RowHeight,
     /// The arrow in the header. The rows are as the records are: the application sorts these.
     Sort,

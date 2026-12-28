@@ -470,7 +470,7 @@ impl Application {
 
     /// Whether the platform shows a root as the last turn has sent it, see
     /// [`Backend::is_current`], no text is missing in the rows in view of a
-    /// Table, and no row in view of a List still has to be built. Until then
+    /// Table, and no row of a List still has to be built, in view or around it. Until then
     /// [`observe`](Self::observe) may tell of what it showed before.
     pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
         if !self.inner.tree.borrow().node(root)?.sent.created {

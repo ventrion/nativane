@@ -322,8 +322,8 @@ pub enum Op {
     /// the height of a row high, whatever its children are: only they have a node, and
     /// there may be gaps between them, as a row that has the focus is kept wherever it is.
     /// With [`LayoutMode::Core`] each of them has its place as its frame, which is relative
-    /// to the beginning of the content. The view keeps its position, as far as the content
-    /// goes.
+    /// to the beginning of the content. What sticks out of a row is cut off, also where it is
+    /// a Row or a Column. The view keeps its position, as far as the content goes.
     ///
     /// The backend reports the rows in view with
     /// [`rows_in_view`](crate::InputSink::rows_in_view), whenever they have changed. While

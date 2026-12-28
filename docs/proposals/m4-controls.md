@@ -970,6 +970,21 @@ Each picture had the rows of its position with their texts, as the scroll event,
 
 All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three controls each does not, if all are built at once: a control takes about 0.13 ms. So a turn builds 64 nodes, those in view first, and the next one goes on after the picture. The turns of the real List with GTK4 are still to be measured. A store of unused controls would save the making and destroying: of about 0.15 ms for a check box 0.066, for a Label a third.
 
+**Measured with the core of the List,** without a screen, so the library alone, with the same script and `--features headless`: 100,000 records, rows of 40 pixels with a check box, a Label and a Button, which are four nodes with their Row. 15 runs, the median, and in brackets the longest where it is far from that, while other work ran on the machine. A step counts only if it builds something; most steps of the wheel stay within the margin.
+
+| | Turns | Longest turn | Rows in view there | All there |
+|---|---|---|---|---|
+| 15 in view: the first showing, after 53 ms for the records | 1 | 2.2 | 2.2 | 2.2 |
+| a step of the wheel by three rows, one in three | 1 | 0.6 (3.5) | 0.6 | 0.6 |
+| Page Down | 1 | 0.8 | 0.8 | 0.8 |
+| a jump | 3 | 1.0 (1.4) | 1.0 | 2.1 |
+| 40 in view: the first showing | 4 | 1.6 | 1.6 | 3.8 |
+| a step of the wheel, one in eight | 2 | 1.0 | 1.0 | 1.7 |
+| Page Down | 3 | 1.9 (2.6) | 1.9 | 3.6 |
+| a jump | 8 | 2.5 | 3.7 | 7.3 |
+
+All in ms. With the 0.13 ms for a control of GTK4, a turn of 64 nodes adds about 6 to 8. So Page Down with 40 rows, 160 nodes, takes three turns of up to 10 ms, with a picture between them, and the rows in view need the first two or three.
+
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
 
 | | Rust | Python | Python, busy | Longest, busy |

@@ -902,7 +902,7 @@ Shows many records as rows of nodes, which a function of the application builds:
 
 | Property | Default | What it is |
 |---|---|---|
-| `row_height(row_height: impl IntoProperty<Length>)` | `Length::AUTO` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off. |
+| `row_height(row_height: impl IntoProperty<Length>)` | `Length::AUTO` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 

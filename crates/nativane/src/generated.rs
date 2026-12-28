@@ -3633,7 +3633,7 @@ impl List {
         *self
     }
 
-    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off.
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]

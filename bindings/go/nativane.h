@@ -3143,7 +3143,7 @@ nva_status nva_list_bind_align_self(nva_node node, const nva_signal *signals,
 
 /* Height of each row in logical pixels; `auto` is that of the first row that
    the List makes, at the width that it has then, and stays so. A row that needs
-   more is cut off. Default: NVA_AUTO. */
+   more is cut off, and its own size has no effect. Default: NVA_AUTO. */
 nva_status nva_list_set_row_height(nva_node node, double value);
 
 /* Has `row_height` follow signals, through nva_value_set_length, until it is

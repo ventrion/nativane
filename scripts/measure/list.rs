@@ -1,6 +1,7 @@
 //! What rows of real controls cost to make and to destroy, with a ScrollView and empty
 //! Columns in place of the rows that are not there. It was measured before the List was
-//! built: section 11 of docs/proposals/m4-controls.md.
+//! built: section 11 of docs/proposals/m4-controls.md. Without a screen, with `--features
+//! headless`, the turns of the real List come first.
 #![allow(clippy::unwrap_used)]
 use nativane::untyped::{Application, NodeId, PropertyId};
 use nativane::{App, Column, State, Ui};
@@ -157,8 +158,125 @@ fn report(what: &str, mut t: Vec<Duration>, longest: Option<Duration>) {
     );
 }
 
+/// The real List, with rows of a check box, a Label and a Button, so four nodes each: the
+/// turns that it takes, the longest of them, when the rows in view are there, and when all
+/// are.
+#[cfg(feature = "headless")]
+fn measure_list(in_view: usize) {
+    use nativane::untyped::WidgetKind;
+    /// The turns, the longest, until the rows in view are there, and until all are.
+    type Run = (usize, Duration, Duration, Duration);
+
+    #[derive(Clone)]
+    struct Record {
+        key: String,
+        task: Task,
+    }
+    let node = Rc::new(Cell::new(None));
+    let to = Rc::clone(&node);
+    let began = Instant::now();
+    let (app, headless) = App::new("dev.nativane.Measure")
+        .start_headless(move |ui| {
+            let records = (0..COUNT).map(|n| Record {
+                key: n.to_string(),
+                task: Task {
+                    title: format!("Task number {n}"),
+                    done: n % 3 == 0,
+                },
+            });
+            let records = ui.records(records, |record: &Record| record.key.clone());
+            let list =
+                ui.list()
+                    .grow(1)
+                    .row_height(HEIGHT as i32)
+                    .records(records, move |record| {
+                        let done = ui
+                            .checkbox()
+                            .text(record.map(|record| record.task.title.clone()))
+                            .checked(record.map(|record| record.task.done))
+                            .on_change(|_| {})
+                            .grow(1);
+                        let row = ui.row().gap(8).child(done);
+                        row.child(ui.label().text("Today"))
+                            .child(ui.button().text("Delete").on_click(|| {}))
+                    });
+            let column = ui.column().align(nativane::Align::Stretch).child(list);
+            let window = ui.window().width(800).height((in_view * HEIGHT) as i32);
+            window.child(column);
+            to.set(Some(list.node_id().unwrap()));
+        })
+        .unwrap();
+    let list = node.take().unwrap();
+    assert_eq!(app.kind(list), Ok(WidgetKind::List));
+
+    let is_in_view = || {
+        let mut view = app.list_rows(list).unwrap().1;
+        !view.is_empty() && view.all(|place| app.list_row(list, place).unwrap().is_some())
+    };
+    // Runs the turns as a platform does, and draws in between.
+    let settle = || -> Run {
+        let (mut turns, mut longest, mut shown) = (0_usize, Duration::ZERO, None);
+        let began = Instant::now();
+        while app.is_turn_requested() {
+            let turn = Instant::now();
+            app.run_turn().unwrap();
+            longest = longest.max(turn.elapsed());
+            turns += 1;
+            if shown.is_none() && is_in_view() {
+                shown = Some(began.elapsed());
+            }
+        }
+        (turns, longest, shown.unwrap_or_default(), began.elapsed())
+    };
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    let made = began.elapsed();
+    let (turns, longest, shown, all) = settle();
+    println!(
+        "{in_view} in view, the first showing: {:.2} for {COUNT} records, then {turns} turns, \
+         longest {:.2}, in view after {:.2}, all after {:.2} ms",
+        ms(made),
+        ms(longest),
+        ms(shown),
+        ms(all)
+    );
+    // To the middle and there in steps; or each time to another place.
+    let steps: [(&str, &dyn Fn(usize) -> usize); 3] = [
+        ("a step of the wheel, 3 rows", &|n| 50_000 + 3 * n),
+        ("Page Down", &|n| 60_000 + in_view * n),
+        ("a jump", &|n| (n * 7919) % 90_000),
+    ];
+    for (what, place) in steps {
+        headless.scroll(list, (place(0) * HEIGHT) as f64);
+        settle();
+        let mut all = Vec::new();
+        for n in 1..=RUNS {
+            headless.scroll(list, (place(n) * HEIGHT) as f64);
+            all.push(settle());
+        }
+        // Most steps of the wheel stay within the margin, and then nothing is built.
+        all.retain(|run| run.0 > 0);
+        let turns = all.iter().map(|run| run.0).max().unwrap();
+        let median = |of: fn(&Run) -> Duration| {
+            let mut times: Vec<_> = all.iter().map(of).collect();
+            times.sort();
+            ms(times[times.len() / 2])
+        };
+        println!(
+            "{in_view} in view, {what}: {} of {RUNS} build, at most {turns} turns, longest turn {:.2} (of all runs \
+             {:.2}), in view after {:.2}, all after {:.2} ms",
+            all.len(),
+            median(|run| run.1),
+            ms(all.iter().map(|run| run.1).max().unwrap()),
+            median(|run| run.2),
+            median(|run| run.3)
+        );
+    }
+}
+
 #[cfg(feature = "headless")]
 fn main() {
+    measure_list(15);
+    measure_list(40);
     let made = Rc::new(RefCell::new(None));
     let to = Rc::clone(&made);
     let (_app, headless) = App::new("dev.nativane.Measure")
