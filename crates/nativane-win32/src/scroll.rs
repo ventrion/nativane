@@ -128,10 +128,12 @@ impl Shared {
         insets.unwrap_or_default()
     }
 
-    /// What the bar of a ScrollView in a window would show. `None` too as long as
-    /// the content has no frame yet.
+    /// What the bar of a ScrollView in a window would show. `None` for other kinds,
+    /// and as long as the content has no frame yet.
     fn bar(&self, nodes: &Nodes, view: NodeId) -> Option<Bar> {
         let entry = nodes.get(&view)?;
+        // Who asks may set it, and another control has none to set.
+        Some(entry).filter(|entry| entry.kind == WidgetKind::ScrollView)?;
         entry.control.as_ref().filter(|_| entry.has_frame)?;
         let around = self.surroundings(nodes, view);
         // One that is in no window has not its real scale.

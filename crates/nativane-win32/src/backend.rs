@@ -448,13 +448,16 @@ impl Shared {
         around
     }
 
-    /// Whether the user can reach a node: it is in a Window, and neither it nor
-    /// what it is in is invisible or disabled. The Window itself may be hidden.
-    fn is_reachable(&self, node: NodeId) -> bool {
+    /// Whether what has the focus may keep it: it is shown in a Window and not
+    /// disabled. A ScrollView scrolls also then, so Tab gives it the focus.
+    fn keeps_focus(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
         let around = self.surroundings(&nodes, node);
-        let own = nodes.get(&node).map(|e| e.visible && e.enabled);
-        around.is_visible && around.is_enabled && own == Some(true)
+        let Some(entry) = nodes.get(&node) else {
+            return false;
+        };
+        let is_enabled = entry.kind == WidgetKind::ScrollView || around.is_enabled && entry.enabled;
+        around.is_visible && entry.visible && is_enabled
     }
 
     // -------------------------------------------------- the controls -----
@@ -1063,7 +1066,7 @@ impl Shared {
             };
             let owner = sys::find_above(focus, |handle| self.node_of(handle));
             let is_kept = owner.is_some_and(|owner| {
-                self.is_reachable(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window)
+                self.keeps_focus(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window)
             });
             if !is_kept {
                 self.save_focus(window, None);
@@ -1277,9 +1280,20 @@ impl Shared {
         let Some(around) = self.handle(around) else {
             return;
         };
-        for (kind, control) in self.controls() {
-            if kind == WidgetKind::Select && sys::contains(around, control.handle) {
-                sys::close_list(control.handle);
+        // Only the handles: this is done for each step of the wheel. They are
+        // collected first, as closing a list calls back.
+        let selects: Vec<HWND> = {
+            let nodes = self.nodes.borrow();
+            let selects = nodes
+                .values()
+                .filter(|entry| entry.kind == WidgetKind::Select);
+            selects
+                .filter_map(|entry| Some(entry.control.as_ref()?.handle))
+                .collect()
+        };
+        for select in selects {
+            if sys::contains(around, select) {
+                sys::close_list(select);
             }
         }
     }
@@ -1532,10 +1546,12 @@ impl Shared {
             ..Area::default()
         };
         // A control is where Windows has it, unless it is only in the middle of
-        // its frame, or far away in a ScrollView.
-        let is_there = |control: &&Control| {
-            !control.is_beyond && controls::centered_height(entry.kind).is_none()
-        };
+        // its frame, or it or a ScrollView around it is far away.
+        let above = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        let is_beyond = std::iter::successors(Some(node), above)
+            .filter_map(|node| nodes.get(&node)?.control.as_ref())
+            .any(|control| control.is_beyond);
+        let is_there = |_: &&Control| !is_beyond && controls::centered_height(entry.kind).is_none();
         let area = match entry.control.as_ref().filter(is_there) {
             Some(control) => {
                 let handle = control.handle;
