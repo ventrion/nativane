@@ -1,18 +1,21 @@
 //! The Menus of a Window: what GTK shows, and what real keys and clicks do, which the
 //! conformance suite cannot see.
 
+use std::cell::RefCell;
 use std::process::Command;
+use std::rc::Rc;
 
 use gtk4::prelude::*;
-use gtk4::{gdk, gio};
+use gtk4::{gdk, gio, glib};
 use nativane_core::{
-    Action, ActionError, EnumValue, EventKind, Length, MenuRole, NodeId, PropertyId, Value,
-    WidgetKind,
+    Action, ActionError, EnumValue, EventKind, Length, MenuRole, NodeId, PropertyId, Strings,
+    Value, WidgetKind,
 };
 
 use crate::appearance::{has, is_related};
-use crate::support::{Ui, gtk_test, px, text, wait_until};
-use crate::x11::{ALT, CONTROL, DELETE, DOWN, ESCAPE, F10, RETURN, RIGHT, SHIFT, User};
+use crate::support::{Ui, gtk_test, key_presses, px, text, wait_until};
+use crate::table::Names;
+use crate::x11::{ALT, CONTROL, DELETE, DOWN, ESCAPE, F10, RETURN, RIGHT, SHIFT, SPACE, TAB, User};
 
 const UP: u32 = 0xff52;
 
@@ -451,6 +454,303 @@ fn a_shortcut_chooses_once_whatever_has_the_focus() {
         wait_until("the focus", || {
             scene.focus() == Some(scene.entry().upcast())
         });
+    });
+}
+
+#[test]
+fn a_held_key_chooses_once_in_a_menu() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let wrap = [titled("Wrap"), (PropertyId::Checked, true.into())];
+        let wrap = scene.item(scene.file, &wrap);
+        let more = ui.add(scene.file, WidgetKind::Menu, &[titled("More")]);
+        let inner = scene.item(more, &[titled("Inner")]);
+        let save = scene.item(scene.file, &[titled("Save"), keys("Ctrl+S")]);
+        let user = scene.user();
+        let gtk = ui.gtk_window(scene.window);
+        user.point(&gtk, &ui.widget::<gtk4::Widget>(scene.column));
+        // Waits for the key and what repeats of it, several times, in the popover that
+        // gets them.
+        let repeat = |key, popover: &gtk4::Popover| {
+            let seen = key_presses(popover);
+            let downs = seen.get();
+            for _ in 0..3 {
+                user.hold(key);
+            }
+            wait_until("the key to repeat", || seen.get() >= downs + 3);
+            ui.settle();
+        };
+
+        // Space on an item with a box, whose menu stays open.
+        user.press(F10);
+        wait_until("the menu", || scene.is_open(0));
+        ui.settle();
+        user.while_held(SPACE, || {
+            assert_eq!(scene.chosen(1), [wrap]);
+            repeat(SPACE, &popover(&scene.menus()[0]));
+            assert_eq!(ui.take_events(), []);
+        });
+        user.press(ESCAPE);
+        wait_until("the menu to close", || !scene.is_open(0));
+
+        // Enter on a menu in the menu: it opens, and nothing in it is chosen.
+        user.press(F10);
+        wait_until("the menu", || scene.is_open(0));
+        ui.settle();
+        user.press(DOWN);
+        let more = popover(&scene.entries(0)[1]);
+        user.while_held(RETURN, || {
+            wait_until("the menu in the menu", || more.is_mapped());
+            repeat(RETURN, &more);
+            assert!(more.is_mapped() && scene.is_open(0));
+            assert_eq!(ui.take_events(), []);
+        });
+        // Once more, it chooses.
+        user.press(RETURN);
+        assert_eq!(scene.chosen(1), [inner]);
+
+        // A shortcut in an open menu, which GTK would choose by itself, and again for
+        // each repeat that the window gets once the menu has closed.
+        wait_until("the menu to close", || !scene.is_open(0));
+        user.press(F10);
+        wait_until("the menu", || scene.is_open(0));
+        ui.settle();
+        let seen = key_presses(&gtk);
+        user.while_held(CONTROL, || {
+            let s = u32::from('s');
+            user.hold(s);
+            assert_eq!(scene.chosen(1), [save]);
+            wait_until("the menu to close", || !scene.is_open(0));
+            let downs = seen.get();
+            for _ in 0..3 {
+                user.hold(s);
+            }
+            wait_until("the key to repeat", || seen.get() >= downs + 3);
+            ui.settle();
+            assert_eq!(ui.take_events(), []);
+            user.release(s);
+        });
+
+        // Also in a menu that is in another one.
+        user.press(F10);
+        wait_until("the menu", || scene.is_open(0));
+        ui.settle();
+        user.press(DOWN);
+        user.press(RETURN);
+        let more = popover(&scene.entries(0)[1]);
+        wait_until("the menu in the menu", || more.is_mapped());
+        ui.settle();
+        user.chord(&[CONTROL], u32::from('s'));
+        assert_eq!(scene.chosen(1), [save]);
+    });
+}
+
+#[test]
+fn the_focus_that_hovering_gives_the_bar_goes_back() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.input, PropertyId::Value, "some text");
+        let button = ui.add(scene.column, WidgetKind::Button, &[titled("Button")]);
+        let edit = ui.add(scene.window, WidgetKind::Menu, &[titled("Edit")]);
+        let cut = scene.item(edit, &[role(MenuRole::Cut)]);
+        let user = scene.user();
+        let gtk = ui.gtk_window(scene.window);
+        scene.focus_input();
+        scene.entry().select_region(2, 5);
+        let is_back = |selection| {
+            ui.settle();
+            assert_eq!(scene.focus(), Some(scene.entry().upcast()));
+            assert_eq!(scene.entry().selection_bounds(), selection);
+        };
+
+        // GTK 4.14 to 4.16 give an entry of the bar the focus as soon as the mouse is
+        // over it, without opening its menu.
+        assert!(scene.menus()[1].grab_focus());
+        is_back(Some((2, 5)));
+        assert!(!scene.is_open(1));
+        ui.app.perform(cut, &Action::Click).unwrap();
+        wait_until("the text to go", || scene.entry().text() == "sotext");
+
+        // A mouse that only crosses the bar takes nothing from the keyboard.
+        for menu in scene.menus() {
+            assert!(menu.grab_focus());
+            ui.settle();
+        }
+        user.type_text("me ");
+        wait_until("the text", || scene.entry().text() == "some text");
+
+        // And a menu that is then opened acts on the text.
+        scene.entry().select_region(2, 5);
+        assert!(scene.menus()[1].grab_focus());
+        scene.open(&user, 1);
+        assert!(scene.entries(1)[0].is_sensitive());
+        user.click(&gtk, &scene.entries(1)[0]);
+        wait_until("the text to go", || scene.entry().text() == "sotext");
+        wait_until("the focus", || {
+            scene.focus() == Some(scene.entry().upcast())
+        });
+
+        // The bar is none of the stops of Tab.
+        let button: gtk4::Widget = ui.widget(button);
+        for expected in [&button, scene.entry().upcast_ref(), &button] {
+            user.press(TAB);
+            wait_until("the next control", || {
+                scene.focus().as_ref() == Some(expected)
+            });
+        }
+
+        // Also a bar that has come while something had the focus.
+        ui.set(edit, PropertyId::Text, "Change");
+        ui.settle();
+        assert!(scene.menus()[1].grab_focus());
+        ui.settle();
+        assert_eq!(scene.focus(), Some(button));
+    });
+}
+
+#[test]
+fn giving_the_focus_back_scrolls_nothing() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let view = ui.add(scene.column, WidgetKind::ScrollView, &[]);
+        ui.set(view, PropertyId::Height, px(60.0));
+        let inside = ui.add(view, WidgetKind::Column, &[(PropertyId::Height, px(400.0))]);
+        let button = ui.add(inside, WidgetKind::Button, &[titled("Button")]);
+        ui.settle();
+        ui.app.focus(button).unwrap();
+        ui.settle();
+        // The user scrolls the button out of view.
+        let scrolled: gtk4::ScrolledWindow = ui.widget(view);
+        scrolled.vadjustment().set_value(200.0);
+        ui.settle();
+        assert!(scene.menus()[0].grab_focus());
+        ui.settle();
+        assert_eq!(scene.focus(), Some(ui.widget::<gtk4::Widget>(button)));
+        assert_eq!(scrolled.vadjustment().value(), 200.0);
+    });
+}
+
+/// The font of the desktop while this lives.
+struct Font(gtk4::Settings, Option<glib::GString>);
+
+impl Font {
+    fn new(name: &str) -> Font {
+        let settings = gtk4::Settings::default().unwrap();
+        let before = settings.gtk_font_name();
+        settings.set_gtk_font_name(Some(name));
+        Font(settings, before)
+    }
+}
+
+impl Drop for Font {
+    fn drop(&mut self) {
+        self.0.set_gtk_font_name(self.1.as_deref());
+    }
+}
+
+#[test]
+fn the_content_keeps_its_size_when_the_font_makes_the_bar_higher() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.settle();
+        let gtk = ui.gtk_window(scene.window);
+        let bar = scene.bar().unwrap();
+        let before = bar.height();
+        let font = Font::new("DejaVu Sans 22");
+        wait_until("a higher bar", || bar.height() > before);
+        ui.settle();
+        assert_eq!(ui.content_size(scene.window), [300, 200]);
+        assert_eq!(gtk.height(), 200 + bar.height());
+
+        drop(font);
+        wait_until("the bar as before", || bar.height() == before);
+        ui.settle();
+        assert_eq!(ui.content_size(scene.window), [300, 200]);
+        assert_eq!(gtk.height(), 200 + before);
+    });
+}
+
+#[test]
+fn an_input_method_that_composes_keeps_its_keys() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        // A digit of the number of a character, which GTK takes with Ctrl and Shift.
+        let item = scene.item(scene.file, &[titled("E"), keys("Ctrl+Shift+E")]);
+        let user = scene.user();
+        scene.focus_input();
+        let preedit = Rc::new(RefCell::new(String::new()));
+        let seen = Rc::clone(&preedit);
+        scene
+            .entry()
+            .connect_preedit_changed(move |_, now| *seen.borrow_mut() = now.to_owned());
+
+        // GTK composes for as long as Ctrl and Shift are held.
+        user.while_held(CONTROL, || {
+            user.while_held(SHIFT, || {
+                user.press(u32::from('u'));
+                wait_until("the composition", || !preedit.borrow().is_empty());
+                user.press(u32::from('e'));
+                user.press(u32::from('9'));
+            });
+        });
+        wait_until("the composed letter", || scene.entry().text() == "é");
+        ui.settle();
+        assert_eq!(ui.take_events(), []);
+
+        // Without a composition, the keys are the item's.
+        user.chord(&[CONTROL, SHIFT], u32::from('e'));
+        assert_eq!(scene.chosen(1), [item]);
+    });
+}
+
+#[test]
+fn select_all_acts_on_a_table_that_takes_several_rows() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let table = ui.add(
+            scene.column,
+            WidgetKind::Table,
+            &[(PropertyId::Height, px(120.0))],
+        );
+        ui.add(table, WidgetKind::TableColumn, &[titled("Name")]);
+        let names = Names::default();
+        names.all.replace(vec!["a".into(), "b".into(), "c".into()]);
+        ui.app.set_records(table, 3, names).unwrap();
+        ui.listen(table, EventKind::Change);
+        let all = scene.item(scene.file, &[role(MenuRole::SelectAll)]);
+        let user = scene.user();
+        ui.app.focus(table).unwrap();
+        ui.settle();
+
+        // One row at a time: there is nothing to select all of.
+        assert_eq!(
+            ui.app.perform(all, &Action::Click),
+            Err(ActionError::Disabled)
+        );
+        scene.open(&user, 0);
+        assert!(!scene.entries(0)[0].is_sensitive());
+        user.press(ESCAPE);
+        wait_until("the menu to close", || !scene.is_open(0));
+        assert_eq!(ui.take_events(), []);
+
+        ui.set(table, PropertyId::Multiple, true);
+        ui.settle();
+        scene.open(&user, 0);
+        assert!(scene.entries(0)[0].is_sensitive());
+        user.click(&ui.gtk_window(scene.window), &scene.entries(0)[0]);
+        wait_until("the selection", || !ui.events.borrow().is_empty());
+        ui.settle();
+        let keys: Strings = ["a", "b", "c"].into_iter().collect();
+        assert_eq!(
+            ui.take_events(),
+            [(table, EventKind::Change, Some(keys.into()))]
+        );
     });
 }
 

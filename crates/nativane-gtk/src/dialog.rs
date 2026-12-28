@@ -340,7 +340,12 @@ impl Shared {
         if let Some(focus) = &focus
             && focus.ancestor(gtk4::Popover::static_type()).is_some()
         {
-            return glib::Propagation::Proceed;
+            // The entries of GTK's menus act on each press of a key, repeats included.
+            return if is_repeat && self.is_in_bar(root, focus) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            };
         }
         let holder = focus.and_then(|focus| {
             let is_button = focus.is::<gtk4::Button>();

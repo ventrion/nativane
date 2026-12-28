@@ -679,7 +679,7 @@ impl Shared {
         }
     }
 
-    fn busy<T>(&self, work: impl FnOnce() -> T) -> T {
+    pub fn busy<T>(&self, work: impl FnOnce() -> T) -> T {
         self.enter();
         let result = work();
         self.leave();
@@ -772,6 +772,17 @@ impl Shared {
     }
 
     pub fn fonts_changed(&self) {
+        // With another font a menu bar gets another height, and the content keeps its
+        // size. What it has now is read before anything changes.
+        let with_bars: Vec<NodeId> = {
+            let nodes = self.nodes.borrow();
+            let nodes = nodes.keys().copied();
+            nodes.filter(|node| self.has_bar(*node)).collect()
+        };
+        let sizes: Vec<(NodeId, gtk4::Window, (i32, i32))> = with_bars
+            .into_iter()
+            .filter_map(|node| Some((node, self.gtk_window(node)?, self.coming_size(node)?)))
+            .collect();
         self.outdate_all();
         table::forget_sizes();
         let tables: Vec<Table> = {
@@ -781,6 +792,9 @@ impl Shared {
         };
         // How many rows GTK can count follows from their height.
         self.busy(|| tables.iter().for_each(Table::sizes_changed));
+        for (node, window, size) in sizes {
+            self.keep_size(node, &window, size);
+        }
         self.sink.invalidate_measurements();
     }
 
@@ -1154,6 +1168,7 @@ impl Shared {
             });
             window.connect_focus_widget_notify(move |window| {
                 if let Some(shared) = find(id) {
+                    shared.follow_bar_focus(node, window);
                     shared.show_focus(window);
                 }
             });

@@ -262,9 +262,7 @@ fn can_edit(role: MenuRole, focus: &gtk4::Widget) -> bool {
         };
     }
     if let Some(table) = focus.ancestor(Table::static_type()).and_downcast::<Table>() {
-        let model = table.view().model();
-        let is_multiple = model.is_some_and(|model| model.is::<gtk4::MultiSelection>());
-        return role == MenuRole::SelectAll && is_multiple;
+        return role == MenuRole::SelectAll && table.is_multiple();
     }
     // Another widget of the application in a NativeHost, which may have the action.
     focus.ancestor(crate::host::Host::static_type()).is_some()
@@ -429,7 +427,7 @@ impl Shared {
             entry.set_sensitive(enabled);
             self.name_entry(&entry, menu);
             if let Some(popover) = popover_of(&entry) {
-                self.name_entries(&popover, menu);
+                self.name_entries(&popover, window, menu);
             }
         }
         self.refresh_edits(window, widget);
@@ -529,6 +527,51 @@ impl Shared {
         self.menus.bars.borrow().contains_key(&window)
     }
 
+    /// Whether a widget is in the menu bar of a window, or in one of its menus.
+    pub fn is_in_bar(&self, window: NodeId, widget: &gtk4::Widget) -> bool {
+        self.bar(window).is_some_and(|bar| widget.is_ancestor(&bar))
+    }
+
+    /// The focus of a window has moved. GTK 4.14 to 4.16 give an entry of the bar the
+    /// focus as soon as the mouse is over it, without opening its menu.
+    pub fn follow_bar_focus(&self, window: NodeId, widget: &gtk4::Window) {
+        let focus = gtk4::prelude::GtkWindowExt::focus(widget);
+        if focus.as_ref().is_some_and(|f| self.is_in_bar(window, f)) {
+            // Once GTK is done: it may be about to open the menu.
+            self.later(move |shared| shared.menu_closed(window));
+        } else if focus.is_some() || !self.has_open_menu(window) {
+            // An open menu can lose the focus for a moment, as its entries change.
+            if let Some(bar) = self.menus.bars.borrow().get(&window) {
+                bar.before.set(focus.as_ref());
+            }
+        }
+    }
+
+    fn has_open_menu(&self, window: NodeId) -> bool {
+        let is_open = |entry: gtk4::Widget| popover_of(&entry).is_some_and(|p| p.is_mapped());
+        self.bar(window)
+            .is_some_and(|bar| children(&bar).any(is_open))
+    }
+
+    /// While a menu is open, GTK gives the keys to its popover, and they do not pass the
+    /// window: a key that is held down would choose again and again.
+    fn listen_in_menu(&self, popover: &gtk4::PopoverMenu, window: NodeId) {
+        const NAME: &str = "nativane";
+        let controllers = popover.observe_controllers();
+        let is_ours = |place| {
+            let controller = controllers.item(place);
+            let controller = controller.and_downcast::<gtk4::EventController>();
+            controller.is_some_and(|c| c.name().as_deref() == Some(NAME))
+        };
+        if (0..controllers.n_items()).any(is_ours) {
+            return;
+        }
+        let id = self.id;
+        let keys = controls::keys_first(move || crate::backend::find(id), window);
+        keys.set_name(Some(NAME));
+        popover.add_controller(keys);
+    }
+
     /// Puts another bar into a window, or none. The content keeps its size.
     fn replace_bar(&self, window: NodeId, widget: &gtk4::Window, shown: Vec<(NodeId, String)>) {
         let Some(place) = widget.child().and_downcast::<gtk4::Box>() else {
@@ -537,11 +580,10 @@ impl Shared {
         let size = self.coming_size(window);
         self.close_menus(window);
         let old = self.menus.bars.borrow_mut().remove(&window);
-        let before = old.map_or_else(glib::WeakRef::new, |old| {
+        if let Some(old) = old {
             self.leave_bar(widget, &old.widget, &old.before);
             place.remove(&old.widget);
-            old.before
-        });
+        }
         if !shown.is_empty() {
             let model = gio::Menu::new();
             for (menu, text) in &shown {
@@ -558,6 +600,8 @@ impl Shared {
                     self.follow_popover(&popover, window, *menu);
                 }
             }
+            let before = glib::WeakRef::new();
+            before.set(gtk4::prelude::GtkWindowExt::focus(widget).as_ref());
             let bar = Bar {
                 widget: bar,
                 shown,
@@ -575,7 +619,7 @@ impl Shared {
         popover.connect_map(move |popover| {
             if let Some(shared) = crate::backend::find(id) {
                 shared.menu_opens(window);
-                shared.name_entries(popover, menu);
+                shared.name_entries(popover, window, menu);
             }
         });
         popover.connect_unmap(move |_| {
@@ -585,28 +629,20 @@ impl Shared {
         });
     }
 
-    /// A menu of a window opens, and gets the focus after this.
+    /// A menu of a window opens.
     fn menu_opens(&self, window: NodeId) {
-        let Some(widget) = self.gtk_window(window) else {
-            return;
-        };
-        let focus = gtk4::prelude::GtkWindowExt::focus(&widget);
-        if let Some(bar) = self.menus.bars.borrow().get(&window) {
-            let is_in_bar = focus.as_ref().is_some_and(|f| f.is_ancestor(&bar.widget));
-            if !is_in_bar {
-                bar.before.set(focus.as_ref());
-            }
+        if let Some(widget) = self.gtk_window(window) {
+            self.refresh_edits(window, &widget);
         }
-        self.refresh_edits(window, &widget);
     }
 
-    /// A menu has closed. GTK leaves the focus on its entry in the bar.
+    /// A menu has closed, or an entry of the bar has the focus without one. GTK leaves
+    /// the focus there.
     fn menu_closed(&self, window: NodeId) {
         let Some((widget, bar)) = self.gtk_window(window).zip(self.bar(window)) else {
             return;
         };
-        let is_open = |entry: gtk4::Widget| popover_of(&entry).is_some_and(|p| p.is_mapped());
-        if children(&bar).any(is_open) {
+        if self.has_open_menu(window) {
             return;
         }
         let before = {
@@ -634,13 +670,16 @@ impl Shared {
             root.as_ref() == Some(window) && widget.is_mapped() && widget.is_sensitive()
         };
         let before = before.upgrade().filter(is_usable);
-        // GTK would select all of the text, as Tab does.
-        match before.and_downcast_ref::<gtk4::Text>() {
-            Some(text) => {
-                text.grab_focus_without_selecting();
+        // The focus was never really away: nothing is scrolled to show it again.
+        self.busy(|| {
+            // GTK would select all of the text, as Tab does.
+            match before.and_downcast_ref::<gtk4::Text>() {
+                Some(text) => {
+                    text.grab_focus_without_selecting();
+                }
+                None => gtk4::prelude::GtkWindowExt::set_focus(window, before.as_ref()),
             }
-            None => gtk4::prelude::GtkWindowExt::set_focus(window, before.as_ref()),
-        }
+        });
     }
 
     /// Closes the menu of a window that is open.
@@ -800,7 +839,8 @@ impl Shared {
     }
 
     /// Tells assistive technology of the entries of a menu, which GTK has made.
-    fn name_entries(&self, popover: &gtk4::PopoverMenu, menu: NodeId) {
+    fn name_entries(&self, popover: &gtk4::PopoverMenu, window: NodeId, menu: NodeId) {
+        self.listen_in_menu(popover, window);
         let lines: Vec<NodeId> = {
             let entries = self.menus.entries.borrow();
             let sections = entries.get(&menu).into_iter().flat_map(|e| &e.sections);
@@ -813,7 +853,7 @@ impl Shared {
         for (widget, node) in shown.iter().zip(lines) {
             self.name_entry(widget, node);
             if let Some(popover) = popover_of(widget) {
-                self.name_entries(&popover, node);
+                self.name_entries(&popover, window, node);
             }
         }
     }

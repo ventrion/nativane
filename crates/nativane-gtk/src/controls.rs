@@ -1,7 +1,7 @@
 //! The GTK control of each kind: how it is made, how its properties are
 //! written, what it reports and what it measures.
 
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
 use gtk4::{Adjustment, accessible, gdk, glib, pango};
@@ -26,8 +26,13 @@ use crate::toggle::Toggle;
 /// on every platform. GTK's own are narrow or follow the theme.
 const BAR_WIDTH: i32 = 160;
 
-/// Enter before the controls, and Escape after them, see [`crate::dialog`].
-fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+/// Hears of the keys of the window of `node` before what they are on their way to, see
+/// [`crate::dialog`]. For the window, and for what gets its keys from GTK without them
+/// passing the window, as the popover of a menu does.
+pub(crate) fn keys_first(
+    shared: impl Fn() -> Option<Rc<Shared>> + Clone + 'static,
+    node: NodeId,
+) -> gtk4::EventControllerKey {
     let before = gtk4::EventControllerKey::new();
     before.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let pressed = shared.clone();
@@ -38,21 +43,26 @@ fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window:
         if event.as_ref().is_some_and(|event| event.is_modifier()) {
             return glib::Propagation::Proceed;
         }
-        let window = keys.widget().and_downcast::<gtk4::Window>();
-        match (pressed.upgrade(), window, event) {
+        let window = keys.widget().and_then(|widget| widget.root());
+        match (pressed(), window.and_downcast::<gtk4::Window>(), event) {
             (Some(shared), Some(window), Some(event)) => {
                 shared.key_pressed(node, &window, &event, key, code, modifiers)
             }
             _ => glib::Propagation::Proceed,
         }
     });
-    let released = shared.clone();
     before.connect_key_released(move |_, _, code, _| {
-        if let Some(shared) = released.upgrade() {
+        if let Some(shared) = shared() {
             shared.key_released(code);
         }
     });
-    window.add_controller(before);
+    before
+}
+
+/// Enter before the controls, and Escape after them, see [`crate::dialog`].
+fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+    let weak = shared.clone();
+    window.add_controller(keys_first(move || weak.upgrade(), node));
     // Escape never closes a Window.
     if kind.is_owned() {
         let after = gtk4::EventControllerKey::new();
