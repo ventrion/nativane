@@ -26,6 +26,7 @@ use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::radio::RadioGroup;
 use crate::select::{self, Select};
 use crate::slider::Slider;
 use crate::table::{self, Column, Table};
@@ -1601,6 +1602,7 @@ impl Shared {
         let entry = widget.downcast_ref::<gtk4::Entry>();
         let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
         let select = widget.downcast_ref::<Select>();
+        let group = widget.downcast_ref::<RadioGroup>();
         let slider = widget.downcast_ref::<Slider>();
         let window = widget.downcast_ref::<gtk4::Window>();
         let table = widget.downcast_ref::<Table>();
@@ -1642,6 +1644,9 @@ impl Shared {
             Action::SetValue(Value::String(value)) if select.is_some() => {
                 select.into_iter().for_each(|select| select.choose(value));
             }
+            Action::SetValue(Value::String(value)) if group.is_some() => {
+                group.into_iter().for_each(|group| group.choose(value));
+            }
             Action::SelectRows(rows) if table.is_some() => {
                 table
                     .into_iter()
@@ -1674,6 +1679,14 @@ impl Shared {
             }
             Action::Focus if table.is_some() => {
                 if !table.is_some_and(Table::take_focus) {
+                    return Err(ActionError::Failed("GTK did not give it the focus".into()));
+                }
+            }
+            Action::Focus if group.is_some() => {
+                if !group.is_some_and(RadioGroup::has_options) {
+                    return Err(ActionError::Failed("the RadioGroup has no options".into()));
+                }
+                if !group.is_some_and(RadioGroup::take_focus) {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }
             }
