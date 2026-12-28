@@ -17,5 +17,6 @@ mod resize;
 mod scrolling;
 mod select;
 mod slider;
+mod table;
 mod text_input;
 mod toggle;

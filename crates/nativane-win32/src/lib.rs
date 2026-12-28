@@ -34,6 +34,8 @@ nativane_win32::run(|app| {
 | Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
+| Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
+| TableColumn | none: its heading is an item in the header of the list view |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
@@ -71,6 +73,8 @@ mod host;
 mod scale;
 mod scroll;
 mod sys;
+#[cfg(windows)]
+mod table;
 mod window;
 
 use ::windows::Win32::Foundation::HWND;

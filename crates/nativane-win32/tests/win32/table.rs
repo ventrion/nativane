@@ -1,0 +1,533 @@
+//! The list view of a Table. What it shows is read from the control itself.
+
+use crate::common::scrolling::{bar_width, px, window_of};
+use crate::common::table::*;
+use std::cell::Cell;
+
+use nativane_core::{
+    Action, EventKind, NodeId, PropertyId, SortOrder, Strings, TextAlign, Value, WidgetKind,
+};
+use nativane_win32::windows::Win32::Foundation::{HWND, POINT, RECT};
+use nativane_win32::windows::Win32::Graphics::Gdi::GetUpdateRect;
+use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use nativane_win32::windows::Win32::UI::Accessibility::{
+    CUIAutomation8, IUIAutomation, IUIAutomationElement, TreeScope_Descendants,
+    UIA_HeaderItemControlTypeId,
+};
+use nativane_win32::windows::Win32::UI::Controls::{
+    HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, LVCF_FMT, LVCFMT_JUSTIFYMASK,
+    LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVM_GETCOLUMNW, LVM_GETITEMCOUNT, LVM_GETTOPINDEX,
+    LVS_OWNERDATA,
+};
+use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetCapture, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DOWN, VK_END, VK_RETURN, VK_SHIFT, VK_UP,
+};
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+
+use crate::layout::rescale;
+use crate::support::{Seen, Ui, client, handled, send};
+use crate::user::{bring_to_front, click_at, click_with, drag, press, turn_wheel_over, type_text};
+
+fn keys(all: &[&str]) -> Strings {
+    all.iter().copied().collect()
+}
+
+fn changed(node: NodeId, all: &[&str]) -> Seen {
+    (node, EventKind::Change, Some(keys(all).into()))
+}
+
+fn submitted(node: NodeId) -> Seen {
+    (node, EventKind::Submit, None)
+}
+
+fn top(list: HWND) -> usize {
+    send(list, LVM_GETTOPINDEX, 0, 0) as usize
+}
+
+fn click_row(list: HWND, row: usize, held: &[VIRTUAL_KEY], times: usize) {
+    click_with(held, middle_of(list, cell_area(list, row, 0)), times);
+}
+
+fn has_bar(list: HWND, bar: wm::WINDOW_STYLE) -> bool {
+    // SAFETY: takes a handle and a number.
+    let style = unsafe { wm::GetWindowLongPtrW(list, wm::GWL_STYLE) };
+    style as u32 & bar.0 != 0
+}
+
+fn widths(list: HWND, count: usize) -> Vec<i32> {
+    let areas = (0..count).map(|column| heading_area(list, column));
+    areas.map(|area| area.right - area.left).collect()
+}
+
+#[test]
+fn the_control_knows_the_number_of_the_rows_and_shows_their_texts() {
+    let ui = Ui::new();
+    let files = files(&ui, 100_000);
+    window_of(&ui, files.node);
+    ui.settle();
+    let list = ui.handle(files.node);
+    // SAFETY: takes a handle and a number.
+    let style = unsafe { wm::GetWindowLongPtrW(list, wm::GWL_STYLE) } as u32;
+    assert_ne!(style & LVS_OWNERDATA, 0);
+    assert_eq!(send(list, LVM_GETITEMCOUNT, 0, 0), 100_000);
+    assert_eq!(
+        (cell(list, 0, 0), cell(list, 3, 1)),
+        ("File 0".into(), "3 kB".into())
+    );
+    // One that nobody sees is not asked for.
+    assert_eq!(cell(list, 50_000, 0), "");
+    handled(ui.app.scroll_to_record(files.node, "k50000"));
+    ui.settle();
+    assert_eq!(cell(list, 50_000, 0), "File 50000");
+    assert_eq!(cell(list, 0, 0), "");
+
+    // Each column shows the text of its place, also when they change places.
+    handled(ui.app.insert(files.node, files.size, 0));
+    ui.settle();
+    assert_eq!(cell(list, 50_000, 0), "File 50000", "the texts stay");
+    let heading = |node| ui.observe(node).frame.x;
+    assert!(heading(files.size) < heading(files.name));
+    ui.set(files.size, PropertyId::Visible, false);
+    ui.settle();
+    assert_eq!(
+        cell(list, 50_000, 0),
+        "50000 kB",
+        "that of the second place"
+    );
+}
+
+#[test]
+fn a_user_selects_rows_with_the_mouse() {
+    let ui = Ui::new();
+    let files = files(&ui, 5);
+    let node = files.node;
+    let window = window_of(&ui, node);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(node);
+    click_row(list, 1, &[], 1);
+    assert_eq!(ui.events(1), [changed(node, &["k1"])]);
+    assert!(ui.is_focused(node));
+    // Not another one with it, as long as only one can be.
+    click_row(list, 3, &[VK_CONTROL], 1);
+    assert_eq!(ui.events(1), [changed(node, &["k3"])]);
+    assert_eq!(selected(list), [3]);
+
+    ui.set(node, PropertyId::Multiple, true);
+    ui.settle();
+    assert_eq!(selected(list), [3]);
+    click_row(list, 1, &[VK_CONTROL], 1);
+    assert_eq!(ui.events(1), [changed(node, &["k1", "k3"])]);
+    click_row(list, 4, &[VK_SHIFT], 1);
+    assert_eq!(ui.events(1), [changed(node, &["k1", "k2", "k3", "k4"])]);
+    click_row(list, 2, &[VK_CONTROL], 1);
+    assert_eq!(ui.events(1), [changed(node, &["k1", "k3", "k4"])]);
+
+    // Two clicks are one selection and one submit, and below the rows neither.
+    click_row(list, 2, &[], 2);
+    assert_eq!(ui.events(2), [changed(node, &["k2"]), submitted(node)]);
+    let last = cell_area(list, 4, 0);
+    let below = RECT {
+        top: last.bottom + 10,
+        bottom: last.bottom + 20,
+        ..last
+    };
+    click_with(&[], middle_of(list, below), 2);
+    assert_eq!(ui.events(1), [changed(node, &[])]);
+    assert_eq!(selected(list), [0_usize; 0]);
+}
+
+#[test]
+fn a_user_selects_rows_with_the_keyboard() {
+    let ui = Ui::new();
+    let files = files(&ui, 100_000);
+    let node = files.node;
+    ui.set(node, PropertyId::Multiple, true);
+    files.select(&ui, &["k2"]);
+    let window = window_of(&ui, node);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(node);
+    handled(ui.app.focus(node));
+    ui.settle();
+    // On from the row that the program has selected.
+    press(&[], VK_DOWN);
+    assert_eq!(ui.events(1), [changed(node, &["k3"])]);
+    press(&[VK_SHIFT], VK_DOWN);
+    assert_eq!(ui.events(1), [changed(node, &["k3", "k4"])]);
+    press(&[], VK_RETURN);
+    assert_eq!(ui.events(1), [submitted(node)]);
+    // A key that is held counts once.
+    send(list, wm::WM_KEYDOWN, VK_RETURN.0.into(), 1);
+    send(list, wm::WM_KEYDOWN, VK_RETURN.0.into(), 1 | 1 << 30);
+    assert_eq!(ui.events(1), [submitted(node)]);
+    // No letter searches: the texts of most rows are not there.
+    type_text("f1");
+    press(&[], VK_UP);
+    assert_eq!(ui.events(1), [changed(node, &["k3"])]);
+
+    press(&[VK_CONTROL], VK_A);
+    let events = ui.events(1);
+    let [(_, EventKind::Change, Some(Value::Strings(all)))] = events.as_slice() else {
+        panic!("{} events", events.len());
+    };
+    assert_eq!(all.len(), 100_000);
+    assert_eq!(all.get(99_999).map(String::as_str), Some("k99999"));
+    press(&[], VK_END);
+    assert_eq!(ui.events(1), [changed(node, &["k99999"])]);
+    assert_eq!(cell(list, 99_999, 0), "File 99999");
+    // Nothing is selected, so nothing is submitted.
+    files.select(&ui, &[]);
+    ui.settle();
+    press(&[], VK_RETURN);
+    press(&[], VK_UP);
+    assert_eq!(ui.events(1), [changed(node, &["k99998"])]);
+}
+
+#[test]
+fn the_selection_follows_its_records() {
+    let ui = Ui::new();
+    let files = files(&ui, 1000);
+    let node = files.node;
+    ui.set(node, PropertyId::Multiple, true);
+    files.select(&ui, &["k1", "k2", "k900"]);
+    window_of(&ui, node);
+    ui.settle();
+    let list = ui.handle(node);
+    assert_eq!(selected(list), [1, 2, 900]);
+    files.change(&ui, |records| records.reverse());
+    ui.settle();
+    assert_eq!(selected(list), [99, 997, 998]);
+    // All but two of them, and back to one.
+    let all: Vec<String> = (0..1000)
+        .filter(|n| n % 500 != 7)
+        .map(|n| format!("k{n}"))
+        .collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    files.select(&ui, &all);
+    ui.settle();
+    assert_eq!(selected(list).len(), 998);
+    assert!(!selected(list).contains(&992));
+    files.select(&ui, &["k999"]);
+    ui.settle();
+    assert_eq!(selected(list), [0]);
+
+    // The position stays by number, and goes to the end where there is no such row.
+    handled(ui.app.scroll_to_record(node, "k400"));
+    ui.settle();
+    let before = top(list);
+    files.change(&ui, |records| records.insert(0, record(2000)));
+    ui.settle();
+    assert_eq!((top(list), selected(list)), (before, vec![1]));
+    files.change(&ui, |records| records.truncate(300));
+    ui.settle();
+    let shown = (client(list).1 - client(header(list)).1)
+        / (cell_area(list, 299, 0).bottom - cell_area(list, 299, 0).top);
+    assert_eq!(top(list), 300 - shown as usize);
+    assert_eq!(cell(list, 299, 0), files.records.0.borrow()[299].1[0]);
+    files.change(&ui, Vec::clear);
+    ui.settle();
+    assert_eq!(send(list, LVM_GETITEMCOUNT, 0, 0), 0);
+    assert_eq!(ui.take_events(), []);
+}
+
+/// What the control has still to draw, once a turn has run and before anything is
+/// drawn.
+fn to_be_drawn(ui: &Ui, list: HWND) -> RECT {
+    let area = Cell::new(RECT::default());
+    ui.wait_for("the turn", || {
+        let mut place = RECT::default();
+        // SAFETY: takes a handle and a place for the answer.
+        let _ = unsafe { GetUpdateRect(list, Some(&mut place), false) };
+        area.set(place);
+        !ui.app.is_turn_requested()
+    });
+    ui.settle();
+    area.get()
+}
+
+#[test]
+fn only_the_row_that_has_changed_is_drawn_again() {
+    let ui = Ui::new();
+    let files = files(&ui, 1000);
+    window_of(&ui, files.node);
+    ui.settle();
+    let list = ui.handle(files.node);
+    assert_eq!(to_be_drawn(&ui, list), RECT::default());
+    files.records.0.borrow_mut()[2].1[0] = "Other".into();
+    handled(ui.app.update_record(files.node, 2));
+    let row = cell_area(list, 2, 0);
+    let drawn = to_be_drawn(&ui, list);
+    assert_eq!((drawn.top, drawn.bottom), (row.top, row.bottom));
+    assert_eq!(cell(list, 2, 0), "Other");
+    // The same order again changes nothing.
+    files.change(&ui, |_| {});
+    assert_eq!(to_be_drawn(&ui, list), RECT::default());
+}
+
+#[test]
+fn a_heading_reacts_where_the_application_hears_it() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    ui.listen(files.name, EventKind::Click);
+    ui.set(files.name, PropertyId::Sort, SortOrder::Ascending);
+    let window = window_of(&ui, files.node);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(files.node);
+    let format = |column: usize| {
+        let mut item = HDITEMW {
+            mask: HDI_FORMAT,
+            ..Default::default()
+        };
+        send(header(list), HDM_GETITEMW, column, &raw mut item as isize);
+        item.fmt.0 & (HDF_SORTUP.0 | HDF_SORTDOWN.0)
+    };
+    assert_eq!((format(0), format(1)), (HDF_SORTUP.0, 0));
+    for column in [1, 0] {
+        click_at(middle_of(header(list), heading_area(list, column)));
+    }
+    let click = (files.name, EventKind::Click, None);
+    assert_eq!(ui.events(1), std::slice::from_ref(&click), "one of two");
+    handled(
+        ui.app
+            .perform(files.name, &Action::Click)
+            .map_err(|_| unreachable!()),
+    );
+    assert_eq!(ui.events(1), [click]);
+    ui.set(files.name, PropertyId::Sort, SortOrder::Descending);
+    ui.settle();
+    assert_eq!(format(0), HDF_SORTDOWN.0);
+}
+
+#[test]
+fn also_the_first_column_has_its_texts_where_it_says() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    ui.set(files.name, PropertyId::TextAlign, TextAlign::End);
+    window_of(&ui, files.node);
+    ui.settle();
+    let list = ui.handle(files.node);
+    let format = |column: usize| {
+        let mut item = LVCOLUMNW {
+            mask: LVCF_FMT,
+            ..Default::default()
+        };
+        send(list, LVM_GETCOLUMNW, column, &raw mut item as isize);
+        item.fmt & LVCFMT_JUSTIFYMASK
+    };
+    assert_eq!((format(0), format(1)), (LVCFMT_RIGHT, LVCFMT_RIGHT));
+    ui.set(files.name, PropertyId::TextAlign, TextAlign::Start);
+    ui.set(files.name, PropertyId::Text, "Other");
+    ui.settle();
+    assert_eq!((format(0), format(1)), (LVCFMT_LEFT, LVCFMT_RIGHT));
+}
+
+#[test]
+fn the_columns_share_what_the_scroll_bar_leaves() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    let window = window_of(&ui, files.node);
+    ui.settle();
+    let list = ui.handle(files.node);
+    let both = |list| (has_bar(list, wm::WS_VSCROLL), has_bar(list, wm::WS_HSCROLL));
+    assert_eq!(both(list), (false, false));
+    assert_eq!(widths(list, 2), [210, 90]);
+    files.change(&ui, |records| records.extend((3..500).map(record)));
+    ui.settle();
+    assert_eq!(both(list), (true, false));
+    assert_eq!(widths(list, 2), [210 - bar_width(), 90]);
+    files.change(&ui, |records| records.truncate(2));
+    ui.settle();
+    assert_eq!(
+        (both(list), widths(list, 2)),
+        ((false, false), vec![210, 90])
+    );
+
+    // One that is too narrow scrolls sideways, and the columns keep their widths.
+    ui.length(files.name, PropertyId::Width, 400.0);
+    ui.settle();
+    assert_eq!(
+        (both(list), widths(list, 2)),
+        ((false, true), vec![400, 90])
+    );
+    // With another scale, everything is larger, also a row.
+    let row = |list| cell_area(list, 0, 0).bottom - cell_area(list, 0, 0).top;
+    let before = (row(list), height(header(list)));
+    rescale(&ui, window, 192);
+    ui.settle();
+    assert_eq!(widths(list, 2), [800, 180]);
+    assert!(
+        row(list) > before.0 * 3 / 2,
+        "{} after {}",
+        row(list),
+        before.0
+    );
+    assert!(height(header(list)) > before.1 * 3 / 2);
+}
+
+#[test]
+fn a_table_has_the_height_of_ten_rows_by_nature() {
+    let ui = Ui::new();
+    let files = files(&ui, 30);
+    ui.set(files.node, PropertyId::Height, nativane_core::Length::AUTO);
+    ui.set(files.node, PropertyId::Width, nativane_core::Length::AUTO);
+    // Texts of any kind do not make a row higher.
+    files.records.0.borrow_mut()[0].1[0] = "One\nTwo\r\nThree".into();
+    ui.window(&[files.node]);
+    ui.settle();
+    let list = ui.handle(files.node);
+    let tenth = cell_area(list, 9, 0);
+    assert_eq!(client(list), (210, tenth.bottom));
+    let rows = (0..10).map(|row| cell_area(list, row, 0));
+    let heights: Vec<i32> = rows.map(|area| area.bottom - area.top).collect();
+    assert_eq!(heights, [heights[0]; 10]);
+    assert_eq!(cell(list, 0, 0), "One Two  Three");
+}
+
+/// The edge at the right of the first heading, on the screen.
+fn edge(list: HWND) -> (i32, i32) {
+    let area = heading_area(list, 0);
+    let place = middle_of(
+        header(list),
+        RECT {
+            left: area.right - 2,
+            right: area.right - 2,
+            ..area
+        },
+    );
+    (place.x, place.y)
+}
+
+#[test]
+fn a_user_drags_the_width_of_a_column() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    let window = window_of(&ui, files.node);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(files.node);
+    let (x, y) = edge(list);
+    drag(&ui, &[(x, y), (x - 20, y), (x - 60, y)], |_| ui.settle());
+    let dragged = widths(list, 2);
+    assert!((145..=155).contains(&dragged[0]), "{dragged:?}");
+    // It stays until the program says something else.
+    ui.set(files.name, PropertyId::Text, "Other");
+    ui.set(files.node, PropertyId::Width, px(280.0));
+    ui.settle();
+    assert_eq!(widths(list, 2), dragged);
+    ui.set(files.name, PropertyId::Grow, 2.0);
+    ui.settle();
+    assert_eq!(widths(list, 2), [190, 90]);
+    assert_eq!(ui.take_events(), []);
+
+    // A drag ends when the Table is disabled, hidden or gone.
+    let (x, y) = edge(list);
+    drag(&ui, &[(x, y), (x - 20, y)], |step| {
+        if step == 1 {
+            // SAFETY: takes nothing.
+            assert!(!unsafe { GetCapture() }.is_invalid());
+            ui.set(files.node, PropertyId::Enabled, false);
+            ui.settle();
+            // SAFETY: takes nothing.
+            assert!(unsafe { GetCapture() }.is_invalid());
+        }
+    });
+    ui.set(files.node, PropertyId::Enabled, true);
+    ui.settle();
+    let (x, y) = edge(list);
+    drag(&ui, &[(x, y), (x - 20, y)], |step| {
+        if step == 1 {
+            handled(ui.app.destroy(files.node));
+            ui.settle();
+        }
+    });
+}
+
+#[test]
+fn the_wheel_scrolls_a_table_and_at_its_end_nothing() {
+    let ui = Ui::new();
+    let files = files(&ui, 13);
+    let below = ui.node(WidgetKind::Column, &[(PropertyId::Height, px(500.0))]);
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    for node in [files.node, below] {
+        handled(ui.app.append(column, node));
+    }
+    let view = ui.app.create(WidgetKind::ScrollView).unwrap();
+    handled(ui.app.append(view, column));
+    let window = window_of(&ui, view);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(files.node);
+    let place = |node| ui.observe(node).window_frame.y;
+    turn_wheel_over(list);
+    ui.wait_for("the rows scroll", || top(list) > 0);
+    for _ in 0..4 {
+        turn_wheel_over(list);
+        ui.settle();
+    }
+    assert_eq!(place(files.node), 0.0);
+    // One that has nothing to scroll leaves it to the view.
+    files.change(&ui, |records| records.truncate(3));
+    ui.settle();
+    turn_wheel_over(list);
+    ui.wait_for("the view scrolls", || place(files.node) < 0.0);
+}
+
+#[test]
+fn ui_automation_has_the_names_of_a_table() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    ui.set(files.node, PropertyId::AccessibleLabel, "Files");
+    ui.set(files.size, PropertyId::AccessibleLabel, "Size in kB");
+    window_of(&ui, files.node);
+    ui.settle();
+    // SAFETY: the class is that of the interface, and the calls are those of one that
+    // is there.
+    unsafe {
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
+        let element = automation.ElementFromHandle(ui.handle(files.node)).unwrap();
+        let name = |element: &IUIAutomationElement| {
+            String::from_utf16_lossy(&element.CurrentName().unwrap())
+        };
+        assert_eq!(name(&element), "Files");
+        let everything = automation.CreateTrueCondition().unwrap();
+        let all = element.FindAll(TreeScope_Descendants, &everything).unwrap();
+        let all = (0..all.Length().unwrap()).map(|at| all.GetElement(at).unwrap());
+        let all: Vec<_> = all
+            .map(|one| (one.CurrentControlType().unwrap(), name(&one)))
+            .collect();
+        let headings = all
+            .iter()
+            .filter(|(kind, _)| *kind == UIA_HeaderItemControlTypeId);
+        let headings: Vec<&str> = headings.map(|(_, name)| name.as_str()).collect();
+        assert_eq!(headings, ["Name", "Size in kB"], "{all:?}");
+        for text in ["File 0", "0 kB", "File 2", "2 kB"] {
+            assert!(
+                all.iter().any(|(_, name)| name == text),
+                "{text} in {all:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_rows_in_a_frame_that_is_too_low_are_none() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    ui.length(files.node, PropertyId::Height, 5.0);
+    ui.window(&[files.node]);
+    ui.settle();
+    let list = ui.handle(files.node);
+    assert_eq!(client(list), (300, 5));
+    ui.length(files.node, PropertyId::Height, 200.0);
+    ui.settle();
+    let last = POINT {
+        x: 5,
+        y: cell_area(list, 2, 0).top,
+    };
+    assert!(last.y > 0);
+    let heading = ui.observe(files.size).frame;
+    assert_eq!((heading.x, heading.y, heading.width), (210.0, 0.0, 90.0));
+}

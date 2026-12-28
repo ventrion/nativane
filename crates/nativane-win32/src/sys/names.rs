@@ -122,7 +122,20 @@ impl Names {
         }
     }
 
+    /// The same for the heading at this place in the header of a Table.
+    pub fn set_heading(&self, header: HWND, place: usize, name: &str, description: &str) {
+        // Windows counts what is in a control from 1.
+        let child = place as u32 + 1;
+        self.set_child(header, child, &[PROPID_ACC_NAME], name);
+        let properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
+        self.set_child(header, child, &properties, description);
+    }
+
     fn set_one(&self, window: HWND, properties: &[GUID], text: &str) {
+        self.set_child(window, CHILDID_SELF, properties, text);
+    }
+
+    fn set_child(&self, window: HWND, child: u32, properties: &[GUID], text: &str) {
         let Some(services) = &self.services else {
             return;
         };
@@ -137,17 +150,11 @@ impl Names {
                     Some(text) => {
                         for property in properties {
                             let text = PCWSTR(text.as_ptr());
-                            let _ = services.SetHwndPropStr(
-                                window,
-                                object,
-                                CHILDID_SELF,
-                                *property,
-                                text,
-                            );
+                            let _ = services.SetHwndPropStr(window, object, child, *property, text);
                         }
                     }
                     None => {
-                        let _ = services.ClearHwndProps(window, object, CHILDID_SELF, properties);
+                        let _ = services.ClearHwndProps(window, object, child, properties);
                     }
                 }
             }

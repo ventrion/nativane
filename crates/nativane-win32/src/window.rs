@@ -92,6 +92,9 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     if shared.kind_of(window) == Some(WidgetKind::ScrollView) {
         return shared.handle_in_view(node, window, message);
     }
+    if shared.kind_of(window) == Some(WidgetKind::Table) {
+        return shared.handle_in_table(node, window, message);
+    }
     shared.handle_in_window(node, window, message)
 }
 
@@ -117,6 +120,7 @@ impl Shared {
             Message::Scrolled(control) if self.scrolled(control) => {}
             Message::Colors(context, control) => return self.colors(context, control),
             Message::ListColors(context) => return self.theme().color_input(context, true),
+            Message::Table(table, notice) => return self.table_notified(table, notice),
             // A button also asks the window that it was made in.
             Message::DrawCheck(control, context, area, state) => {
                 return self.draw_mark(control, context, area, state);
@@ -178,6 +182,7 @@ impl Shared {
                     return None;
                 }
             }
+            Message::Table(table, notice) => return self.table_notified(table, notice),
             Message::Step(way) => self.step(handle, way),
             Message::Asked(wparam, lparam) => return self.names.answer(handle, wparam, lparam),
             Message::Chosen => return Some(self.choose_wanted(node, handle).into()),
@@ -560,7 +565,10 @@ impl Shared {
         if let Err(error) = self.busy(|| self.sync(node)) {
             self.report(nativane_core::TurnError::Apply(error));
         }
-        self.busy(|| self.settle_views());
+        self.busy(|| {
+            self.settle_views();
+            self.settle_tables();
+        });
     }
 
     // --------------------------------------------------- the drawing -----
