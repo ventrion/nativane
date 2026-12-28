@@ -3433,7 +3433,7 @@ class Table(TakesChildren, Focusable, Child):
         )
         return self
 
-    def on_change(self, handler: Callable[[Texts], object]) -> Table:
+    def on_change(self, handler: Callable[[list[str]], object]) -> Table:
         """The user changed the node's value.
 
         The handler gets ``selection``: Keys of the selected records. A key that no

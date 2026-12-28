@@ -9,7 +9,8 @@ use crate::samples::{Sample, SampleEvent, SampleNode, WINDOW, every};
 
 /// Generates `every.py` of the program.
 pub fn generate(spec: &Spec) -> String {
-    let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
+    let shown = spec.without_records();
+    let mut enums: Vec<&str> = shown.enums.iter().map(|e| e.name.as_str()).collect();
     enums.extend(["Insets", "Length", "Ui"]);
     enums.sort_unstable();
     let mut out = format!(

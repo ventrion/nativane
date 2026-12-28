@@ -26,6 +26,7 @@ mod gtk;
 mod handle;
 mod node;
 mod platform;
+mod records;
 mod signal;
 #[cfg(feature = "test-support")]
 mod test_support;

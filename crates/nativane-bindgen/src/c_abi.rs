@@ -41,6 +41,8 @@ pub enum CType {
     Texts,
     /// `const size_t *`, for the lengths of texts
     Lengths,
+    /// `int64_t *`, for the places of texts
+    Places,
     /// `const nva_signal *`, always followed by their number
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
@@ -151,6 +153,10 @@ const EVENT: &str = "nva_event_fn";
 const STRING_EVENT: &str = "nva_string_event_fn";
 const BOOL_EVENT: &str = "nva_bool_event_fn";
 const F64_EVENT: &str = "nva_f64_event_fn";
+const STRINGS_EVENT: &str = "nva_strings_event_fn";
+const CELLS: &str = "nva_cells_fn";
+const KEYS: &str = "nva_keys_fn";
+const FIND: &str = "nva_find_fn";
 
 /// The types of the callbacks.
 pub const FUNCTION_TYPES: &[FunctionType] = &[
@@ -216,6 +222,56 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         name: F64_EVENT,
         doc: "Handles an event that carries a number.",
         parameters: &[("node", CType::Node), ("value", CType::F64)],
+        returns: None,
+    },
+    FunctionType {
+        name: STRINGS_EVENT,
+        doc: "Handles an event that carries a list of texts. The list is there until the handler \
+              returns, and a NUL that its length does not count follows each text.",
+        parameters: &[
+            ("node", CType::Node),
+            ("texts", CType::Texts),
+            ("lengths", CType::Lengths),
+            ("count", CType::Size),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: CELLS,
+        doc: "Passes the texts of `count` records, from the one at `first` on, to one call of \
+              nva_value_set_strings: record by record, `columns` for each, which is the number of \
+              children of the Table. Without that call the rows stay empty.",
+        parameters: &[
+            ("first", CType::Size),
+            ("count", CType::Size),
+            ("columns", CType::Size),
+            ("out", CType::Value),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: KEYS,
+        doc: "Passes the keys of `count` records, from the one at `first` on, to one call of \
+              nva_value_set_strings.",
+        parameters: &[
+            ("first", CType::Size),
+            ("count", CType::Size),
+            ("out", CType::Value),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: FIND,
+        doc: "Writes to `places` where the record with each of these keys is, counted from 0. A \
+              place that is not written stays -1, for a key that no record has. The keys are \
+              there until the function returns, and a NUL that its length does not count follows \
+              each.",
+        parameters: &[
+            ("keys", CType::Texts),
+            ("lengths", CType::Lengths),
+            ("count", CType::Size),
+            ("places", CType::Places),
+        ],
         returns: None,
     },
 ];
@@ -729,6 +785,65 @@ fn by_hand() -> Vec<Section<'static>> {
             ],
         },
         Section {
+            title: "Records".to_owned(),
+            doc: "A Table shows records, which stay with the program. The library knows how many \
+                  there are, and asks for the texts of those that are in view and some around \
+                  them. Each record has a key: a text that no other one has, and that is not \
+                  empty. The user selects keys, so what is selected stays so when the order \
+                  changes. The library asks in a turn, never while the platform draws. The three functions only compute: like the \
+                  function of a derived signal they may not call nva_source_changed, and neither \
+                  nva_node_reset_records nor nva_node_update_record."
+                .to_owned(),
+            functions: vec![
+                function(
+                    "table_set_records",
+                    Status,
+                    vec![
+                        parameter("table", Node),
+                        parameter("count", Size),
+                        parameter("cells", CType::Function(CELLS)),
+                        parameter("keys", CType::Function(KEYS)),
+                        parameter("find", CType::Function(FIND)),
+                        parameter("user_data", CType::UserData),
+                        parameter("release", CType::Function(RELEASE)),
+                    ],
+                    "Shows `count` records in a Table, at most 100000000, in place of those that it \
+                     has. Selection and position stay. The three functions share the user data. \
+                     `find` may be NULL: the library then asks for all keys whenever it looks for \
+                     one. If one of them fails, what it was asked for is missing until something \
+                     changes.",
+                ),
+                function(
+                    "node_reset_records",
+                    Status,
+                    vec![node(), parameter("count", Size)],
+                    "Says that a Table has other records, `count` of them now, or that their order \
+                     has changed. Change them first, and call this before the function returns to \
+                     the library: it goes on to ask by place. NVA_ERROR_STATE in a function that \
+                     only computes, so nothing may be changed there.",
+                ),
+                function(
+                    "node_update_record",
+                    Status,
+                    vec![node(), parameter("index", Size)],
+                    "Says that the record at this place has other texts and the same key. Costs \
+                     next to nothing if it is not in view.",
+                ),
+                function(
+                    "node_scroll_to",
+                    Status,
+                    vec![
+                        node(),
+                        parameter("key", Text),
+                        parameter("key_len", Size),
+                    ],
+                    "Scrolls a Table, as far as needed to show the record with this key, when all \
+                     changes made so far are shown. The last call before that counts. Without \
+                     effect if there is no such record then, or the Table is not shown.",
+                ),
+            ],
+        },
+        Section {
             title: "Signals".to_owned(),
             doc: "A signal stands for a value that changes and that the program keeps. The library \
                   only knows what depends on what: it asks for a value when it is needed, once and \
@@ -961,7 +1076,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::F64) => F64_EVENT,
         Some(Type::Length) => "nva_length_event_fn",
         Some(Type::Insets) => "nva_insets_event_fn",
-        Some(Type::Strings) => "nva_strings_event_fn",
+        Some(Type::Strings) => STRINGS_EVENT,
         Some(Type::Enum(_)) => "nva_code_event_fn",
     }
 }

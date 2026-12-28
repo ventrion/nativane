@@ -48,6 +48,18 @@ func nativaneGoStringEvent(handle C.uintptr_t, value *C.char, size C.size_t) {
 	c.guard(func() { c.run.(func(string))(textOf(value, size)) })
 }
 
+//export nativaneGoStringsEvent
+func nativaneGoStringsEvent(handle C.uintptr_t, starts **C.char, lengths *C.size_t,
+	count C.size_t,
+) {
+	c := callbackOf(handle)
+	texts := make([]string, count)
+	for i, start := range unsafe.Slice(starts, count) {
+		texts[i] = textOf(start, unsafe.Slice(lengths, count)[i])
+	}
+	c.guard(func() { c.run.(func([]string))(texts) })
+}
+
 //export nativaneGoValue
 func nativaneGoValue(handle C.uintptr_t, out C.nva_value) {
 	c := callbackOf(handle)

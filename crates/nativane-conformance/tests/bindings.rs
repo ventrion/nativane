@@ -33,6 +33,7 @@ mod suite {
     use std::time::Duration;
 
     use libtest_mimic::{Arguments, Completion, Failed, Trial};
+    use nativane::untyped::{PropertyId, WidgetKind};
     use nativane_conformance::{Coverage, Driver, differences};
 
     use super::application::{Launcher, run_to_end};
@@ -107,6 +108,26 @@ mod suite {
         trials.push(Trial::test("the_binding_covers_the_spec", coverage));
         let trials = trials.into_iter().map(|trial| trial.with_kind(backend));
         libtest_mimic::run(&arguments, trials.collect()).exit_code()
+    }
+
+    /// Whether an entry of the spec is only of a Table and its columns. `every` leaves
+    /// them out: nothing in them can be operated without records, which the programs of
+    /// the other languages do not have yet.
+    fn needs_records(entry: &str) -> bool {
+        let is_part = |kind: &WidgetKind| {
+            let is_around = |other: &WidgetKind| other.only_in() == Some(*kind);
+            kind.only_in().is_some() || WidgetKind::ALL.iter().any(is_around)
+        };
+        let is_of = |kind: &WidgetKind| entry.contains(&format!(" {}.", kind.name()));
+        let (parts, others): (Vec<&WidgetKind>, Vec<&WidgetKind>) =
+            WidgetKind::ALL.iter().partition(|k| is_part(k));
+        let is_shared =
+            |property: &PropertyId| others.iter().any(|k| k.properties().contains(property));
+        let properties = parts.iter().flat_map(|kind| kind.properties());
+        let is_value = properties
+            .filter(|property| !is_shared(property))
+            .any(|property| entry.starts_with(&format!("value {}.", property.name())));
+        is_value || parts.into_iter().any(is_of)
     }
 
     impl Suite {
@@ -213,6 +234,7 @@ mod suite {
                 self.capabilities(),
             );
             differences.retain(|d| !d.starts_with("action ") && !d.starts_with("capability "));
+            differences.retain(|d| !needs_records(d));
             if differences.is_empty() {
                 return Ok(());
             }

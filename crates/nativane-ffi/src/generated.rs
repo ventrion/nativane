@@ -229,6 +229,56 @@ extern "C" fn nva_node_close(node: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_table_set_records(
+    table: u64,
+    count: usize,
+    cells: Option<callback::CellsFn>,
+    keys: Option<callback::KeysFn>,
+    find: Option<callback::FindFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let records = unsafe {
+        Callback::new(
+            Some(callback::RecordFns { cells, keys, find }),
+            user_data,
+            release,
+            Origin {
+                function: c"nva_table_set_records",
+                handle: table,
+            },
+        )
+    };
+    export(c"nva_table_set_records", table, move || {
+        by_hand::table_set_records(table, count, records)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_node_reset_records(node: u64, count: usize) -> i32 {
+    export(c"nva_node_reset_records", node, move || {
+        by_hand::node_reset_records(node, count)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_node_update_record(node: u64, index: usize) -> i32 {
+    export(c"nva_node_update_record", node, move || {
+        by_hand::node_update_record(node, index)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_node_scroll_to(node: u64, key: *const c_char, key_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let key = unsafe { crate::text::Text::new(key, key_len) };
+    export(c"nva_node_scroll_to", node, move || {
+        by_hand::node_scroll_to(node, key)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_source_new(app: u64) -> u64 {
     export(c"nva_source_new", app, move || by_hand::source_new(app))
 }

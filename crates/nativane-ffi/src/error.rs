@@ -65,8 +65,14 @@ impl From<UsageError> for Failure {
             | UsageError::NoSuchEvent { .. }
             | UsageError::NotFocusable(_)
             | UsageError::NotAHost(_)
+            | UsageError::TakesNoRecords(_)
             | UsageError::NotASource(_) => status::KIND,
-            UsageError::InvalidValue(_) | UsageError::InvalidContent(_) => status::VALUE,
+            UsageError::InvalidValue(_)
+            | UsageError::InvalidContent(_)
+            | UsageError::NoSuchRecord { .. }
+            // Of the binding for Rust, which has the records.
+            | UsageError::EqualKeys(_)
+            | UsageError::ChangedKey { .. } => status::VALUE,
             UsageError::InvalidParent { .. }
             | UsageError::SecondChild(_)
             | UsageError::Cycle
@@ -75,9 +81,10 @@ impl From<UsageError> for Failure {
             | UsageError::HasParent
             | UsageError::AlwaysRoot(_) => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
-            UsageError::TooManyNodes | UsageError::TooManySignals | UsageError::TooManyEffects => {
-                status::LIMIT
-            }
+            UsageError::TooManyNodes
+            | UsageError::TooManySignals
+            | UsageError::TooManyEffects
+            | UsageError::TooManyRecords(_) => status::LIMIT,
             UsageError::Recomputing => status::STATE,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,

@@ -10,14 +10,18 @@
 #include "nativane.h"
 
 /* From the feature `test-support` of the library. Does what a user does:
-   "click", "toggle", "submit", "focus", "scroll_to", "close", "type <text>" or
-   "number <n>". */
+   "click", "toggle", "submit", "focus", "scroll_to", "close", "type <text>",
+   "number <n>" or "select <key> <key>". */
 nva_status nva_test_perform(nva_node node, const char *action);
 /* The value of a property as Rust shows it, until the next of these calls. */
 const char *nva_test_property(nva_node node, const char *name);
 /* A node with all that is in it: kind, changed properties, events with a handler,
    children. */
 const char *nva_test_describe(nva_node node);
+/* The rows of a Table that the platform was sent, those in view with their key and
+   texts: "3 rows, 0-2 in view, a=x|y, *b=" with a * for a selected one and a ? for
+   one without texts. */
+const char *nva_test_rows(nva_node table);
 /* The capabilities of the platform as Rust shows them. */
 const char *nva_test_capabilities(nva_app app);
 nva_bool nva_test_is_focused(nva_node node);

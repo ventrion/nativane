@@ -204,6 +204,16 @@ static void f64_event(void *user_data, nva_node node, double value)
     snprintf(arrival->text, sizeof arrival->text, "F64(%.1f)", value);
 }
 
+static void strings_event(void *user_data, nva_node node, const char *const *texts,
+                          const size_t *lengths, size_t count)
+{
+    struct arrival *arrival = user_data;
+    plain_event(user_data, node);
+    CHECK(count == 1);
+    CHECK(texts[0][lengths[0]] == '\0' && strlen(texts[0]) == lengths[0]);
+    snprintf(arrival->text, sizeof arrival->text, "Strings(Strings([\"%s\"]))", texts[0]);
+}
+
 static void arrival_release(void *user_data)
 {
     ((struct arrival *)user_data)->releases++;
@@ -230,11 +240,17 @@ static void arrival_release(void *user_data)
     {                                                                                \
         return USE(nva_##kind##_on_##event)(node, f64_event, arrival, arrival_release); \
     }
-EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER)
+#define STRINGS(kind, event, property)                                               \
+    static nva_status handle_##kind##_##event(nva_node node, struct arrival *arrival) \
+    {                                                                                \
+        return USE(nva_##kind##_on_##event)(node, strings_event, arrival, arrival_release); \
+    }
+EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER, STRINGS)
 #undef PLAIN
 #undef STRING
 #undef BOOL
 #undef NUMBER
+#undef STRINGS
 
 static const struct event {
     int kind;
@@ -248,11 +264,14 @@ static const struct event {
     {KIND_##kind, #event, "bool", property, handle_##kind##_##event},
 #define NUMBER(kind, event, property) \
     {KIND_##kind, #event, "number", property, handle_##kind##_##event},
-    EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER)
+#define STRINGS(kind, event, property) \
+    {KIND_##kind, #event, "strings", property, handle_##kind##_##event},
+    EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER, STRINGS)
 #undef PLAIN
 #undef STRING
 #undef BOOL
 #undef NUMBER
+#undef STRINGS
 };
 
 /* The only thing here that a new event needs. NULL for `closed`, which comes
@@ -313,6 +332,9 @@ static int cause_and_check_an_event(struct run *run)
     } else {
         const struct event *event = &events[run->next_event];
         const struct arrival *arrival = &run->arrivals[run->next_event++];
+        if (arrival->calls != 1)
+            fprintf(stderr, "%s of a %s came %d times\n", event->name, kinds[event->kind].name,
+                    arrival->calls);
         CHECK(arrival->calls == 1);
         CHECK(arrival->node == run->scene.nodes[event->kind]);
         if (event->property[0] != '\0')
@@ -369,6 +391,31 @@ static int has_a_range(struct run *run)
     return 1;
 }
 
+/* The one record that action_for selects: its key is its text. */
+static void one_cell(void *user_data, size_t first, size_t count, size_t columns, nva_value out)
+{
+    const char *const texts[] = {"W\303\266rter"};
+    (void)user_data;
+    CHECK(first == 0 && count == 1 && columns == 1);
+    CHECK(nva_value_set_strings(out, texts, NULL, 1) == NVA_OK);
+}
+
+static void one_key(void *user_data, size_t first, size_t count, nva_value out)
+{
+    one_cell(user_data, first, count, 1, out);
+}
+
+static int has_a_record(struct run *run)
+{
+    nva_node table = run->scene.nodes[KIND_table];
+    CHECK(nva_table_set_selection(table, NULL, NULL, 0) == NVA_OK);
+    CHECK(USE(nva_table_set_records)(table, 1, one_cell, one_key, NULL, NULL, NULL) == NVA_OK);
+    CHECK(USE(nva_node_update_record)(table, 0) == NVA_OK);
+    CHECK(USE(nva_node_reset_records)(table, 1) == NVA_OK);
+    CHECK(USE(nva_node_scroll_to)(table, "gone", NVA_STRLEN) == NVA_OK);
+    return 1;
+}
+
 static int close_the_window(struct run *run)
 {
     CHECK(run->errors == 0);
@@ -377,8 +424,8 @@ static int close_the_window(struct run *run)
 }
 
 static int (*const parts[])(struct run *) = {
-    shows_every_property, has_normal_texts, has_a_range, cause_and_check_an_event,
-    focus_every_kind,
+    shows_every_property, has_normal_texts, has_a_range, has_a_record,
+    cause_and_check_an_event, focus_every_kind,
     close_the_window,
 };
 

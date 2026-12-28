@@ -72,6 +72,38 @@ static void f64_not_called(void *user_data, nva_node node, double value)
     not_called(user_data);
 }
 
+static void strings_not_called(void *user_data, nva_node node, const char *const *texts,
+                               const size_t *lengths, size_t count)
+{
+    (void)node;
+    (void)texts;
+    (void)lengths;
+    (void)count;
+    not_called(user_data);
+}
+
+static void cells_not_called(void *user_data, size_t first, size_t count, size_t columns,
+                             nva_value out)
+{
+    (void)first;
+    (void)count;
+    (void)columns;
+    (void)out;
+    not_called(user_data);
+}
+
+static void keys_not_called(void *user_data, size_t first, size_t count, nva_value out)
+{
+    cells_not_called(user_data, first, count, 0, out);
+}
+
+static void find_not_called(void *user_data, const char *const *keys, const size_t *lengths,
+                            size_t count, int64_t *places)
+{
+    (void)places;
+    strings_not_called(user_data, 0, keys, lengths, count);
+}
+
 static void error_not_called(void *user_data, nva_status status, nva_bool is_returned)
 {
     (void)status;
@@ -134,11 +166,14 @@ EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND_3)
     TARGET(nva_##kind##_on_##event, bool_not_called, data, data_release)
 #define NUMBER(kind, event, property) \
     TARGET(nva_##kind##_on_##event, f64_not_called, data, data_release)
-EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER)
+#define STRINGS(kind, event, property) \
+    TARGET(nva_##kind##_on_##event, strings_not_called, data, data_release)
+EVERY_EVENT(PLAIN, STRING, BOOL, NUMBER, STRINGS)
 #undef PLAIN
 #undef STRING
 #undef BOOL
 #undef NUMBER
+#undef STRINGS
 
 #define KIND(kind, Name, children, focusable)                              \
     static nva_status call_nva_##kind##_new(uint64_t app, struct data *data) \
@@ -152,6 +187,11 @@ EVERY_KIND(KIND)
 TARGET(nva_app_post, not_called, data, data_release)
 TARGET(nva_app_on_error, error_not_called, data, data_release)
 TARGET(nva_app_has, NVA_CAPABILITY_SCREENSHOT)
+TARGET(nva_table_set_records, 1, cells_not_called, keys_not_called, find_not_called, data,
+       data_release)
+TARGET(nva_node_reset_records, 1)
+TARGET(nva_node_update_record, 0)
+TARGET(nva_node_scroll_to, "key", NVA_STRLEN)
 TARGET(nva_value_set_bool, 1)
 TARGET(nva_value_set_f64, 7)
 TARGET(nva_value_set_string, "changed", NVA_STRLEN)
@@ -277,7 +317,7 @@ static const struct target targets[] = {
 #undef BIND_3
 #define ON(kind, event, property) \
     {"nva_" #kind "_on_" #event, OF_NODE, KIND_##kind, 1, call_nva_##kind##_on_##event},
-    EVERY_EVENT(ON, ON, ON, ON)
+    EVERY_EVENT(ON, ON, ON, ON, ON)
 #undef ON
     {"nva_app_run", OF_APP, KINDS, 0, call_nva_app_run},
     {"nva_app_destroy", OF_APP, KINDS, 0, call_nva_app_destroy},
@@ -311,6 +351,10 @@ static const struct target targets[] = {
     {"nva_node_focus", OF_NODE, KINDS, 0, call_nva_node_focus},
     {"nva_node_scroll_into_view", OF_NODE, KINDS, 0, call_nva_node_scroll_into_view},
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
+    {"nva_table_set_records", OF_NODE, KIND_table, 1, call_nva_table_set_records},
+    {"nva_node_reset_records", OF_NODE, KIND_table, 0, call_nva_node_reset_records},
+    {"nva_node_update_record", OF_NODE, KIND_table, 0, call_nva_node_update_record},
+    {"nva_node_scroll_to", OF_NODE, KIND_table, 0, call_nva_node_scroll_to},
 };
 
 /* Those without a handle. nva_app_new and nva_callback_fail have tests of their

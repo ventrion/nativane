@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use nativane::untyped::{
     Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, ScrollAxis,
-    Value, ValueType, WidgetKind,
+    SortOrder, TextAlign, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -61,6 +61,11 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "it shows in what the widget lets the user do, and there is none without \
          the capability native_host",
     ),
+    (
+        "text_align",
+        "the inspection does not see where a text is in its cell",
+    ),
+    ("sort", "the inspection does not see the arrow in a header"),
     ("placeholder", "it changes no size, and it is no name"),
     (
         "accessible_label",
@@ -229,6 +234,14 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
         EnumId::ScrollAxis => {
             let values = ScrollAxis::ALL.iter().copied();
             values.map(EnumValue::ScrollAxis).collect()
+        }
+        EnumId::TextAlign => {
+            let values = TextAlign::ALL.iter().copied();
+            values.map(EnumValue::TextAlign).collect()
+        }
+        EnumId::SortOrder => {
+            let values = SortOrder::ALL.iter().copied();
+            values.map(EnumValue::SortOrder).collect()
         }
         EnumId::Justify => {
             let values = Justify::ALL.iter().copied();

@@ -498,6 +498,7 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
         None => "run_event",
         Some(Type::Bool) => "run_bool_event",
         Some(Type::F64) => "run_f64_event",
+        Some(Type::Strings) => "run_strings_event",
         Some(_) => "run_string_event",
     };
     let method = format!("on_{}", event.name);

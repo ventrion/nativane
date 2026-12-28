@@ -7,6 +7,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "error.hpp"
 #include "property.hpp"
@@ -70,6 +71,20 @@ void run_string_event(void* user_data, nva_node, const char* value, std::size_t 
 {
     auto& handler = *static_cast<kept<F>*>(user_data);
     guard(handler.from, [&] { handler.function(std::string(value, size)); });
+}
+
+template <class F>
+void run_strings_event(void* user_data, nva_node, const char* const* texts,
+    const std::size_t* lengths, std::size_t count) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] {
+        std::vector<std::string> all;
+        all.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+            all.emplace_back(texts[i], lengths[i]);
+        handler.function(std::move(all));
+    });
 }
 
 template <class F>

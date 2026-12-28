@@ -4,7 +4,7 @@
 //! The scenario `every`: a node of each kind with each property and event, and
 //! one for each value of an enum.
 
-use nativane::{Align, AlignSelf, Insets, Justify, Length, ScrollAxis, SortOrder, TextAlign, Ui};
+use nativane::{Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui};
 use nativane_conformance::Log;
 
 pub(crate) fn every(ui: Ui) {

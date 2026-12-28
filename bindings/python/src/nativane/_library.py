@@ -38,6 +38,7 @@ _TYPES: Final[dict[str, Any]] = {
     "Text": ctypes.c_char_p,
     "TextList": ctypes.POINTER(ctypes.c_char_p),
     "Lengths": ctypes.POINTER(ctypes.c_size_t),
+    "Places": ctypes.POINTER(ctypes.c_int64),
     "Signals": ctypes.POINTER(ctypes.c_uint64),
     "GtkWidget": ctypes.c_void_p,
     "Window": ctypes.c_void_p,
@@ -60,7 +61,8 @@ def _signature(text: str, types: dict[str, Any]) -> tuple[Any, list[Any]]:
 
 
 def _callback_types() -> dict[str, Any]:
-    types = {**_TYPES, "Text": ctypes.c_void_p}
+    texts = ctypes.POINTER(ctypes.c_void_p)
+    types = {**_TYPES, "Text": ctypes.c_void_p, "TextList": texts}
     made = {}
     for name, signature in CALLBACKS.items():
         returns, parameters = _signature(signature, types)

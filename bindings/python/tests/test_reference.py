@@ -28,10 +28,11 @@ from nativane import (
     Row,
     Select,
     Separator,
+    Slider,
     SortOrder,
+    State,
     Table,
     TextAlign,
-    Slider,
     TextInput,
     Toggle,
     Ui,
@@ -220,7 +221,7 @@ def select(ui: Ui) -> Select:
 
 def table(ui: Ui) -> Table:
     # snippet: Table
-    chosen = ui.state([])
+    chosen: State[list[str]] = ui.state([])
     files = (
         ui.table()
         .id("files")

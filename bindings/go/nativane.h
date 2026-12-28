@@ -36,8 +36,9 @@
  *     application. NULL as a handler takes the present one away; anywhere else
  *     it is an error.
  *     Callbacks run on the thread of the application and may call anything but
- *     nva_app_run and nva_app_destroy. The one that computes a derived signal
- *     may not call nva_source_changed either. They must return: an exception or
+ *     nva_app_run and nva_app_destroy. Those that only compute, a derived signal
+ *     or the texts, keys and places of records, may not change a source or
+ *     records either. They must return: an exception or
  *     a longjmp out of one ends the process or is undefined. One that has failed
  *     says so with nva_callback_fail.
  *
@@ -233,6 +234,30 @@ typedef void (*nva_bool_event_fn)(void *user_data, nva_node node,
 /* Handles an event that carries a number. */
 typedef void (*nva_f64_event_fn)(void *user_data, nva_node node, double value);
 
+/* Handles an event that carries a list of texts. The list is there until the
+   handler returns, and a NUL that its length does not count follows each
+   text. */
+typedef void (*nva_strings_event_fn)(void *user_data, nva_node node,
+        const char *const *texts, const size_t *lengths, size_t count);
+
+/* Passes the texts of `count` records, from the one at `first` on, to one call
+   of nva_value_set_strings: record by record, `columns` for each, which is the
+   number of children of the Table. Without that call the rows stay empty. */
+typedef void (*nva_cells_fn)(void *user_data, size_t first, size_t count,
+        size_t columns, nva_value out);
+
+/* Passes the keys of `count` records, from the one at `first` on, to one call
+   of nva_value_set_strings. */
+typedef void (*nva_keys_fn)(void *user_data, size_t first, size_t count,
+        nva_value out);
+
+/* Writes to `places` where the record with each of these keys is, counted from
+   0. A place that is not written stays -1, for a key that no record has. The
+   keys are there until the function returns, and a NUL that its length does not
+   count follows each. */
+typedef void (*nva_find_fn)(void *user_data, const char *const *keys,
+        const size_t *lengths, size_t count, int64_t *places);
+
 /* ---- Errors --------------------------------------------------------------- */
 
 /* These may be called on any thread and never fail. */
@@ -360,6 +385,41 @@ nva_status nva_node_scroll_into_view(nva_node node);
 /* Closes a Window: its handler for `closed` runs, and then it is destroyed with
    all that is in it. */
 nva_status nva_node_close(nva_node node);
+
+/* ---- Records -------------------------------------------------------------- */
+
+/* A Table shows records, which stay with the program. The library knows how
+   many there are, and asks for the texts of those that are in view and some
+   around them. Each record has a key: a text that no other one has, and that is
+   not empty. The user selects keys, so what is selected stays so when the order
+   changes. The library asks in a turn, never while the platform draws. The
+   three functions only compute: like the function of a derived signal they may
+   not call nva_source_changed, and neither nva_node_reset_records nor
+   nva_node_update_record. */
+
+/* Shows `count` records in a Table, at most 100000000, in place of those that
+   it has. Selection and position stay. The three functions share the user data.
+   `find` may be NULL: the library then asks for all keys whenever it looks for
+   one. If one of them fails, what it was asked for is missing until something
+   changes. */
+nva_status nva_table_set_records(nva_node table, size_t count,
+        nva_cells_fn cells, nva_keys_fn keys, nva_find_fn find, void *user_data,
+        nva_release_fn release);
+
+/* Says that a Table has other records, `count` of them now, or that their order
+   has changed. Change them first, and call this before the function returns to
+   the library: it goes on to ask by place. NVA_ERROR_STATE in a function that
+   only computes, so nothing may be changed there. */
+nva_status nva_node_reset_records(nva_node node, size_t count);
+
+/* Says that the record at this place has other texts and the same key. Costs
+   next to nothing if it is not in view. */
+nva_status nva_node_update_record(nva_node node, size_t index);
+
+/* Scrolls a Table, as far as needed to show the record with this key, when all
+   changes made so far are shown. The last call before that counts. Without
+   effect if there is no such record then, or the Table is not shown. */
+nva_status nva_node_scroll_to(nva_node node, const char *key, size_t key_len);
 
 /* ---- Signals -------------------------------------------------------------- */
 

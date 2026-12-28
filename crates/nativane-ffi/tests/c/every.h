@@ -273,8 +273,8 @@
     F64(native_host, shrink, 0.0) \
     ENUM(native_host, align_self, AlignSelf)
 
-/* PLAIN(kind, event, ""), or with a payload STRING, BOOL or F64(kind, event, the property that the event has changed) */
-#define EVERY_EVENT(PLAIN, STRING, BOOL, F64) \
+/* PLAIN(kind, event, ""), or with a payload STRING, BOOL, F64 or STRINGS(kind, event, the property that the event has changed) */
+#define EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS) \
     PLAIN(window, close_requested, "") \
     PLAIN(window, closed, "") \
     PLAIN(button, click, "") \
@@ -337,6 +337,10 @@
     FUNCTION(nva_node_focus) \
     FUNCTION(nva_node_scroll_into_view) \
     FUNCTION(nva_node_close) \
+    FUNCTION(nva_table_set_records) \
+    FUNCTION(nva_node_reset_records) \
+    FUNCTION(nva_node_update_record) \
+    FUNCTION(nva_node_scroll_to) \
     FUNCTION(nva_source_new) \
     FUNCTION(nva_source_changed) \
     FUNCTION(nva_derived_new) \

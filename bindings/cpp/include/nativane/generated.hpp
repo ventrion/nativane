@@ -3036,7 +3036,7 @@ public:
     nativane::table on_change(F&& handler,
         std::source_location where = std::source_location::current()) const
     {
-        detail::handle(handle(), &nva_table_on_change, &detail::run_string_event<std::decay_t<F>>,
+        detail::handle(handle(), &nva_table_on_change, &detail::run_strings_event<std::decay_t<F>>,
             std::forward<F>(handler), {"table", "on_change", where});
         return *this;
     }

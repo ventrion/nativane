@@ -425,6 +425,7 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
         None => ("onEvent", "event"),
         Some(Type::Bool) => ("onBoolEvent", "bool_event"),
         Some(Type::F64) => ("onF64Event", "f64_event"),
+        Some(Type::Strings) => ("onStringsEvent", "strings_event"),
         Some(_) => ("onStringEvent", "string_event"),
     };
     methods.chained(

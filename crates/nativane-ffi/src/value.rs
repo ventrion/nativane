@@ -1,7 +1,8 @@
-//! How a value gets out of the callback of a bound property. As in `by_hand`, the
-//! exported functions have the same names.
+//! How a value gets out of a callback: that of a bound property, or one for the texts
+//! of records. As in `by_hand`, the exported functions have the same names.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 
 use nativane_core::{Insets, PropertyId, Value, ValueType};
 
@@ -13,10 +14,18 @@ use crate::handle::{self, MAX_VALUE};
 use crate::node::{code, length};
 use crate::text::{Text, Texts};
 
+/// What a callback is asked for.
+#[derive(Clone, Copy)]
+enum Wanted {
+    Of(PropertyId),
+    /// So many texts of records.
+    Texts(usize),
+}
+
 /// Where a callback that is running puts its value.
 struct Slot {
     handle: u64,
-    property: PropertyId,
+    wanted: Wanted,
     value: Option<Value>,
 }
 
@@ -34,18 +43,43 @@ pub(crate) fn compute(
     property: PropertyId,
     callback: &Callback<ValueFn>,
 ) -> Option<Value> {
+    // SAFETY: a function of this type takes these arguments.
+    let call = |function: ValueFn, data, out| unsafe { function(data, out) };
+    ask(application, Wanted::Of(property), callback, call)
+}
+
+/// Asks the program for so many texts. Empty if it has passed none, or has failed,
+/// which the application is told.
+pub(crate) fn texts<F: Copy>(
+    application: u32,
+    count: usize,
+    callback: &Callback<F>,
+    call: impl FnOnce(F, *mut c_void, u64),
+) -> Vec<String> {
+    match ask(application, Wanted::Texts(count), callback, call) {
+        Some(Value::Strings(texts)) => texts.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// `call` gets the handle for the value.
+fn ask<F: Copy>(
+    application: u32,
+    wanted: Wanted,
+    callback: &Callback<F>,
+    call: impl FnOnce(F, *mut c_void, u64),
+) -> Option<Value> {
     // It starts again after 2^44, when nobody has the first ones any more.
     let count = COUNT.get() % MAX_VALUE + 1;
     COUNT.set(count);
     let handle = handle::from_value(application, count);
     let slot = Slot {
         handle,
-        property,
+        wanted,
         value: None,
     };
     SLOTS.with_borrow_mut(|slots| slots.push(slot));
-    // SAFETY: a function of this type takes these arguments.
-    let result = callback.ask(|function, data| unsafe { function(data, handle) });
+    let result = callback.ask(|function, data| call(function, data, handle));
     // Its own again: those of callbacks inside this one are gone.
     let slot = SLOTS.with_borrow_mut(Vec::pop);
     if let Some(Err(failure)) = result {
@@ -60,25 +94,36 @@ pub(crate) fn compute(
 fn set(
     out: u64,
     fits: impl FnOnce(ValueType) -> bool,
-    make: impl FnOnce(PropertyId) -> Outcome<Value>,
+    make: impl FnOnce(Option<PropertyId>) -> Outcome<Value>,
 ) -> Outcome<()> {
     application::find(handle::to_value(out)?)?;
-    let property = SLOTS.with_borrow(|slots| {
+    let wanted = SLOTS.with_borrow(|slots| {
         let slot = slots.iter().find(|slot| slot.handle == out);
-        slot.map(|slot| slot.property)
+        slot.map(|slot| slot.wanted)
     });
-    let property = property.ok_or_else(|| {
+    let wanted = wanted.ok_or_else(|| {
         let message = "the callback that was given the value has returned";
         Failure::new(status::HANDLE, message)
     })?;
-    let ty = property.value_type();
+    let (property, ty) = match wanted {
+        Wanted::Of(property) => (Some(property), property.value_type()),
+        Wanted::Texts(_) => (None, ValueType::Strings),
+    };
     if !fits(ty) {
-        let name = property.name();
-        let message = format!("property \"{name}\" takes {ty:?}, which another function is for");
+        let name = property.map(|property| format!("property \"{}\" takes", property.name()));
+        let name = name.unwrap_or("the callback for records passes".to_owned());
+        let message = format!("{name} {ty:?}, which another function is for");
         return Err(Failure::new(status::KIND, message));
     }
     let value = make(property)?;
-    property.check(&value)?;
+    match (wanted, &value) {
+        (Wanted::Of(property), value) => property.check(value)?,
+        (Wanted::Texts(count), Value::Strings(texts)) if texts.len() != count => {
+            let message = format!("{count} texts are asked for, not {}", texts.len());
+            return Err(Failure::new(status::VALUE, message));
+        }
+        (Wanted::Texts(_), _) => {}
+    }
     SLOTS.with_borrow_mut(|slots| {
         if let Some(slot) = slots.iter_mut().find(|slot| slot.handle == out) {
             slot.value = Some(value);
@@ -131,5 +176,9 @@ pub(crate) fn value_set_insets(
 
 pub(crate) fn value_set_enum(out: u64, value: i32) -> Outcome<()> {
     let is_enum = |ty| matches!(ty, ValueType::Enum(_));
-    set(out, is_enum, |property| code(property, value))
+    // An enum is always of a property.
+    set(out, is_enum, |property| match property {
+        Some(property) => code(property, value),
+        None => Err(Failure::new(status::KIND, "the value is no enum")),
+    })
 }

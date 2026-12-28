@@ -173,6 +173,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Signals => "Signals",
         CType::Texts => "TextList",
         CType::Lengths => "Lengths",
+        CType::Places => "Places",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -338,7 +339,11 @@ pub(crate) fn setter_parameter(property: &Property) -> String {
 /// The parameter of the method that sets the handler of an event.
 pub(crate) fn handler_parameter(event: &KindEvent) -> String {
     let payload = event.payload.as_ref();
-    let argument = payload.map_or(String::new(), |payload| python_type(&payload.ty));
+    let argument = payload.map_or(String::new(), |payload| match payload.ty {
+        // A property takes any sequence, but this is a list.
+        Type::Strings => "list[str]".to_owned(),
+        _ => python_type(&payload.ty),
+    });
     format!("handler: Callable[[{argument}], object]")
 }
 

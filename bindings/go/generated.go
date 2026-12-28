@@ -3775,7 +3775,7 @@ func (n Table) BindMultiple(value Signal[bool]) Table {
 //
 // It replaces the handler set before.
 func (n Table) OnChange(handler func(selection []string)) Table {
-	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_table_on_change), "Table", "OnChange", handler)
+	n.onStringsEvent(C.nativane_go_strings_event_fn(C.nva_table_on_change), "Table", "OnChange", handler)
 	return n
 }
 
