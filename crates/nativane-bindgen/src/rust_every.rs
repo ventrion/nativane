@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::io;
 
 use crate::rust::{HEADER, pascal, rustfmt, snake};
-use crate::samples::{Sample, SampleEvent, SampleNode, every};
+use crate::samples::{RECORD_KEYS, Sample, SampleEvent, SampleNode, every};
 use crate::{Spec, Type};
 
 /// Generates `every.rs` of the program, formatted by `rustfmt`.
@@ -17,8 +17,7 @@ pub fn generate(spec: &Spec) -> io::Result<String> {
 /// The unformatted source.
 fn source(spec: &Spec) -> String {
     let nodes = every(spec);
-    let shown = spec.without_records();
-    let mut enums: Vec<&str> = shown.enums.iter().map(|e| e.name.as_str()).collect();
+    let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
     enums.sort_unstable();
     let mut out = format!(
         "{HEADER}\n\
@@ -58,6 +57,17 @@ fn call_chain(node: &SampleNode) -> String {
     for event in &node.events {
         out.push_str(&handler(&node.id, event));
     }
+    for part in &node.parts {
+        let _ = write!(out, ".child({})", call_chain(part));
+    }
+    if let Some(columns) = node.columns_of_records() {
+        let cells = vec!["key.clone()"; columns].join(", ");
+        let _ = write!(
+            out,
+            ".records(ui.records({RECORD_KEYS:?}.map(String::from), |key: &String| key.clone()), \
+             |key: &String| [{cells}])"
+        );
+    }
     out
 }
 
@@ -69,6 +79,9 @@ fn handler(id: &str, event: &SampleEvent) -> String {
             format!(".on_{name}(move |value| log.event_with({id:?}, {name:?}, value))")
         }
         // The compiler asks for a way to write it, when there is one.
+        Some(Type::Strings) => {
+            format!(".on_{name}(move |keys| log.event_with({id:?}, {name:?}, keys.join(\" \")))")
+        }
         Some(ty) => format!("compile_error!(\"no way to log a payload of {ty:?}\")"),
     }
 }

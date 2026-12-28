@@ -6,11 +6,11 @@ use std::ffi::{CStr, CString, c_char};
 
 use nativane_core::{Action, Answer, Application, NodeId, Strings, Value};
 
-use crate::application;
 use crate::error::{Failure, Outcome, export};
 use crate::generated::status;
 use crate::node::with_node;
 use crate::text::Text;
+use crate::{application, handle};
 
 /// Does what a user does, through the control of the platform. The effect is
 /// there after the next turn.
@@ -153,6 +153,17 @@ extern "C" fn nva_test_is_focused(node: u64) -> i32 {
         with_node(node, |app, node| {
             Ok(app.core.observe(node)?.is_some_and(|seen| seen.focused))
         })
+    })
+}
+
+/// The child of a node at a place, such as a column of a Table, for a test that has no
+/// handle to it. 0 if there is none.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_child(node: u64, index: usize) -> u64 {
+    export(c"nva_test_child", node, move || {
+        let (app, node) = application::of_node(node)?;
+        let child = app.core.children(node)?.into_iter().nth(index);
+        Ok(child.map_or(0, |child| handle::from_node(app.number, child)))
     })
 }
 

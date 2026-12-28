@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui
+from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, SortOrder, TextAlign, Ui
 
 
 def every(ui: Ui) -> None:
@@ -233,6 +233,79 @@ def every(ui: Ui) -> None:
         )
     )
     everything.child(
+        ui.table()
+        .id("table")
+        .accessible_label("accessible_label of Table é🙂")
+        .accessible_description("accessible_description of Table é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(AlignSelf.START)
+        .selection(["value of Table é🙂", "selection of Table é🙂", "last of Table é🙂"])
+        .multiple(True)
+        .on_change(
+            lambda value: log.event_with("table", "change", value)
+        )
+        .on_submit(lambda: log.event("table", "submit"))
+        .child(
+            ui.table_column()
+            .id("table_column")
+            .accessible_label("accessible_label of TableColumn é🙂")
+            .accessible_description("accessible_description of TableColumn é🙂")
+            .text("text of TableColumn é🙂")
+            .width(105)
+            .grow(13)
+            .text_align(TextAlign.CENTER)
+            .sort(SortOrder.ASCENDING)
+            .on_click(lambda: log.event("table_column", "click"))
+        )
+        .child(
+            ui.table_column()
+            .id("table_column_visible")
+            .visible(False)
+        )
+        .child(
+            ui.table_column()
+            .id("text_align_start")
+            .text_align(TextAlign.CENTER)
+            .text_align(TextAlign.START)
+        )
+        .child(
+            ui.table_column()
+            .id("text_align_center")
+            .text_align(TextAlign.CENTER)
+        )
+        .child(
+            ui.table_column()
+            .id("text_align_end")
+            .text_align(TextAlign.END)
+        )
+        .child(
+            ui.table_column()
+            .id("sort_none")
+            .sort(SortOrder.ASCENDING)
+            .sort(SortOrder.NONE)
+        )
+        .child(
+            ui.table_column()
+            .id("sort_ascending")
+            .sort(SortOrder.ASCENDING)
+        )
+        .child(
+            ui.table_column()
+            .id("sort_descending")
+            .sort(SortOrder.DESCENDING)
+        )
+        .records(
+            ui.records(["a", "b"], str), lambda key: [key] * 8
+        )
+    )
+    everything.child(
         ui.separator()
         .id("separator")
         .accessible_label("accessible_label of Separator é🙂")
@@ -380,6 +453,16 @@ def every(ui: Ui) -> None:
     everything.child(
         ui.select()
         .id("select_enabled")
+        .enabled(False)
+    )
+    everything.child(
+        ui.table()
+        .id("table_visible")
+        .visible(False)
+    )
+    everything.child(
+        ui.table()
+        .id("table_enabled")
         .enabled(False)
     )
     everything.child(

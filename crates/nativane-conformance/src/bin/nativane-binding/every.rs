@@ -4,7 +4,7 @@
 //! The scenario `every`: a node of each kind with each property and event, and
 //! one for each value of an enum.
 
-use nativane::{Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui};
+use nativane::{Align, AlignSelf, Insets, Justify, Length, ScrollAxis, SortOrder, TextAlign, Ui};
 use nativane_conformance::Log;
 
 pub(crate) fn every(ui: Ui) {
@@ -224,6 +224,89 @@ pub(crate) fn every(ui: Ui) {
             .on_change(move |value| log.event_with("select", "change", value)),
     );
     all.child(
+        ui.table()
+            .id("table")
+            .accessible_label("accessible_label of Table é🙂")
+            .accessible_description("accessible_description of Table é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .selection([
+                "value of Table é🙂",
+                "selection of Table é🙂",
+                "last of Table é🙂",
+            ])
+            .multiple(true)
+            .on_change(move |keys| log.event_with("table", "change", keys.join(" ")))
+            .on_submit(move || log.event("table", "submit"))
+            .child(
+                ui.table_column()
+                    .id("table_column")
+                    .accessible_label("accessible_label of TableColumn é🙂")
+                    .accessible_description("accessible_description of TableColumn é🙂")
+                    .text("text of TableColumn é🙂")
+                    .width(105)
+                    .grow(13)
+                    .text_align(TextAlign::Center)
+                    .sort(SortOrder::Ascending)
+                    .on_click(move || log.event("table_column", "click")),
+            )
+            .child(ui.table_column().id("table_column_visible").visible(false))
+            .child(
+                ui.table_column()
+                    .id("text_align_start")
+                    .text_align(TextAlign::Center)
+                    .text_align(TextAlign::Start),
+            )
+            .child(
+                ui.table_column()
+                    .id("text_align_center")
+                    .text_align(TextAlign::Center),
+            )
+            .child(
+                ui.table_column()
+                    .id("text_align_end")
+                    .text_align(TextAlign::End),
+            )
+            .child(
+                ui.table_column()
+                    .id("sort_none")
+                    .sort(SortOrder::Ascending)
+                    .sort(SortOrder::None),
+            )
+            .child(
+                ui.table_column()
+                    .id("sort_ascending")
+                    .sort(SortOrder::Ascending),
+            )
+            .child(
+                ui.table_column()
+                    .id("sort_descending")
+                    .sort(SortOrder::Descending),
+            )
+            .records(
+                ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+                |key: &String| {
+                    [
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                    ]
+                },
+            ),
+    );
+    all.child(
         ui.separator()
             .id("separator")
             .accessible_label("accessible_label of Separator é🙂")
@@ -279,6 +362,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.progress_bar().id("progress_bar_enabled").enabled(false));
     all.child(ui.select().id("select_visible").visible(false));
     all.child(ui.select().id("select_enabled").enabled(false));
+    all.child(ui.table().id("table_visible").visible(false));
+    all.child(ui.table().id("table_enabled").enabled(false));
     all.child(ui.separator().id("separator_visible").visible(false));
     all.child(ui.separator().id("separator_enabled").enabled(false));
     all.child(ui.native_host().id("native_host_visible").visible(false));

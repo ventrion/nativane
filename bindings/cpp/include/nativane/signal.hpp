@@ -106,6 +106,16 @@ inline void release_signal_task(void* id) noexcept
     nva_signal_release(*static_cast<nva_signal*>(id));
 }
 
+/// Gives up the number of a signal, on whatever thread its last user was.
+inline void release_signal(nva_app app, nva_signal id) noexcept
+{
+    if (id == 0 || nva_signal_release(id) != NVA_ERROR_THREAD)
+        return;
+    // The last copy was in a function that another thread has dropped.
+    if (auto* const late = new (std::nothrow) nva_signal(id))
+        nva_app_post(app, &release_signal_task, late, &release<nva_signal>);
+}
+
 /// What the application holds of a signal.
 template <class T>
 struct signal_handle {
@@ -115,14 +125,7 @@ struct signal_handle {
     }
     signal_handle(const signal_handle&) = delete;
     signal_handle& operator=(const signal_handle&) = delete;
-    ~signal_handle()
-    {
-        if (id == 0 || nva_signal_release(id) != NVA_ERROR_THREAD)
-            return;
-        // The last copy was in a function that another thread has dropped.
-        if (auto* const late = new (std::nothrow) nva_signal(id))
-            nva_app_post(app, &release_signal_task, late, &release<nva_signal>);
-    }
+    ~signal_handle() { release_signal(app, id); }
 
     const nva_app app;
     /// 0 if it could not be made. That was reported, so what is done with it is
@@ -411,6 +414,8 @@ private:
     {
         std::shared_ptr<const T>& present = this->handle_->value->value;
         if (detail::is_same_value(*std::shared_ptr<const T>(present), value))
+            return;
+        if (detail::computing::refuses(this->handle_->app, from))
             return;
         auto next = std::make_shared<const T>(std::move(value));
         // Nothing runs inside this call, so the value may be stored after it. The

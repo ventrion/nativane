@@ -4,6 +4,10 @@
 #define NATIVANE_NODE_HPP
 
 #include <cstddef>
+#include <initializer_list>
+#include <memory>
+#include <ranges>
+#include <source_location>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -11,6 +15,7 @@
 
 #include "error.hpp"
 #include "property.hpp"
+#include "records.hpp"
 #include "signal.hpp"
 
 namespace nativane {
@@ -192,6 +197,29 @@ public:
     nativane::state<std::string> state(
         V&&, std::source_location = std::source_location::current()) const = delete;
 
+    /// Makes records of the elements of a range, such as a `std::vector`, which a
+    /// `table` shows. `key` returns the key of one, a text that no other one has and
+    /// that stays the same, or is a pointer to the member that has it:
+    ///
+    ///     auto files = ui.records(read_folder(), &file::path);
+    ///     auto none = ui.records<file>({}, &file::path);
+    template <std::ranges::input_range R, class K>
+        requires detail::record<std::ranges::range_value_t<R>>
+        && detail::key_of<K, std::ranges::range_value_t<R>>
+    auto records(R&& all, K key,
+        std::source_location where = std::source_location::current()) const
+    {
+        using T = std::ranges::range_value_t<R>;
+        return new_records<T>(detail::list_of<T>(std::forward<R>(all)), std::move(key), where);
+    }
+
+    template <detail::record T, detail::key_of<T> K>
+    nativane::records<T> records(std::initializer_list<T> all, K key,
+        std::source_location where = std::source_location::current()) const
+    {
+        return new_records<T>(std::vector<T>(all), std::move(key), where);
+    }
+
     /// Runs a function on the thread of the application, in its next turn. This
     /// is how another thread, one that downloads something for example, brings
     /// its result into the interface. It may be called on any thread:
@@ -264,6 +292,21 @@ private:
             report(nva_last_error(), {"ui", "state", where});
         return nativane::state<T>(
             std::make_shared<const signal_handle<T>>(handle_, id, std::move(place)));
+    }
+
+    template <class T, class K>
+    nativane::records<T> new_records(
+        std::vector<T> all, K key, std::source_location where) const
+    {
+        const call from{"ui", "records", where};
+        const nva_signal id = nva_source_new(handle_);
+        if (id == 0) {
+            report(nva_last_error(), from);
+            // No function of the application runs then, as it may be another thread.
+            all.clear();
+        }
+        return nativane::records<T>(handle_, id,
+            std::make_unique<key_maker_of<T, K>>(std::move(key)), std::move(all), from);
     }
 
     nativane::state<std::string> text_state(const char* text, std::source_location where) const

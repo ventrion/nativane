@@ -927,6 +927,24 @@ The window is open 0.1 s after the records were given, and 0.18 s after the star
 
 With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one. How many, depends on what else the machine does: in one run beside other work, the wheel with 1000 steps a second drew 98 pictures in place of 138, and 27 of them had empty rows.
 
+**Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
+
+| | Rust | Python | Python, busy | Longest, busy |
+|---|---|---|---|---|
+| opening | 14 | 28 | 74 | 121 |
+| one changed record | 0.004 | 0.04 | 0.04 | 0.3 |
+| a new record at the front | 0.9 | 0.25 | 0.3 | 9 |
+| scrolling by three rows | < 0.001 | 0.04 | 0.04 | 24 |
+| scrolling to another place | 0.04 | 0.3 | 0.3 | 9 |
+| selecting all | 6 | 91 | 174 | 255 |
+| selecting one after all | 4 | 5 | 15 | 21 |
+| sorting by a number | 20 | 78 | 144 | 240 |
+| sorting by a text | 50 | 108 | 180 | 322 |
+| sorting by a number, all selected | 43 | 200 | 279 | 467 |
+| sorting by a text, all selected | 62 | 261 | 336 | 487 |
+
+So in Python too, opening is far below half a second, and what touches one record or scrolls far below a picture. A turn needs the global interpreter lock once for the texts and once for the keys of a range, and only now and then waits for the other thread. What touches all 100,000 takes several pictures: a sort 0.1 s, which Python itself needs, and all selected 0.1 s, for 100,000 keys that go to the library and come back as `str`. The places of the keys are only looked for when somebody asks for one, so a new record at the front is no more work than moving two lists.
+
 ## 12. Left out
 
 | | Why |

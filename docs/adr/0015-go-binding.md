@@ -34,6 +34,8 @@ The contract is section 10 of the architecture document; the documentation for a
 
 **`Run` returns a `*BuildError`** with the list and the error of the application. `errors.Join` gives the same text, but a program could not get at the list without knowing the type inside.
 
+**Records are not a `Signal`,** as `Get` takes a key there, and so have a function of their own that derives one, `MapRecords`. It hands out the slice of the records itself, which a copy for each change would defeat; that the function neither changes nor keeps it is a rule that nothing checks. `Update` gets a pointer to a copy, so a change that is refused leaves nothing behind but in what the record itself points to. What the library has for a Table is a `cgo.Handle` like that of every callback; when it is released, the Table is taken off the list of the records, so nothing waits for the garbage collector to stop telling a Table that is gone. A key that is no UTF-8, as a file name may be, is refused where it comes in and not when it is shown.
+
 **A value that cannot be compared counts as changed.** `NewState[T comparable]` would refuse slices, which are the data of most lists. The type tells whether `==` exists, and an interface that holds a slice is caught at the comparison.
 
 **`nil` is an error**, as a handler, function, child or signal. The library takes nil as "remove the handler", but no other binding offers that, and it is usually a variable that was not set yet. The zero value of a handle is an error too, and never a panic.

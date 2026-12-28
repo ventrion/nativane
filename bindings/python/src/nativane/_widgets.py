@@ -22,6 +22,7 @@ from ._node import (
     set_handler,
     set_property,
 )
+from ._records import ShowsRecords
 from ._signal import Signal
 from ._ui import UiBase
 from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type
@@ -3527,7 +3528,7 @@ class Select(Focusable, Child):
         return self
 
 
-class Table(TakesChildren, Focusable, Child):
+class Table(TakesChildren, ShowsRecords, Focusable, Child):
     """Shows the texts of many records as rows, which can be selected, below the headers
     of its columns.
 

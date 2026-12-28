@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Generic, NoReturn, TypeVar
 
 from ._abi import ERROR_ENDED, OK
 from ._callbacks import hold, release, run_recompute
-from ._errors import WRONG_THREAD, Call, Given, without_our_frames
+from ._errors import ONLY_COMPUTES, WRONG_THREAD, Call, Given, without_our_frames
 from ._library import library
 from ._values import shown
 
@@ -160,7 +160,7 @@ class Signal(Generic[T_co]):
 
     def map(self, function: Callable[[T_co], U]) -> Signal[U]:
         """A signal whose value is ``function`` of this one's."""
-        return _derive(self._ui, "map", function, self)
+        return derive(self._ui, "Signal", "map", function, self)
 
     def combine(self, other: Signal[B], function: Callable[[T_co, B], U]) -> Signal[U]:
         """A signal whose value is ``function`` of this one's and another's, which
@@ -170,7 +170,7 @@ class Signal(Generic[T_co]):
                 message = f"takes a signal, not {shown(other)}"
                 self._ui._report(Call("Signal", "combine").error(message))
             return Signal(self._ui, 0, Cell())
-        return _derive(self._ui, "combine", function, self, other)
+        return derive(self._ui, "Signal", "combine", function, self, other)
 
 
 class State(Signal[T]):
@@ -230,7 +230,7 @@ class State(Signal[T]):
         try:
             value = function(self._cell.value)
         except TypeError as error:
-            if _takes(function, 1, error):
+            if takes(function, 1, error):
                 raise
             message = f"takes a function with one parameter: {error}"
             wrong = Call("State", "update").error(message, error.with_traceback(None))
@@ -245,6 +245,11 @@ class State(Signal[T]):
 
     def _replace(self, method: str, value: T) -> None:
         if is_same(self._cell.value, value):
+            return
+        if self._ui._recomputing:
+            # The library knows only of its own callbacks, and not of the functions
+            # that make a key or an order of records.
+            self._ui._report(Call("State", method).error(ONLY_COMPUTES))
             return
         # The library runs nothing of the application inside this call, so the
         # value may be stored after it.
@@ -311,10 +316,14 @@ class _Recomputation:
             self._ui._leave_recomputation()
 
 
-def _derive(
-    ui: UiBase, method: str, function: Callable[..., U], *inputs: Signal[Any]
+def derive(
+    ui: UiBase,
+    receiver: str,
+    method: str,
+    function: Callable[..., U],
+    *inputs: Signal[Any],
 ) -> Signal[U]:
-    call = Call("Signal", method)
+    call = Call(receiver, method)
     # The error of an input that could not be made was reported already. Such a
     # signal never changes.
     ids = [signal._id for signal in inputs if signal._id]
@@ -361,7 +370,7 @@ def _derive(
     if failure is None:
         return none
     try:
-        if not _takes(function, len(inputs), failure):
+        if not takes(function, len(inputs), failure):
             message = f"takes a function with a parameter for each value: {failure}"
             ui._report(call.error(message, failure.with_traceback(None)))
             return none
@@ -371,7 +380,7 @@ def _derive(
         del failure
 
 
-def _takes(function: Callable[..., object], count: int, error: BaseException) -> bool:
+def takes(function: Callable[..., object], count: int, error: BaseException) -> bool:
     """Whether a function that has raised this can be called with so many
     arguments. Otherwise it is the wrong one, which is an error of the call."""
     if not isinstance(error, TypeError):

@@ -10,6 +10,11 @@ extern void nativaneGoBoolEvent(uintptr_t callback, nva_bool value);
 extern void nativaneGoF64Event(uintptr_t callback, double value);
 extern void nativaneGoStringEvent(uintptr_t callback, char *value, size_t size);
 extern void nativaneGoStringsEvent(uintptr_t callback, char **texts, size_t *lengths, size_t count);
+extern void nativaneGoCells(uintptr_t callback, size_t first, size_t count, size_t columns,
+        nva_value out);
+extern void nativaneGoKeys(uintptr_t callback, size_t first, size_t count, nva_value out);
+extern void nativaneGoFind(uintptr_t callback, char **keys, size_t *lengths, size_t count,
+        int64_t *places);
 extern void nativaneGoValue(uintptr_t callback, nva_value out);
 extern nva_bool nativaneGoRecompute(uintptr_t callback);
 extern void nativaneGoError(uintptr_t callback, nva_status status, char *message);
@@ -93,6 +98,28 @@ static void on_strings_event(void *callback, nva_node node, const char *const *t
     (void)node;
     ++callbacks;
     nativaneGoStringsEvent((uintptr_t)callback, (char **)texts, (size_t *)lengths, count);
+    --callbacks;
+}
+
+static void on_cells(void *callback, size_t first, size_t count, size_t columns, nva_value out)
+{
+    ++callbacks;
+    nativaneGoCells((uintptr_t)callback, first, count, columns, out);
+    --callbacks;
+}
+
+static void on_keys(void *callback, size_t first, size_t count, nva_value out)
+{
+    ++callbacks;
+    nativaneGoKeys((uintptr_t)callback, first, count, out);
+    --callbacks;
+}
+
+static void on_find(void *callback, const char *const *keys, const size_t *lengths, size_t count,
+        int64_t *places)
+{
+    ++callbacks;
+    nativaneGoFind((uintptr_t)callback, (char **)keys, (size_t *)lengths, count, places);
     --callbacks;
 }
 
@@ -303,6 +330,24 @@ nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn fun
         nva_node node, uintptr_t callback)
 {
     return finish(function(node, on_strings_event, (void *)callback, release));
+}
+
+/* ---- Records -------------------------------------------------------------- */
+
+nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback)
+{
+    return finish(nva_table_set_records(table, count, on_cells, on_keys, on_find, (void *)callback,
+            release));
+}
+
+nativane_go_result nativane_go_reset_records(nva_node table, size_t count)
+{
+    return finish(nva_node_reset_records(table, count));
+}
+
+nativane_go_result nativane_go_update_record(nva_node table, size_t index)
+{
+    return finish(nva_node_update_record(table, index));
 }
 
 /* ---- Signals -------------------------------------------------------------- */

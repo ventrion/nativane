@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -32,7 +33,8 @@ def _function(name: str, returns: Any, *parameters: Any) -> Any:
 
 def perform(node: Node, action: str) -> None:
     """Does what a user does: "click", "toggle", "submit", "focus", "close",
-    "answer confirm" or "type <text>". The effect is there after the next turn."""
+    "answer confirm", "type <text>" or "select <key> <key>". The effect is there after
+    the next turn."""
     act = _function(
         "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
     )
@@ -45,6 +47,37 @@ def described(node: Node) -> str:
     describe = _function("nva_test_describe", ctypes.c_char_p, ctypes.c_uint64)
     text: bytes = describe(node.node_id)
     return text.decode()
+
+
+def click_child(node: Node, index: int) -> None:
+    """Does what a user does who clicks on what has no handle here, such as the header
+    of a column of a Table. The effect is there after the next turn."""
+    child = _function(
+        "nva_test_child", ctypes.c_uint64, ctypes.c_uint64, ctypes.c_size_t
+    )
+    act = _function(
+        "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
+    )
+    status = act(child(node.node_id, index), b"click")
+    assert status == 0, f"click is refused: {library.nva_last_error_message()}"
+
+
+def rows(table: Node) -> str:
+    """The rows of a Table that the platform was sent: "3 rows, 0-2 in view, a=x|y,
+    *b=" with a * for a selected one and a ? for one without texts."""
+    describe = _function("nva_test_rows", ctypes.c_char_p, ctypes.c_uint64)
+    text: bytes = describe(table.node_id)
+    return text.decode()
+
+
+def until(is_there: Callable[[], bool]) -> Iterator[None]:
+    """For a step that looks at what the platform shows, which may be later than the
+    turn does it: with GTK the rows in view may be known only with the next picture.
+    Goes on in the turn in which it is there, and after 10 s in any case, so that the
+    check which follows says what is wrong."""
+    end = time.monotonic() + 10
+    while not is_there() and time.monotonic() < end:
+        yield
 
 
 def run(
