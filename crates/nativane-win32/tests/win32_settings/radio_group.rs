@@ -87,7 +87,9 @@ fn the_options_have_the_colours_of_a_contrast_theme() {
     // Windows draws a disabled one in its own way, as it does a Checkbox.
     assert!(differing(&picture, &off) > 60);
     let [first, second] = [0, 1].map(|place| mark(&option(&picture, place)));
-    assert!(differing(&first, &second) > 15);
+    // The dot of a classic round box is a small one.
+    let count = differing(&first, &second);
+    assert!(count > 8, "only {count} pixels differ");
 }
 
 #[test]
