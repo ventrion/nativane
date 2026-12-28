@@ -1,5 +1,5 @@
-//! The widget that holds the children of a Column, a Row or the content area
-//! of a Window, and its layout manager, which puts them at the core's frames.
+//! The widget that holds the children of a Column, a Row, a ScrollView or the
+//! content area of a Window, and its layout manager, which puts them at the core's frames.
 
 use std::cell::OnceCell;
 use std::rc::Weak;
@@ -18,6 +18,8 @@ pub(crate) struct Role {
     pub node: NodeId,
     /// Whether it is the content area of the Window `node`.
     pub is_content: bool,
+    /// Whether it is what the ScrollView `node` scrolls.
+    pub is_scrolled: bool,
 }
 
 mod imp {

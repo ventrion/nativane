@@ -13,9 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
-    Rect, Size, TurnError, UsageError, Value, WidgetKind,
+    Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
+    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
+    NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, TurnError, UsageError, Value, View,
+    WidgetKind, positions_to_show,
 };
 
 use crate::container::{Container, Role};
@@ -27,8 +28,10 @@ use crate::toggle::Toggle;
 /// The name in [`BackendInfo`].
 const NAME: &str = "gtk4";
 
-/// The properties of GTK that change how text is measured.
-const FONT_SETTINGS: [&str; 6] = [
+/// The properties of GTK that change how text is measured, or whether scroll bars
+/// take room.
+const MEASURE_SETTINGS: [&str; 7] = [
+    "gtk-overlay-scrolling",
     "gtk-font-name",
     "gtk-theme-name",
     "gtk-xft-dpi",
@@ -68,6 +71,8 @@ pub(crate) struct Node {
     has_frame: bool,
     min_size: Size,
     padding: [f64; 4],
+    /// The direction in which a ScrollView scrolls.
+    axis: ScrollAxis,
     label: String,
     description: String,
     /// The `text` property, if it was set, without what GTK is given in addition.
@@ -204,7 +209,7 @@ impl GtkBackend {
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
 
         if let Some(settings) = gtk4::Settings::default() {
-            for name in FONT_SETTINGS {
+            for name in MEASURE_SETTINGS {
                 let weak = Rc::downgrade(&shared);
                 let id = settings.connect_notify_local(Some(name), move |_, _| {
                     if let Some(shared) = weak.upgrade() {
@@ -362,6 +367,15 @@ fn grab_focus_in(widget: &gtk4::Widget) -> bool {
 /// process: a window addresses at most 65,535 device pixels, cairo 32,767, and
 /// the picture of a large window needs more memory than the server gives.
 pub(crate) const MAX_SIZE: i32 = 8_192;
+
+/// The same for a widget that is not drawn itself, but only what is in it: a
+/// Column or Row in a ScrollView. GTK draws what is in view, whatever the size of the
+/// content. It computes positions in `f32`, which has whole pixels up to here.
+const MAX_CONTENT: i32 = 1 << 24;
+
+/// The same for a Label in a ScrollView, which GTK draws letter by letter. Pango
+/// counts 1,024 parts of a pixel in 32 bits.
+const MAX_TEXT: i32 = 1 << 20;
 
 /// An edge in whole pixels, within what GTK's arithmetic can take.
 pub(crate) fn round(edge: f64) -> i32 {
@@ -740,6 +754,17 @@ impl Shared {
             gtk4::Orientation::Horizontal => width,
             _ => height,
         };
+        if role.is_scrolled {
+            // On the axis GTK scrolls to what is beyond the view. Across there
+            // is nothing to see beyond it.
+            let is_horizontal = orientation == gtk4::Orientation::Horizontal;
+            if is_horizontal != (entry.axis == ScrollAxis::Horizontal) {
+                return (0, 0);
+            }
+            drop(nodes);
+            let end = self.end_of_content(role.node);
+            return (end, end);
+        }
         let frame = ceil(along(entry.frame.width, entry.frame.height));
         if role.is_content {
             let mut min = ceil(along(entry.min_size.width, entry.min_size.height));
@@ -796,27 +821,47 @@ impl Shared {
                 }
             }
         }
+        let is_scrolled = role.is_scrolled || self.is_scrolled(role.node);
         for (child, rectangle) in self.places(role.node) {
             if child.should_layout() {
+                let limit = match () {
+                    () if !is_scrolled => MAX_SIZE,
+                    () if child.is::<Container>() => MAX_CONTENT,
+                    () if child.is::<gtk4::Label>() => MAX_TEXT,
+                    () => MAX_SIZE,
+                };
                 // GTK wants to have asked before it allocates.
                 let (min_width, ..) = child.measure(gtk4::Orientation::Horizontal, -1);
-                let width = rectangle.width().max(min_width).min(MAX_SIZE);
+                let width = rectangle.width().max(min_width).min(limit);
                 // GTK takes no width below the minimum for a question.
                 let for_width = width.max(min_width);
                 let (min_height, ..) = child.measure(gtk4::Orientation::Vertical, for_width);
                 // A control with a decoration cannot be smaller than it is. A
-                // Label is only text, which overflows its frame as in CSS.
-                let (width, height) = if child.is::<gtk4::Label>() {
-                    (rectangle.width().min(MAX_SIZE), rectangle.height())
+                // Label is only text, which overflows its frame as in CSS, and a
+                // ScrollView cuts its bar off.
+                let is_flexible = child.is::<gtk4::Label>() || child.is::<gtk4::ScrolledWindow>();
+                let (width, height) = if is_flexible {
+                    (rectangle.width().min(limit), rectangle.height())
                 } else {
                     (width, rectangle.height().max(min_height))
                 };
-                let height = height.min(MAX_SIZE);
+                let height = height.min(limit);
                 let place = gtk4::Allocation::new(rectangle.x(), rectangle.y(), width, height);
                 child.size_allocate(&place, -1);
             }
         }
         self.allocating.set(self.allocating.get() - 1);
+    }
+
+    /// Whether a node is in a ScrollView.
+    fn is_scrolled(&self, node: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        std::iter::successors(parent(&node), parent).any(|node| {
+            nodes
+                .get(&node)
+                .is_some_and(|e| e.kind == WidgetKind::ScrollView)
+        })
     }
 
     /// Has GTK ask for the minimum height of a window again if the window is
@@ -862,6 +907,19 @@ impl Shared {
             (child.widget.clone(), place)
         });
         places.collect()
+    }
+
+    /// Where the content of a ScrollView ends on its axis, in whole pixels from its
+    /// start.
+    fn end_of_content(&self, view: NodeId) -> i32 {
+        let axis = self.nodes.borrow().get(&view).map(|entry| entry.axis);
+        let places = self.places(view).into_iter();
+        let shown = places.filter(|(child, _)| child.is_visible());
+        let ends = shown.map(|(_, place)| match axis {
+            Some(ScrollAxis::Horizontal) => place.x() + place.width(),
+            _ => place.y() + place.height(),
+        });
+        ends.max().unwrap_or(0).clamp(0, MAX_CONTENT)
     }
 
     /// Has the containers from a node down allocate their children again.
@@ -979,6 +1037,11 @@ impl Shared {
                     shared.follow(node, window);
                 }
             });
+            window.connect_focus_widget_notify(move |window| {
+                if let Some(shared) = find(id) {
+                    shared.show_focus(window);
+                }
+            });
             let application = self.application.borrow().clone();
             window.set_application(application.and_then(|a| a.upgrade()).as_ref());
         }
@@ -993,6 +1056,7 @@ impl Shared {
             has_frame: false,
             min_size: Size::default(),
             padding: [0.0; 4],
+            axis: ScrollAxis::Vertical,
             label: String::new(),
             description: String::new(),
             text: None,
@@ -1012,6 +1076,9 @@ impl Shared {
                 (PropertyId::Text, _) => entry.text = Some(controls::text(value)),
                 (PropertyId::Padding, Value::Insets(p)) => {
                     entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
+                }
+                (PropertyId::Axis, Value::Enum(EnumValue::ScrollAxis(axis))) => {
+                    entry.axis = *axis;
                 }
                 (PropertyId::AccessibleLabel, _) => entry.label = controls::text(value),
                 (PropertyId::AccessibleDescription, _) => {
@@ -1120,7 +1187,17 @@ impl Shared {
             self.size_window(&window, node, frame, is_first);
         } else if let Some(parent) = parent {
             if let Some(host) = self.host(parent) {
-                host.queue_allocate();
+                let is_view = self
+                    .widget(parent)
+                    .is_some_and(|w| w.is::<gtk4::ScrolledWindow>());
+                if is_view {
+                    // How far GTK can scroll follows from this size. Also while a
+                    // window is being allocated, as this is part of it that is not
+                    // allocated yet.
+                    host.queue_resize();
+                } else {
+                    host.queue_allocate();
+                }
             }
             // Rounding depends on the position, so a move alone reaches down.
             self.reallocate(node);
@@ -1254,6 +1331,21 @@ impl Shared {
         let frame = bounds(&widget, &parent)?;
         let window_frame = bounds(&widget, &content)?;
         let content_size = match &host {
+            // Scrolls its content on the axis.
+            Some(host) if kind == WidgetKind::ScrollView => {
+                let (axis, insets) = self.view(node)?;
+                let size = self.extent(&children, host.upcast_ref(), [0.0; 4]);
+                match axis {
+                    ScrollAxis::Vertical => Size {
+                        width: size.width + insets.right(),
+                        height: frame.height,
+                    },
+                    ScrollAxis::Horizontal => Size {
+                        width: frame.width,
+                        height: size.height + insets.bottom(),
+                    },
+                }
+            }
             Some(_) => self.extent(&children, &widget, padding),
             // Scrolls its content.
             None if kind == WidgetKind::TextInput => Size {
@@ -1283,6 +1375,103 @@ impl Shared {
             size.height = size.height.max(frame.y + frame.height + bottom);
         }
         size
+    }
+
+    /// The axis of a ScrollView and the room of its bar.
+    fn view(&self, node: NodeId) -> Option<(ScrollAxis, Insets)> {
+        let (axis, widget) = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node)?;
+            (entry.axis, entry.widget.clone())
+        };
+        let view = widget.downcast_ref::<gtk4::ScrolledWindow>()?;
+        Some((axis, controls::insets(view, axis)))
+    }
+
+    /// Scrolls the ScrollViews around a node until it is in view, or with `part`
+    /// this rectangle in it. By the frames, as GTK may not have allocated them yet.
+    /// It then takes the positions over.
+    fn scroll_to(&self, node: NodeId, part: Option<Rect>) {
+        let above: Vec<NodeId> = {
+            let nodes = self.nodes.borrow();
+            let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+            std::iter::successors(parent(&node), parent).collect()
+        };
+        let mut views = Vec::new();
+        let around = above.into_iter().filter_map(|node| {
+            let frame = self.nodes.borrow().get(&node)?.frame;
+            let view = self.view(node).and_then(|(axis, insets)| {
+                let widget = self.widget(node).and_downcast::<gtk4::ScrolledWindow>()?;
+                let adjustment = controls::adjustment(&widget, axis);
+                let position = adjustment.value();
+                let (page, inset) = match axis {
+                    ScrollAxis::Vertical => (frame.height, insets.bottom()),
+                    ScrollAxis::Horizontal => (frame.width, insets.right()),
+                };
+                views.push((node, adjustment, page - inset));
+                Some(View {
+                    axis,
+                    position,
+                    insets,
+                })
+            });
+            Some(Around { frame, view })
+        });
+        let around: Vec<Around> = around.collect();
+        let Some(mut frame) = self.nodes.borrow().get(&node).map(|entry| entry.frame) else {
+            return;
+        };
+        if let Some(part) = part {
+            frame = Rect {
+                x: frame.x + part.x,
+                y: frame.y + part.y,
+                ..part
+            };
+        }
+        let positions = positions_to_show(frame, around);
+        for ((view, adjustment, page), position) in views.into_iter().zip(positions) {
+            if position == adjustment.value() {
+                continue;
+            }
+            let end = f64::from(self.end_of_content(view)).max(page);
+            // GTK limits a position by the content that it knows.
+            adjustment.set_upper(end.max(adjustment.upper()));
+            adjustment.set_page_size(page.max(0.0));
+            adjustment.set_value(position.min(end - page).max(0.0));
+        }
+    }
+
+    /// The focus of a window has moved, and nobody but the user has done that:
+    /// scrolls to what has it.
+    fn show_focus(&self, window: &gtk4::Window) {
+        if self.busy.get() > 0 {
+            return;
+        }
+        let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) else {
+            return;
+        };
+        let above = std::iter::successors(Some(focus.clone()), WidgetExt::parent);
+        let found = {
+            let nodes = self.nodes.borrow();
+            let mut above = above.filter_map(|widget| {
+                let mut nodes = nodes.iter();
+                nodes
+                    .find(|(_, entry)| entry.widget == widget)
+                    .map(|(node, entry)| (*node, entry.kind))
+            });
+            above.next()
+        };
+        let Some((node, kind)) = found else {
+            return;
+        };
+        let part = match kind {
+            // It may be larger than the view.
+            WidgetKind::NativeHost => self.widget(node).and_then(|host| bounds(&focus, &host)),
+            // Has it itself if nothing in it takes it.
+            WidgetKind::ScrollView => return,
+            _ => None,
+        };
+        self.scroll_to(node, part);
     }
 
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
@@ -1336,6 +1525,7 @@ impl Shared {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }
             }
+            Action::ScrollTo => self.scroll_to(node, None),
             Action::Close if window.is_some() => {
                 window.into_iter().for_each(GtkWindowExt::close);
             }
@@ -1347,6 +1537,27 @@ impl Shared {
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())
+    }
+
+    /// What the ScrollViews around a node leave of its `bounds` in the window.
+    fn part_in_view(
+        &self,
+        node: NodeId,
+        bounds: graphene::Rect,
+        content: &Container,
+    ) -> graphene::Rect {
+        let views: Vec<gtk4::ScrolledWindow> = {
+            let nodes = self.nodes.borrow();
+            let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+            std::iter::successors(parent(&node), parent)
+                .filter_map(|node| nodes.get(&node)?.widget.clone().downcast().ok())
+                .collect()
+        };
+        let areas = views.iter().filter_map(|view| view.compute_bounds(content));
+        areas.fold(bounds, |bounds, area| {
+            let nothing = graphene::Rect::zero();
+            bounds.intersection(&area).unwrap_or(nothing)
+        })
     }
 
     fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
@@ -1365,7 +1576,8 @@ impl Shared {
         } else {
             let content = self.host(window).ok_or(CaptureError::NotReady)?;
             let bounds = widget.compute_bounds(&content);
-            bounds.ok_or(CaptureError::NotReady)?.round_extents()
+            let bounds = bounds.ok_or(CaptureError::NotReady)?;
+            self.part_in_view(node, bounds, &content).round_extents()
         };
         if area.width() < 1.0 || area.height() < 1.0 {
             return Err(failed("the node has no size"));
@@ -1461,6 +1673,11 @@ impl Backend for GtkBackend {
                 size
             })
         })
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        let view = self.0.busy(|| self.0.view(node));
+        view.map_or_else(Insets::default, |(_, insets)| insets)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

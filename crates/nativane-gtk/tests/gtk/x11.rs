@@ -285,6 +285,12 @@ impl User {
         self.send(BUTTON_RELEASE, 1, 0, 0);
     }
 
+    /// Turns the wheel down by one step, where the pointer is.
+    pub fn turn_wheel(&self) {
+        self.send(BUTTON_PRESS, 5, 0, 0);
+        self.send(BUTTON_RELEASE, 5, 0, 0);
+    }
+
     /// What a window manager sends for the close button of a window.
     pub fn close(&self, window: &gtk4::Window) {
         let target = self.find(window);

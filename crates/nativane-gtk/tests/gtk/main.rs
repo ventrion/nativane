@@ -12,6 +12,7 @@ mod layout;
 mod lifecycle;
 mod native_host;
 mod resize;
+mod scrolling;
 mod support;
 mod toggle;
 mod x11;

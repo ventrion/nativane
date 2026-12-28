@@ -4,8 +4,10 @@
 use std::rc::Weak;
 
 use gtk4::prelude::*;
-use gtk4::{accessible, glib, pango};
-use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind};
+use gtk4::{Adjustment, accessible, glib, pango};
+use nativane_core::{
+    EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
+};
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
@@ -24,6 +26,7 @@ pub(crate) fn create(
             shared: shared.clone(),
             node,
             is_content,
+            is_scrolled: kind == WidgetKind::ScrollView,
         })
     };
     let report = |signal: Signal| {
@@ -61,6 +64,26 @@ pub(crate) fn create(
         WidgetKind::Column | WidgetKind::Row => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
+        }
+        WidgetKind::ScrollView => {
+            let content = container(false);
+            let viewport = gtk4::Viewport::new(None::<&Adjustment>, None::<&Adjustment>);
+            // GTK would go by where the widgets have been, and take its time. The
+            // backend does it by the frames, see `Shared::show_focus`.
+            viewport.set_scroll_to_focus(false);
+            viewport.set_child(Some(&content));
+            let view = gtk4::ScrolledWindow::new();
+            view.set_child(Some(&viewport));
+            set_axis(&view, ScrollAxis::Vertical);
+            for adjustment in [view.hadjustment(), view.vadjustment()] {
+                let shared = shared.clone();
+                adjustment.connect_value_changed(move |_| {
+                    if let Some(shared) = shared.upgrade() {
+                        shared.outdate(node);
+                    }
+                });
+            }
+            (view.upcast(), Some(content))
         }
         WidgetKind::NativeHost => (Host::new(shared.clone(), node).upcast(), None),
         WidgetKind::Label => {
@@ -116,6 +139,56 @@ pub(crate) fn lie_across(widget: &gtk4::Widget, container: WidgetKind) {
     if let Some(separator) = widget.downcast_ref::<Separator>() {
         separator.lie_across(container == WidgetKind::Row);
     }
+}
+
+/// The direction in which a ScrollView scrolls. In the other one GTK gives the
+/// content the size of the view.
+fn set_axis(view: &gtk4::ScrolledWindow, axis: ScrollAxis) {
+    let (never, bar) = (gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    let ((horizontal, vertical), other) = match axis {
+        ScrollAxis::Vertical => ((never, bar), view.hadjustment()),
+        ScrollAxis::Horizontal => ((bar, never), view.vadjustment()),
+    };
+    view.set_policy(horizontal, vertical);
+    other.set_value(0.0);
+}
+
+/// How far a ScrollView is scrolled on its axis.
+pub(crate) fn adjustment(view: &gtk4::ScrolledWindow, axis: ScrollAxis) -> Adjustment {
+    match axis {
+        ScrollAxis::Vertical => view.vadjustment(),
+        ScrollAxis::Horizontal => view.hadjustment(),
+    }
+}
+
+/// The room that the scroll bar takes: none if it lies over the content, as it
+/// does unless the user wants it otherwise.
+pub(crate) fn insets(view: &gtk4::ScrolledWindow, axis: ScrollAxis) -> Insets {
+    thread_local! {
+        /// Its bars take room whatever the setting is. Those of a view that has
+        /// just followed the setting grow to that size with an animation.
+        static MODEL: gtk4::ScrolledWindow = {
+            let view = gtk4::ScrolledWindow::new();
+            view.set_overlay_scrolling(false);
+            view
+        };
+    }
+    if view.settings().is_gtk_overlay_scrolling() {
+        return Insets::default();
+    }
+    let insets = MODEL.with(|view| match axis {
+        ScrollAxis::Vertical => {
+            let bar = view.vscrollbar();
+            let width = bar.measure(gtk4::Orientation::Horizontal, -1).1;
+            Insets::new(0.0, width.into(), 0.0, 0.0)
+        }
+        ScrollAxis::Horizontal => {
+            let bar = view.hscrollbar();
+            let height = bar.measure(gtk4::Orientation::Vertical, -1).1;
+            Insets::new(0.0, 0.0, height.into(), 0.0)
+        }
+    });
+    insets.unwrap_or_default()
 }
 
 /// GTK mirrors a widget by its own direction, which is that of the locale
@@ -245,6 +318,13 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             }
             keep_left_to_right(widget);
             name_by_text(widget, &plain);
+        }
+        PropertyId::Axis => {
+            if let Some(view) = widget.downcast_ref::<gtk4::ScrolledWindow>()
+                && let Value::Enum(EnumValue::ScrollAxis(axis)) = value
+            {
+                set_axis(view, *axis);
+            }
         }
         PropertyId::Wrap => {
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {

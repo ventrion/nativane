@@ -298,6 +298,12 @@ impl Ui {
         }
     }
 
+    /// The node begins this far below the top of the window.
+    #[track_caller]
+    pub fn assert_shown(&self, window: NodeId, node: NodeId, top: f64) {
+        assert_eq!(self.place(window, node)[1], top);
+    }
+
     pub fn content_size(&self, window: NodeId) -> [i32; 2] {
         let content = self.content(window);
         [content.width(), content.height()]
