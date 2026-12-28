@@ -85,12 +85,21 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     }
     let find = |shared: &Rc<Shared>| Some((Rc::clone(shared), shared.node_of(window)?));
     let Some((shared, node)) = backends.iter().find_map(find) else {
+        for shared in &backends {
+            let part = shared.parts.borrow().get(&(window.0 as isize)).copied();
+            if let Some(part) = part {
+                return shared.handle_in_part(part, window, message);
+            }
+        }
         return crate::host::handle(window, message);
     };
     if shared.kind_of(window) == Some(WidgetKind::NativeHost) {
         return shared.handle_in_host(window, message);
     }
-    if shared.kind_of(window) == Some(WidgetKind::ScrollView) {
+    if matches!(
+        shared.kind_of(window),
+        Some(WidgetKind::ScrollView | WidgetKind::List)
+    ) {
         return shared.handle_in_view(node, window, message);
     }
     if shared.kind_of(window) == Some(WidgetKind::RadioGroup) {
@@ -820,10 +829,16 @@ impl Shared {
         if let Err(error) = self.busy(|| self.sync(node)) {
             self.report(nativane_core::TurnError::Apply(error));
         }
-        self.busy(|| {
+        let settled = self.busy(|| {
             self.settle_views();
+            let settled = self.settle_lists();
             self.settle_tables();
+            self.animate();
+            settled
         });
+        if let Err(error) = settled {
+            self.report(nativane_core::TurnError::Apply(error));
+        }
         self.renew_menus();
     }
 

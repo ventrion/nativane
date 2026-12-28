@@ -696,6 +696,9 @@ const CLASS: PCWSTR = w!("Nativane.Window");
 pub(super) const HOST_CLASS: PCWSTR = w!("Nativane.Host");
 const VIEW_CLASS: PCWSTR = w!("Nativane.ScrollView");
 const GROUP_CLASS: PCWSTR = w!("Nativane.RadioGroup");
+const LIST_CLASS: PCWSTR = w!("Nativane.List");
+const ITEM_CLASS: PCWSTR = w!("Nativane.ListRow");
+const RING_CLASS: PCWSTR = w!("Nativane.ListFocus");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
 /// Registers the classes of the windows, once per process.
@@ -716,13 +719,12 @@ pub(super) fn register() -> Result<()> {
             if wm::RegisterClassExW(&class) == 0 {
                 return Err(Error::from_thread());
             }
-            class.lpszClassName = VIEW_CLASS;
-            if wm::RegisterClassExW(&class) == 0 {
-                return Err(Error::from_thread());
-            }
-            class.lpszClassName = GROUP_CLASS;
-            if wm::RegisterClassExW(&class) == 0 {
-                return Err(Error::from_thread());
+            let others = [VIEW_CLASS, GROUP_CLASS, LIST_CLASS, ITEM_CLASS, RING_CLASS];
+            for name in others {
+                class.lpszClassName = name;
+                if wm::RegisterClassExW(&class) == 0 {
+                    return Err(Error::from_thread());
+                }
             }
             class.lpfnWndProc = Some(super::host::procedure);
             class.lpszClassName = HOST_CLASS;
@@ -804,6 +806,12 @@ pub(crate) enum Sort {
     Group,
     /// One of those buttons.
     Radio,
+    /// The window of a List, which has the rows in it.
+    List,
+    /// The window around a row.
+    Item,
+    /// The line of the focus over the rows. The mouse goes through it, as it is disabled.
+    Ring,
 }
 
 impl Sort {
@@ -849,6 +857,12 @@ impl Sort {
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             Sort::View => (VIEW_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
+            Sort::List => {
+                let style = wm::WS_CLIPCHILDREN.0 | wm::WS_VSCROLL.0;
+                (LIST_CLASS, style, wm::WS_EX_CONTROLPARENT)
+            }
+            Sort::Item => (ITEM_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
+            Sort::Ring => (RING_CLASS, wm::WS_DISABLED.0, none),
             // The flag has Tab go into it.
             Sort::Group => (GROUP_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             // Only one of a group gets `WS_TABSTOP`. It is shown from the start, as
@@ -864,6 +878,7 @@ impl Sort {
     fn procedure(self) -> SUBCLASSPROC {
         match self {
             Sort::Label { .. } | Sort::Host | Sort::View | Sort::Group => None,
+            Sort::List | Sort::Item | Sort::Ring => None,
             Sort::Radio => Some(radio::radio_procedure),
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::Toggle => Some(toggle_procedure),
@@ -886,9 +901,21 @@ pub(crate) fn create_control(
     sort: Sort,
     is_enabled: bool,
 ) -> Result<HWND> {
+    create_shown(styles, window, sort, is_enabled, false)
+}
+
+/// The same with a control that may be shown at once, still without a size.
+pub(crate) fn create_shown(
+    styles: &Styles,
+    window: HWND,
+    sort: Sort,
+    is_enabled: bool,
+    is_visible: bool,
+) -> Result<HWND> {
     let (class, own, extended) = sort.class();
     let disabled = if is_enabled { 0 } else { wm::WS_DISABLED.0 };
-    let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled;
+    let shown = if is_visible { wm::WS_VISIBLE.0 } else { 0 };
+    let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled | shown;
     let _active = styles.activate();
     if matches!(sort, Sort::Slider | Sort::ProgressBar) {
         range::register();

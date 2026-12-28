@@ -67,6 +67,45 @@ pub fn positions_to_show(frame: Rect, around: impl IntoIterator<Item = Around>) 
     positions
 }
 
+/// Cuts what is to be shown of a node in a row of a List to what the row shows of it,
+/// before [`positions_to_show`] gets it: the user cannot scroll to the rest, which would
+/// only bring the next row into view. `frame` and `around` are those for that function,
+/// and `row` is the place of the row in `around`. A node that is a row itself is not cut.
+pub fn cut_to_row(frame: &mut Rect, around: &mut [Around], row: usize) {
+    let Some(own) = around.get(row).filter(|row| row.view.is_none()) else {
+        // A row that scrolls shows what is in it by itself.
+        return;
+    };
+    let own = own.frame;
+    // What is cut is the node, or the outermost ScrollView in the row, which shows what is
+    // in it. `x` and `y` say where the frame that it is relative to is in the row.
+    let (mut cut, mut x, mut y) = (None, 0.0, 0.0);
+    for (index, inner) in around.iter().enumerate().take(row) {
+        if inner.view.is_some() {
+            (cut, x, y) = (Some(index), 0.0, 0.0);
+        } else {
+            x += inner.frame.x;
+            y += inner.frame.y;
+        }
+    }
+    let part = match cut {
+        Some(view) => &mut around[view].frame,
+        None => frame,
+    };
+    let shown = |start: f64, size: f64, most: f64| {
+        let from = start.clamp(0.0, most.max(0.0));
+        (from, (start + size).clamp(0.0, most.max(0.0)) - from)
+    };
+    let (left, width) = shown(part.x + x, part.width, own.width);
+    let (top, height) = shown(part.y + y, part.height, own.height);
+    *part = Rect {
+        x: left - x,
+        y: top - y,
+        width,
+        height,
+    };
+}
+
 /// As `block: "nearest"` of `scrollIntoView` in a browser: a node that is in view or
 /// fills it moves nothing, and any other comes to the edge that is nearest.
 fn nearest(position: f64, view: f64, start: f64, size: f64) -> f64 {
@@ -172,5 +211,66 @@ mod tests {
             positions_to_show(rect(0.0, 95.0, 10.0, 10.0), [view]),
             [0.0]
         );
+    }
+
+    #[test]
+    fn a_node_is_shown_no_further_than_its_row() {
+        // The third row of 20 in a List that shows two and a half.
+        let row = Around {
+            frame: rect(0.0, 40.0, 100.0, 20.0),
+            view: None,
+        };
+        let list = Around {
+            frame: rect(0.0, 0.0, 100.0, 50.0),
+            view: vertical(0.0),
+        };
+        let column = Around {
+            frame: rect(5.0, 4.0, 90.0, 60.0),
+            view: None,
+        };
+        // Higher than the row, whose lower edge is where the List stops.
+        let mut node = rect(1.0, 2.0, 30.0, 40.0);
+        let mut around = [column, row, list];
+        assert_eq!(positions_to_show(node, around), [36.0]);
+        cut_to_row(&mut node, &mut around, 1);
+        assert_eq!(node, rect(1.0, 2.0, 30.0, 14.0));
+        assert_eq!(around, [column, row, list]);
+        assert_eq!(positions_to_show(node, around), [10.0]);
+        // Below what the row shows nothing is left of it, at the edge of the row.
+        let mut node = rect(0.0, 30.0, 30.0, 10.0);
+        cut_to_row(&mut node, &mut around, 1);
+        assert_eq!(node, rect(0.0, 16.0, 30.0, 0.0));
+        assert_eq!(positions_to_show(node, around), [10.0]);
+        // One that fits stays as it is.
+        let mut node = rect(1.0, 2.0, 30.0, 4.0);
+        cut_to_row(&mut node, &mut around, 1);
+        assert_eq!(node, rect(1.0, 2.0, 30.0, 4.0));
+    }
+
+    #[test]
+    fn a_scroll_view_in_a_row_is_cut_and_not_what_is_in_it() {
+        let view = Around {
+            frame: rect(0.0, 5.0, 100.0, 40.0),
+            view: vertical(0.0),
+        };
+        let row = Around {
+            frame: rect(0.0, 20.0, 100.0, 20.0),
+            view: None,
+        };
+        let list = Around {
+            frame: rect(0.0, 0.0, 100.0, 20.0),
+            view: vertical(0.0),
+        };
+        let mut node = rect(0.0, 100.0, 10.0, 10.0);
+        let mut around = [view, row, list];
+        cut_to_row(&mut node, &mut around, 1);
+        assert_eq!(node, rect(0.0, 100.0, 10.0, 10.0));
+        assert_eq!(around[0].frame, rect(0.0, 5.0, 100.0, 15.0));
+        // The node comes to the lower edge of what the row shows of the view.
+        assert_eq!(positions_to_show(node, around), [95.0, 20.0]);
+        // A row that is a ScrollView itself is as large as it is shown.
+        let mut around = [view, list];
+        cut_to_row(&mut node, &mut around, 0);
+        assert_eq!(around, [view, list]);
     }
 }

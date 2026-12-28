@@ -2,6 +2,8 @@
 //! the user has changed in it and what it measures.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use nativane_core::{
     BackendError, MeasureRequest, PropertyId, Scale as Steps, ScrollAxis, Size, Strings, Value,
@@ -135,6 +137,9 @@ pub(crate) struct Control {
     pub handle: HWND,
     /// The window it is in, or the control of a ScrollView.
     pub inside: HWND,
+    /// The window around a row, if it was made in one. Some controls tell the window that
+    /// they were made in what the user does, also when they are in another since.
+    pub made_in_row: Option<HWND>,
     /// The scale of its font.
     pub dpi: u32,
     pub place: Area,
@@ -221,6 +226,18 @@ pub(crate) struct FontSet {
     /// That of the question in a Message.
     pub title: Font,
     pub line_height: i32,
+    /// What Windows has said of short texts, as many controls have the same one, and the
+    /// core asks for each more than once.
+    sizes: RefCell<HashMap<(Asked, String), (i32, i32)>>,
+}
+
+/// What a size was asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Asked {
+    Button,
+    Checkbox,
+    /// The size of a text that is broken at this width, if there is one.
+    Label(Option<i32>),
 }
 
 impl FontSet {
@@ -231,7 +248,36 @@ impl FontSet {
             title: Font::new(&key.larger()),
             line_height: sys::line_height(&font),
             font,
+            sizes: RefCell::default(),
         }
+    }
+
+    /// The answer to a question that was asked before, or that of `measure`.
+    fn size(&self, asked: Asked, text: &str, measure: impl FnOnce() -> (i32, i32)) -> (i32, i32) {
+        /// So many as a List with a full screen of rows can have use for.
+        const MOST: usize = 2_000;
+        /// Those of the controls in a row are short. A long one is not kept, as one that
+        /// wraps is asked for with each width that its window has while it is resized.
+        const LONGEST: usize = 256;
+        if text.len() > LONGEST {
+            return measure();
+        }
+        let key = (asked, text.to_owned());
+        if let Some(size) = self.sizes.borrow().get(&key) {
+            return *size;
+        }
+        let size = measure();
+        let mut sizes = self.sizes.borrow_mut();
+        if sizes.len() >= MOST {
+            sizes.clear();
+        }
+        sizes.insert(key, size);
+        size
+    }
+
+    /// The controls have another look.
+    pub fn forget_sizes(&self) {
+        self.sizes.borrow_mut().clear();
     }
 }
 
@@ -251,7 +297,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::ScrollView => Some(Sort::View),
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
-        WidgetKind::TableColumn | WidgetKind::List => None,
+        WidgetKind::TableColumn => None,
+        WidgetKind::List => Some(Sort::List),
         WidgetKind::RadioGroup => Some(Sort::Group),
         // The backend lays out what is in its window.
         WidgetKind::Message => None,
@@ -359,16 +406,17 @@ pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
     }
 }
 
-/// Makes a control. It is not shown yet, and has no size.
+/// Makes a control. It has no size yet.
 pub(crate) fn create(
     kind: WidgetKind,
     sort: Sort,
     look: &Look,
     value: Option<&Value>,
     inside: HWND,
+    is_visible: bool,
     common: &Common,
 ) -> Result<HWND, BackendError> {
-    let handle = sys::create_control(common.styles, inside, sort, look.is_enabled);
+    let handle = sys::create_shown(common.styles, inside, sort, look.is_enabled, is_visible);
     let handle = handle.map_err(|error| {
         let name = kind.name();
         BackendError::new(format!(
@@ -396,6 +444,7 @@ pub(crate) fn create(
         WidgetKind::Slider => show_slider(handle, &look.range, common.names),
         WidgetKind::ProgressBar => show_progress(handle, &look.range),
         WidgetKind::ScrollView => sys::set_axis(handle, look.axis),
+        WidgetKind::List => common.names.set_list(handle),
         _ => {}
     }
     if !look.text.is_empty() {
@@ -534,7 +583,7 @@ pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
         WidgetKind::Button => sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN)),
         WidgetKind::Slider => sys::set_thumb_length(handle, Scale::of(dpi).up(THUMB_LENGTH)),
         // Its bar has another width.
-        WidgetKind::ScrollView => sys::frame_anew(handle),
+        WidgetKind::ScrollView | WidgetKind::List => sys::frame_anew(handle),
         _ => {}
     }
 }
@@ -592,7 +641,8 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
 /// The size of the text of a Label in physical pixels, broken at a width or not
 /// at all.
 fn label_size(look: &Look, fonts: &FontSet, width: Option<i32>) -> (i32, i32) {
-    let (width, height) = sys::text_size(&fonts.font, &look.text, width);
+    let measure = || sys::text_size(&fonts.font, &look.text, width);
+    let (width, height) = fonts.size(Asked::Label(width), &look.text, measure);
     // Windows does not count the line after a last line break, nor the one of an
     // empty text.
     let is_open = look.text.is_empty() || look.text.ends_with(['\n', '\r']);
@@ -663,7 +713,8 @@ fn checkbox_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
         let side = Scale::of(control.dpi).up(BOX_SIZE);
         return sys::box_size(control.handle).unwrap_or((side, side));
     }
-    ideal_size(control, fonts)
+    let measure = || ideal_size(control, fonts);
+    fonts.size(Asked::Checkbox, &control.look.text, measure)
 }
 
 /// What the longest option of a Select needs, with the arrow.
@@ -678,8 +729,9 @@ fn toggle_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
 /// The natural size of a push button.
 pub(crate) fn button_size(button: HWND, text: &str, fonts: &FontSet, dpi: u32) -> (i32, i32) {
     let scale = Scale::of(dpi);
-    let (width, height) =
-        sys::ideal_size(button).unwrap_or_else(|| sys::text_size(&fonts.font, text, None));
+    let measure =
+        || sys::ideal_size(button).unwrap_or_else(|| sys::text_size(&fonts.font, text, None));
+    let (width, height) = fonts.size(Asked::Button, text, measure);
     let least = (scale.up(BUTTON_SIZE.0), scale.up(BUTTON_SIZE.1));
     (width.max(least.0), height.max(least.1))
 }
@@ -716,8 +768,8 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
             control.place.width,
             Scale::of(control.dpi).up(PROGRESS_HEIGHT),
         ),
-        // It scrolls in both directions.
-        WidgetKind::Table => (control.place.width, control.place.height),
+        // They scroll what is larger, or cut it off.
+        WidgetKind::Table | WidgetKind::List => (control.place.width, control.place.height),
         // Nothing of a line is cut off.
         WidgetKind::Separator => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),
@@ -726,5 +778,27 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
     Size {
         width: scale.logical(width),
         height: scale.logical(height),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Else a Label with much text adds a copy of it for each width that its window has
+    /// while it is resized.
+    #[test]
+    fn a_long_text_is_not_remembered() {
+        let fonts = FontSet::new(sys::font_key(96));
+        let mut measured = 0;
+        for text in ["short".to_owned(), "long ".repeat(1_000)] {
+            for _ in 0..3 {
+                fonts.size(Asked::Label(Some(100)), &text, || {
+                    measured += 1;
+                    (0, 0)
+                });
+            }
+        }
+        assert_eq!(measured, 1 + 3);
     }
 }
