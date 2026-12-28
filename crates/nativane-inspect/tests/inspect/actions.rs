@@ -138,6 +138,24 @@ fn an_impossible_action_says_why() {
     }
 }
 
+/// The line breaks of a TextArea come as they are written, and are shown as the core
+/// has them.
+#[test]
+fn a_text_area_takes_several_lines() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let area = ui.add(column, WidgetKind::TextArea, "area", "");
+    ui.headless.run().unwrap();
+    act(&ui, "area", r#"set_value="one\r\ntwo\n""#).unwrap();
+    let value = ui.app.property(area, PropertyId::Value).unwrap();
+    assert_eq!(value, "one\ntwo\n".into());
+    let error = act(&ui, "area", "set_value=1.5").unwrap_err();
+    let message = "area: \"value\" for a TextArea must be a string, not a number";
+    assert_eq!(error.message, message);
+    let error = act(&ui, "area", "submit").unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+}
+
 #[test]
 fn a_value_of_the_wrong_type_says_what_to_send() {
     let ui = controls();

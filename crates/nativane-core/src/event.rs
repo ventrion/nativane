@@ -31,8 +31,8 @@ pub(crate) type Handler = Rc<RefCell<dyn FnMut(&Event)>>;
 /// Something the user did to a platform control.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputEvent {
-    /// The user changed the value the control holds: the text of a TextInput,
-    /// the state of a Checkbox or a Toggle, or the number of a Slider. The
+    /// The user changed the value the control holds: the text of a TextInput
+    /// or a TextArea, the state of a Checkbox or a Toggle, or the number of a Slider. The
     /// property it belongs to is the one the [`EventSignature`] of the node's
     /// kind names.
     Edit {

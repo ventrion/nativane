@@ -706,6 +706,78 @@ FUNCTIONS: Final[dict[str, str]] = {
         "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
     ),
     "nva_text_input_on_submit": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_text_area_new": "Node(App)",
+    "nva_text_area_set_id": "Status(Node, Text, Size)",
+    "nva_text_area_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_visible": "Status(Node, Bool)",
+    "nva_text_area_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_text_area_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_text_area_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_enabled": "Status(Node, Bool)",
+    "nva_text_area_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_width": "Status(Node, F64)",
+    "nva_text_area_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_height": "Status(Node, F64)",
+    "nva_text_area_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_min_width": "Status(Node, F64)",
+    "nva_text_area_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_min_height": "Status(Node, F64)",
+    "nva_text_area_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_max_width": "Status(Node, F64)",
+    "nva_text_area_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_max_height": "Status(Node, F64)",
+    "nva_text_area_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_grow": "Status(Node, F64)",
+    "nva_text_area_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_shrink": "Status(Node, F64)",
+    "nva_text_area_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_align_self": "Status(Node, I32)",
+    "nva_text_area_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_column_span": "Status(Node, F64)",
+    "nva_text_area_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_value": "Status(Node, Text, Size)",
+    "nva_text_area_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_set_wrap": "Status(Node, Bool)",
+    "nva_text_area_bind_wrap": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_area_on_change": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
     "nva_checkbox_new": "Node(App)",
     "nva_checkbox_set_id": "Status(Node, Text, Size)",
     "nva_checkbox_bind_id": (

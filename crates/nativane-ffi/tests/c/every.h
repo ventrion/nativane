@@ -22,6 +22,7 @@
     KIND(label, Label, 0, 0) \
     KIND(button, Button, 0, 1) \
     KIND(text_input, TextInput, 0, 1) \
+    KIND(text_area, TextArea, 0, 1) \
     KIND(checkbox, Checkbox, 0, 1) \
     KIND(toggle, Toggle, 0, 1) \
     KIND(slider, Slider, 0, 1) \
@@ -185,6 +186,23 @@
     F64(text_input, column_span, 1.0) \
     STRING(text_input, value) \
     STRING(text_input, placeholder) \
+    STRING(text_area, id) \
+    BOOL(text_area, visible) \
+    STRING(text_area, accessible_label) \
+    STRING(text_area, accessible_description) \
+    BOOL(text_area, enabled) \
+    LENGTH(text_area, width) \
+    LENGTH(text_area, height) \
+    LENGTH(text_area, min_width) \
+    LENGTH(text_area, min_height) \
+    LENGTH(text_area, max_width) \
+    LENGTH(text_area, max_height) \
+    F64(text_area, grow, 0.0) \
+    F64(text_area, shrink, 0.0) \
+    ENUM(text_area, align_self, AlignSelf) \
+    F64(text_area, column_span, 1.0) \
+    STRING(text_area, value) \
+    BOOL(text_area, wrap) \
     STRING(checkbox, id) \
     BOOL(checkbox, visible) \
     STRING(checkbox, accessible_label) \
@@ -390,6 +408,7 @@
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
+    STRING(text_area, change, "value") \
     BOOL(checkbox, change, "checked") \
     BOOL(toggle, change, "checked") \
     F64(slider, change, "value") \
@@ -794,6 +813,42 @@
     FUNCTION(nva_text_input_bind_placeholder) \
     FUNCTION(nva_text_input_on_change) \
     FUNCTION(nva_text_input_on_submit) \
+    FUNCTION(nva_text_area_new) \
+    FUNCTION(nva_text_area_set_id) \
+    FUNCTION(nva_text_area_bind_id) \
+    FUNCTION(nva_text_area_set_visible) \
+    FUNCTION(nva_text_area_bind_visible) \
+    FUNCTION(nva_text_area_set_accessible_label) \
+    FUNCTION(nva_text_area_bind_accessible_label) \
+    FUNCTION(nva_text_area_set_accessible_description) \
+    FUNCTION(nva_text_area_bind_accessible_description) \
+    FUNCTION(nva_text_area_set_enabled) \
+    FUNCTION(nva_text_area_bind_enabled) \
+    FUNCTION(nva_text_area_set_width) \
+    FUNCTION(nva_text_area_bind_width) \
+    FUNCTION(nva_text_area_set_height) \
+    FUNCTION(nva_text_area_bind_height) \
+    FUNCTION(nva_text_area_set_min_width) \
+    FUNCTION(nva_text_area_bind_min_width) \
+    FUNCTION(nva_text_area_set_min_height) \
+    FUNCTION(nva_text_area_bind_min_height) \
+    FUNCTION(nva_text_area_set_max_width) \
+    FUNCTION(nva_text_area_bind_max_width) \
+    FUNCTION(nva_text_area_set_max_height) \
+    FUNCTION(nva_text_area_bind_max_height) \
+    FUNCTION(nva_text_area_set_grow) \
+    FUNCTION(nva_text_area_bind_grow) \
+    FUNCTION(nva_text_area_set_shrink) \
+    FUNCTION(nva_text_area_bind_shrink) \
+    FUNCTION(nva_text_area_set_align_self) \
+    FUNCTION(nva_text_area_bind_align_self) \
+    FUNCTION(nva_text_area_set_column_span) \
+    FUNCTION(nva_text_area_bind_column_span) \
+    FUNCTION(nva_text_area_set_value) \
+    FUNCTION(nva_text_area_bind_value) \
+    FUNCTION(nva_text_area_set_wrap) \
+    FUNCTION(nva_text_area_bind_wrap) \
+    FUNCTION(nva_text_area_on_change) \
     FUNCTION(nva_checkbox_new) \
     FUNCTION(nva_checkbox_set_id) \
     FUNCTION(nva_checkbox_bind_id) \

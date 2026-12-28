@@ -106,6 +106,15 @@ impl Ui {
         TextInput(self.create(WidgetKind::TextInput, "text_input"))
     }
 
+    /// Makes a [`TextArea`]. A text field with several lines, which scrolls by itself.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn text_area(&self) -> TextArea {
+        TextArea(self.create(WidgetKind::TextArea, "text_area"))
+    }
+
     /// Makes a [`Checkbox`]. A box the user can check, with a label.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -1821,7 +1830,7 @@ impl Label {
         *self
     }
 
-    /// Whether the text breaks into several lines when it does not fit.
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     ///
     /// Default: `true`.
     #[track_caller]
@@ -2253,7 +2262,7 @@ impl TextInput {
         *self
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -2274,7 +2283,7 @@ impl TextInput {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -2333,6 +2342,237 @@ impl TextInput {
 }
 
 impl Child for TextInput {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A text field with several lines, which scrolls by itself.
+///
+/// Made by [`Ui::text_area`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextArea(Node);
+
+impl TextArea {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> TextArea {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> TextArea {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> TextArea {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> TextArea {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> TextArea {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> TextArea {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> TextArea {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> TextArea {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> TextArea {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> TextArea {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> TextArea {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> TextArea {
+        self.0.set(PropertyId::Value, value.into_property());
+        *self
+    }
+
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn wrap(&self, wrap: impl IntoProperty<bool>) -> TextArea {
+        self.0.set(PropertyId::Wrap, wrap.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> TextArea {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> TextArea {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> TextArea {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for TextArea {
     fn node(&self) -> &Node {
         &self.0
     }
@@ -3436,7 +3676,7 @@ impl Select {
         *self
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -3447,7 +3687,7 @@ impl Select {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -3667,7 +3907,7 @@ impl RadioGroup {
         *self
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -3678,7 +3918,7 @@ impl RadioGroup {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]

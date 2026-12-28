@@ -365,6 +365,8 @@ impl Shared {
             // It presses itself, and the widget of the application does what it
             // does.
             Some((_, WidgetKind::Button | WidgetKind::NativeHost)) => glib::Propagation::Proceed,
+            // Each one is a new line, also of a key that is held down.
+            Some((_, WidgetKind::TextArea)) => glib::Propagation::Proceed,
             // It reports `submit`, once for a key that is held down.
             Some((_, WidgetKind::TextInput)) if !is_repeat => glib::Propagation::Proceed,
             Some((_, WidgetKind::TextInput)) => glib::Propagation::Stop,

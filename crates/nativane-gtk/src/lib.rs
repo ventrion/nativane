@@ -30,6 +30,7 @@
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |
+//! | TextArea | a `gtk::TextView` in a `gtk::ScrolledWindow` |
 //! | Checkbox | `gtk::CheckButton` |
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
 //! | Slider | `gtk::Scale` |
@@ -95,6 +96,7 @@ mod select;
 mod separator;
 mod slider;
 mod table;
+mod text_area;
 mod toggle;
 
 use std::cell::RefCell;

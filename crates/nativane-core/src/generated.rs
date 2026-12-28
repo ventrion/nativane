@@ -498,11 +498,11 @@ pub enum PropertyId {
     Axis,
     /// Text the node shows.
     Text,
-    /// Whether the text breaks into several lines when it does not fit.
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     Wrap,
     /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
     Primary,
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     Value,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
@@ -990,6 +990,8 @@ pub enum WidgetKind {
     Button,
     /// A single-line text field.
     TextInput,
+    /// A text field with several lines, which scrolls by itself.
+    TextArea,
     /// A box the user can check, with a label.
     Checkbox,
     /// A switch that is on or off, with a label.
@@ -1031,6 +1033,7 @@ impl WidgetKind {
         WidgetKind::Label,
         WidgetKind::Button,
         WidgetKind::TextInput,
+        WidgetKind::TextArea,
         WidgetKind::Checkbox,
         WidgetKind::Toggle,
         WidgetKind::Slider,
@@ -1059,6 +1062,7 @@ impl WidgetKind {
             WidgetKind::Label => "Label",
             WidgetKind::Button => "Button",
             WidgetKind::TextInput => "TextInput",
+            WidgetKind::TextArea => "TextArea",
             WidgetKind::Checkbox => "Checkbox",
             WidgetKind::Toggle => "Toggle",
             WidgetKind::Slider => "Slider",
@@ -1090,6 +1094,7 @@ impl WidgetKind {
             WidgetKind::Label => Children::None,
             WidgetKind::Button => Children::None,
             WidgetKind::TextInput => Children::None,
+            WidgetKind::TextArea => Children::None,
             WidgetKind::Checkbox => Children::None,
             WidgetKind::Toggle => Children::None,
             WidgetKind::Slider => Children::None,
@@ -1119,6 +1124,7 @@ impl WidgetKind {
             WidgetKind::Label => false,
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
+            WidgetKind::TextArea => true,
             WidgetKind::Checkbox => true,
             WidgetKind::Toggle => true,
             WidgetKind::Slider => true,
@@ -1149,6 +1155,7 @@ impl WidgetKind {
             WidgetKind::Label => false,
             WidgetKind::Button => false,
             WidgetKind::TextInput => false,
+            WidgetKind::TextArea => false,
             WidgetKind::Checkbox => false,
             WidgetKind::Toggle => false,
             WidgetKind::Slider => false,
@@ -1179,6 +1186,7 @@ impl WidgetKind {
             WidgetKind::Label => true,
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
+            WidgetKind::TextArea => true,
             WidgetKind::Checkbox => true,
             WidgetKind::Toggle => true,
             WidgetKind::Slider => true,
@@ -1209,6 +1217,7 @@ impl WidgetKind {
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
+            WidgetKind::TextArea => &[],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
@@ -1239,6 +1248,7 @@ impl WidgetKind {
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
+            WidgetKind::TextArea => &[],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
@@ -1273,6 +1283,7 @@ impl WidgetKind {
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
+            WidgetKind::TextArea => &["win32", "appkit"],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
@@ -1458,6 +1469,25 @@ impl WidgetKind {
                 PropertyId::ColumnSpan,
                 PropertyId::Value,
                 PropertyId::Placeholder,
+            ],
+            WidgetKind::TextArea => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::ColumnSpan,
+                PropertyId::Value,
+                PropertyId::Wrap,
             ],
             WidgetKind::Checkbox => &[
                 PropertyId::Id,
@@ -1746,6 +1776,11 @@ impl WidgetKind {
                     property: None,
                 },
             ],
+            WidgetKind::TextArea => &[EventSignature {
+                kind: EventKind::Change,
+                payload: Some(ValueType::String),
+                property: Some(PropertyId::Value),
+            }],
             WidgetKind::Checkbox => &[EventSignature {
                 kind: EventKind::Change,
                 payload: Some(ValueType::Bool),

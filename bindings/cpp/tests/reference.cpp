@@ -158,6 +158,21 @@ nativane::text_input text_input(nativane::ui ui)
     return input;
 }
 
+nativane::text_area text_area(nativane::ui ui)
+{
+    // snippet: TextArea
+    auto notes = ui.state(std::string{"Milk\nBread"});
+    auto area = ui.text_area()
+                    .id("notes")
+                    .accessible_label("Notes")
+                    // Four lines high without this.
+                    .grow(1)
+                    .value(notes)
+                    .on_change([=](const std::string& text) { notes.set(text); });
+    // end: TextArea
+    return area;
+}
+
 nativane::checkbox checkbox(nativane::ui ui)
 {
     // snippet: Checkbox
@@ -505,7 +520,7 @@ void every_kind_of_node_runs()
         settings_window(ui);
         auto window = ui.window();
         window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), label(ui),
-            button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
+            button(ui), text_input(ui), text_area(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
             select(ui), radio_group(ui), table(ui), sorted_table(ui), list(ui), separator(ui), states(ui),
             children(ui)}));
         message(ui, window);

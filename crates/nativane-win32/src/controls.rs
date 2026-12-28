@@ -292,6 +292,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Slider => Some(Sort::Slider),
         WidgetKind::ProgressBar => Some(Sort::ProgressBar),
         WidgetKind::TextInput => Some(Sort::TextInput),
+        // Not built yet: its place stays empty.
+        WidgetKind::TextArea => None,
         WidgetKind::Select => Some(Sort::Select),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::ScrollView => Some(Sort::View),
