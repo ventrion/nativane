@@ -39,8 +39,8 @@ fn task(n: usize) -> Task {
     }
 }
 
-/// A window in which this many rows are in view.
-fn build(ui: Ui, in_view: usize) -> (Records<Task>, List) {
+/// The List with its records.
+fn list(ui: Ui) -> (Records<Task>, List) {
     let tasks = ui.records((0..COUNT).map(task), |task: &Task| task.key.clone());
     let list = ui.list().grow(1).row_height(HEIGHT as i32);
     list.records(tasks, move |task| {
@@ -59,6 +59,12 @@ fn build(ui: Ui, in_view: usize) -> (Records<Task>, List) {
             .child(ui.label().text("Today"))
             .child(ui.button().text("Delete").on_click(|| {}))
     });
+    (tasks, list)
+}
+
+/// A window in which this many rows are in view.
+fn build(ui: Ui, in_view: usize) -> (Records<Task>, List) {
+    let (tasks, list) = list(ui);
     ui.window()
         .title("Measure")
         .width(800)
@@ -165,7 +171,23 @@ fn main() -> Result<(), nativane::RunError> {
 }
 
 #[cfg(not(any(feature = "headless", all(feature = "gtk", target_os = "linux"))))]
-fn main() {}
+fn main() -> Result<(), nativane::RunError> {
+    use nativane::Align;
+    // In a browser, where list-web.js moves the view and presses the button.
+    nativane::App::new("dev.nativane.Measure").run(|ui| {
+        let (tasks, list) = list(ui);
+        let is_up = ui.state(true);
+        let sort = ui.button().text("sort").on_click(move || {
+            is_up.update(|is_up| *is_up = !*is_up);
+            match is_up.get() {
+                true => tasks.sort_by(|a, b| a.title.cmp(&b.title)),
+                false => tasks.sort_by(|a, b| b.title.cmp(&a.title)),
+            }
+        });
+        let content = ui.column().align(Align::Stretch);
+        ui.window().child(content.child(list).child(sort));
+    })
+}
 
 #[cfg(all(feature = "gtk", target_os = "linux", not(feature = "headless")))]
 mod gtk {
