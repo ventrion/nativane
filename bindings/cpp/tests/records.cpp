@@ -266,6 +266,18 @@ void a_wrong_call_is_an_error_and_changes_nothing()
                 files.put({"", 1});
                 files.insert(0, {"", 1});
                 files.set({{"x", 1}, {"", 1}});
+                // A file name may be any bytes.
+                files.put({"f\xff", 1});
+                files.insert(0, {"\xc0\xaf", 1});
+                files.set({{"x", 1}, {"\xed\xa0\x80", 1}});
+                CHECK(files.update("a", [](file& f) { f.name = "\xe2\x82"; }));
+                // The first and last of each length, and those next to the surrogates.
+                const std::vector<std::string> edges{"\x7f", "\xc2\x80", "\xdf\xbf",
+                    "\xe0\xa0\x80", "\xed\x9f\xbf", "\xee\x80\x80", "\xef\xbf\xbf",
+                    "\xf0\x90\x80\x80", "\xf4\x8f\xbf\xbf"};
+                auto valid = at.ui.records(edges, [](const std::string& key) { return key; });
+                CHECK(valid.map([](const std::vector<std::string>& all) { return all.size(); }).get()
+                    == edges.size());
                 const char* const none = nullptr;
                 CHECK(files.get(none) == std::nullopt);
                 CHECK(!files.remove(none));
@@ -280,6 +292,10 @@ records.update: the key of a record cannot change from "a" to "b", put another r
 records.put: the key of a record cannot be empty
 records.insert: the key of a record cannot be empty
 records.set: the key of a record cannot be empty
+records.put: the key of a record has to be UTF-8, not "f\xff"
+records.insert: the key of a record has to be UTF-8, not "\xc0\xaf"
+records.set: the key of a record has to be UTF-8, not "\xed\xa0\x80"
+records.update: the key of a record has to be UTF-8, not "\xe2\x82"
 records.get: the string is NULL
 records.remove: the string is NULL
 table.scroll_to: the string is NULL
@@ -567,6 +583,22 @@ void another_thread_is_told_to_post()
                 });
                 CHECK(std::ranges::count(all, '\n') == 8);
                 CHECK(all.find("records.put: the application belongs to another thread")
+                    != std::string::npos);
+                // Only without a screen there can be a second application on that thread.
+                if (!is_headless(at.ui))
+                    return;
+                // Its table takes none of these records, which this thread may be changing.
+                const std::string refused = printed([=] {
+                    std::thread([=] {
+                        CHECK(run([=](nativane::ui ui) {
+                            auto table = ui.table().child(ui.table_column()).child(ui.table_column());
+                            ui.window().child(table);
+                            table.records(files, texts_of(at.asked));
+                            run_steps(ui, {[=] { CHECK_EQUAL(scene::shown(table), ""); }});
+                        })->empty());
+                    }).join();
+                });
+                CHECK(refused.find("table.records: the application belongs to another thread")
                     != std::string::npos);
             },
             [] {},

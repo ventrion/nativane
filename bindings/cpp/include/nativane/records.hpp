@@ -79,6 +79,46 @@ inline std::string quoted(std::string_view key)
     return std::string("\"").append(key).append("\"");
 }
 
+/// Whether the text is UTF-8: no byte out of place, nothing longer than it needs to
+/// be, no surrogate and nothing past U+10FFFF. The standard library cannot be asked.
+inline bool is_utf8(std::string_view text) noexcept
+{
+    for (std::size_t at = 0; at < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[at++]);
+        if (lead < 0x80)
+            continue;
+        if (lead < 0xC2 || lead > 0xF4)
+            return false;
+        // How many bytes follow, and between what the first of them is.
+        int follow = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+        unsigned low = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+        unsigned high = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+        for (; follow > 0; --follow, ++at, low = 0x80, high = 0xBF) {
+            if (at == text.size())
+                return false;
+            const auto next = static_cast<unsigned char>(text[at]);
+            if (next < low || next > high)
+                return false;
+        }
+    }
+    return true;
+}
+
+/// Quoted text that may be any bytes: all but ASCII is written as `\xff`.
+inline std::string escaped(std::string_view bytes)
+{
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string all = "\"";
+    for (const char one : bytes) {
+        const auto byte = static_cast<unsigned char>(one);
+        if (byte >= 0x20 && byte < 0x7F)
+            all += one;
+        else
+            all.append({'\\', 'x', digits[byte >> 4], digits[byte & 0xF]});
+    }
+    return all += '"';
+}
+
 /// The records in their order with their keys.
 template <class T>
 class record_list {
@@ -407,7 +447,7 @@ std::vector<T> list_of(R&& range)
 ///
 /// The key is a text that belongs to one record alone and stays the same, such as a
 /// path or the number in a database. Two records with the same key are an error, and
-/// so is an empty key.
+/// so is a key that is empty or no UTF-8, as a file name may be.
 ///
 /// The functions that make a key, the texts of a row or an order only compute: they
 /// change nothing, like that of `map`. A change from there is an error, as it is on
@@ -635,6 +675,10 @@ public:
         using rows = detail::rows<T, std::decay_t<F>>;
         if (table == 0 || handle_->id == 0)
             return;
+        // Before anything of the records is looked at: another thread may be changing
+        // them, and the library only asks for the thread of the Table.
+        if (!detail::check(nva_signal_refresh(handle_->id), from))
+            return;
         auto& tables = handle_->items->tables;
         tables.reserve(tables.size() + 1);
         auto* const made
@@ -728,6 +772,8 @@ private:
         }
         if (!is_text)
             complain(from, std::string("the key of a record: ") + detail::null_text);
+        else if (!detail::is_utf8(key))
+            complain(from, "the key of a record has to be UTF-8, not " + detail::escaped(key));
         else if (expected && key != *expected)
             complain(from,
                 "the key of a record cannot change from " + detail::quoted(*expected) + " to "
