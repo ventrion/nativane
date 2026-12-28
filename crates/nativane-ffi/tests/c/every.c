@@ -300,7 +300,7 @@ struct run {
     struct scene scene;
     struct arrival arrivals[COUNT(events)];
     size_t step, next_event;
-    int kind, errors, steps_released;
+    int kind, errors, steps_released, rows;
 };
 
 static void failed(void *user_data, nva_status status, nva_bool is_returned)
@@ -448,6 +448,30 @@ static int has_a_record(struct run *run)
     return 1;
 }
 
+/* A row for it, which is a Label. */
+static void one_row(void *user_data, size_t index, nva_signal record, nva_node parent)
+{
+    struct run *run = user_data;
+    CHECK(index == 0 && record != 0 && parent == run->scene.nodes[KIND_list]);
+    nva_node label = nva_label_new(run->scene.app);
+    CHECK(nva_node_append(parent, label) == NVA_OK);
+    run->rows++;
+}
+
+static int has_a_row(struct run *run)
+{
+    nva_node list = run->scene.nodes[KIND_list];
+    if (run->step == 0) {
+        CHECK(USE(nva_list_set_records)(list, 1, one_row, one_key, NULL, run, NULL) == NVA_OK);
+        CHECK(nva_node_update_record(list, 0) == NVA_OK);
+        CHECK(nva_node_reset_records(list, 1) == NVA_OK);
+        CHECK(nva_node_scroll_to(list, "gone", NVA_STRLEN) == NVA_OK);
+        return 0;
+    }
+    CHECK(run->rows == 1 && nva_test_child(list, 0) != 0);
+    return 1;
+}
+
 static int close_the_window(struct run *run)
 {
     CHECK(run->errors == 0);
@@ -456,7 +480,7 @@ static int close_the_window(struct run *run)
 }
 
 static int (*const parts[])(struct run *) = {
-    shows_every_property, has_normal_texts, has_a_range, has_a_record, open_the_dialog,
+    shows_every_property, has_normal_texts, has_a_range, has_a_record, has_a_row, open_the_dialog,
     ask_to_close_the_dialog, cause_and_check_an_event,
     focus_every_kind,
     close_the_window,

@@ -18,10 +18,11 @@ struct Keys {
 }
 
 impl RowSource for Keys {
-    fn build(&mut self, app: &Application, list: NodeId, _: usize, record: SignalId) {
+    fn build(&mut self, app: &Application, list: NodeId, _: usize, record: SignalId) -> bool {
         self.signals.borrow_mut().push(record);
         let label = app.create(WidgetKind::Label).unwrap();
         app.append(list, label).unwrap();
+        true
     }
 
     fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
@@ -123,7 +124,7 @@ fn a_list_is_in_no_row_of_another_one() {
     // Neither right away nor by a detour, but it may leave the row that it would be in.
     struct Nested(Rc<RefCell<Vec<UsageError>>>);
     impl RowSource for Nested {
-        fn build(&mut self, app: &Application, list: NodeId, _: usize, _: SignalId) {
+        fn build(&mut self, app: &Application, list: NodeId, _: usize, _: SignalId) -> bool {
             let row = app.create(WidgetKind::Column).unwrap();
             let inner = app.create(WidgetKind::List).unwrap();
             app.set_list_records(inner, 0, Keys::default()).unwrap();
@@ -133,6 +134,7 @@ fn a_list_is_in_no_row_of_another_one() {
             app.append(list, row).unwrap();
             let late = app.append(row, inner).unwrap_err();
             self.0.borrow_mut().extend([refused, late]);
+            true
         }
 
         fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {

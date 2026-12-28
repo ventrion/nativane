@@ -634,7 +634,7 @@ fn the_row_with_the_focus_stays_behind_a_dialog() {
 fn a_list_in_a_row_is_refused_but_not_in_the_dialog_of_one() {
     let lists = Rc::new(RefCell::new(Vec::new()));
     let made = Rc::clone(&lists);
-    let scene = scene_with(1, Rc::default(), move |ui, tasks, list| {
+    let scene = scene_with(2, Rc::default(), move |ui, tasks, list| {
         list.row_height(20).records(tasks, move |task| {
             let numbers = move || {
                 let label = move |_| ui.label().text("Inner");
@@ -643,16 +643,23 @@ fn a_list_in_a_row_is_refused_but_not_in_the_dialog_of_one() {
             let in_dialog = numbers();
             ui.dialog().child(in_dialog);
             made.borrow_mut().push(in_dialog.node_id().unwrap());
-            ui.column()
-                .child(ui.label().text(task.get().title))
-                .child(numbers())
+            let row = ui.column().child(ui.label().text(task.get().title));
+            match &*task.get().key {
+                "0" => row.child(numbers()),
+                _ => row,
+            }
         });
     });
     let errors = scene.errors.borrow();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("a List cannot be in a row of another List"));
-    let in_dialog = lists.borrow()[0];
-    assert_eq!(scene.app.children(in_dialog).unwrap().len(), 1);
+    assert_eq!(scene.app.list_rows(scene.node()).unwrap().0.places, [1]);
+    // Nothing is left of the row that was refused.
+    let [of_refused, in_dialog] = lists.borrow()[..] else {
+        panic!("two rows were built");
+    };
+    assert!(scene.app.kind(of_refused).is_err());
+    assert_eq!(scene.app.children(in_dialog).unwrap().len(), 2);
 }
 
 /// 40 rows of ten nodes each are more than one turn builds.

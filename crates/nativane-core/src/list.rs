@@ -47,13 +47,16 @@ pub trait RowSource {
     /// [`append`](Application::append): one node, which may have others in it. Without
     /// one the row stays empty.
     ///
+    /// Returns whether that worked. If it did not, all that this has made is destroyed
+    /// again, and the row stays empty. The same goes for a panic.
+    ///
     /// `record` is a source that changes with the record. It belongs to the core, which
     /// releases it with the row.
     ///
     /// All nodes that this makes go with the row, also one that is in no other, such as a
     /// Dialog, unless that is open by then. Making a source is an error in here,
     /// because it would stay behind for each row that has come and gone.
-    fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId);
+    fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId) -> bool;
 
     /// The keys of the records at `rows`: all different, and none empty.
     fn keys(&mut self, app: &Application, rows: Range<usize>) -> Vec<String>;
@@ -604,10 +607,10 @@ impl Application {
                     }
                 }
             });
-            self.ask_rows(Some(source), |source, app| {
+            let built = self.ask_rows(Some(source), |source, app| {
                 source.build(app, list, place, record)
             });
-            is_done.set(true);
+            is_done.set(built == Some(true));
         }
         self.with_list(list, |state| !state.is_outdated) == Ok(true)
     }

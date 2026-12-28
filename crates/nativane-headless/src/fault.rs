@@ -84,7 +84,9 @@ struct FaultyBackend {
 struct EmptyRows;
 
 impl RowSource for EmptyRows {
-    fn build(&mut self, _: &Application, _: NodeId, _: usize, _: SignalId) {}
+    fn build(&mut self, _: &Application, _: NodeId, _: usize, _: SignalId) -> bool {
+        true
+    }
 
     fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
         rows.map(|place| place.to_string()).collect()

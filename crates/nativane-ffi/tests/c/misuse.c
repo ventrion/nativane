@@ -97,6 +97,14 @@ static void keys_not_called(void *user_data, size_t first, size_t count, nva_val
     cells_not_called(user_data, first, count, 0, out);
 }
 
+static void row_not_called(void *user_data, size_t index, nva_signal record, nva_node list)
+{
+    (void)index;
+    (void)record;
+    (void)list;
+    not_called(user_data);
+}
+
 static void find_not_called(void *user_data, const char *const *keys, const size_t *lengths,
                             size_t count, int64_t *places)
 {
@@ -188,6 +196,8 @@ TARGET(nva_app_post, not_called, data, data_release)
 TARGET(nva_app_on_error, error_not_called, data, data_release)
 TARGET(nva_app_has, NVA_CAPABILITY_SCREENSHOT)
 TARGET(nva_table_set_records, 1, cells_not_called, keys_not_called, find_not_called, data,
+       data_release)
+TARGET(nva_list_set_records, 1, row_not_called, keys_not_called, find_not_called, data,
        data_release)
 TARGET(nva_node_reset_records, 1)
 TARGET(nva_node_update_record, 0)
@@ -362,6 +372,7 @@ static const struct target targets[] = {
     {"nva_node_scroll_into_view", OF_NODE, KINDS, 0, call_nva_node_scroll_into_view},
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
     {"nva_table_set_records", OF_NODE, KIND_table, 1, call_nva_table_set_records},
+    {"nva_list_set_records", OF_NODE, KIND_list, 1, call_nva_list_set_records},
     {"nva_node_reset_records", OF_NODE, KIND_table, 0, call_nva_node_reset_records},
     {"nva_node_update_record", OF_NODE, KIND_table, 0, call_nva_node_update_record},
     {"nva_node_scroll_to", OF_NODE, KIND_table, 0, call_nva_node_scroll_to},
@@ -588,7 +599,12 @@ static void every_wrong_handle_is_refused(void)
             refuse(target, "a node of another application", other.nodes[KIND_label],
                    NVA_ERROR_OTHER_APPLICATION, TELLS_THE_HANDLER);
         /* A Dialog closes as well. */
-        int also = strcmp(target->name, "nva_node_close") == 0 ? KIND_dialog : target->kind;
+        /* Close is for both kinds of windows, and the functions for records that are not
+           those of a kind for both that have some. */
+        int also = strcmp(target->name, "nva_node_close") == 0 ? KIND_dialog
+                   : target->kind == KIND_table && strncmp(target->name, "nva_node", 8) == 0
+                       ? KIND_list
+                       : target->kind;
         for (int wrong = 0; target->kind != KINDS && wrong < KINDS; wrong++)
             if (wrong != target->kind && wrong != also)
                 refuse(target, kinds[wrong].name, scene.nodes[wrong], NVA_ERROR_KIND,

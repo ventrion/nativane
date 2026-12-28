@@ -258,6 +258,20 @@ typedef void (*nva_keys_fn)(void *user_data, size_t first, size_t count,
 typedef void (*nva_find_fn)(void *user_data, const char *const *keys,
         const size_t *lengths, size_t count, int64_t *places);
 
+/* Builds the row of the record at `index`, counted from 0, and puts it into
+   `parent`, the List, with nva_node_append: one node, which may have others in
+   it, but no List. Without one the row stays empty, and so it does if the
+   function fails: then all that it has made is destroyed. `index` counts only
+   until the function returns, as the row moves with its record. So remember the
+   key, and read the record by that in the functions that are called later.
+   `record` is a signal that changes with the record, as nva_node_update_record
+   and nva_node_reset_records say: bind the properties of the row to it, or make
+   derived signals of it, and release those as usual. It belongs to the library,
+   which releases it with the row, so nva_signal_release and nva_source_changed
+   refuse it. */
+typedef void (*nva_list_row_fn)(void *user_data, size_t index,
+        nva_signal record, nva_node parent);
+
 /* ---- Errors --------------------------------------------------------------- */
 
 /* These may be called on any thread and never fail. */
@@ -396,14 +410,14 @@ nva_status nva_node_open(nva_node node, nva_node owner);
 
 /* ---- Records -------------------------------------------------------------- */
 
-/* A Table shows records, which stay with the program. The library knows how
-   many there are, and asks for the texts of those that are in view and some
-   around them. Each record has a key: a text that no other one has, and that is
-   not empty. The user selects keys, so what is selected stays so when the order
-   changes. The library asks in a turn, never while the platform draws. The
-   three functions only compute: like the function of a derived signal they may
-   not call nva_source_changed, and neither nva_node_reset_records nor
-   nva_node_update_record. */
+/* A Table and a List show records, which stay with the program. The library
+   knows how many there are, and asks for the texts of those that are in view
+   and some around them, or for their rows. Each record has a key: a text that
+   no other one has, and that is not empty. The user selects keys, so what is
+   selected stays so when the order changes. The library asks in a turn, never
+   while the platform draws. These functions only compute: like the function of
+   a derived signal they may not call nva_source_changed, and neither
+   nva_node_reset_records nor nva_node_update_record. */
 
 /* Shows `count` records in a Table, at most 100000000, in place of those that
    it has. Selection and position stay. The three functions share the user data.
@@ -414,20 +428,34 @@ nva_status nva_table_set_records(nva_node table, size_t count,
         nva_cells_fn cells, nva_keys_fn keys, nva_find_fn find, void *user_data,
         nva_release_fn release);
 
-/* Says that a Table has other records, `count` of them now, or that their order
-   has changed. Change them first, and call this before the function returns to
-   the library: it goes on to ask by place. NVA_ERROR_STATE in a function that
-   only computes, so nothing may be changed there. */
+/* Shows `count` records in a List, in place of those that it has, with a row
+   for each that `row` builds: for those in view and some around them. A row
+   that is far from the view is destroyed with all that belongs to it, and built
+   again when it comes back; only the one that has the focus stays. So what has
+   to last belongs into the record, and nva_source_new is refused in `row`. The
+   position stays. The three functions share the user data, and `find` may be
+   NULL, as for a Table. All rows together are at most 33554432 pixels high, so
+   more records are refused with NVA_ERROR_LIMIT. If the height of a row is
+   known only later, or nva_node_reset_records names more, the List shows as
+   many as it can, and the error handler is told. */
+nva_status nva_list_set_records(nva_node list, size_t count,
+        nva_list_row_fn row, nva_keys_fn keys, nva_find_fn find,
+        void *user_data, nva_release_fn release);
+
+/* Says that a Table or a List has other records, `count` of them now, or that
+   their order has changed. Change them first, and call this before the function
+   returns to the library: it goes on to ask by place. NVA_ERROR_STATE in a
+   function that only computes, so nothing may be changed there. */
 nva_status nva_node_reset_records(nva_node node, size_t count);
 
-/* Says that the record at this place has other texts and the same key. Costs
-   next to nothing if it is not in view. */
+/* Says that the record at this place has another content and the same key.
+   Costs next to nothing if it is not in view. */
 nva_status nva_node_update_record(nva_node node, size_t index);
 
-/* Scrolls a Table, as far as needed to show the record with this key, when all
-   changes made so far are shown. The last call before that counts. Without
-   effect if there is no such record then, or the Table is not shown. A platform
-   that has not laid the Table out scrolls with its next picture. */
+/* Scrolls a Table or a List, as far as needed to show the record with this key,
+   when all changes made so far are shown. The last call before that counts.
+   Without effect if there is no such record then, or the node is not shown. A
+   platform that has not laid it out scrolls with its next picture. */
 nva_status nva_node_scroll_to(nva_node node, const char *key, size_t key_len);
 
 /* ---- Signals -------------------------------------------------------------- */

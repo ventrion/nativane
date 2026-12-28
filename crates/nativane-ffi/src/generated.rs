@@ -263,6 +263,33 @@ unsafe extern "C" fn nva_table_set_records(
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_list_set_records(
+    list: u64,
+    count: usize,
+    row: Option<callback::ListRowFn>,
+    keys: Option<callback::KeysFn>,
+    find: Option<callback::FindFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let records = unsafe {
+        Callback::new(
+            Some(callback::RowFns { row, keys, find }),
+            user_data,
+            release,
+            Origin {
+                function: c"nva_list_set_records",
+                handle: list,
+            },
+        )
+    };
+    export(c"nva_list_set_records", list, move || {
+        by_hand::list_set_records(list, count, records)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_node_reset_records(node: u64, count: usize) -> i32 {
     export(c"nva_node_reset_records", node, move || {
         by_hand::node_reset_records(node, count)

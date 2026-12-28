@@ -366,6 +366,7 @@
     FUNCTION(nva_node_close) \
     FUNCTION(nva_node_open) \
     FUNCTION(nva_table_set_records) \
+    FUNCTION(nva_list_set_records) \
     FUNCTION(nva_node_reset_records) \
     FUNCTION(nva_node_update_record) \
     FUNCTION(nva_node_scroll_to) \

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
 
-use nativane_core::{Action, Application, NodeId, Strings, Value};
+use nativane_core::{Action, Application, NodeId, PropertyId, Strings, Value, WidgetKind};
 
 use crate::error::{Failure, Outcome, export};
 use crate::generated::status;
@@ -58,10 +58,14 @@ fn perform(node: u64, action: &Action) -> Outcome<()> {
     })
 }
 
-/// The rows of a Table that have been sent to the platform, in the same way.
+/// The rows of a Table that have been sent to the platform, in the same way. Of a List,
+/// the place and the text of each that is in view.
 #[unsafe(no_mangle)]
 extern "C" fn nva_test_rows(table: u64) -> *const c_char {
     shown(with_node(table, |app, table| {
+        if app.core.kind(table)? == WidgetKind::List {
+            return list_rows(&app.core, table);
+        }
         let (rows, view) = app.core.table_rows(table)?;
         let mut out = format!("{} rows, {}-{} in view", rows.count, view.start, view.end);
         for place in view {
@@ -74,6 +78,23 @@ extern "C" fn nva_test_rows(table: u64) -> *const c_char {
         }
         Ok(out)
     }))
+}
+
+fn list_rows(app: &Application, list: NodeId) -> Outcome<String> {
+    let (rows, view) = app.list_rows(list)?;
+    let mut out = format!("{} rows, {}-{} in view", rows.count, view.start, view.end);
+    let nodes = app.children(list)?;
+    for place in view {
+        let node = rows.places.iter().position(|other| *other == place);
+        let text = match node.and_then(|node| nodes.get(node)) {
+            Some(node) => app.property(*node, PropertyId::Text)?,
+            None => Value::String("?".to_owned()),
+        };
+        if let Value::String(text) = text {
+            out.push_str(&format!(", {place}={text}"));
+        }
+    }
+    Ok(out)
 }
 
 /// The value of a property as Rust shows it, until the next call on this thread.

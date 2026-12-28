@@ -21,7 +21,8 @@ const char *nva_test_property(nva_node node, const char *name);
 const char *nva_test_describe(nva_node node);
 /* The rows of a Table that the platform was sent, those in view with their key and
    texts: "3 rows, 0-2 in view, a=x|y, *b=" with a * for a selected one and a ? for
-   one without texts. */
+   one without texts. Of a List, the place and the text of each: "3 rows, 0-2 in view,
+   0=x, 1=?". */
 const char *nva_test_rows(nva_node table);
 /* The capabilities of the platform as Rust shows them. */
 const char *nva_test_capabilities(nva_app app);
@@ -30,7 +31,8 @@ nva_bool nva_test_is_focused(nva_node node);
 nva_bool nva_test_is_out_of_view(nva_node node);
 /* Whether the platform does not have the kind of a node yet. */
 nva_bool nva_test_is_unfinished(nva_node node);
-/* The child of a node at a place, such as a column of a Table. 0 if there is none. */
+/* The child of a node at a place, such as a column of a Table or a row of a List. 0 if there
+   is none. */
 nva_node nva_test_child(nva_node node, size_t index);
 /* A bug in the library, at once or in the next turn. */
 nva_status nva_test_panic(nva_node node);

@@ -494,14 +494,14 @@ where
     F: FnMut(Signal<T>) -> C,
     C: Child,
 {
-    fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId) {
+    fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId) -> bool {
         let (first, key) = {
             let items = self.records.0.items.borrow();
             let (first, key) = (items.all.get(place), items.keys.get_index(place));
             (first.cloned(), key.cloned())
         };
         let (Some(first), Some(key)) = (first, key) else {
-            return;
+            return false;
         };
         let items = Rc::clone(&self.records.0.items);
         // The last one stays when the record is gone, as a handler may still have it.
@@ -514,13 +514,15 @@ where
         let row = row.node();
         let result = match row.id() {
             // It was reported.
-            None => return,
+            None => return false,
             Some(_) if row.ui() != ui => Err(UsageError::OtherApplication),
             Some(row) => app.append(list, row),
         };
+        let is_done = result.is_ok();
         if let Err(error) = result {
             ui.report(self.call.error(error));
         }
+        is_done
     }
 
     fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
