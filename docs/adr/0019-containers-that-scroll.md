@@ -38,6 +38,14 @@ The contract is in sections 3, 5 and 7 of the architecture document. Tabs, Table
 - **`scroll-to-focus` of the viewport is off.** It goes by where the widgets were allocated last, and moves with an animation. The backend scrolls by the frames when the focus of the window changes, unless it has moved the focus itself.
 - **A `GtkScrolledWindow` in which nothing takes the focus takes it itself** from Tab, so that the keys scroll it. Browsers do the same. For the application and the inspection nobody has the focus then.
 
+## Win32 and AppKit
+
+What they do is in ADRs [0017](0017-win32-backend.md) and [0018](0018-appkit-backend.md). Both keep all controls of a window side by side, and those in a ScrollView side by side in that. So a control that moves into or out of one gets another parent, for which both platforms take the focus away. The state that stays is the same as in any other move.
+
+**Which keys scroll** is what GTK and the browsers have in common: Page Up and Down, Home and End, from a control that does nothing with them. The arrows scroll only where they mean nothing else: in a dialog of Windows and in GTK they move the focus.
+
+**A Label ends** at the largest size of a control, 16,384 pixels on Windows and 10,000 points on macOS, about 600 lines, also in a ScrollView. GTK has an exception for it. A long log is a Column with several Labels, or later a List.
+
 ## Kinds that a platform does not have yet
 
-`unfinished` in the API spec names them. A list in each backend was the alternative, but the suites, the C tests and the check before the merge need it too, and none of them can ask every backend. The place stays empty because a control in a ScrollView that does not cut it off would lie over others.
+`unfinished` in the API spec names them. While ScrollView was built, it was unfinished on Windows and macOS. A list in each backend was the alternative, but the suites, the C tests and the check before the merge need it too, and none of them can ask every backend. The place stays empty because a control in a ScrollView that does not cut it off would lie over others.
