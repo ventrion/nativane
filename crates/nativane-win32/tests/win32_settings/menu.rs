@@ -10,6 +10,7 @@ use nativane_win32::windows::core::{PCWSTR, w};
 
 use crate::common::looks::{contrast, luminance};
 use crate::common::menu::*;
+use crate::common::resize::until;
 use crate::support::{Ui, client, content, outer};
 use crate::user::{move_pointer, press};
 
@@ -150,22 +151,14 @@ fn a_menu_is_dark_where_the_user_wants_that() {
     for is_dark in [true, false, true] {
         ui.choose_dark(is_dark);
         assert_eq!(client(handle), (300, 200));
-        let is_right = move |what: &str, area| {
-            // Drawn a moment later than the state says.
-            let look = || {
-                let picture = screen(area);
-                contrast(&picture, 2..picture[0].len() - 2)
-            };
-            let good = |(ground, ratio)| (luminance(ground) < 0.1) == is_dark && ratio >= 3.0;
-            let since = std::time::Instant::now();
-            while !good(look()) {
-                let seen = look();
-                assert!(since.elapsed().as_secs() < 5, "{what} {is_dark}: {seen:?}");
-            }
+        let is_right = move |area| {
+            let picture = screen(area);
+            let (ground, ratio) = contrast(&picture, 2..picture[0].len() - 2);
+            (luminance(ground) < 0.1) == is_dark && ratio >= 3.0
         };
-        ui.wait_for("the drawing", || true);
         for place in 0..2 {
-            is_right("the bar", scene.bar().area(Some(handle), place));
+            let entry = || scene.bar().area(Some(handle), place);
+            ui.wait_for("the look of the bar", || is_right(entry()));
         }
         // Also behind the entries, and below them, where Windows has a line.
         let entry = scene.bar().area(Some(handle), 1);
@@ -181,7 +174,7 @@ fn a_menu_is_dark_where_the_user_wants_that() {
             user.press_for(VK_DOWN, || user.open() == 1);
             user.press_for(VK_DOWN, || user.bar.menu(0).is_marked(1));
             for place in [0, 1, 4] {
-                is_right("an entry", user.bar.menu(0).area(None, place));
+                until(|| is_right(user.bar.menu(0).area(None, place)));
             }
         });
     }

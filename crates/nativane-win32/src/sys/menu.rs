@@ -319,14 +319,14 @@ pub(crate) fn entry_size(entry: &Entry, is_in_bar: bool, font: &Font, dpi: u32) 
         return (width, height + length(4));
     }
     if entry.kind == EntryKind::Separator {
-        return (0, length(9));
+        return (0, length(7));
     }
     let keys = match text_size(font, keys, None).0 {
         0 => 0,
         width => width + length(BETWEEN),
     };
     let around = length(BEFORE) + length(BEHIND);
-    (width + keys + around, height + length(8))
+    (width + keys + around, height + length(5))
 }
 
 /// Draws an entry where it is dark, for which the documentation of Windows has nothing.
