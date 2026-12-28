@@ -23,7 +23,7 @@ use crate::input::{Input, Listener, Range};
 use crate::message::{self, Message};
 use crate::style::Place;
 use crate::table::{Column, Table};
-use crate::{schedule, style};
+use crate::{radio, schedule, style};
 
 /// The name in [`BackendInfo`].
 pub(crate) const NAME: &str = "web";
@@ -122,7 +122,8 @@ pub(crate) struct Node {
     position: Cell<f64>,
     /// The one the user operates: the `button`, `input`, `select` or
     /// `progress` in `element` for a Button, TextInput, Checkbox, Toggle,
-    /// Slider, ProgressBar or Select, else `element`.
+    /// Slider, ProgressBar or Select, else `element`, which for a RadioGroup
+    /// holds one `input` for each option.
     pub(crate) control: HtmlElement,
     /// The title in a Dialog.
     heading: Option<HtmlElement>,
@@ -137,7 +138,7 @@ pub(crate) struct Node {
     /// Every property of the kind.
     properties: HashMap<PropertyId, Value>,
     composing: Rc<Cell<bool>>,
-    /// The value of a Select: what the application has set or the user has
+    /// The value of a Select or a RadioGroup: what the application has set or the user has
     /// chosen, whichever came last. New options are searched for it, also
     /// before the core has heard of the choice.
     choice: Rc<RefCell<String>>,
@@ -260,7 +261,10 @@ pub(crate) fn create_element(document: &Document, tag: &str) -> Result<HtmlEleme
         .map_err(|_| BackendError::new(format!("\"{tag}\" is no HTML element")))
 }
 
-fn create_input(document: &Document, kind: &str) -> Result<HtmlInputElement, BackendError> {
+pub(crate) fn create_input(
+    document: &Document,
+    kind: &str,
+) -> Result<HtmlInputElement, BackendError> {
     let input: HtmlInputElement = create_element(document, "input")?.unchecked_into();
     input.set_type(kind);
     // The browser must not fill in what an earlier visit of the page held.
@@ -474,6 +478,12 @@ impl Page {
                 let listeners = self.input.select(id, &select, &choice);
                 let element = around(document, &select)?;
                 (element, select.into(), "nv-select", listeners)
+            }
+            WidgetKind::RadioGroup => {
+                let element = create_element(document, "div")?;
+                set_attribute(&element, "role", "radiogroup")?;
+                let listeners = self.input.radio_group(id, &element, &choice);
+                (element.clone(), element, "nv-radio-group", listeners)
             }
             WidgetKind::NativeHost => {
                 let element = create_element(document, "div")?;
@@ -823,9 +833,9 @@ impl Page {
                         // No event says that the composition is over.
                         node.composing.set(false);
                     }
-                } else if node.kind == WidgetKind::Select {
+                } else if node.kind.has_options() {
                     node.choice.replace(node.string(property).to_owned());
-                    show_choice(node);
+                    self.show_choice(node);
                 }
             }
             PropertyId::Confirm | PropertyId::Reject | PropertyId::Cancel => {
@@ -846,7 +856,10 @@ impl Page {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));
                 }
             }
-            PropertyId::Options => set_options(&self.document, node)?,
+            PropertyId::Options if node.kind == WidgetKind::RadioGroup => {
+                self.set_radio_options(nodes, id)?;
+            }
+            PropertyId::Options => self.set_options(node)?,
             PropertyId::Number => {
                 node.take_number();
                 node.show_numbers()?;
@@ -890,6 +903,72 @@ impl Page {
             }
         }
         Ok(())
+    }
+
+    /// Writes the options of a Select anew and shows its value among them.
+    fn set_options(&self, node: &Node) -> Result<(), BackendError> {
+        let Some(Value::Strings(options)) = node.properties.get(&PropertyId::Options) else {
+            return Ok(());
+        };
+        node.control.set_text_content(None);
+        for text in options.iter() {
+            let option: HtmlOptionElement =
+                create_element(&self.document, "option")?.unchecked_into();
+            // The label, as the text of an option loses its spaces.
+            option.set_text_content(Some(text));
+            option.set_label(text);
+            option.set_value(text);
+            node.control.append_child(&option).map_err(failed)?;
+        }
+        self.show_choice(node);
+        Ok(())
+    }
+
+    /// Writes the options of a RadioGroup. The focus stays in it, on the chosen
+    /// one.
+    fn set_radio_options(
+        &self,
+        nodes: &HashMap<NodeId, Node>,
+        id: NodeId,
+    ) -> Result<(), BackendError> {
+        let node = nodes.get(&id).ok_or_else(|| unknown(id))?;
+        let Some(Value::Strings(options)) = node.properties.get(&PropertyId::Options) else {
+            return Ok(());
+        };
+        let had_focus = self.has_focus_inside(&node.control);
+        radio::write(&self.document, id, &node.control, options)?;
+        self.show_choice(node);
+        // The new ones are disabled if the group is.
+        refresh_enabled(nodes, id);
+        if had_focus && let Some(target) = radio::target(&node.control) {
+            focus_quietly(&target).map_err(failed)?;
+        }
+        Ok(())
+    }
+
+    /// Chooses the option that a Select or a RadioGroup holds as its value, or
+    /// none.
+    fn show_choice(&self, node: &Node) {
+        if let Some(select) = node.control.dyn_ref::<HtmlSelectElement>() {
+            select.set_selected_index(index_of(select, &node.choice.borrow()));
+        } else if node.kind == WidgetKind::RadioGroup {
+            radio::show(&node.control, &node.choice.borrow());
+            // The focus in the group is on the chosen option.
+            if self.has_focus_inside(&node.control)
+                && let Some(chosen) = radio::chosen(&node.control)
+            {
+                // A disabled one does not take it, which leaves it where it is.
+                let _ = focus_quietly(&chosen);
+            }
+            let focused = self.shadow.active_element();
+            radio::set_tab_stop(&node.control, focused.as_ref());
+        }
+    }
+
+    /// Whether the focus is on something in an element.
+    fn has_focus_inside(&self, element: &HtmlElement) -> bool {
+        let active = self.shadow.active_element();
+        active.is_some_and(|active| element.contains(Some(&active)))
     }
 
     fn set_description(
@@ -977,6 +1056,7 @@ impl Page {
             content_size,
             // A Dialog has it itself while nothing in it can.
             focused: !node.kind.is_window() && self.is_focused(&node.control)
+                || node.kind == WidgetKind::RadioGroup && self.has_focus_inside(&node.control)
                 || node.kind == WidgetKind::NativeHost && self.hosts.is_focused(id),
         })
     }
@@ -1377,6 +1457,11 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
         if let Some(table) = &node.table {
             table.set_enabled(enabled);
         }
+        if node.kind == WidgetKind::RadioGroup {
+            for input in radio::inputs(&node.control) {
+                input.set_disabled(!enabled);
+            }
+        }
         let attribute = match node.kind {
             WidgetKind::Button
             | WidgetKind::TextInput
@@ -1402,31 +1487,6 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             };
         }
         waiting.extend(node.children.iter().map(|&child| (child, enabled)));
-    }
-}
-
-/// Writes the options of a Select anew and shows its value among them.
-fn set_options(document: &Document, node: &Node) -> Result<(), BackendError> {
-    let Some(Value::Strings(options)) = node.properties.get(&PropertyId::Options) else {
-        return Ok(());
-    };
-    node.control.set_text_content(None);
-    for text in options.iter() {
-        let option: HtmlOptionElement = create_element(document, "option")?.unchecked_into();
-        // The label, as the text of an option loses its spaces.
-        option.set_text_content(Some(text));
-        option.set_label(text);
-        option.set_value(text);
-        node.control.append_child(&option).map_err(failed)?;
-    }
-    show_choice(node);
-    Ok(())
-}
-
-/// Chooses the option that a Select holds as its value, or none.
-fn show_choice(node: &Node) {
-    if let Some(select) = node.control.dyn_ref::<HtmlSelectElement>() {
-        select.set_selected_index(index_of(select, &node.choice.borrow()));
     }
 }
 
@@ -1565,6 +1625,14 @@ impl WebBackend {
     }
 }
 
+/// Gives an element the focus without scrolling to it, for what the program
+/// itself moves.
+fn focus_quietly(element: &HtmlElement) -> Result<(), JsValue> {
+    let options = FocusOptions::new();
+    options.set_prevent_scroll(true);
+    element.focus_with_options(&options)
+}
+
 impl Backend for WebBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
@@ -1587,6 +1655,16 @@ impl Backend for WebBackend {
         }
         page.input.holding(|| {
             let focused = page.shadow.active_element();
+            // Of the RadioGroup that the focus is in, whose option with it may
+            // be another after these ops.
+            let group = focused.as_ref().and_then(|focused| {
+                let nodes = page.nodes.borrow();
+                let mut groups = nodes
+                    .values()
+                    .filter(|node| node.kind == WidgetKind::RadioGroup);
+                let group = groups.find(|node| node.control.contains(Some(focused)));
+                group.map(|node| node.control.clone())
+            });
             let may_hide = ops.iter().any(|op| {
                 matches!(
                     op,
@@ -1613,15 +1691,24 @@ impl Backend for WebBackend {
             page.settle_tables();
             // A node that moves leaves the document for a moment, and loses
             // the focus with it. That scrolls nothing.
-            if let Some(focused) = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok())
+            let focused = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok());
+            // A RadioGroup has it on the chosen option, which may be a new one.
+            let focused = match group {
+                Some(group) => radio::chosen(&group)
+                    .map(HtmlElement::from)
+                    .filter(|chosen| chosen.is_connected())
+                    .or_else(|| focused.filter(|old| old.is_connected()))
+                    .or_else(|| radio::target(&group).map(HtmlElement::from)),
+                None => focused,
+            };
+            if let Some(focused) = focused
                 && focused.is_connected()
-                && !page.is_focused(&focused)
+                // Not from where a RadioGroup with other options has moved it.
+                && page.shadow.active_element().is_none()
                 // Only a Table has it, which is no control that the browser disables.
                 && !focused.has_attribute("aria-disabled")
             {
-                let options = FocusOptions::new();
-                options.set_prevent_scroll(true);
-                let _ = focused.focus_with_options(&options);
+                let _ = focus_quietly(&focused);
             }
             page.follow_dialogs();
             // The browser takes the focus from what is hidden or inert, but not
@@ -1729,6 +1816,12 @@ impl Backend for WebBackend {
             (Action::SetValue(Value::String(text)), WidgetKind::Select, _) => {
                 choose(&control, text).map_err(refused)?;
             }
+            // A click on the real button, which does nothing to the chosen one.
+            (Action::SetValue(Value::String(text)), WidgetKind::RadioGroup, _) => {
+                let inputs = radio::inputs(&control);
+                let input = inputs.into_iter().find(|input| input.value() == *text);
+                input.iter().for_each(|input| input.click());
+            }
             (Action::SetValue(value), WidgetKind::Slider, Some(input)) => {
                 let failed = |reason: String| ActionError::Failed(reason);
                 PropertyId::Number
@@ -1768,6 +1861,15 @@ impl Backend for WebBackend {
             ) => {
                 control.focus().map_err(refused)?;
                 if !page.is_focused(&control) {
+                    return Err(ActionError::Failed("it did not take the focus".to_owned()));
+                }
+            }
+            (Action::Focus, WidgetKind::RadioGroup, _) => {
+                let Some(target) = radio::target(&control) else {
+                    return Err(ActionError::Failed("the RadioGroup has no options".into()));
+                };
+                target.focus().map_err(refused)?;
+                if !page.is_focused(&target) {
                     return Err(ActionError::Failed("it did not take the focus".to_owned()));
                 }
             }

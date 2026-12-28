@@ -946,6 +946,74 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_select_on_change": (
         "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
     ),
+    "nva_radio_group_new": "Node(App)",
+    "nva_radio_group_set_id": "Status(Node, Text, Size)",
+    "nva_radio_group_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_visible": "Status(Node, Bool)",
+    "nva_radio_group_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_radio_group_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_radio_group_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_enabled": "Status(Node, Bool)",
+    "nva_radio_group_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_width": "Status(Node, F64)",
+    "nva_radio_group_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_height": "Status(Node, F64)",
+    "nva_radio_group_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_min_width": "Status(Node, F64)",
+    "nva_radio_group_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_min_height": "Status(Node, F64)",
+    "nva_radio_group_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_max_width": "Status(Node, F64)",
+    "nva_radio_group_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_max_height": "Status(Node, F64)",
+    "nva_radio_group_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_grow": "Status(Node, F64)",
+    "nva_radio_group_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_shrink": "Status(Node, F64)",
+    "nva_radio_group_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_align_self": "Status(Node, I32)",
+    "nva_radio_group_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_options": "Status(Node, TextList, Lengths, Size)",
+    "nva_radio_group_bind_options": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_set_value": "Status(Node, Text, Size)",
+    "nva_radio_group_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_radio_group_on_change": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
     "nva_table_new": "Node(App)",
     "nva_table_set_id": "Status(Node, Text, Size)",
     "nva_table_bind_id": (

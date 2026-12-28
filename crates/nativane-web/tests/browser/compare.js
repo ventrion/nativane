@@ -101,6 +101,10 @@ function controlSize(kind, { text = '', options = [] }) {
   switch (kind) {
     case 'Select':
       return [Math.max(0, ...options.map((option) => [...option].length * 8)) + 32, 24];
+    case 'RadioGroup': {
+      const widest = Math.max(0, ...options.map((option) => [...option].length * 8));
+      return options.length === 0 ? [0, 0] : [24 + widest, 20 * options.length - 4];
+    }
     case 'Button':
       return [line + 16, 24];
     case 'TextInput':
@@ -360,7 +364,7 @@ const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
   'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Slider', 'ProgressBar',
-  'Select', 'Separator', 'NativeHost',
+  'Select', 'RadioGroup', 'Separator', 'NativeHost',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
@@ -448,7 +452,7 @@ function node(r, depth, budget) {
     } else if (kind === 'Button' || kind === 'Checkbox' || kind === 'Toggle') {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
-    if (kind === 'Select') properties.options = options(r);
+    if (kind === 'Select' || kind === 'RadioGroup') properties.options = options(r);
     if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') decorate(r, properties);
     return [kind, properties];
   }

@@ -184,7 +184,7 @@ ui.RadioGroup().AccessibleLabel("Sides").Options("One", "Both").BindValue(sides)
 | Kind | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
 | Select | `GtkDropDown` | `COMBOBOX`, `CBS_DROPDOWNLIST` | `NSPopUpButton` | `<select>` |
-| RadioGroup | `GtkCheckButton`s in a group | `BUTTON`, `BS_AUTORADIOBUTTON` | `NSButton`, radio | `<input type="radio">` in a `role="radiogroup"` |
+| RadioGroup | `GtkCheckButton`s in a group | `BUTTON`, `BS_RADIOBUTTON` | `NSButton`, radio | `<input type="radio">` in a `role="radiogroup"` |
 
 **The value is the text of the option.** The alternatives:
 
@@ -998,4 +998,4 @@ Checked in the documentation of the platforms are the statements with a link. No
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
 - **Web:** the largest height of an element is from measurements of others; the Table stays below half of the least one. WebKit was not tried with the Table, as it does not run on the machine of the checks. Which shortcuts a browser keeps for itself differs and was not looked up.
 - **Speed:** how long it takes to make the controls of a row. All numbers about it are for the slices to find.
-- **Screen readers** were not tried, as before.
+- **Screen readers** were not tried, as before. So it is open which place VoiceOver says for an option of a RadioGroup: the backend sets none, and it should follow from the buttons, which are the children of the group.

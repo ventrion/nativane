@@ -115,6 +115,10 @@ button, select { white-space: pre; }
 .nv-slider > input { flex: 1 1 auto; }
 .nv-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
 .nv-checkbox > input { flex: none; }
+.nv-radio-group { display: flex; flex-direction: column; white-space: pre; }
+.nv-radio-group > label { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.nv-radio-group > label > input { flex: none; }
+.nv-checkbox > input:disabled + span, .nv-radio-group input:disabled + span { color: GrayText; }
 .nv-toggle { display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
     gap: 12px; white-space: pre; }
 .nv-toggle > span { margin-right: auto; min-width: 0; overflow: hidden; }
@@ -370,6 +374,7 @@ pub(crate) fn inline_style(
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
         | WidgetKind::Select
+        | WidgetKind::RadioGroup
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {}
     }

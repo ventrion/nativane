@@ -12,6 +12,7 @@ use nativane_core::{Answer, NodeId, WidgetKind};
 
 use crate::backend::{Shared, Signal};
 use crate::host::Host;
+use crate::radio::RadioGroup;
 use crate::select::Select;
 use crate::toggle::Toggle;
 
@@ -249,7 +250,10 @@ impl Shared {
             let select = widget.downcast_ref::<Select>();
             let inner = switch.map(|switch| switch.upcast_ref());
             let inner = inner.or(select.map(|select| select.drop_down().upcast_ref()));
-            inner.unwrap_or(&widget).grab_focus();
+            match widget.downcast_ref::<RadioGroup>() {
+                Some(group) => group.take_focus(),
+                None => inner.unwrap_or(&widget).grab_focus(),
+            };
         }
     }
 
@@ -269,7 +273,9 @@ impl Shared {
             let takes_it = host.content().is_some() && self.focus_host(node, host).is_ok();
             return takes_it.then_some(node);
         }
-        if kind.is_focusable() {
+        // There is nothing to go to in a group without options.
+        let group = widget.downcast_ref::<RadioGroup>();
+        if kind.is_focusable() && group.is_none_or(RadioGroup::has_options) {
             return Some(node);
         }
         let mut children = children.into_iter();

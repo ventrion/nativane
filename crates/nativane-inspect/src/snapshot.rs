@@ -69,6 +69,12 @@ impl Entry {
             _ => "",
         }
     }
+
+    /// Whether it has `options`, at least one.
+    pub(crate) fn has_options(&self) -> bool {
+        let options = self.properties.get(PropertyId::Options.name());
+        matches!(options, Some(PropertyValue::Strings(options)) if !options.is_empty())
+    }
 }
 
 impl Snapshot {

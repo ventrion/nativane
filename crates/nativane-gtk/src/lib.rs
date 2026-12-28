@@ -34,6 +34,7 @@
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
+//! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
 //! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
 //! | TableColumn | a `gtk::ColumnViewColumn` |
@@ -77,6 +78,7 @@ mod drawing;
 mod host;
 mod message;
 mod progress;
+mod radio;
 mod select;
 mod separator;
 mod slider;

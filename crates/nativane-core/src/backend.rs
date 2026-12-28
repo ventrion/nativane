@@ -525,10 +525,12 @@ impl Action {
                     | WidgetKind::TableColumn
             ),
             Action::Toggle => matches!(kind, WidgetKind::Checkbox | WidgetKind::Toggle),
-            Action::SetValue(_) => matches!(
-                kind,
-                WidgetKind::TextInput | WidgetKind::Slider | WidgetKind::Select | WidgetKind::Table
-            ),
+            Action::SetValue(_) => {
+                matches!(
+                    kind,
+                    WidgetKind::TextInput | WidgetKind::Slider | WidgetKind::Table
+                ) || kind.has_options()
+            }
             Action::Submit => matches!(kind, WidgetKind::TextInput | WidgetKind::Table),
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),

@@ -106,6 +106,9 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     if shared.kind_of(window) == Some(WidgetKind::ScrollView) {
         return shared.handle_in_view(node, window, message);
     }
+    if shared.kind_of(window) == Some(WidgetKind::RadioGroup) {
+        return shared.handle_in_group(node, window, message);
+    }
     if shared.kind_of(window) == Some(WidgetKind::Table) {
         return shared.handle_in_table(node, window, message);
     }
@@ -149,6 +152,49 @@ impl Shared {
             _ => return None,
         }
         Some(0)
+    }
+
+    /// What the window of a RadioGroup is told: most of it by its buttons.
+    fn handle_in_group(&self, node: NodeId, group: HWND, message: Message) -> Option<isize> {
+        match message {
+            Message::Notified(button, what) => {
+                self.radio_notified(node, group, button, what).then_some(0)
+            }
+            Message::DrawCheck(button, context, area, state) => {
+                self.draw_radio(node, group, button, context, area, state)
+            }
+            Message::Colors(..) | Message::Erase(_) => self.handle_in_window(node, group, message),
+            _ => None,
+        }
+    }
+
+    /// Draws the button of an option where Windows has not the right colours.
+    /// `None` leaves it to Windows.
+    fn draw_radio(
+        &self,
+        node: NodeId,
+        group: HWND,
+        button: HWND,
+        context: HDC,
+        area: Area,
+        state: CheckState,
+    ) -> Option<isize> {
+        let theme = self.theme();
+        if !theme.is_dark {
+            return None;
+        }
+        let control = self.control(node)?;
+        let place = sys::radios(group).iter().position(|one| *one == button)?;
+        let option = controls::shown(control.look.options.get(place)?);
+        if state.is_disabled {
+            theme.prepare_disabled(context, area);
+        } else {
+            theme.erase(context, area);
+            theme.color(context);
+        }
+        let font = self.fonts(control.dpi);
+        let is_drawn = sys::draw_radio(button, context, area, state, &option, &font.font);
+        is_drawn.then_some(sys::DRAWN)
     }
 
     pub fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
