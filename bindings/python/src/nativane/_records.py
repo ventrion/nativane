@@ -66,10 +66,15 @@ class _Items(Generic[T]):
         # and whether that record was replaced meanwhile.
         self.updating: list[tuple[bytes, list[bool]]] = []
 
-    def replace_all(self, records: list[T], places: dict[bytes, int]) -> None:
-        """`places` has the keys of all in their order: `Records._places_of`."""
+    def replace_all(self, records: list[T], places: dict[bytes, int]) -> list[T]:
+        """`places` has the keys of all in their order: `Records._places_of`.
+
+        Returns the old records, for the caller to drop when all is as it will be:
+        their `__del__` may change these."""
+        old = self.records
         self.records, self.keys, self._places = records, list(places), places
         self._settled = len(places)
+        return old
 
     def insert(self, index: int, record: T, key: bytes) -> None:
         if index == self._settled == len(self.keys):
@@ -80,10 +85,12 @@ class _Items(Generic[T]):
         self.keys.insert(index, key)
         self._places[key] = index
 
-    def remove(self, index: int) -> None:
+    def remove(self, index: int) -> T:
+        """Returns the record, for the caller to drop like those of `replace_all`."""
         self._settled = min(self._settled, index)
-        del self.records[index]
+        record = self.records.pop(index)
         del self._places[self.keys.pop(index)]
+        return record
 
     def reorder(self, places: list[int]) -> None:
         """Puts at each place the record that was at the one named for it."""
@@ -248,10 +255,14 @@ class Records(Generic[T]):
             return
         if place is None:
             items.insert(len(items.keys), record, key)
+            self._tell("put")
         else:
+            # It goes at the end, when all is as it will be.
+            old = items.records[place]
             items.records[place] = record
             self._has_replaced(key)
-        self._tell("put", place)
+            self._tell("put", place)
+            del old
 
     def insert(self, index: int, record: T) -> None:
         """Puts another record in, so that it is at ``index`` afterwards, counted from
@@ -346,9 +357,11 @@ class Records(Generic[T]):
         if place is None:
             return False
         if self._announce("remove"):
-            self._items.remove(place)
+            # It goes at the end, when all is as it will be.
+            old = self._items.remove(place)
             self._has_replaced(utf8(key))
             self._tell("remove")
+            del old
         return True
 
     def sort(
@@ -397,10 +410,12 @@ class Records(Generic[T]):
             self._refuse("set", wrong)
             return
         if self._announce("set"):
-            self._items.replace_all(new, places)
+            # They go at the end, when all is as it will be.
+            old = self._items.replace_all(new, places)
             for _, is_replaced in self._items.updating:
                 is_replaced[0] = True
             self._tell("set")
+            del old
 
     # For `Ui.records`.
     def _begin(self, records: Iterable[T]) -> None:

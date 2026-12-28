@@ -267,6 +267,58 @@ class Changes(Test):
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
 
+    def test_a_record_that_goes_may_change_the_records(self) -> None:
+        class Item:
+            """Runs `then` when nothing holds it any more."""
+
+            def __init__(self, key: str) -> None:
+                self.key = key
+                self.then: Callable[[], object] | None = None
+
+            def __del__(self) -> None:
+                if self.then is not None:
+                    self.then()
+
+        def steps(scene: Scene) -> Iterator[None]:
+            items = scene.ui.records(map(Item, "abcd"), lambda item: item.key)
+            table = scene.shows(items, lambda item: [item.key], 1)
+            keys = items.map(lambda items: "".join(item.key for item in items))
+
+            def when_gone(key: str, then: Callable[[], object]) -> None:
+                item = items.get(key)
+                assert item is not None
+                item.then = then
+
+            def check(expected: str) -> None:
+                self.assertEqual(scene.shown(table), " ".join(expected))
+                self.assertEqual(keys.get(), expected)
+                for key in expected:
+                    item = items.get(key)
+                    assert item is not None
+                    self.assertEqual(item.key, key)
+
+            yield
+            yield
+            when_gone("a", lambda: items.remove("b"))
+            items.remove("a")
+            yield
+            check("cd")
+            when_gone("d", lambda: items.remove("c"))
+            items.put(Item("d"))
+            yield
+            check("d")
+            when_gone("d", lambda: items.insert(0, Item("e")))
+            self.assertTrue(items.update("d", lambda item: Item("d")))
+            yield
+            check("ed")
+            when_gone("e", lambda: items.remove("y"))
+            items.set([Item("x"), Item("y"), Item("z")])
+            yield
+            check("xz")
+
+        self.run_scene(steps)
+        self.assertEqual(self.told(), [])
+
     def test_the_selection_goes_with_the_record(self) -> None:
         def steps(scene: Scene) -> Iterator[None]:
             chosen: State[Texts] = scene.ui.state(["b"])
