@@ -344,7 +344,15 @@ impl Shared {
                 asked.answer(text.map_or("", String::as_str));
             }
             Notice::Selected => self.rows_selected(node),
-            Notice::Activated => self.submit_rows(node, list),
+            Notice::Activated(row) => {
+                // It is not if the click before it was one with Ctrl.
+                if !sys::is_selected(list, row) {
+                    let only = row..row + 1;
+                    let old = sys::selected_rows(list);
+                    sys::select_rows(list, &old, std::slice::from_ref(&only));
+                }
+                self.submit_rows(node, list);
+            }
             Notice::Clicked(place) => {
                 let column = self.with_table(node, |table| Some(table.shown.get(place)?.node));
                 let column = column.flatten()?;

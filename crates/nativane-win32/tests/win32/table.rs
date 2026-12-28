@@ -124,8 +124,13 @@ fn a_user_selects_rows_with_the_mouse() {
     assert_eq!(ui.events(1), [changed(node, &["k1", "k3", "k4"])]);
 
     // Two clicks are one selection and one submit, and below the rows neither.
-    click_row(list, 2, &[], 2);
-    assert_eq!(ui.events(2), [changed(node, &["k2"]), submitted(node)]);
+    click_row(list, 0, &[], 2);
+    assert_eq!(ui.events(2), [changed(node, &["k0"]), submitted(node)]);
+    // The second click takes the selection away, which a double click needs.
+    click_row(list, 0, &[VK_CONTROL], 2);
+    let events = ui.events(1);
+    assert_eq!(events.last(), Some(&submitted(node)), "{events:?}");
+    assert_eq!(selected(list), [0]);
     let last = cell_area(list, 4, 0);
     let below = RECT {
         top: last.bottom + 10,
@@ -363,7 +368,8 @@ fn the_columns_share_what_the_scroll_bar_leaves() {
         row(list),
         before.0
     );
-    assert!(height(header(list)) > before.1 * 3 / 2);
+    let after = height(header(list));
+    assert!(after > before.1 * 3 / 2, "{after} after {}", before.1);
 }
 
 #[test]
@@ -378,7 +384,7 @@ fn a_table_has_the_height_of_ten_rows_by_nature() {
     ui.settle();
     let list = ui.handle(files.node);
     let tenth = cell_area(list, 9, 0);
-    assert_eq!(client(list), (210, tenth.bottom));
+    assert_eq!(client(list), (210 - bar_width(), tenth.bottom));
     let rows = (0..10).map(|row| cell_area(list, row, 0));
     let heights: Vec<i32> = rows.map(|area| area.bottom - area.top).collect();
     assert_eq!(heights, [heights[0]; 10]);
@@ -399,6 +405,12 @@ fn edge(list: HWND) -> (i32, i32) {
     (place.x, place.y)
 }
 
+#[track_caller]
+fn wait_for_the_drag(ui: &Ui) {
+    // SAFETY: takes nothing.
+    ui.wait_for("the drag", || !unsafe { GetCapture() }.is_invalid());
+}
+
 #[test]
 fn a_user_drags_the_width_of_a_column() {
     let ui = Ui::new();
@@ -408,7 +420,15 @@ fn a_user_drags_the_width_of_a_column() {
     bring_to_front(&ui, window);
     let list = ui.handle(files.node);
     let (x, y) = edge(list);
-    drag(&ui, &[(x, y), (x - 20, y), (x - 60, y)], |_| ui.settle());
+    drag(
+        &ui,
+        &[(x, y), (x - 20, y), (x - 60, y)],
+        |step| match step {
+            0 => wait_for_the_drag(&ui),
+            1 => ui.wait_for("a smaller width", || widths(list, 2)[0] < 200),
+            _ => ui.wait_for("a small width", || widths(list, 2)[0] < 160),
+        },
+    );
     let dragged = widths(list, 2);
     assert!((145..=155).contains(&dragged[0]), "{dragged:?}");
     // It stays until the program says something else.
@@ -424,9 +444,9 @@ fn a_user_drags_the_width_of_a_column() {
     // A drag ends when the Table is disabled, hidden or gone.
     let (x, y) = edge(list);
     drag(&ui, &[(x, y), (x - 20, y)], |step| {
-        if step == 1 {
-            // SAFETY: takes nothing.
-            assert!(!unsafe { GetCapture() }.is_invalid());
+        if step == 0 {
+            wait_for_the_drag(&ui);
+        } else {
             ui.set(files.node, PropertyId::Enabled, false);
             ui.settle();
             // SAFETY: takes nothing.
@@ -437,7 +457,9 @@ fn a_user_drags_the_width_of_a_column() {
     ui.settle();
     let (x, y) = edge(list);
     drag(&ui, &[(x, y), (x - 20, y)], |step| {
-        if step == 1 {
+        if step == 0 {
+            wait_for_the_drag(&ui);
+        } else {
             handled(ui.app.destroy(files.node));
             ui.settle();
         }
@@ -520,7 +542,7 @@ fn the_rows_in_a_frame_that_is_too_low_are_none() {
     ui.window(&[files.node]);
     ui.settle();
     let list = ui.handle(files.node);
-    assert_eq!(client(list), (300, 5));
+    assert_eq!(client(list), (300 - bar_width(), 5));
     ui.length(files.node, PropertyId::Height, 200.0);
     ui.settle();
     let last = POINT {

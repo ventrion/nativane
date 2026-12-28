@@ -19,14 +19,14 @@ use windows::Win32::UI::Controls::{
     LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVIF_STATE,
     LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_APPROXIMATEVIEWRECT,
     LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMCOUNT,
-    LVM_GETITEMRECT, LVM_GETNEXTITEM, LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_INSERTCOLUMN,
-    LVM_REDRAWITEMS, LVM_SCROLL, LVM_SETBKCOLOR, LVM_SETCOLUMN, LVM_SETCOLUMNWIDTH,
-    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETSELECTIONMARK,
-    LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVN_COLUMNCLICK, LVN_ENDSCROLL, LVN_GETDISPINFO,
-    LVN_ITEMCHANGED, LVN_ODCACHEHINT, LVN_ODFINDITEM, LVN_ODSTATECHANGED, LVNI_FOCUSED,
-    LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_SINGLESEL, LVSICF_NOSCROLL,
-    NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMHEADERW, NMLISTVIEW, NMLVDISPINFOW,
-    SetWindowTheme, WM_MOUSELEAVE,
+    LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETNEXTITEM, LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX,
+    LVM_INSERTCOLUMN, LVM_REDRAWITEMS, LVM_SCROLL, LVM_SETBKCOLOR, LVM_SETCOLUMN,
+    LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMCOUNT, LVM_SETITEMSTATE,
+    LVM_SETSELECTIONMARK, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVN_COLUMNCLICK, LVN_ENDSCROLL,
+    LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODCACHEHINT, LVN_ODFINDITEM, LVN_ODSTATECHANGED,
+    LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_SINGLESEL,
+    LVSICF_NOSCROLL, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMHEADERW, NMLISTVIEW,
+    NMLVDISPINFOW, SetWindowTheme, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
@@ -46,8 +46,8 @@ pub(crate) enum Notice<'a> {
     Text(Asked<'a>),
     /// The user has selected other rows, or none.
     Selected,
-    /// A row was double-clicked.
-    Activated,
+    /// This row was double-clicked.
+    Activated(usize),
     /// A heading was clicked, the one at this place.
     Clicked(usize),
     /// Other rows may be in view.
@@ -129,7 +129,7 @@ pub(super) unsafe fn notice<'a>(lparam: LPARAM) -> Option<Message<'a>> {
             NM_DBLCLK => {
                 // Below the last row there is none.
                 let row = (lparam.0 as *const NMLISTVIEW).as_ref()?.iItem;
-                usize::try_from(row).ok().map(|_| Notice::Activated)?
+                Notice::Activated(usize::try_from(row).ok()?)
             }
             LVN_COLUMNCLICK => {
                 let column = (lparam.0 as *const NMLISTVIEW).as_ref()?.iSubItem;
@@ -480,6 +480,10 @@ pub(crate) fn has_selection(list: HWND) -> bool {
     send(list, LVM_GETSELECTEDCOUNT, 0, 0) > 0
 }
 
+pub(crate) fn is_selected(list: HWND, row: usize) -> bool {
+    send(list, LVM_GETITEMSTATE, row, LVIS_SELECTED.0 as isize) != 0
+}
+
 /// The rows that are selected, in ascending order.
 pub(crate) fn selected_rows(list: HWND) -> Vec<Range<usize>> {
     let left = usize::try_from(send(list, LVM_GETSELECTEDCOUNT, 0, 0)).unwrap_or(0);
@@ -725,6 +729,9 @@ pub(super) unsafe extern "system" fn table_procedure(
                 }
             }
             wm::WM_CHAR => return LRESULT(0),
+            // One that knows that it is disabled has a light background in every look.
+            // What the user does does not reach it in any case.
+            wm::WM_ENABLE => return LRESULT(0),
             // Sideways and in parts of a row, the list view does it itself.
             wm::WM_MOUSEWHEEL => {
                 let (is_there, can_scroll) = has_rows_left(list, wparam);
