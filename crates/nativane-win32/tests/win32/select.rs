@@ -608,6 +608,10 @@ fn an_open_list_closes_when_its_select_moves_to_another_window() {
 fn a_window_is_destroyed_while_a_list_in_it_is_open() {
     let ui = Ui::new();
     let (node, window) = shown_select(&ui, &["One", "Two", "Three"], "Two");
+    // Without another window the application would end with this one.
+    let label = ui.text(WidgetKind::Label, "Stays");
+    ui.window(&[label]);
+    ui.settle();
     handled(ui.app.focus(node));
     open(&ui, node);
     key(&ui, node, VK_DOWN);
@@ -799,33 +803,45 @@ fn ui_automation_selects_an_option_with_the_list_open_and_closed() {
             .GetCurrentPatternAs(UIA_ExpandCollapsePatternId)
             .unwrap();
         let everything = automation.CreateTrueCondition().unwrap();
-        let item = |name: &str| -> IUIAutomationSelectionItemPattern {
+        let item = |name: &str| -> Option<IUIAutomationSelectionItemPattern> {
             let all = element.FindAll(TreeScope_Descendants, &everything).unwrap();
             let mut all = (0..all.Length().unwrap()).map(|at| all.GetElement(at).unwrap());
             let found = all.find(|element| {
                 element.CurrentControlType().unwrap() == UIA_ListItemControlTypeId
                     && String::from_utf16_lossy(&element.CurrentName().unwrap()) == name
             });
-            let found = found.unwrap_or_else(|| panic!("no item {name}"));
-            found
-                .GetCurrentPatternAs(UIA_SelectionItemPatternId)
-                .unwrap()
+            found.map(|found| {
+                found
+                    .GetCurrentPatternAs(UIA_SelectionItemPatternId)
+                    .unwrap()
+            })
         };
-        for (is_open_first, option, place) in [(false, "Three", 2), (true, "One", 0)] {
-            if is_open_first {
-                expand.Expand().unwrap();
-                ui.wait_for("the list is open", || is_open(&ui, node));
-            }
-            item(option).Select().unwrap();
+        let state = |what: &str| {
             ui.settle();
-            let was_open = is_open(&ui, node);
-            expand.Collapse().unwrap();
-            ui.settle();
-            let what = format!("open before: {is_open_first}, after: {was_open}");
-            assert_eq!(shown(&ui, node), (option.into(), place), "{what}");
-            assert_eq!(ui.take_events(), [chosen(node, option)], "{what}");
-            assert_eq!(ui.value(node, PropertyId::Value), option.into(), "{what}");
-        }
+            format!(
+                "{what}: open {}, shows {:?}, value {:?}, events {:?}",
+                is_open(&ui, node),
+                shown(&ui, node).0,
+                ui.value(node, PropertyId::Value),
+                ui.take_events().len(),
+            )
+        };
+        let mut seen = vec![format!("closed: has items {}", item("Three").is_some())];
+        expand.Expand().unwrap();
+        ui.wait_for("the list is open", || is_open(&ui, node));
+        let three = item("Three").expect("an open list has its items");
+        three.Select().unwrap();
+        seen.push(state("selected in the open list"));
+        expand.Collapse().unwrap();
+        seen.push(state("collapsed"));
+        expand.Expand().unwrap();
+        ui.wait_for("the list is open", || is_open(&ui, node));
+        let one = item("One").expect("an open list has its items");
+        expand.Collapse().unwrap();
+        seen.push(state("collapsed again"));
+        let result = one.Select().map_err(|error| error.code());
+        seen.push(state(&format!("selected in the closed list, {result:?}")));
+        assert_eq!(seen, Vec::<String>::new());
     }
 }
 

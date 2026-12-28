@@ -23,6 +23,7 @@ mod resize;
 mod scale;
 #[cfg(target_os = "macos")]
 mod select;
+#[cfg(target_os = "macos")]
 mod slider;
 #[cfg(target_os = "macos")]
 mod support;

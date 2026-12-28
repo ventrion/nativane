@@ -335,6 +335,10 @@ fn an_open_menu_closes_without_a_choice() {
     }
     // The window with the Select, as a whole.
     let (node, window) = shown_select(&ui, &options, "Two");
+    // Without another window the application would end with this one.
+    ui.window(&[]);
+    ui.settle();
+    let native = ui.native(window);
     let poster = ui.app.poster();
     with_open_menu(&ui, node, move || {
         poster
@@ -342,7 +346,7 @@ fn an_open_menu_closes_without_a_choice() {
             .unwrap();
     });
     ui.settle();
-    assert!(!ui.app.roots().contains(&window));
+    assert!(!native.isVisible());
     assert_eq!(ui.take_events(), []);
 }
 
