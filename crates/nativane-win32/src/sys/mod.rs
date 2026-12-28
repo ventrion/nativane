@@ -56,8 +56,8 @@ pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
 };
 pub(crate) use host::{
-    class_name, fill, first_tab_stop, first_tab_stop_in, follow_content, has_font, is_child,
-    is_in_no_window, is_own_window, keep_place, leave_content, parent, take_font, take_out,
+    class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
+    is_own_window, keep_place, leave_content, parent, tab_stop_in, take_font, take_out,
 };
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
@@ -90,8 +90,8 @@ pub(crate) use text::{
 };
 pub(crate) use view::{
     Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_shift_held, is_tab_stop,
-    last_tab_stop_in, next_tab_stop, place_ring, release_mouse, set_axis, set_bar, set_stop,
-    set_tab_stop, show_ring, shows_focus, tab_to, thumb, wheel_distance,
+    next_tab_stop, place_ring, release_mouse, set_axis, set_bar, set_stop, set_tab_stop, show_ring,
+    shows_focus, tab_to, thumb, wheel_distance,
 };
 
 /// A rectangle in physical pixels.

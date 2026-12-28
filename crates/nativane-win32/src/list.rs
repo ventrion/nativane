@@ -435,7 +435,7 @@ impl Shared {
         let focus = sys::focus();
         let is_inside = focus != control && sys::contains(control, focus);
         let enters = sys::is_shift_held() && focus != control;
-        let is_container = is_inside || enters && sys::first_tab_stop_in(control).is_some();
+        let is_container = is_inside || enters && sys::tab_stop_in(control, false).is_some();
         sys::set_stop(control, !is_container && self.is_operable(list));
     }
 
@@ -466,12 +466,12 @@ impl Shared {
             return false;
         };
         let is_back = sys::is_shift_held();
-        let first = sys::first_tab_stop_in(list);
+        let first = sys::tab_stop_in(list, false);
         let next = || sys::next_tab_stop(window, target, is_back);
         let to = match (target == list, is_back) {
             (true, false) => first,
             // Nothing else takes the focus, so it goes around.
-            (true, true) if next() == Some(list) => sys::last_tab_stop_in(list),
+            (true, true) if next().is_none_or(|next| next == list) => sys::tab_stop_in(list, true),
             (true, true) => None,
             (false, true) => (first == Some(target)).then_some(list),
             (false, false) => (first.is_some() && next() == first).then_some(list),

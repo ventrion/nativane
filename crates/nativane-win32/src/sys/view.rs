@@ -14,7 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 
-use super::host::{first_tab_stop_in, has_style};
+use super::host::{has_style, tab_stop_in};
 use super::{Taken, client_size, contains, focus, restyle, set_focus};
 
 /// Where the user wants a ScrollView to go.
@@ -229,7 +229,7 @@ pub(crate) fn release_mouse(control: HWND) {
 /// Whether Tab stops at a view itself, which it does if nothing in it takes the
 /// focus. Else it goes into it.
 pub(crate) fn set_tab_stop(view: HWND, can_scroll: bool) {
-    let has_stop = first_tab_stop_in(view).is_some();
+    let has_stop = tab_stop_in(view, false).is_some();
     set_stop(view, can_scroll && !has_stop);
 }
 
@@ -258,13 +258,6 @@ pub(crate) fn is_shift_held() -> bool {
 pub(crate) fn next_tab_stop(window: HWND, from: HWND, is_back: bool) -> Option<HWND> {
     // SAFETY: takes handles, valid or not.
     unsafe { wm::GetNextDlgTabItem(window, Some(from), is_back) }.ok()
-}
-
-/// The last window in another that says that it takes the focus.
-pub(crate) fn last_tab_stop_in(window: HWND) -> Option<HWND> {
-    // SAFETY: takes a handle, valid or not. From the start it goes back to the end.
-    let last = unsafe { wm::GetNextDlgTabItem(window, None, true) }.ok();
-    last.filter(|last| contains(window, *last))
 }
 
 /// Gives a control in a window the focus as Tab does: it shows that it has it, and a text

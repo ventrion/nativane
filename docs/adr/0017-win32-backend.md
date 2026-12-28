@@ -119,7 +119,19 @@ With our own window all rules of the Dialog hold without another line, and dark 
 - **The wheel** moves by the lines that the user has set, a line being one of text, and never by more than a page. Parts of a step, as touchpads send them, add up. Shift and the wheel, and a wheel that tilts, scroll horizontally. A view that has no further to go leaves the wheel to the window around, as `DefWindowProc` does it.
 - **The open list of a Select** closes without a choice when its view scrolls, moves or is hidden. It is a window above all others, and Windows would leave it where it was.
 - **Keys:** the loop of the backend looks for them, as it does for Tab. A program with a loop of its own has neither. Page Up and Down, Home and End scroll the vertical ScrollView around a control that has no use for them, from a TextInput only those for a page, and a view that has no further to go leaves the key to the one around it. The arrows scroll from a view that has the focus, as elsewhere they move it. When a key has moved the focus, the view scrolls to it; a click does not scroll.
-- **A view that takes the focus itself** loses `WS_EX_CONTROLPARENT` and gets `WS_TABSTOP`. This is decided when Tab is pressed, as widgets of the application change when they like. The dotted line of the focus lies along its edge, below the controls there. For the application and the inspection nobody has the focus then. A disabled view takes it too, as it still scrolls.
+- **A view that takes the focus itself** loses `WS_EX_CONTROLPARENT` and gets `WS_TABSTOP`. This is decided when Tab is pressed, as widgets of the application change when they like. The dotted line of the focus lies along its edge, below the controls there. A disabled view takes it too, as it still scrolls.
+
+## List
+
+**The same window with a bar, and in it a window around each row that there is.** That one cuts the row off, which Windows does for a child window by itself, and tells screen readers its place. With it a row moves in one piece: a step of the wheel moves 40 windows and not 160.
+
+- **Only the rows in view are shown.** The margin that the core keeps is hidden, so Tab and UI Automation pass over it without more work, and Windows draws nothing of it. A row with the focus stays shown, just outside of the view if it is far away, as Windows takes the focus from what is hidden. Once the focus has left it, it is hidden.
+- **A row that leaves the List** goes into the hidden window of the backend with all its controls, and is destroyed from there when the core says so. An open list in it closes, and a drag ends.
+- **Tab:** the dialogs of Windows stop at a window or go into it, by its styles, and a List needs both. So before each press of Tab the backend chooses: going forwards they stop at the List, going backwards from behind they go into it. From the List to its first control and back, and around in a window with nothing else in it, the backend moves the focus itself, as the dialogs do it: a TextInput selects its text, and the focus is shown.
+- **The line of the focus** is a window with a hole that lies over the rows, since these cover all of the List. It is there while the List itself has the focus and Windows shows it. The mouse goes through it.
+- **For UI Automation** Dynamic Annotation says that the window is a list and what is around a row an item of it, with its place and the number of all, as for the buttons of a RadioGroup. A row is told when it is shown.
+- **How many windows:** a process may have 10,000 by default. A row with three controls takes four, and with 40 rows in view and the margin of the core there are at most 200 rows, so 800 windows, and for a moment as many more that wait to be destroyed.
+- **A disabled List** still scrolls with the wheel and the bar, as a ScrollView does, but takes no focus.
 
 ## Windows of the application
 
