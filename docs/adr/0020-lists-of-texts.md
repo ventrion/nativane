@@ -23,8 +23,8 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 
 | | Takes | Reason |
 |---|---|---|
-| Rust | arrays, slices and vectors of `&str` or `String` | |
-| C++ | `{"A4", "Letter"}`, and a range whose texts exist already | A range that makes each text as it is read, such as a `transform` that returns a `std::string`, does not compile: the text would be gone before the library copies it. |
+| Rust | arrays, slices and vectors of `&str` or `String` | An empty one needs the type of its texts, as `Vec::<String>::new()`: from `[]` alone the compiler cannot tell it. |
+| C++ | `{"A4", "Letter"}`, and a range whose texts exist already and that can be read while it is `const` | A range that makes each text as it is read, such as a `transform` that returns a `std::string`, does not compile: the text would be gone before the library copies it. Nor does a view that cannot be read while it is `const`, such as a `filter`: a program makes a `std::vector` of it first. In braces an element is what stands for one text, so a null pointer reaches the library, which refuses the list, and two pointers in braces are two texts. |
 | Python | any sequence of `str`, but not a `str` | A `str` is a sequence of its characters, so `options("A4")` would be the options `A` and `4`. At run time it is an error. The type checkers refuse it through the protocol `Texts`, whose `__contains__` takes any object, which that of a `str` does not. A set has no order and is refused. |
 | Go | `Options("A4", "Letter")`, `Options(list...)`, `BindOptions` | cgo allows no pointers to pointers of Go. The binding hands over one text with all in it and their lengths, and C finds where each begins. |
 
@@ -33,6 +33,7 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 **It is the text of the option.** The proposal compares this with a position and with a key. The type `string` is that of a TextInput, and the property is the same `value`.
 
 - **A value without an option is no error.** `options` and `value` are set one after the other, in either order, and options may come from another thread. So the core keeps both as they are, and the backend shows what fits: after each change of either it looks for the value among the options.
+- **A choice counts at once.** What the user has chosen is the value that the control looks up, also before the core has handled the edit. A backend that looked up the value it has last applied would bring back the option from before, while the core stores the choice and never sends it, as the control is taken to show it already. If the options that arrive in between lack the choice, it still wins in the core, and the control shows nothing until the options have it again or the application sets another value.
 - **An option is one line,** as `value` is already: the core removes CR and LF from both. Whether two options are equal, or one is empty, is decided without them, or `"A4"` and `"A4\n"` would be the same option in the control and two in the core.
 - **The inspection cannot choose what the user cannot:** the core refuses `set_value` with a text that is none of the options, so also with `""`, before it asks the backend.
 
