@@ -14,11 +14,13 @@ use nativane_core::{
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Node, Shared, Signal, disabled};
+use crate::event_loop::FLUSH;
+use crate::ranges::mark_rows;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, HeaderPart, Heading, Message, Notice};
 
 /// How many rows a Table shows by nature.
-const NATURAL_ROWS: i32 = 10;
+const NATURAL_ROWS: usize = 10;
 
 /// What only a TableColumn has.
 #[derive(Clone, Copy, Debug)]
@@ -77,8 +79,9 @@ pub(crate) struct Table {
     pub next: Option<TableRows>,
     /// What the control has. `selected` is what the core knows of.
     rows: TableRows,
-    /// The user has selected other rows, and the core does not know yet.
-    is_untold: bool,
+    /// The user has selected other rows, and the core does not know yet: what is
+    /// selected by all that the control has told.
+    untold: Option<Vec<Range<usize>>>,
     /// The columns that the control has.
     shown: Vec<Shown>,
     /// The rows in view that the core was told last.
@@ -218,7 +221,7 @@ impl Shared {
     fn settle_rows(&self, node: NodeId, list: HWND, is_drawn: bool) {
         let changed = self.with_table(node, |table| {
             let next = table.next.take()?;
-            let is_untold = table.is_untold;
+            let is_untold = table.untold.is_some();
             let old = std::mem::replace(&mut table.rows, next.clone());
             if is_untold {
                 // What the user has selected stays until the core has heard of it.
@@ -233,6 +236,11 @@ impl Shared {
             return;
         };
         let count = new.count;
+        if (old.count > NATURAL_ROWS) != (count > NATURAL_ROWS) {
+            // Its natural width is another one.
+            self.resized.borrow_mut().insert(node);
+            sys::post(self.hub, FLUSH);
+        }
         sys::quietly(|| {
             let is_choosing = !is_untold && old.selected != new.selected;
             if is_choosing && is_multiple == Some(false) {
@@ -343,13 +351,12 @@ impl Shared {
                 let text = row.and_then(|(row, cell)| row.cells.get(cell));
                 asked.answer(text.map_or("", String::as_str));
             }
-            Notice::Selected => self.rows_selected(node),
+            Notice::Selected(rows, is_on) => self.rows_selected(node, rows, is_on),
             Notice::Activated(row) => {
                 // It is not if the click before it was one with Ctrl.
                 if !sys::is_selected(list, row) {
                     let only = row..row + 1;
-                    let old = sys::selected_rows(list);
-                    sys::select_rows(list, &old, std::slice::from_ref(&only));
+                    self.select_as_user(node, list, std::slice::from_ref(&only));
                 }
                 self.submit_rows(node, list);
             }
@@ -375,6 +382,7 @@ impl Shared {
                 self.report_rows(node);
             }
             Message::Sized => {}
+            Message::Theme => sys::color_table(list, &self.theme()),
             Message::Entered => self.submit_rows(node, list),
             Message::Widened(place, width) => {
                 let dpi = self.control(node)?.dpi;
@@ -420,10 +428,18 @@ impl Shared {
     /// The control tells of each step to another selection, first of what is not
     /// selected any more. So the core hears of it when the user has done what they do,
     /// at the latest with the next turn.
-    fn rows_selected(&self, node: NodeId) {
-        let is_untold =
-            self.with_table(node, |table| std::mem::replace(&mut table.is_untold, true));
-        if is_untold != Some(false) {
+    fn rows_selected(&self, node: NodeId, rows: Option<Range<usize>>, is_on: bool) {
+        let is_first = self.with_table(node, |table| {
+            let is_first = table.untold.is_none();
+            let known = &table.rows.selected;
+            let marked = table.untold.get_or_insert_with(|| known.to_vec());
+            if rows.is_none() {
+                marked.clear();
+            }
+            mark_rows(marked, &rows.unwrap_or(0..table.rows.count), is_on);
+            is_first
+        });
+        if is_first != Some(true) {
             return;
         }
         self.held.borrow_mut().push((node, Signal::Change));
@@ -434,9 +450,9 @@ impl Shared {
 
     /// The rows that the user has selected, if they are others than the core knows of.
     pub fn take_selection(&self, node: NodeId, list: HWND) -> Option<Arc<[Range<usize>]>> {
-        let selected = sys::selected_rows(list);
+        let marked = self.with_table(node, |table| table.untold.take())??;
+        let selected = sys::selected_rows(list, &marked);
         self.with_table(node, |table| {
-            table.is_untold = false;
             if *table.rows.selected == *selected {
                 return None;
             }
@@ -444,6 +460,16 @@ impl Shared {
             table.rows.selected = Arc::clone(&selected);
             Some(selected)
         })?
+    }
+
+    /// Selects these rows and no other, which the control tells like any choice.
+    pub fn select_as_user(&self, node: NodeId, list: HWND, rows: &[Range<usize>]) {
+        let known = self.with_table(node, |table| match &table.untold {
+            Some(marked) => marked.clone(),
+            None => table.rows.selected.to_vec(),
+        });
+        let selected = sys::selected_rows(list, &known.unwrap_or_default());
+        sys::select_rows(list, &selected, rows);
     }
 
     fn submit_rows(&self, node: NodeId, list: HWND) {
@@ -503,12 +529,20 @@ impl Shared {
     pub fn table_size(&self, node: NodeId, list: HWND, dpi: u32, request: MeasureRequest) -> Size {
         let (_, sizes) = self.columns(node);
         let (header, row) = sys::table_heights(list);
+        let count = self.with_table(node, |table| table.rows.count);
+        let scale = Scale::of(dpi);
+        // Else the bar would cover a part of the last column, and one for that a row.
+        let bar = if count.unwrap_or_default() > NATURAL_ROWS {
+            scale.logical(sys::bar_sizes(dpi).0)
+        } else {
+            0.0
+        };
         Size {
             width: match request {
                 MeasureRequest::MinContent => 0.0,
-                _ => column_widths(&sizes, 0.0).iter().sum(),
+                _ => column_widths(&sizes, 0.0).iter().sum::<f64>() + bar,
             },
-            height: Scale::of(dpi).logical(header + NATURAL_ROWS * row),
+            height: scale.logical(header + NATURAL_ROWS as i32 * row),
         }
     }
 }

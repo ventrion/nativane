@@ -52,6 +52,38 @@ fn a_table_can_be_read_in_dark_mode_and_in_a_contrast_theme() {
     }
 }
 
+/// What is behind the first row of a Table, and what is below the last.
+fn grounds(ui: &Ui, files: &Files) -> [[u8; 3]; 2] {
+    let list = ui.handle(files.node);
+    let last = cell_area(list, 2, 0);
+    let picture = ui.picture(files.node);
+    let below = picture[last.bottom as usize + 20][50];
+    [read(ui, files, cell_area(list, 0, 0)).0, below]
+}
+
+#[test]
+fn a_disabled_table_has_the_ground_of_its_window() {
+    for is_dark in [false, true] {
+        let ui = if is_dark { Ui::dark() } else { Ui::new() };
+        let files = files(&ui, 3);
+        // From the start, and later.
+        ui.set(files.node, PropertyId::Enabled, false);
+        window_of(&ui, files.node);
+        ui.settle();
+        let (enabled, disabled) = match is_dark {
+            true => ([0x19; 3], [0x20; 3]),
+            false => ([0xff; 3], [0xf0; 3]),
+        };
+        assert_eq!(grounds(&ui, &files), [disabled; 2], "dark: {is_dark}");
+        ui.set(files.node, PropertyId::Enabled, true);
+        ui.settle();
+        assert_eq!(grounds(&ui, &files), [enabled; 2], "dark: {is_dark}");
+        ui.set(files.node, PropertyId::Enabled, false);
+        ui.settle();
+        assert_eq!(grounds(&ui, &files), [disabled; 2], "dark: {is_dark}");
+    }
+}
+
 #[test]
 fn a_table_follows_a_change_to_dark_and_back() {
     let ui = Ui::dark();
@@ -61,8 +93,8 @@ fn a_table_follows_a_change_to_dark_and_back() {
     let list = ui.handle(files.node);
     let grounds =
         || [heading_area(list, 0), cell_area(list, 0, 0)].map(|area| read(&ui, &files, area).0);
-    assert!(grounds().iter().all(|ground| luminance(*ground) < 0.2));
+    assert!(both().iter().all(|ground| luminance(*ground) < 0.2));
     ui.choose_dark(false);
     ui.settle();
-    assert!(grounds().iter().all(|ground| luminance(*ground) > 0.8));
+    assert!(both().iter().all(|ground| luminance(*ground) > 0.8));
 }

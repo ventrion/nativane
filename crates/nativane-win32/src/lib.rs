@@ -71,6 +71,7 @@ mod backend;
 mod controls;
 mod event_loop;
 mod host;
+mod ranges;
 mod scale;
 mod scroll;
 mod sys;

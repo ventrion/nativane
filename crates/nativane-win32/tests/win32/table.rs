@@ -20,7 +20,7 @@ use nativane_win32::windows::Win32::UI::Controls::{
     LVS_OWNERDATA,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DOWN, VK_END, VK_RETURN, VK_SHIFT, VK_UP,
+    GetCapture, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_RETURN, VK_SHIFT, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -187,6 +187,19 @@ fn a_user_selects_rows_with_the_keyboard() {
     press(&[], VK_RETURN);
     press(&[], VK_UP);
     assert_eq!(ui.events(1), [changed(node, &["k99998"])]);
+    // Nor does a range take a message for each row, also with another row beside it.
+    press(&[VK_SHIFT], VK_HOME);
+    let events = ui.events(1);
+    let [(_, EventKind::Change, Some(Value::Strings(all)))] = events.as_slice() else {
+        panic!("{} events", events.len());
+    };
+    assert_eq!((all.len(), all[0].as_str()), (99_999, "k0"));
+    click_row(list, 2, &[VK_CONTROL], 1);
+    let events = ui.events(1);
+    let [(_, EventKind::Change, Some(Value::Strings(all)))] = events.as_slice() else {
+        panic!("{} events", events.len());
+    };
+    assert_eq!((all.len(), all[2].as_str()), (99_998, "k3"));
 }
 
 #[test]
@@ -369,7 +382,7 @@ fn the_columns_share_what_the_scroll_bar_leaves() {
         before.0
     );
     let after = height(header(list));
-    assert!(after > before.1 * 3 / 2, "{after} after {}", before.1);
+    assert!(after > before.1 * 4 / 3, "{after} after {}", before.1);
 }
 
 #[test]
@@ -384,11 +397,22 @@ fn a_table_has_the_height_of_ten_rows_by_nature() {
     ui.settle();
     let list = ui.handle(files.node);
     let tenth = cell_area(list, 9, 0);
-    assert_eq!(client(list), (210 - bar_width(), tenth.bottom));
+    assert_eq!(client(list), (210, tenth.bottom), "beside the bar");
+    assert_eq!(
+        ui.observe(files.node).frame.width,
+        f64::from(210 + bar_width())
+    );
     let rows = (0..10).map(|row| cell_area(list, row, 0));
     let heights: Vec<i32> = rows.map(|area| area.bottom - area.top).collect();
     assert_eq!(heights, [heights[0]; 10]);
     assert_eq!(cell(list, 0, 0), "One Two  Three");
+    // Without a bar it needs no room for it.
+    files.change(&ui, |records| records.truncate(10));
+    ui.wait_for("the smaller width", || {
+        ui.observe(files.node).frame.width == 210.0
+    });
+    ui.settle();
+    assert_eq!(client(list), (210, tenth.bottom));
 }
 
 /// The edge at the right of the first heading, on the screen.

@@ -137,7 +137,7 @@ pub(crate) struct Shared {
     pub contents: RefCell<HashMap<NodeId, Content>>,
     /// Whether the backend itself moves one of these.
     pub is_placing: Cell<bool>,
-    /// NativeHosts to be measured again once no method is running.
+    /// NativeHosts and Tables to be measured again once no method is running.
     pub resized: RefCell<HashSet<NodeId>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
@@ -1734,7 +1734,7 @@ impl Shared {
                 if !sys::is_enabled(table) {
                     return Err(disabled());
                 }
-                sys::select_rows(table, &sys::selected_rows(table), rows);
+                self.select_as_user(node, table, rows);
                 self.flush();
             }
             (&Action::ScrollToRow(row), WidgetKind::Table, Some(table)) => {

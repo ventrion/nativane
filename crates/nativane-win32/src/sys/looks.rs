@@ -312,7 +312,9 @@ impl Colors {
             return (self.background, self.disabled);
         }
         if self.is_dark {
-            return (self.field, self.text);
+            // That of the windows of folders. What Windows marks as selected is a little
+            // lighter, and could not be told from a lighter one.
+            return (rgb(0x19, 0x19, 0x19), self.text);
         }
         // SAFETY: takes a constant.
         (

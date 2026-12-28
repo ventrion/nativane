@@ -15,18 +15,18 @@ use windows::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT,
     HDF_SORTDOWN, HDF_SORTUP, HDHITTESTINFO, HDI_FORMAT, HDI_WIDTH, HDITEMW, HDLAYOUT, HDM_GETITEM,
     HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_HITTEST, HDM_LAYOUT, HDM_SETITEM, HDN_ITEMCHANGEDA,
-    HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HHT_ONHEADER, LIST_VIEW_ITEM_STATE_FLAGS, LVCF_FMT,
-    LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVIF_STATE,
-    LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_APPROXIMATEVIEWRECT,
-    LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMCOUNT,
-    LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETNEXTITEM, LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX,
-    LVM_INSERTCOLUMN, LVM_REDRAWITEMS, LVM_SCROLL, LVM_SETBKCOLOR, LVM_SETCOLUMN,
-    LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMCOUNT, LVM_SETITEMSTATE,
-    LVM_SETSELECTIONMARK, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVN_COLUMNCLICK, LVN_ENDSCROLL,
-    LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODCACHEHINT, LVN_ODFINDITEM, LVN_ODSTATECHANGED,
-    LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_SINGLESEL,
-    LVSICF_NOSCROLL, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMHEADERW, NMLISTVIEW,
-    NMLVDISPINFOW, SetWindowTheme, WM_MOUSELEAVE,
+    HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HDS_FULLDRAG, HHT_ONHEADER, LIST_VIEW_ITEM_STATE_FLAGS,
+    LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW,
+    LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW,
+    LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
+    LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETNEXTITEM,
+    LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_INSERTCOLUMN, LVM_REDRAWITEMS, LVM_SCROLL,
+    LVM_SETBKCOLOR, LVM_SETCOLUMN, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
+    LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETSELECTIONMARK, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
+    LVN_COLUMNCLICK, LVN_ENDSCROLL, LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODCACHEHINT,
+    LVN_ODFINDITEM, LVN_ODSTATECHANGED, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER,
+    LVS_EX_FULLROWSELECT, LVS_SINGLESEL, LVSICF_NOSCROLL, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW,
+    NMHDR, NMHEADERW, NMLISTVIEW, NMLVDISPINFOW, NMLVODSTATECHANGE, SetWindowTheme, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
@@ -38,14 +38,15 @@ use windows::core::{PCWSTR, PWSTR, w};
 use super::check::CheckState;
 use super::class::tell;
 use super::{Area, Font, Message, Theme, client_size, contains, wide};
+use crate::ranges::{length, without};
 use crate::scale::Scale;
 
 /// What a Table asks or tells the window around it.
 pub(crate) enum Notice<'a> {
     /// It needs the text of a cell to draw it.
     Text(Asked<'a>),
-    /// The user has selected other rows, or none.
-    Selected,
+    /// The user has selected or left these rows, or all with `None`.
+    Selected(Option<Range<usize>>, bool),
     /// This row was double-clicked.
     Activated(usize),
     /// A heading was clicked, the one at this place.
@@ -123,9 +124,17 @@ pub(super) unsafe fn notice<'a>(lparam: LPARAM) -> Option<Message<'a>> {
                 if !change.uChanged.contains(LVIF_STATE) || !(is_selection || change.iItem < 0) {
                     return None;
                 }
-                Notice::Selected
+                let row = usize::try_from(change.iItem).ok();
+                let is_on = change.uNewState & LVIS_SELECTED.0 != 0;
+                Notice::Selected(row.map(|row| row..row + 1), is_on)
             }
-            LVN_ODSTATECHANGED if !IS_QUIET.get() => Notice::Selected,
+            LVN_ODSTATECHANGED if !IS_QUIET.get() => {
+                let change = (lparam.0 as *const NMLVODSTATECHANGE).as_ref()?;
+                let from = usize::try_from(change.iFrom).ok()?;
+                let last = usize::try_from(change.iTo).ok()?;
+                let is_on = change.uNewState.0 & LVIS_SELECTED.0 != 0;
+                Notice::Selected(Some(from..last + 1), is_on)
+            }
             NM_DBLCLK => {
                 // Below the last row there is none.
                 let row = (lparam.0 as *const NMLISTVIEW).as_ref()?.iItem;
@@ -169,7 +178,12 @@ pub(crate) fn prepare_table(list: HWND) {
     if let Some(header) = header(list) {
         // SAFETY: the procedure is a function of this module. It takes itself out when
         // the header goes, which does so with the list view.
-        let _ = unsafe { SetWindowSubclass(header, Some(header_procedure), 1, list.0 as usize) };
+        unsafe {
+            let _ = SetWindowSubclass(header, Some(header_procedure), 1, list.0 as usize);
+            // A column follows the pointer as it is dragged.
+            let style = wm::GetWindowLongPtrW(header, wm::GWL_STYLE);
+            wm::SetWindowLongPtrW(header, wm::GWL_STYLE, style | HDS_FULLDRAG as isize);
+        }
     }
     send(list, LVM_DELETECOLUMN, 0, 0);
 }
@@ -195,6 +209,12 @@ pub(crate) fn dress_table(list: HWND, theme: &Theme) {
             let _ = SetWindowTheme(header, of_header, PCWSTR::null());
         }
     }
+    color_table(list, theme);
+}
+
+/// Gives the list view the colours alone. It takes those of its look whenever it is told
+/// that this is another one, which may be later.
+pub(crate) fn color_table(list: HWND, theme: &Theme) {
     let (ground, text) = theme.colors.table(super::is_enabled(list));
     send(list, LVM_SETBKCOLOR, 0, ground.0 as isize);
     send(list, LVM_SETTEXTBKCOLOR, 0, ground.0 as isize);
@@ -484,17 +504,18 @@ pub(crate) fn is_selected(list: HWND, row: usize) -> bool {
     send(list, LVM_GETITEMSTATE, row, LVIS_SELECTED.0 as isize) != 0
 }
 
-/// The rows that are selected, in ascending order.
-pub(crate) fn selected_rows(list: HWND) -> Vec<Range<usize>> {
+/// The rows that are selected, in ascending order. The list view has no message that
+/// gives a range, and to ask for each of 100,000 rows takes a quarter of a second. So
+/// `guess` is what they should be by all that it has told, and is looked at first.
+pub(crate) fn selected_rows(list: HWND, guess: &[Range<usize>]) -> Vec<Range<usize>> {
     let left = usize::try_from(send(list, LVM_GETSELECTEDCOUNT, 0, 0)).unwrap_or(0);
-    let count = row_count(list);
-    if left > 0 && left == count {
-        return std::iter::once(0..count).collect();
+    if is_selection(list, guess, left) {
+        return guess.to_vec();
     }
     let mut ranges: Vec<Range<usize>> = Vec::new();
     let mut row = NO_ROW;
     for _ in 0..left {
-        row = send(list, LVM_GETNEXTITEM, row, LVNI_SELECTED as isize).cast_unsigned();
+        row = next_selected(list, row);
         if row == NO_ROW {
             break;
         }
@@ -506,6 +527,24 @@ pub(crate) fn selected_rows(list: HWND) -> Vec<Range<usize>> {
     ranges
 }
 
+fn next_selected(list: HWND, row: usize) -> usize {
+    send(list, LVM_GETNEXTITEM, row, LVNI_SELECTED as isize).cast_unsigned()
+}
+
+/// Whether the `count` rows that are selected are these: there are as many, and none is
+/// between two of the ranges.
+fn is_selection(list: HWND, ranges: &[Range<usize>], count: usize) -> bool {
+    let mut before = NO_ROW;
+    let mut has_gaps = ranges.iter().map(|range| {
+        let is_right = next_selected(list, before) == range.start;
+        before = range.end - 1;
+        is_right
+    });
+    length(ranges) == count
+        && has_gaps.all(|is_right| is_right)
+        && (count == 0 || next_selected(list, before) == NO_ROW)
+}
+
 fn set_state(list: HWND, row: usize, state: LIST_VIEW_ITEM_STATE_FLAGS, is_on: bool) {
     let item = LVITEMW {
         state: if is_on { state } else { Default::default() },
@@ -513,39 +552,6 @@ fn set_state(list: HWND, row: usize, state: LIST_VIEW_ITEM_STATE_FLAGS, is_on: b
         ..Default::default()
     };
     send(list, LVM_SETITEMSTATE, row, &raw const item as isize);
-}
-
-fn length(ranges: &[Range<usize>]) -> usize {
-    ranges.iter().map(ExactSizeIterator::len).sum()
-}
-
-/// What is in the first ranges and not in the others. All are in ascending order.
-fn without(ranges: &[Range<usize>], others: &[Range<usize>]) -> Vec<Range<usize>> {
-    let mut left = Vec::new();
-    let mut others = others.iter().peekable();
-    for range in ranges {
-        let mut start = range.start;
-        while let Some(other) = others.peek() {
-            if other.end <= start {
-                others.next();
-                continue;
-            }
-            if other.start >= range.end {
-                break;
-            }
-            if other.start > start {
-                left.push(start..other.start);
-            }
-            start = other.end;
-            if start >= range.end {
-                break;
-            }
-        }
-        if start < range.end {
-            left.push(start..range.end);
-        }
-    }
-    left
 }
 
 /// Selects these rows and no other. `old` is what is selected. The list view knows no
@@ -743,9 +749,17 @@ pub(super) unsafe extern "system" fn table_procedure(
                     (false, false) => wm::DefWindowProcW(list, message, wparam, lparam),
                 };
             }
-            wm::WM_SIZE => {
+            wm::WM_SIZE | wm::WM_THEMECHANGED | wm::WM_SYSCOLORCHANGE => {
                 let answer = default();
-                tell(list, Message::Sized);
+                let is_size = message == wm::WM_SIZE;
+                tell(
+                    list,
+                    if is_size {
+                        Message::Sized
+                    } else {
+                        Message::Theme
+                    },
+                );
                 return answer;
             }
             // The rows get another height, and the header does not know of it.
