@@ -10,8 +10,8 @@ use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, CONFIGURE_NOTIFY_EVENT, ChangeWindowAttributesAux, ClientMessageEvent,
-    ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus, MapState,
-    PropMode, Window,
+    ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
+    InputFocus, MapState, PropMode, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -312,6 +312,34 @@ impl User {
         // From the bottom to the top.
         let place = |window| tree.children.iter().position(|child| *child == window);
         place(upper) > place(lower)
+    }
+
+    /// Takes the keyboard to another program, as one does that a key starts.
+    /// [`User::at`] brings it back.
+    pub fn go_elsewhere(&self) {
+        let other = self.x.generate_id().unwrap();
+        let attributes = CreateWindowAux::new().override_redirect(1);
+        self.x
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                other,
+                self.root,
+                0,
+                0,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &attributes,
+            )
+            .unwrap();
+        self.x.map_window(other).unwrap();
+        self.x
+            .set_input_focus(InputFocus::PARENT, other, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
     }
 
     /// Presses a key and does not let go. Again, it repeats.

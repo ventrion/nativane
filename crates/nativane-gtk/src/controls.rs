@@ -4,7 +4,7 @@
 use std::rc::Weak;
 
 use gtk4::prelude::*;
-use gtk4::{Adjustment, accessible, glib, pango};
+use gtk4::{Adjustment, accessible, gdk, glib, pango};
 use nativane_core::{
     EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
 };
@@ -28,9 +28,18 @@ fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window:
     before.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let pressed = shared.clone();
     before.connect_key_pressed(move |keys, key, code, modifiers| {
+        // Shift and the like do not repeat, nor stop another key from it.
+        let event = keys.current_event();
+        let event = event.and_then(|event| event.downcast::<gdk::KeyEvent>().ok());
+        if event.is_some_and(|event| event.is_modifier()) {
+            return glib::Propagation::Proceed;
+        }
         let window = keys.widget().and_downcast::<gtk4::Window>();
         match (pressed.upgrade(), window) {
-            (Some(shared), Some(window)) => shared.key_pressed(node, &window, key, code, modifiers),
+            (Some(shared), Some(window)) => {
+                let time = keys.current_event_time();
+                shared.key_pressed(node, &window, key, code, time, modifiers)
+            }
             _ => glib::Propagation::Proceed,
         }
     });

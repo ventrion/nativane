@@ -9,7 +9,7 @@ use gtk4::prelude::*;
 use nativane_core::{EventKind, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::support::{Ui, gtk_test, text, wait_until};
-use crate::x11::{DOWN, ESCAPE, RETURN, SPACE, User};
+use crate::x11::{DOWN, ESCAPE, LEFT, RETURN, SPACE, User};
 
 /// A window with a text input and a button.
 struct Scene {
@@ -80,15 +80,15 @@ impl Scene {
         clicks.map(|(node, ..)| node).collect()
     }
 
-    /// Waits for a click on `node`, and finds nothing else before it.
+    /// Waits for a click on `node`, and finds no other event before it.
     #[track_caller]
     fn wait_for_click(&self, node: NodeId) {
-        let mut clicked = Vec::new();
+        let mut events = Vec::new();
         wait_until("a click", || {
-            clicked.extend(self.clicked());
-            !clicked.is_empty()
+            events.extend(self.ui.take_events());
+            !events.is_empty()
         });
-        assert_eq!(clicked, [node]);
+        assert_eq!(events, [(node, EventKind::Click, None)]);
     }
 }
 
@@ -216,7 +216,12 @@ fn enter_presses_the_primary_button_where_no_control_takes_it() {
         // With another key it is not Enter.
         scene.ui.app.focus(checkbox).unwrap();
         scene.ui.settle();
+        let seen = presses(&window);
         user.shift_press(RETURN);
+        // Shift, and Enter with it.
+        wait_until("the keys", || seen.get() >= 2);
+        scene.ui.settle();
+        assert_eq!(scene.ui.take_events(), []);
         user.press(RETURN);
         scene.wait_for_click(ok);
     });
@@ -342,7 +347,7 @@ fn a_key_that_is_held_down_counts_once() {
             wait_until("the key to repeat", || seen.get() >= 3);
             user.release(RETURN);
             // Once more, to have something to wait for after the repeats.
-            user.press(crate::x11::SPACE);
+            user.press(SPACE);
             user.press(RETURN);
             let mut events = Vec::new();
             let clicks = |events: &[(NodeId, EventKind, Option<_>)]| {
@@ -356,6 +361,75 @@ fn a_key_that_is_held_down_counts_once() {
             events.extend(scene.ui.take_events());
             assert_eq!(clicks(&events), 2, "{node:?}");
         }
+    });
+}
+
+#[test]
+fn a_held_key_presses_no_button_again() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.ui.settle();
+        let window = scene.ui.gtk_window(scene.window);
+        for key in [RETURN, SPACE] {
+            // Held on a button, it presses once, though GTK would press it
+            // again and again.
+            let user = User::at(&window);
+            scene.ui.app.focus(scene.button).unwrap();
+            scene.ui.settle();
+            let seen = presses(&window);
+            user.hold(key);
+            wait_until("the key to repeat for a while", || seen.get() >= 20);
+            user.release(key);
+            scene.ui.settle();
+            assert_eq!(scene.clicked(), [scene.button], "{key:#x}");
+
+            // Nor does it press one of the Dialog that opens meanwhile.
+            user.hold(key);
+            scene.wait_for_click(scene.button);
+            let (dialog, column) = scene.dialog("alert");
+            let cancel = scene.button(column, "Cancel", false);
+            let delete = scene.button(column, "Delete", true);
+            scene.ui.settle();
+            assert!(scene.focused(delete));
+            let over = scene.ui.gtk_window(dialog);
+            let user = User::at(&over);
+            let seen = presses(&over);
+            wait_until("the key to repeat there", || seen.get() >= 20);
+            user.release(key);
+            scene.ui.settle();
+            assert_eq!(scene.clicked(), [], "{key:#x}");
+            // One that starts there does.
+            user.press(key);
+            scene.wait_for_click(delete);
+            assert_ne!(cancel, delete);
+            scene.ui.app.close(dialog).unwrap();
+            scene.ui.settle();
+        }
+    });
+}
+
+#[test]
+fn a_release_that_goes_to_another_program_does_not_cost_the_next_enter() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let column = scene.ui.app.parent(scene.button).unwrap().unwrap();
+        let primary = scene.button(column, "primary", true);
+        scene.ui.settle();
+        let window = scene.ui.gtk_window(scene.window);
+        let user = User::at(&window);
+        gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
+        user.hold(RETURN);
+        scene.wait_for_click(primary);
+        user.go_elsewhere();
+        user.release(RETURN);
+        wait_until("the window to be left", || !window.is_active());
+
+        let user = User::at(&window);
+        gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
+        // Something in between; only the last key can repeat.
+        user.press(LEFT);
+        user.press(RETURN);
+        scene.wait_for_click(primary);
     });
 }
 

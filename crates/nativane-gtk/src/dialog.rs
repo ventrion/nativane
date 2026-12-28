@@ -24,12 +24,38 @@ pub(crate) struct Opened {
     is_up: bool,
 }
 
-/// The keys that are held down, to tell a key that repeats, which GTK does not.
+/// The longest that a key waits before it repeats, or between two repeats, in
+/// milliseconds.
+const REPEAT_GAP: u32 = 2500;
+
+/// The last key that has gone down, to tell one that repeats, which GTK does
+/// not. A key can come up where the application does not hear of it, so no
+/// more than that is relied on.
 #[derive(Default)]
 pub(crate) struct Keys {
-    held: Vec<u32>,
-    /// Whether the last key pressed was down already.
+    /// Its code and the time of its event, until it comes up.
+    last: Option<(u32, u32)>,
+    /// Whether it was down already.
     is_repeat: bool,
+}
+
+impl Keys {
+    /// A key that has gone down at `time`. Returns whether it is one that is
+    /// held down and repeats.
+    fn press(&mut self, code: u32, time: u32) -> bool {
+        // An input method may hand on the same event once more.
+        if self.last != Some((code, time)) {
+            self.is_repeat = self
+                .last
+                .is_some_and(|(last, then)| last == code && time.wrapping_sub(then) < REPEAT_GAP);
+            self.last = Some((code, time));
+        }
+        self.is_repeat
+    }
+
+    fn release(&mut self, code: u32) {
+        self.last.take_if(|(last, _)| *last == code);
+    }
 }
 
 /// What has changed in a Window since its Dialogs were last looked at.
@@ -262,17 +288,13 @@ impl Shared {
         window: &gtk4::Window,
         key: gdk::Key,
         code: u32,
+        time: u32,
         modifiers: gdk::ModifierType,
     ) -> glib::Propagation {
-        let is_repeat = {
-            let mut keys = self.keys.borrow_mut();
-            keys.is_repeat = keys.held.contains(&code);
-            if !keys.is_repeat {
-                keys.held.push(code);
-            }
-            keys.is_repeat
-        };
-        if !is_enter(key) || has_modifier(modifiers) {
+        let is_repeat = self.keys.borrow_mut().press(code, time);
+        let is_space = matches!(key, gdk::Key::space | gdk::Key::KP_Space);
+        // A Space matters only where it repeats.
+        if !(is_enter(key) || is_space && is_repeat) {
             return glib::Propagation::Proceed;
         }
         let focus = gtk4::prelude::GtkWindowExt::focus(window);
@@ -282,6 +304,9 @@ impl Shared {
             return glib::Propagation::Proceed;
         }
         match focus.and_then(|focus| self.holder(focus)) {
+            // A key that repeats presses no Button, which GTK would.
+            Some((_, WidgetKind::Button)) if is_repeat => glib::Propagation::Stop,
+            _ if is_space || has_modifier(modifiers) => glib::Propagation::Proceed,
             // It presses itself, and the widget of the application does what it
             // does.
             Some((_, WidgetKind::Button | WidgetKind::NativeHost)) => glib::Propagation::Proceed,
@@ -300,7 +325,7 @@ impl Shared {
     }
 
     pub fn key_released(&self, code: u32) {
-        self.keys.borrow_mut().held.retain(|held| *held != code);
+        self.keys.borrow_mut().release(code);
     }
 
     /// A key that no control of a Dialog has taken.
@@ -332,4 +357,30 @@ fn has_modifier(modifiers: gdk::ModifierType) -> bool {
     use gdk::ModifierType as M;
     modifiers
         .intersects(M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK | M::META_MASK)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_repeats_only_while_its_events_go_on() {
+        let mut keys = Keys::default();
+        assert!(!keys.press(36, 100));
+        // The same event, which an input method has handed on.
+        assert!(!keys.press(36, 100));
+        assert!(keys.press(36, 700));
+        assert!(keys.press(36, 700));
+        assert!(keys.press(36, 730));
+        // It has come up, unheard of, and goes down again much later.
+        assert!(!keys.press(36, 730 + REPEAT_GAP));
+        // Only the last key repeats.
+        assert!(!keys.press(65, 4000));
+        assert!(!keys.press(36, 4010));
+        keys.release(36);
+        assert!(!keys.press(36, 4020));
+        // The time of the server starts over after some weeks.
+        assert!(!keys.press(9, u32::MAX - 10));
+        assert!(keys.press(9, 20));
+    }
 }
