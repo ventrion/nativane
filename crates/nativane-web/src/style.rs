@@ -39,6 +39,36 @@ button { white-space: pre; }
 .nv-button > button, .nv-text-input > input { flex: 1 1 auto; min-width: 0; min-height: 0; }
 .nv-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
 .nv-checkbox > input { flex: none; }
+.nv-toggle { display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
+    gap: 12px; white-space: pre; }
+.nv-toggle > span { margin-right: auto; }
+.nv-toggle > input { flex: none; appearance: none; width: 36px; height: 20px; border-radius: 10px;
+    border: 1px solid light-dark(#767676, #8f8f8f); background:
+    radial-gradient(circle closest-side, light-dark(#5c5c5c, #c4c4c4) 70%, transparent 78%)
+    left / 18px 100% no-repeat light-dark(#fff, #2b2b2b); }
+.nv-toggle > input:hover { filter: brightness(0.92); }
+.nv-toggle > input:checked { border-color: light-dark(#0075ff, #99c8ff); background:
+    radial-gradient(circle closest-side, light-dark(#fff, #10243d) 70%, transparent 78%)
+    right / 18px 100% no-repeat light-dark(#0075ff, #99c8ff); }
+.nv-toggle > input:disabled { filter: none; opacity: 0.4; }
+@media (forced-colors: active) {
+    .nv-toggle > input { forced-color-adjust: none; border-color: ButtonText; background:
+        radial-gradient(circle closest-side, ButtonText 70%, transparent 78%)
+        left / 18px 100% no-repeat Canvas; }
+    .nv-toggle > input:checked { border-color: Highlight; background:
+        radial-gradient(circle closest-side, HighlightText 70%, transparent 78%)
+        right / 18px 100% no-repeat Highlight; }
+    .nv-toggle > input:disabled { border-color: GrayText; opacity: 1; background:
+        radial-gradient(circle closest-side, GrayText 70%, transparent 78%)
+        left / 18px 100% no-repeat Canvas; }
+    .nv-toggle > input:checked:disabled {
+        background-position: right; }
+}
+.nv-separator { background: light-dark(#0003, #fff3); }
+.nv-separator::before { content: ''; display: block; width: 1px; height: 1px; }
+@media (forced-colors: active) {
+    .nv-separator { forced-color-adjust: none; background: CanvasText; }
+}
 .nv-native-host { display: flex; flex-direction: row; position: relative; }
 .nv-native-host > slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 ::slotted(*) { min-height: 0; flex: 1 1 auto !important; align-self: stretch !important; }
@@ -86,12 +116,20 @@ pub(crate) fn inline_style(
         let _ = write!(css, "{css_name}:{};", length(property, auto));
     }
 
+    // A Separator has no length unless it is stretched.
+    let auto_align = match kind {
+        WidgetKind::Separator => "stretch",
+        _ => "auto",
+    };
     let (grow, shrink, align_self) = if fills_root {
         let auto_height = length(PropertyId::Height, "auto") == "auto";
         let factor = if auto_height { 1.0 } else { 0.0 };
-        (factor, factor, "auto")
+        (factor, factor, auto_align)
     } else {
-        let align_self = css_keyword(name(PropertyId::AlignSelf));
+        let align_self = match name(PropertyId::AlignSelf) {
+            "auto" => auto_align,
+            other => css_keyword(other),
+        };
         (
             number(PropertyId::Grow),
             number(PropertyId::Shrink),
@@ -129,6 +167,8 @@ pub(crate) fn inline_style(
         | WidgetKind::Button
         | WidgetKind::TextInput
         | WidgetKind::Checkbox
+        | WidgetKind::Toggle
+        | WidgetKind::Separator
         | WidgetKind::NativeHost => {}
     }
     css
@@ -162,6 +202,14 @@ mod tests {
             .unwrap_or_default();
         let css = inline_style(WidgetKind::Label, &properties, false);
         assert!(css.starts_with("width:33554432px;height:auto;"), "{css}");
+    }
+
+    #[test]
+    fn a_separator_is_stretched_unless_it_says_otherwise() {
+        for fills_root in [false, true] {
+            let css = inline_style(WidgetKind::Separator, &HashMap::new(), fills_root);
+            assert!(css.contains("align-self:stretch;"), "{css}");
+        }
     }
 
     #[test]

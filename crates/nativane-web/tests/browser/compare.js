@@ -39,7 +39,9 @@ function cssOf(kind, properties) {
   } else {
     css += 'display:block;';
   }
-  css += `flex-grow:${grow};flex-shrink:${shrink};flex-basis:auto;align-self:${ALIGN_SELF[align_self]};`;
+  // A Separator has no length unless it is stretched.
+  const own = kind === 'Separator' && align_self === 'auto' ? 'stretch' : ALIGN_SELF[align_self];
+  css += `flex-grow:${grow};flex-shrink:${shrink};flex-basis:auto;align-self:${own};`;
   const sizes = { width, height, 'min-width': min_width, 'min-height': min_height };
   for (const [name, value] of Object.entries(sizes)) css += `${name}:${value === undefined ? 'auto' : px(value)};`;
   for (const [name, value] of Object.entries({ 'max-width': max_width, 'max-height': max_height })) {
@@ -66,6 +68,10 @@ function controlSize(kind, { text = '' }) {
       return [160, 24];
     case 'Checkbox':
       return [text === '' ? 16 : 24 + line, 16];
+    case 'Toggle':
+      return [text === '' ? 32 : 40 + line, 16];
+    case 'Separator':
+      return [1, 1];
     case 'NativeHost':
       return [32, 32];
     default:
@@ -250,7 +256,9 @@ function random(seed) {
 const FACTORS = [0, 0.1, 0.25, 0.3, 0.5, 0.7, 1, 1, 1, 2, 3, 10];
 const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
-const LEAVES = ['Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'NativeHost'];
+const LEAVES = [
+  'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Separator', 'NativeHost',
+];
 
 // Words and spaces, which is all the headless backend breaks at.
 function text(r, breaks) {
@@ -330,7 +338,7 @@ function node(r, depth, budget) {
     if (kind === 'Label') {
       properties.text = text(r, true);
       if (r.chance(0.15)) properties.wrap = false;
-    } else if (kind === 'Button' || kind === 'Checkbox') {
+    } else if (kind === 'Button' || kind === 'Checkbox' || kind === 'Toggle') {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
     if (kind === 'Button' || kind === 'TextInput') decorate(r, properties);

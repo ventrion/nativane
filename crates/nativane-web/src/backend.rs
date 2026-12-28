@@ -98,9 +98,9 @@ struct Node {
     /// The element that stands for the node in the layout.
     element: HtmlElement,
     /// The one the user operates: the `button` or `input` in `element` for a
-    /// Button, TextInput or Checkbox, else `element`.
+    /// Button, TextInput, Checkbox or Toggle, else `element`.
     control: HtmlElement,
-    /// The text next to the `input` of a Checkbox.
+    /// The text next to the `input` of a Checkbox or a Toggle.
     text: Option<HtmlElement>,
     description: Option<Element>,
     parent: Option<NodeId>,
@@ -125,8 +125,8 @@ impl Node {
     }
 
     /// The element the user sees as the node, which its frame is that of. The
-    /// label of a Checkbox shows with its `input`; the element around a Button
-    /// or TextInput shows nothing.
+    /// label of a Checkbox or a Toggle shows with its `input`; the element
+    /// around a Button or TextInput shows nothing.
     fn seen(&self) -> &HtmlElement {
         match self.kind {
             WidgetKind::Button | WidgetKind::TextInput => &self.control,
@@ -293,6 +293,25 @@ impl Page {
                 text = Some(span);
                 (element, input.into(), "nv-checkbox", listeners)
             }
+            WidgetKind::Toggle => {
+                let element = create_element(document, "label")?;
+                let span = create_element(document, "span")?;
+                span.set_hidden(true);
+                // A check box to the browser, which assistive technology is
+                // told is a switch.
+                let input = create_input(document, "checkbox")?;
+                set_attribute(&input, "role", "switch")?;
+                element.append_child(&span).map_err(failed)?;
+                element.append_child(&input).map_err(failed)?;
+                let listeners = self.input.checkbox(id, &input);
+                text = Some(span);
+                (element, input.into(), "nv-toggle", listeners)
+            }
+            WidgetKind::Separator => {
+                let element = create_element(document, "div")?;
+                set_attribute(&element, "role", "separator")?;
+                (element.clone(), element, "nv-separator", Vec::new())
+            }
         };
         element.set_class_name(class);
         if kind == WidgetKind::Window {
@@ -388,8 +407,20 @@ impl Page {
     }
 
     fn move_to(&self, nodes: &mut HashMap<NodeId, Node>, child: NodeId, parent: Option<NodeId>) {
+        let is_upright = parent
+            .and_then(|parent| nodes.get(&parent))
+            .is_some_and(|parent| parent.kind == WidgetKind::Row);
         if let Some(node) = nodes.get_mut(&child) {
             node.parent = parent;
+            if node.kind == WidgetKind::Separator {
+                // Flat is what a separator is without it. Fails only for a
+                // name that is none.
+                let _ = if is_upright {
+                    node.element.set_attribute("aria-orientation", "vertical")
+                } else {
+                    node.element.remove_attribute("aria-orientation")
+                };
+            }
         }
         if let Some(node) = nodes.get(&child) {
             restyle(nodes, node);
@@ -816,7 +847,10 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
         };
         let enabled = above && node.is_on(PropertyId::Enabled);
         let attribute = match node.kind {
-            WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox => Some("disabled"),
+            WidgetKind::Button
+            | WidgetKind::TextInput
+            | WidgetKind::Checkbox
+            | WidgetKind::Toggle => Some("disabled"),
             WidgetKind::NativeHost => Some("inert"),
             _ => None,
         };
@@ -982,7 +1016,9 @@ impl Backend for WebBackend {
         let input = control.dyn_ref::<HtmlInputElement>();
         match (action, kind, input) {
             (Action::Click, WidgetKind::Button, _)
-            | (Action::Click | Action::Toggle, WidgetKind::Checkbox, _) => control.click(),
+            | (Action::Click | Action::Toggle, WidgetKind::Checkbox | WidgetKind::Toggle, _) => {
+                control.click()
+            }
             (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
                 PropertyId::Value
                     .check(value)
@@ -1017,7 +1053,10 @@ impl Backend for WebBackend {
             }
             (
                 Action::Focus,
-                WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox,
+                WidgetKind::Button
+                | WidgetKind::TextInput
+                | WidgetKind::Checkbox
+                | WidgetKind::Toggle,
                 _,
             ) => {
                 control.focus().map_err(refused)?;

@@ -50,8 +50,16 @@ test('a label is as wide and as high in both', async ({ page }) => {
   expect(differing.slice(0, 3)).toEqual([]);
 });
 
-// Trees that differed before the core gave Taffy other input.
+// Trees that differed before the core gave Taffy other input, and rules of one
+// kind.
 const fixed = {
+  'a Separator lies across its container, whatever the align says': [
+    'Window', { width: 100 }, ['Column', { align: 'center' },
+      ['Separator', {}],
+      ['Separator', { align_self: 'end' }],
+      ['Row', { height: 40, align: 'end' }, ['Label', { text: 'ab' }], ['Separator', {}],
+        ['Separator', { align_self: 'center' }], ['Toggle', { text: 'cd' }]]],
+  ],
   'an item that cannot grow keeps its min_width before space is shared': [
     'Window', {}, ['Column', { align: 'stretch' },
       ['Row', {}, ['Column', { min_width: 1 }], ['Column', { grow: 0.25 }]],
