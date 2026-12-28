@@ -159,14 +159,26 @@ impl Node {
         )
     }
 
+    /// Has a Slider go by the number that the application has set.
+    fn take_number(&self) {
+        if let Some(range) = &self.range {
+            let number = self.number(PropertyId::Number);
+            range.set(Range {
+                number,
+                ..range.get()
+            });
+        }
+    }
+
     /// Writes the numbers of a Slider or a ProgressBar into its element.
     fn show_numbers(&self) -> Result<(), BackendError> {
         if let (Some(range), Some(input)) =
             (&self.range, self.control.dyn_ref::<HtmlInputElement>())
         {
+            // The number of the user, where that is newer than the property.
+            let number = range.get().number;
             let scale = self.scale();
-            let shown = scale.shown(self.number(PropertyId::Number));
-            range.set(Range { scale, shown });
+            range.set(Range { scale, number });
             range.get().write(input);
         }
         if self.kind == WidgetKind::ProgressBar {
@@ -424,7 +436,7 @@ impl Page {
                 // Which value is allowed is up to the core.
                 set_attribute(&input, "step", "any")?;
                 let scale = Scale::new(0.0, 100.0, 1.0);
-                let shared = Rc::new(Cell::new(Range { scale, shown: 0.0 }));
+                let shared = Rc::new(Cell::new(Range { scale, number: 0.0 }));
                 let listeners = self.input.slider(id, &input, &shared);
                 range = Some(shared);
                 let element = around(document, &input)?;
@@ -464,6 +476,7 @@ impl Page {
             composing,
             _listeners: listeners,
         };
+        node.take_number();
         node.show_numbers()?;
         Ok(node)
     }
@@ -622,8 +635,11 @@ impl Page {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));
                 }
             }
-            PropertyId::Number
-            | PropertyId::Minimum
+            PropertyId::Number => {
+                node.take_number();
+                node.show_numbers()?;
+            }
+            PropertyId::Minimum
             | PropertyId::Maximum
             | PropertyId::Step
             | PropertyId::Indeterminate => node.show_numbers()?,

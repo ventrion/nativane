@@ -77,6 +77,90 @@ test('a value outside the limits is shown as the nearest and not reported', asyn
   expect(await log(page)).toEqual([]);
 });
 
+test('what the user chose stays when the limits or the step change', async ({ page }) => {
+  await start(page);
+  await slider(page).focus();
+  await slider(page).press('End');
+  for (const [property, value] of [['maximum', 200], ['minimum', -50], ['step', 5]]) {
+    await set(page, 'volume', property, value);
+    await expect(slider(page)).toHaveValue('100');
+  }
+  await slider(page).press('ArrowLeft');
+  expect(await changes(page)).toEqual([100, 95]);
+  // What the application says still counts.
+  await set(page, 'volume', 'value', 250);
+  await expect(slider(page)).toHaveValue('200');
+  await set(page, 'volume', 'maximum', 300);
+  await expect(slider(page)).toHaveValue('250');
+});
+
+test('the wheel does not move a Slider but scrolls the view it is in', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', { height: 200 }, ['ScrollView', { name: 'view', grow: 1 },
+    ['Column', {},
+      ['Slider', { name: 'volume', accessible_label: 'Volume', value: 30, width: 200 }],
+      ['Label', { text: 'Below', height: 1000 }],
+    ]]]);
+  await call(page, 'on', '@volume', 'change');
+  await slider(page).focus();
+  await slider(page).hover();
+  const before = (await slider(page).boundingBox()).y;
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await slider(page).boundingBox()).y).toBeLessThan(before);
+  await expect(slider(page)).toHaveValue('30');
+  expect(await log(page)).toEqual([]);
+});
+
+// The Slider with the handle at `from`, and the mouse button down on it.
+async function grab(page, from) {
+  const { x, y, width, height } = await slider(page).boundingBox();
+  const at = (part) => page.mouse.move(x + 8 + (width - 16) * part, y + height / 2, { steps: 1 });
+  await at(from);
+  await page.mouse.down();
+  return at;
+}
+
+for (const [how, property] of [['disabled', 'enabled'], ['hidden', 'visible']]) {
+  test(`a drag ends where the Slider is ${how}`, async ({ page }) => {
+    await start(page);
+    const at = await grab(page, 0.3);
+    await at(0.5);
+    expect(await changes(page)).toEqual([50]);
+    await set(page, 'volume', property, false);
+    await at(0.8);
+    await page.mouse.up();
+    expect(await changes(page)).toEqual([]);
+    await set(page, 'volume', property, true);
+    await expect(slider(page)).toHaveValue('50');
+    await slider(page).press('ArrowRight');
+    expect(await changes(page)).toEqual([51]);
+  });
+}
+
+test('a Slider can go during a drag', async ({ page }) => {
+  await start(page);
+  const at = await grab(page, 0.3);
+  await at(0.5);
+  expect(await changes(page)).toEqual([50]);
+  await call(page, 'destroy', '@volume');
+  await at(0.8);
+  await page.mouse.up();
+  expect(await log(page)).toEqual([]);
+});
+
+test('a value can be corrected during a drag', async ({ page }) => {
+  await start(page, 'at-most-50');
+  const at = await grab(page, 0.3);
+  await at(0.8);
+  await expect(slider(page)).toHaveValue('50');
+  await at(0.9);
+  await page.mouse.up();
+  await expect(slider(page)).toHaveValue('50');
+  const seen = await changes(page);
+  expect(seen.length).toBe(2);
+  expect(seen.every((value) => value > 70)).toBe(true);
+});
+
 test('set_value takes a number to the next step and refuses one outside', async ({ page }) => {
   await start(page);
   expect(await call(page, 'perform', '@volume', 'set_value', 41.6)).toBe('ok');

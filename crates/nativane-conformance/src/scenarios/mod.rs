@@ -5,6 +5,7 @@
 
 mod answers;
 mod checkbox;
+mod chosen;
 mod closing;
 mod containers;
 mod items;
@@ -32,6 +33,7 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::ANSWERS,
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
+    chosen::CHOSEN,
     toggle::TOGGLE,
     separator::SEPARATOR,
     slider::SLIDER,

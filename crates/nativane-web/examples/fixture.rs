@@ -119,6 +119,12 @@ impl Fixture {
                     Some(value) => handled.set(event.node, PropertyId::Value, value),
                     None => Ok(()),
                 },
+                Some("at-most-50") => match event.value {
+                    Some(Value::F64(value)) => {
+                        handled.set(event.node, PropertyId::Number, value.min(50.0))
+                    }
+                    _ => Ok(()),
+                },
                 Some("destroy") => handled.destroy(event.node),
                 Some("unmount") => {
                     mounted.unmount();

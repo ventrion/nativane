@@ -29,15 +29,21 @@ enum Held {
     Number(NodeId, Rc<Cell<Range>>),
 }
 
-/// What a Slider can be set to and what it shows, which its listeners and the
-/// node share.
+/// What a Slider can be set to and its number, which its listeners and the node
+/// share.
 #[derive(Clone, Copy)]
 pub(crate) struct Range {
     pub scale: Scale,
-    pub shown: f64,
+    /// What the application has set or the user has chosen. The control may not
+    /// be able to show it.
+    pub number: f64,
 }
 
 impl Range {
+    fn shown(&self) -> f64 {
+        self.scale.shown(self.number)
+    }
+
     /// Writes the scale and the value into the `input`, in the parts that the
     /// browser can hold: the whole range of the numbers it cannot.
     pub fn write(&self, control: &HtmlInputElement) {
@@ -46,14 +52,14 @@ impl Range {
         // The limits before the value, which the browser keeps between them.
         control.set_min(&(minimum * factor).to_string());
         control.set_max(&(maximum * factor).to_string());
-        control.set_value(&(self.shown * factor).to_string());
+        control.set_value(&(self.shown() * factor).to_string());
     }
 
     /// The value the browser has put into the `input`, taken to one that is
     /// allowed.
     fn read(&self, control: &HtmlInputElement) -> f64 {
         let wanted = control.value().parse::<f64>();
-        wanted.map_or(self.shown, |wanted| {
+        wanted.map_or(self.shown(), |wanted| {
             self.scale.shown(wanted / self.scale.factor())
         })
     }
@@ -113,7 +119,7 @@ impl Input {
             },
             Held::Number(node, range) => InputEvent::Edit {
                 node,
-                value: Value::F64(range.get().shown),
+                value: Value::F64(range.get().number),
             },
         });
     }
@@ -146,17 +152,18 @@ impl Input {
         range: &Rc<Cell<Range>>,
         value: f64,
     ) {
-        let old = range.get();
-        let new = Range {
-            shown: value,
-            ..old
-        };
-        range.set(new);
+        let mut state = range.get();
+        #[allow(clippy::float_cmp)]
+        let is_new = state.shown() != value;
+        // Else the number stays, which may be outside the limits.
+        if is_new {
+            state.number = value;
+            range.set(state);
+        }
         // Also where nothing changes: the browser's value may be between two
         // that are allowed.
-        new.write(control);
-        #[allow(clippy::float_cmp)]
-        if old.shown != value {
+        state.write(control);
+        if is_new {
             self.report(Held::Number(node, Rc::clone(range)));
         }
     }
@@ -193,7 +200,7 @@ impl Input {
             };
             event.prevent_default();
             let state = shared.get();
-            let value = state.scale.moved(state.shown, way);
+            let value = state.scale.moved(state.number, way);
             input.set_number(node, &slider, &shared, value);
         });
         [drag, keys].into_iter().flatten().collect()
