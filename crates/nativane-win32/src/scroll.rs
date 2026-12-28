@@ -13,10 +13,11 @@ use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Node, Shared, area, frame_area};
 use crate::controls::Control;
+use crate::list::{cut_to_row, is_row};
 use crate::scale::Scale;
 use crate::sys::{self, Area, Bar, Message, Move, ScrollKey, Way};
 
-/// How a ScrollView stands.
+/// How a ScrollView or a List stands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Scroll {
     pub axis: ScrollAxis,
@@ -36,6 +37,11 @@ impl Scroll {
             rest: 0.0,
             bar: None,
         }
+    }
+
+    /// How far it is scrolled, in logical pixels.
+    pub fn position(&self) -> f64 {
+        self.position
     }
 }
 
@@ -92,7 +98,7 @@ impl Port {
     }
 
     /// The length of the view on its axis.
-    fn page(&self) -> i32 {
+    pub fn page(&self) -> i32 {
         match self.axis {
             ScrollAxis::Vertical => self.size.1,
             ScrollAxis::Horizontal => self.size.0,
@@ -101,6 +107,11 @@ impl Port {
 }
 
 type Nodes = HashMap<NodeId, Node>;
+
+/// Whether a kind has what scrolls in this file.
+fn scrolls(kind: WidgetKind) -> bool {
+    matches!(kind, WidgetKind::ScrollView | WidgetKind::List)
+}
 
 impl Shared {
     /// What a ScrollView shows.
@@ -133,7 +144,7 @@ impl Shared {
     fn bar(&self, nodes: &Nodes, view: NodeId) -> Option<Bar> {
         let entry = nodes.get(&view)?;
         // Who asks may set it, and another control has none to set.
-        Some(entry).filter(|entry| entry.kind == WidgetKind::ScrollView)?;
+        Some(entry).filter(|entry| scrolls(entry.kind))?;
         entry.control.as_ref().filter(|_| entry.has_frame)?;
         let around = self.surroundings(nodes, view);
         // One that is in no window has not its real scale.
@@ -141,7 +152,14 @@ impl Shared {
             .filter(|top| nodes.get(top).is_some_and(|e| e.window.is_some()))?;
         let port = self.port(nodes, view)?;
         let content = entry.children.first().and_then(|child| nodes.get(child));
-        let end = match content.filter(|content| content.visible) {
+        let content = content.filter(|content| content.visible);
+        let end = match content {
+            // As high as all rows, whatever there is of them.
+            _ if entry.kind == WidgetKind::List => {
+                let rows = &entry.list.rows;
+                let height = rows.height.unwrap_or_default();
+                Scale::of(around.dpi).edge(rows.count as f64 * height)
+            }
             Some(content) if !content.has_frame => return None,
             Some(content) => {
                 let area = frame_area(Scale::of(around.dpi), (0.0, 0.0), content.frame);
@@ -165,7 +183,7 @@ impl Shared {
         let views: Vec<NodeId> = {
             let nodes = self.nodes.borrow();
             let views = nodes.iter();
-            let views = views.filter(|(_, entry)| entry.kind == WidgetKind::ScrollView);
+            let views = views.filter(|(_, entry)| scrolls(entry.kind));
             views.map(|(node, _)| *node).collect()
         };
         for view in views {
@@ -177,8 +195,8 @@ impl Shared {
     }
 
     /// Scrolls a ScrollView to a position in physical pixels, as far as it goes.
-    fn scroll_to(&self, view: NodeId, position: i32) {
-        let (control, axis, bar, is_moved, is_new) = {
+    pub fn scroll_to(&self, view: NodeId, position: i32) {
+        let (control, kind, axis, bar, is_moved, is_new) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(old) = self.bar(&nodes, view) else {
                 return;
@@ -200,14 +218,27 @@ impl Shared {
                 entry.scroll.position = Scale::of(dpi).logical(bar.position);
             }
             let is_new = entry.scroll.bar.replace(bar) != Some(bar);
-            (control, entry.scroll.axis, bar, is_moved, is_new)
+            (
+                control,
+                entry.kind,
+                entry.scroll.axis,
+                bar,
+                is_moved,
+                is_new,
+            )
         };
         if is_moved {
             self.close_lists_in(view);
-            self.move_content(view);
+            match kind {
+                WidgetKind::List => self.place_rows(view),
+                _ => self.move_content(view),
+            }
         }
         if is_new {
             sys::set_bar(control, axis, bar);
+        }
+        if is_moved && kind == WidgetKind::List {
+            self.report_list(view);
         }
     }
 
@@ -256,6 +287,7 @@ impl Shared {
 
     /// What the window of a ScrollView is told by Windows.
     pub fn handle_in_view(&self, node: NodeId, view: HWND, message: Message) -> Option<isize> {
+        let is_list = self.kind_of(view) == Some(WidgetKind::List);
         match message {
             Message::Bar(axis, way) => {
                 self.scroll(node, axis, way);
@@ -265,6 +297,10 @@ impl Shared {
             Message::Wheel(axis, steps) => self.turn_wheel(node, axis, steps).then_some(0),
             // The user has come here with Tab, or what had the focus is hidden, and
             // then it belongs to nobody.
+            Message::Focused | Message::Unfocused if is_list => {
+                self.mark_list(node, view, matches!(message, Message::Focused));
+                None
+            }
             Message::Focused if !sys::is_tab_stop(view) => {
                 sys::set_focus(sys::top(view));
                 Some(0)
@@ -275,7 +311,7 @@ impl Shared {
             }
             Message::Erase(context) => {
                 let answer = self.handle_in_window(node, view, Message::Erase(context));
-                if sys::shows_focus(view) {
+                if !is_list && sys::shows_focus(view) {
                     sys::draw_focus(context, view);
                 }
                 answer
@@ -366,7 +402,7 @@ impl Shared {
         };
         let is_arrow = matches!(key.way, Way::Line(_));
         let is_free = match kind {
-            WidgetKind::ScrollView => true,
+            WidgetKind::ScrollView | WidgetKind::List => true,
             WidgetKind::Button
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
@@ -396,25 +432,28 @@ impl Shared {
 
     /// Has Tab stop at each ScrollView with nothing in it that takes the focus, so
     /// that the keys can scroll it, as GTK and browsers do. Done before Tab moves
-    /// the focus: widgets of the application change when they like.
+    /// the focus: widgets of the application change when they like. The same with each List.
     pub fn choose_tab_stops(&self) {
-        let mut views: Vec<(usize, HWND, bool)> = {
+        let mut views: Vec<(usize, NodeId, WidgetKind, HWND, bool)> = {
             let nodes = self.nodes.borrow();
             let views = nodes.iter();
-            let views = views.filter(|(_, entry)| entry.kind == WidgetKind::ScrollView);
+            let views = views.filter(|(_, entry)| scrolls(entry.kind));
             let views = views.filter_map(|(node, entry)| {
                 let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
                 let depth = std::iter::successors(Some(*node), parent).count();
                 let bar = self.bar(&nodes, *node)?;
                 let control = entry.control.as_ref()?;
-                Some((depth, control.handle, bar.end > bar.page))
+                Some((depth, *node, entry.kind, control.handle, bar.end > bar.page))
             });
             views.collect()
         };
         // Those further in first, as they count for the others.
         views.sort_by_key(|(depth, ..)| std::cmp::Reverse(*depth));
-        for (_, view, can_scroll) in views {
-            sys::set_tab_stop(view, can_scroll);
+        for (_, node, kind, view, can_scroll) in views {
+            match kind {
+                WidgetKind::List => self.choose_list_stop(node, view),
+                _ => sys::set_tab_stop(view, can_scroll),
+            }
         }
     }
 
@@ -439,7 +478,7 @@ impl Shared {
             let above = self.path(node).into_iter().skip(1);
             let around = above.filter_map(|node| {
                 let entry = nodes.get(&node)?;
-                let view = (entry.kind == WidgetKind::ScrollView).then(|| {
+                let view = scrolls(entry.kind).then(|| {
                     views.push(node);
                     View {
                         axis: entry.scroll.axis,
@@ -448,9 +487,11 @@ impl Shared {
                     }
                 });
                 let frame = entry.frame;
-                Some(Around { frame, view })
+                Some((Around { frame, view }, is_row(&nodes, node)))
             });
-            let around: Vec<Around> = around.collect();
+            let mut around: Vec<_> = around.collect();
+            cut_to_row(&mut frame, &mut around, is_row(&nodes, node));
+            let around: Vec<Around> = around.into_iter().map(|(around, _)| around).collect();
             let dpi = self.surroundings(&nodes, node).dpi;
             (views, positions_to_show(frame, around), dpi)
         };
@@ -526,9 +567,15 @@ impl Shared {
         let views = self.path(node).into_iter().skip(1);
         views
             .filter_map(|node| {
-                let kind = self.nodes.borrow().get(&node)?.kind;
-                let is_view = matches!(kind, WidgetKind::ScrollView | WidgetKind::Table);
-                let (area, _) = self.places(node).filter(|_| is_view)?;
+                let (kind, is_row) = {
+                    let nodes = self.nodes.borrow();
+                    (nodes.get(&node)?.kind, is_row(&nodes, node))
+                };
+                let is_view = scrolls(kind) || kind == WidgetKind::Table;
+                let (area, _) = self.places(node).filter(|_| is_view || is_row)?;
+                if !is_view {
+                    return Some(area);
+                }
                 let (width, height) = sys::client_size(self.control(node)?.handle);
                 Some(Area {
                     width,

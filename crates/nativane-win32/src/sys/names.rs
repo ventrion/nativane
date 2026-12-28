@@ -14,7 +14,8 @@ use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
     PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
-    ROLE_SYSTEM_GROUPING, SizeOfSet_Property_GUID,
+    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM,
+    SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -121,6 +122,21 @@ impl Names {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GROUPING as i32);
     }
 
+    /// Says that a window is a list, and an item in one, the one at this place of so many.
+    pub fn set_list(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LIST as i32);
+    }
+
+    pub fn set_item(&self, window: HWND, place: usize, count: usize) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LISTITEM as i32);
+        self.set_place(window, place, count);
+    }
+
+    /// Says that a window is only a line around another one.
+    pub fn set_border(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_BORDER as i32);
+    }
+
     /// Sets which one of how many a button of a group is, counted from 1.
     pub fn set_place(&self, button: HWND, place: usize, count: usize) {
         let number = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
@@ -128,7 +144,8 @@ impl Names {
         self.set_number(button, SizeOfSet_Property_GUID, number(count));
     }
 
-    /// Takes back what [`Names::set_group`] and [`Names::set_place`] have said.
+    /// Takes back what [`Names::set_group`], [`Names::set_place`] and those for a List have
+    /// said.
     pub fn forget_in_group(&self, window: HWND) {
         let Some(services) = &self.services else {
             return;

@@ -251,7 +251,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::ScrollView => Some(Sort::View),
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
-        WidgetKind::TableColumn | WidgetKind::List => None,
+        WidgetKind::TableColumn => None,
+        WidgetKind::List => Some(Sort::List),
         WidgetKind::RadioGroup => Some(Sort::Group),
         // The backend lays out what is in its window.
         WidgetKind::Message => None,
@@ -394,6 +395,7 @@ pub(crate) fn create(
         WidgetKind::Slider => show_slider(handle, &look.range, common.names),
         WidgetKind::ProgressBar => show_progress(handle, &look.range),
         WidgetKind::ScrollView => sys::set_axis(handle, look.axis),
+        WidgetKind::List => common.names.set_list(handle),
         _ => {}
     }
     if !look.text.is_empty() {
@@ -532,7 +534,7 @@ pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
         WidgetKind::Button => sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN)),
         WidgetKind::Slider => sys::set_thumb_length(handle, Scale::of(dpi).up(THUMB_LENGTH)),
         // Its bar has another width.
-        WidgetKind::ScrollView => sys::frame_anew(handle),
+        WidgetKind::ScrollView | WidgetKind::List => sys::frame_anew(handle),
         _ => {}
     }
 }
@@ -714,8 +716,8 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
             control.place.width,
             Scale::of(control.dpi).up(PROGRESS_HEIGHT),
         ),
-        // It scrolls in both directions.
-        WidgetKind::Table => (control.place.width, control.place.height),
+        // They scroll what is larger, or cut it off.
+        WidgetKind::Table | WidgetKind::List => (control.place.width, control.place.height),
         // Nothing of a line is cut off.
         WidgetKind::Separator => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),

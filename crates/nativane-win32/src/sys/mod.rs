@@ -56,8 +56,8 @@ pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
 };
 pub(crate) use host::{
-    class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
-    is_own_window, keep_place, leave_content, parent, take_font, take_out,
+    class_name, fill, first_tab_stop, first_tab_stop_in, follow_content, has_font, is_child,
+    is_in_no_window, is_own_window, keep_place, leave_content, parent, take_font, take_out,
 };
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
@@ -89,8 +89,9 @@ pub(crate) use text::{
     widest, zero_width,
 };
 pub(crate) use view::{
-    Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_tab_stop, release_mouse, set_axis,
-    set_bar, set_tab_stop, shows_focus, thumb, wheel_distance,
+    Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_shift_held, is_tab_stop,
+    last_tab_stop_in, next_tab_stop, place_ring, release_mouse, set_axis, set_bar, set_stop,
+    set_tab_stop, show_ring, shows_focus, tab_to, thumb, wheel_distance,
 };
 
 /// A rectangle in physical pixels.
@@ -485,6 +486,14 @@ fn place_together(moves: &[Move]) {
     }
 }
 
+/// Puts a window behind another one in the same, or in front of all.
+pub(crate) fn put_after(window: HWND, before: Option<HWND>) {
+    let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOACTIVATE;
+    let after = before.unwrap_or(wm::HWND_TOP);
+    // SAFETY: takes handles, valid or not, and numbers.
+    let _ = unsafe { wm::SetWindowPos(window, Some(after), 0, 0, 0, 0, flags) };
+}
+
 /// Puts the controls of a window into this order, which is that of Tab.
 pub(crate) fn order(window: HWND, controls: &[HWND]) {
     let mut before = None;
@@ -496,9 +505,7 @@ pub(crate) fn order(window: HWND, controls: &[HWND]) {
                 None => wm::GetWindow(window, wm::GW_CHILD),
             };
             if next != Ok(control) {
-                let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOACTIVATE;
-                let after = before.unwrap_or(wm::HWND_TOP);
-                let _ = wm::SetWindowPos(control, Some(after), 0, 0, 0, 0, flags);
+                put_after(control, before);
             }
         }
         before = Some(control);

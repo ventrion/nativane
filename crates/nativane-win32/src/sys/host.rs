@@ -341,7 +341,7 @@ pub(crate) fn first_tab_stop(window: HWND) -> Option<HWND> {
 }
 
 /// The first window in another that says that it takes the focus.
-pub(super) fn first_tab_stop_in(window: HWND) -> Option<HWND> {
+pub(crate) fn first_tab_stop_in(window: HWND) -> Option<HWND> {
     // SAFETY: takes a handle, valid or not.
     let mut next = unsafe { wm::GetWindow(window, wm::GW_CHILD) }.ok();
     while let Some(child) = next {
