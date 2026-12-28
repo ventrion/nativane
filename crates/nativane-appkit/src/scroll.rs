@@ -274,10 +274,7 @@ impl Shared {
                     let views = self.content(node).map(|content| self.stops_in(&content));
                     views == Some(true)
                 }
-                Some(native) => {
-                    let is_enabled = native.control().is_some_and(NSControl::isEnabled);
-                    native.takes_focus() && is_enabled
-                }
+                Some(native) => native.takes_focus() && native.is_enabled(),
                 None => false,
             };
             if is_stop {
@@ -340,13 +337,14 @@ impl Shared {
         let Some(node) = self.focus_in(window) else {
             return;
         };
-        let part = match self.native(node) {
+        let native = self.native(node);
+        let part = match &native {
             // It may be larger than the view.
-            Some(Native::Host(host)) => {
+            Some(native @ (Native::Host(_) | Native::RadioGroup(_))) => {
                 let focus = window.firstResponder();
                 let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok());
                 focus.map(|focus| {
-                    let place = focus.convertRect_toView(focus.bounds(), Some(&host));
+                    let place = focus.convertRect_toView(focus.bounds(), Some(native.view()));
                     Rect {
                         x: place.origin.x,
                         y: place.origin.y,

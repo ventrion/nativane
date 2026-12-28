@@ -388,6 +388,21 @@ items!(
 );
 
 items!(
+    "radio_group_items", build_radio_group, check_radio_group, RADIO_GROUP,
+    is_host: false,
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    make: |ui| ui.radio_group().accessible_label("x").options(["x"]),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.radio_group()
+            .id("enabled")
+            .accessible_label("x")
+            .options(["refused", "x"])
+            .value("x")
+            .enabled(enabled(changed)),
+    ))
+);
+
+items!(
     "slider_items", build_slider, check_slider, SLIDER,
     is_host: false,
     traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },

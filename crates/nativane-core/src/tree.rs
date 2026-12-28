@@ -650,6 +650,12 @@ impl WidgetKind {
     pub const fn has_own_window(self) -> bool {
         self.is_window() || self.is_owned()
     }
+
+    /// Whether it has `options`, of which the user chooses one, whose text is then
+    /// its `value`: a Select or a RadioGroup.
+    pub const fn has_options(self) -> bool {
+        matches!(self, WidgetKind::Select | WidgetKind::RadioGroup)
+    }
 }
 
 impl Node {

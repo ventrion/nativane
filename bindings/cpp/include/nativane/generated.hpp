@@ -3190,6 +3190,241 @@ private:
     explicit select(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
+/// Shows several options one below the other, each with a radio button, of which the user chooses one.
+///
+/// Made by `ui::radio_group`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class radio_group : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::radio_group id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_radio_group_set_id, &nva_radio_group_bind_id,
+            {"radio_group", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::radio_group visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_radio_group_set_visible, &nva_radio_group_bind_visible,
+            {"radio_group", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::radio_group accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_radio_group_set_accessible_label, &nva_radio_group_bind_accessible_label,
+            {"radio_group", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::radio_group accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_radio_group_set_accessible_description, &nva_radio_group_bind_accessible_description,
+            {"radio_group", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::radio_group enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_radio_group_set_enabled, &nva_radio_group_bind_enabled,
+            {"radio_group", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_radio_group_set_width, &nva_radio_group_bind_width,
+            {"radio_group", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_radio_group_set_height, &nva_radio_group_bind_height,
+            {"radio_group", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_radio_group_set_min_width, &nva_radio_group_bind_min_width,
+            {"radio_group", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_radio_group_set_min_height, &nva_radio_group_bind_min_height,
+            {"radio_group", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_radio_group_set_max_width, &nva_radio_group_bind_max_width,
+            {"radio_group", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_radio_group_set_max_height, &nva_radio_group_bind_max_height,
+            {"radio_group", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::radio_group grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_radio_group_set_grow, &nva_radio_group_bind_grow,
+            {"radio_group", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::radio_group shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_radio_group_set_shrink, &nva_radio_group_bind_shrink,
+            {"radio_group", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::radio_group align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_radio_group_set_align_self, &nva_radio_group_bind_align_self,
+            {"radio_group", "align_self", where});
+        return *this;
+    }
+
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: none.
+    nativane::radio_group options(const property<std::vector<std::string>>& options,
+        std::source_location where = std::source_location::current()) const
+    {
+        options.apply(handle(), &nva_radio_group_set_options, &nva_radio_group_bind_options,
+            {"radio_group", "options", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::radio_group value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_radio_group_set_value, &nva_radio_group_bind_value,
+            {"radio_group", "value", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::radio_group on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_radio_group_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"radio_group", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::radio_group focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"radio_group", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::radio_group scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"radio_group", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"radio_group", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"radio_group", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit radio_group(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
 /// Shows the texts of many records as rows, which can be selected, below the headers of its columns.
 ///
 /// Made by `ui::table`. This is a handle: copies refer to the same node, and every
@@ -4480,6 +4715,15 @@ public:
     nativane::select select(std::source_location where = std::source_location::current()) const
     {
         return nativane::select(make(&nva_select_new, {"ui", "select", where}));
+    }
+
+    /// Makes a `radio_group`. Shows several options one below the other, each with a radio button, of which the user chooses one.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::radio_group radio_group(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::radio_group(make(&nva_radio_group_new, {"ui", "radio_group", where}));
     }
 
     /// Makes a `table`. Shows the texts of many records as rows, which can be selected, below the headers of its columns.

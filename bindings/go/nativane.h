@@ -2699,6 +2699,178 @@ nva_status nva_select_bind_value(nva_node node, const nva_signal *signals,
 nva_status nva_select_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
+/* ---- RadioGroup ----------------------------------------------------------- */
+
+/* Shows several options one below the other, each with a radio button, of which
+   the user chooses one. */
+
+/* Makes a RadioGroup. Returns 0 if it fails. */
+nva_node nva_radio_group_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_radio_group_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_radio_group_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_visible(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_radio_group_set_accessible_label(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_radio_group_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_radio_group_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_radio_group_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_radio_group_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_enabled(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
+nva_status nva_radio_group_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
+nva_status nva_radio_group_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_radio_group_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_radio_group_bind_min_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_radio_group_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_radio_group_bind_min_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_radio_group_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_radio_group_bind_max_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_radio_group_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_radio_group_bind_max_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_radio_group_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_radio_group_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_radio_group_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_radio_group_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Texts to choose from, all different and none empty. Each is one line: the
+   core removes line breaks (CR and LF). Default: none. */
+nva_status nva_radio_group_set_options(nva_node node, const char *const *texts,
+        const size_t *lengths, size_t count);
+
+/* Has `options` follow signals, through nva_value_set_strings, until it is set
+   or bound again. */
+nva_status nva_radio_group_bind_options(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* What the user edits: the content of a text input, or the chosen option, empty
+   for none. It is one line: the core removes line breaks (CR and LF). Default:
+   "". */
+nva_status nva_radio_group_set_value(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `value` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_radio_group_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user changed the node's value. Gets `value`: What the user edits: the
+   content of a text input, or the chosen option, empty for none. It is one
+   line: the core removes line breaks (CR and LF). */
+nva_status nva_radio_group_on_change(nva_node node, nva_string_event_fn handler,
+        void *user_data, nva_release_fn release);
+
 /* ---- Table ---------------------------------------------------------------- */
 
 /* Shows the texts of many records as rows, which can be selected, below the

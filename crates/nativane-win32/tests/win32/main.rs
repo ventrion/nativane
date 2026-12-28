@@ -15,6 +15,7 @@ mod lifecycle;
 mod looks;
 mod message;
 mod native_host;
+mod radio_group;
 mod resize;
 mod scrolling;
 mod select;

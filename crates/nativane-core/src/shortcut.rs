@@ -224,6 +224,10 @@ impl WidgetKind {
             WidgetKind::Table | WidgetKind::Slider | WidgetKind::Select => {
                 !shortcut.alt && !matches!(key, Key::Enter | Key::Delete)
             }
+            // They choose among its options.
+            WidgetKind::RadioGroup => {
+                !shortcut.alt && matches!(key, Key::Up | Key::Down | Key::Left | Key::Right)
+            }
             WidgetKind::NativeHost => true,
             // They take no focus, or only Enter and Space.
             WidgetKind::Window

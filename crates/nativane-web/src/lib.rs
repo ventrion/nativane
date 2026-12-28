@@ -105,6 +105,7 @@ mod dialog;
 mod host;
 mod input;
 mod message;
+mod radio;
 mod schedule;
 mod style;
 mod table;

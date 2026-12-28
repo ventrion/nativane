@@ -15,6 +15,7 @@ use crate::container::{Container, Role};
 use crate::host::Host;
 use crate::message::{self, Message};
 use crate::progress::Progress;
+use crate::radio::RadioGroup;
 use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
@@ -150,6 +151,7 @@ pub(crate) fn create(
             select.connect_choice(report(Signal::Change));
             (select.upcast(), None)
         }
+        WidgetKind::RadioGroup => (RadioGroup::new(report(Signal::Change)).upcast(), None),
         WidgetKind::ScrollView => {
             let content = container(false);
             let viewport = gtk4::Viewport::new(None::<&Adjustment>, None::<&Adjustment>);
@@ -362,6 +364,8 @@ pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
         Some(Value::Bool(toggle.switch().is_active()))
     } else if let Some(select) = widget.downcast_ref::<Select>() {
         Some(Value::String(select.value()))
+    } else if let Some(group) = widget.downcast_ref::<RadioGroup>() {
+        Some(Value::String(group.value()))
     } else if let Some(slider) = widget.downcast_ref::<Slider>() {
         Some(Value::F64(slider.value()))
     } else {
@@ -473,6 +477,10 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 && let Value::String(value) = value
             {
                 select.set_value(value);
+            } else if let Some(group) = widget.downcast_ref::<RadioGroup>()
+                && let Value::String(value) = value
+            {
+                group.set_value(value);
             }
         }
         PropertyId::Options => {
@@ -480,6 +488,10 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 && let Value::Strings(options) = value
             {
                 select.set_options(options);
+            } else if let Some(group) = widget.downcast_ref::<RadioGroup>()
+                && let Value::Strings(options) = value
+            {
+                group.set_options(options);
             }
         }
         PropertyId::Primary if is_on => widget.add_css_class("suggested-action"),
@@ -529,7 +541,7 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
 /// [`left_to_right`] in it. Names it by the text of the application: the
 /// widget, if GTK has named it itself, and the label inside it. A label of the
 /// application is written afterwards, by [`describe`].
-fn name_by_text(widget: &gtk4::Widget, text: &str) {
+pub(crate) fn name_by_text(widget: &gtk4::Widget, text: &str) {
     let name = [accessible::Property::Label(text)];
     let is_check = widget.is::<gtk4::CheckButton>() && !text.is_empty();
     if widget.is::<gtk4::Label>() || is_check {

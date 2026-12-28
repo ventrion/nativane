@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, EnumValue, EventKind, MenuRole, NodeId, PropertyId, UsageError, Value,
-    WidgetKind,
+    Action, ActionError, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, UsageError,
+    Value, WidgetKind,
 };
 
 use crate::support::{Ui, text};
@@ -162,6 +162,26 @@ fn a_text_input_keeps_delete() {
     assert_eq!(scene.press("Delete"), (false, vec![]));
     scene.set(scene.input, PropertyId::Enabled, false);
     assert_eq!(scene.press("Delete"), (true, vec!["delete"]));
+}
+
+#[test]
+fn a_radio_group_keeps_the_arrows() {
+    let scene = Scene::new();
+    let column = scene.ui.app.create(WidgetKind::Column).unwrap();
+    scene.ui.app.detach(scene.input).unwrap();
+    scene.ui.app.append(scene.window, column).unwrap();
+    let group = scene.ui.add(column, WidgetKind::RadioGroup, &[]);
+    let options: Strings = ["One", "Both"].into_iter().collect();
+    scene.set(group, PropertyId::Options, options);
+    scene.item("down", &[keys("Ctrl+Down")]);
+    scene.item("alt", &[keys("Alt+Down")]);
+    scene.item("home", &[keys("Ctrl+Home")]);
+    scene.ui.app.focus(group).unwrap();
+    scene.ui.run();
+    // The arrows choose an option; with Alt they are not the group's, nor is Home.
+    assert_eq!(scene.press("Ctrl+Down"), (false, vec![]));
+    assert_eq!(scene.press("Alt+Down"), (true, vec!["alt"]));
+    assert_eq!(scene.press("Ctrl+Home"), (true, vec!["home"]));
 }
 
 #[test]

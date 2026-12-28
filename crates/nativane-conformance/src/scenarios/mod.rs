@@ -15,6 +15,7 @@ mod messages;
 mod native_host;
 mod progress_bar;
 mod quit;
+mod radio_group;
 mod resizing;
 mod row;
 mod rows;
@@ -45,6 +46,7 @@ pub static SCENARIOS: &[Scenario] = &[
     menus::MENUS_ANYWHERE,
     menus::MENUS_CHANGING,
     select::SELECT,
+    radio_group::RADIO_GROUP,
     separator::SEPARATOR,
     slider::SLIDER,
     table::TABLE,
@@ -71,6 +73,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::CHECKBOX,
     items::TOGGLE,
     items::SELECT,
+    items::RADIO_GROUP,
     table::TABLE_ITEMS,
     items::SEPARATOR,
     items::SLIDER,

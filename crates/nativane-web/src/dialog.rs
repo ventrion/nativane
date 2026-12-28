@@ -18,6 +18,7 @@ use web_sys::{
 
 use crate::backend::{Page, is_inert, is_shown};
 use crate::input::{Input, Listener};
+use crate::radio;
 
 thread_local! {
     /// The modal Dialogs of every application in the page, in the order in
@@ -301,10 +302,20 @@ impl Page {
             if kind == WidgetKind::NativeHost && self.hosts.give_focus(id).is_ok() {
                 return;
             }
-            if kind.is_focusable() {
+            // There is nothing to go to in a group without options.
+            let control = match kind {
+                WidgetKind::RadioGroup => radio::target(&control).map(HtmlElement::from),
+                _ => Some(control),
+            };
+            if let Some(control) = control.filter(|_| kind.is_focusable()) {
                 let target = self.input.initial_focus(id);
                 let nodes = self.nodes.borrow();
-                let target = nodes.get(&target).map(|node| node.control.clone());
+                let target = match nodes.get(&target) {
+                    Some(node) if node.kind == WidgetKind::RadioGroup => {
+                        radio::target(&node.control).map(HtmlElement::from)
+                    }
+                    node => node.map(|node| node.control.clone()),
+                };
                 drop(nodes);
                 let target = target.unwrap_or(control);
                 let _ = target.focus();

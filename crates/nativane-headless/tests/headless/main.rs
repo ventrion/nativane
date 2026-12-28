@@ -8,6 +8,7 @@ mod menus;
 mod messages;
 mod native_host;
 mod properties;
+mod radio_group;
 mod refusals;
 mod scrolling;
 mod select;

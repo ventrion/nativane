@@ -28,6 +28,7 @@
 //! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
 //! | TextInput | 160 x 24, whatever its content and placeholder |
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
+//! | RadioGroup | each option like a Checkbox, one below the other with 4 between them: as wide as the widest and as high as all; none, 0 x 0 |
 //! | Select | its longest option on one line, 8 of padding at each side and 16 for the arrow, 4 above and below |
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
 //! | Slider | 160 x 16, whatever its numbers |
@@ -554,11 +555,17 @@ impl Headless {
         }
     }
 
-    /// Whether the user finds this text in the list of a Select.
+    /// Whether the user finds this text among the options.
     fn has_option(&self, node: NodeId, value: &Value) -> bool {
         let controls = self.0.controls.borrow();
         let options = controls.get(&node).map(|c| metrics::options(&c.properties));
         matches!(value, Value::String(text) if options.is_some_and(|o| o.contains(text)))
+    }
+
+    fn has_options(&self, node: NodeId) -> bool {
+        let controls = self.0.controls.borrow();
+        let control = controls.get(&node);
+        control.is_some_and(|control| !metrics::options(&control.properties).is_empty())
     }
 
     /// Moves a slider as a user would: to the allowed number nearest to
@@ -953,6 +960,8 @@ impl Headless {
         let contents = self.0.contents.borrow();
         let takes_focus = match control.kind {
             WidgetKind::NativeHost => contents.get(&node).is_some_and(|c| c.takes_focus),
+            // There is nothing in it to go to.
+            WidgetKind::RadioGroup => !metrics::options(&control.properties).is_empty(),
             kind => kind.is_focusable(),
         };
         if takes_focus {
@@ -1060,7 +1069,14 @@ impl Headless {
             return;
         };
         let controls = self.0.controls.borrow();
-        if !is_shown(&controls, node) || inherits_off(&controls, node, PropertyId::Enabled) {
+        let is_empty = controls.get(&node).is_some_and(|control| {
+            control.kind == WidgetKind::RadioGroup
+                && metrics::options(&control.properties).is_empty()
+        });
+        if is_empty
+            || !is_shown(&controls, node)
+            || inherits_off(&controls, node, PropertyId::Enabled)
+        {
             self.0.focus.set(None);
         }
     }
@@ -1275,6 +1291,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
         | WidgetKind::Select
+        | WidgetKind::RadioGroup
         | WidgetKind::TableColumn
         | WidgetKind::Separator
         | WidgetKind::Menu
@@ -1403,9 +1420,9 @@ impl Backend for HeadlessBackend {
                 checked.map_err(|error| ActionError::Failed(error.to_string()))?;
                 headless.write(node, PropertyId::Value, value.clone());
             }
-            (Action::SetValue(value), WidgetKind::Select) => {
+            (Action::SetValue(value), WidgetKind::Select | WidgetKind::RadioGroup) => {
                 if !headless.has_option(node, value) {
-                    return Err(ActionError::Failed("the list has no such option".into()));
+                    return Err(ActionError::Failed("there is no such option".into()));
                 }
                 // Whoever chooses what is chosen already changes nothing.
                 headless.write(node, PropertyId::Value, value.clone());
@@ -1425,6 +1442,12 @@ impl Backend for HeadlessBackend {
                 | WidgetKind::Select
                 | WidgetKind::Table,
             ) => headless.0.focus.set(Some(node)),
+            (Action::Focus, WidgetKind::RadioGroup) => {
+                if !headless.has_options(node) {
+                    return Err(ActionError::Failed("the RadioGroup has no options".into()));
+                }
+                headless.0.focus.set(Some(node));
+            }
             (Action::Focus, WidgetKind::NativeHost) => {
                 let contents = headless.0.contents.borrow();
                 let reason = match contents.get(&node) {
