@@ -166,7 +166,9 @@ pub(crate) fn faults() -> Vec<String> {
                 .filter(|(two, other)| two.value_type() == one.value_type() && other != value)
                 .map(|(two, _)| two.name())
                 .next();
-            if let Some(next) = next {
+            // The core refuses any other text for a shortcut, so nothing would start.
+            let is_checked = |name: &str| name == PropertyId::Shortcut.name();
+            if let Some(next) = next.filter(|next| !is_checked(next) && !is_checked(name)) {
                 faults.push(format!("swap {id}.{name} {next}"));
             }
             match (one.value_type(), value) {

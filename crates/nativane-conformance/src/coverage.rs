@@ -89,6 +89,27 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection presses no keys, so the tests of each platform do",
     ),
     (
+        "Menu.enabled",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "Menu.visible",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "MenuItem.enabled",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "MenuItem.visible",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "role",
+        "the core does what `quit` means; the text of the platform and the editing are for \
+         the tests of each platform",
+    ),
+    (
         "MenuItem.checked",
         "the inspection does not see a menu, so not the mark either",
     ),

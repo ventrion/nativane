@@ -111,6 +111,17 @@ expression: text
         "kind": "TextInput",
         "type": "missing_accessible_name",
         "message": "The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name."
+      },
+      {
+        "id": "",
+        "path": "main/menu[0]/menu_item[0]",
+        "kind": "MenuItem",
+        "type": "duplicate_shortcut",
+        "paths": [
+          "main/menu[0]/menu_item[0]",
+          "main/menu[0]/menu_item[1]"
+        ],
+        "message": "2 items have the shortcut Ctrl+S, which chooses only the first: give each its own (main/menu[0]/menu_item[0], main/menu[0]/menu_item[1])."
       }
     ]
   }

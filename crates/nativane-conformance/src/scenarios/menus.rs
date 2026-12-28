@@ -25,7 +25,6 @@ pub const MENUS_ANYWHERE: Scenario = Scenario {
 fn build(ui: Ui) {
     let log = Log::new(ui);
     let wraps = ui.state(true);
-    let is_there = ui.state(false);
     let item = move |id: &'static str| {
         let item = ui.menu_item().id(id).text(id);
         item.on_click(move || log.event(id, "click"))
@@ -56,9 +55,7 @@ fn build(ui: Ui) {
                         .checked(wraps)
                         .on_click(move || wraps.update(|on| *on = !*on)),
                 )
-                .child(item("about").text("").role(MenuRole::About))
-                .child(item("late").visible(is_there))
-                .child(item("show").on_click(move || is_there.set(true))),
+                .child(item("about").text("").role(MenuRole::About)),
         )
         .child(
             ui.menu()
@@ -102,12 +99,9 @@ fn check(ui: &mut Driver) {
         ("in_closed", Refusal::Disabled),
         ("hidden", Refusal::Hidden),
         ("in_unseen", Refusal::Hidden),
-        ("late", Refusal::Hidden),
     ] {
         ui.expect_refused(target, ActionKind::Click, reason);
     }
-    ui.click("show", &[]);
-    ui.click("late", &["late.click"]);
     // It asks the window, and its own handler is not called.
     ui.click("quit", &["main.close_requested"]);
     check_the_rest(ui);

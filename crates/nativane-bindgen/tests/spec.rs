@@ -214,6 +214,18 @@ fn the_spec_holds_the_first_widget_set() {
             "click",
         ),
         ("Separator", &widget, "", ""),
+        (
+            "Menu",
+            "id visible accessible_label accessible_description enabled",
+            "text",
+            "",
+        ),
+        (
+            "MenuItem",
+            "id visible accessible_label accessible_description enabled",
+            "text checked shortcut role",
+            "click",
+        ),
         ("NativeHost", &widget, "", ""),
     ];
     assert_eq!(spec.kinds.len(), expected.len());
@@ -914,7 +926,8 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window dialog message column row scroll_view label button text_input checkbox toggle \
-         slider progress_bar select table table_column separator native_host"
+         slider progress_bar select table table_column separator menu menu_item \
+         native_host"
     );
     // It is not in the group `item`, but can be in a Table.
     assert_eq!(
