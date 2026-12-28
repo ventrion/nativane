@@ -10,7 +10,8 @@ use crate::WidgetKind;
 pub enum Key {
     /// A letter from `A` to `Z` or a digit: what the key types, wherever the layout of
     /// the keyboard has it. A digit needs Shift where the layout wants it, as a French
-    /// one does.
+    /// one does. A backend can also have the comma here, for the role `settings`, which
+    /// no text stands for.
     Character(char),
     /// `+`, whether or not it needs Shift: also the key with `=` where that needs none.
     Plus,
