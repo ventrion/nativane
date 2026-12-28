@@ -27,6 +27,7 @@ use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::menu::Menus;
 use crate::message::Message;
 use crate::select::{self, Select};
 use crate::slider::Slider;
@@ -139,6 +140,7 @@ pub(crate) struct Shared {
     pub changes: RefCell<Vec<Change>>,
     pub keys: RefCell<Keys>,
     pub clicks: Clicks,
+    pub menus: Menus,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
 
@@ -233,6 +235,7 @@ impl GtkBackend {
             changes: RefCell::default(),
             keys: RefCell::default(),
             clicks: Clicks::default(),
+            menus: Menus::default(),
             settings: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
@@ -1040,12 +1043,14 @@ impl Shared {
                     };
                     let index = index.min(entry.children.len());
                     entry.children.insert(index, child);
-                    let before = entry.children[..index].to_vec();
+                    // Menus are elsewhere in the window, see `sync_menus`.
+                    let siblings = nodes.get(&parent).map(|entry| &entry.children[..index]);
                     let is_menu = |id: &NodeId| {
                         let entry = nodes.get(id);
                         entry.is_some_and(|entry| entry.kind == WidgetKind::Menu)
                     };
-                    let previous = before.into_iter().rev().find(|id| !is_menu(id));
+                    let mut before = siblings.unwrap_or_default().iter().rev();
+                    let previous = before.find(|id| !is_menu(id)).copied();
                     if let Some(entry) = nodes.get_mut(&child) {
                         entry.parent = Some(parent);
                     }
@@ -1072,6 +1077,7 @@ impl Shared {
                 }
                 self.unlink(node);
                 self.forget_dialog(node);
+                self.forget_entry(node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry
                     && let Some(window) = entry.widget.downcast_ref::<gtk4::Window>()
@@ -1151,6 +1157,13 @@ impl Shared {
             let application = self.application.borrow().clone();
             window.set_application(application.and_then(|a| a.upgrade()).as_ref());
         }
+        match kind {
+            WidgetKind::Menu | WidgetKind::MenuItem => self.create_entry(node, kind),
+            WidgetKind::TextInput | WidgetKind::NativeHost => {
+                self.listen_before_menus(node, kind, &widget);
+            }
+            _ => {}
+        }
         let entry = Node {
             kind,
             known: controls::content(&widget),
@@ -1175,7 +1188,7 @@ impl Shared {
         self.nodes.borrow_mut().insert(node, entry);
     }
 
-    fn set(&self, node: NodeId, property: PropertyId, value: &Value) {
+    fn set(self: &Rc<Self>, node: NodeId, property: PropertyId, value: &Value) {
         let (widget, kind) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(entry) = nodes.get_mut(&node) else {
@@ -1205,6 +1218,9 @@ impl Shared {
             }
             (entry.widget.clone(), entry.kind)
         };
+        if self.set_entry(node, property, value) {
+            return;
+        }
         // Shown by `follow_dialogs`.
         if kind.is_owned() && property == PropertyId::Visible {
             return;
@@ -1323,6 +1339,8 @@ impl Shared {
             (entry.parent, window, is_first)
         };
         if let Some(window) = window {
+            // Its first size depends on the bar.
+            self.sync_menus();
             self.size_window(&window, node, frame, is_first);
         } else if let Some(parent) = parent {
             if let Some(host) = self.host(parent) {
@@ -1348,10 +1366,15 @@ impl Shared {
         let Some(content) = self.host(node) else {
             return;
         };
-        let size = (
+        let mut size = (
             round(frame.width).min(MAX_SIZE),
             round(frame.height).min(MAX_SIZE),
         );
+        if self.has_bar(node) {
+            // GTK makes no window narrower than its bar.
+            let least = window.measure(gtk4::Orientation::Horizontal, -1).0;
+            size.0 = size.0.max(least - around_width(window, &content));
+        }
         // Without a layout there is no difference to take the decoration from.
         if is_first || !is_laid_out(window, &content) {
             // The natural size of the window then is the frame, plus the
@@ -1359,12 +1382,11 @@ impl Shared {
             self.ask(node, window, size, (-1, -1));
             content.queue_resize();
         } else {
-            let decoration = (
-                window.width() - content.width(),
-                window.height() - content.height(),
-            );
-            let default = (size.0 + decoration.0, size.1 + decoration.1);
-            self.ask(node, window, size, default);
+            let width = size.0 + around_width(window, &content);
+            // GTK takes no width below the minimum for a question.
+            let least = window.measure(gtk4::Orientation::Horizontal, -1).0;
+            let height = size.1 + around_height(window, &content, width.max(least));
+            self.ask(node, window, size, (width, height));
             content.queue_allocate();
         }
         // A window that the application keeps invisible gets no frame. A
@@ -1372,6 +1394,23 @@ impl Shared {
         if is_first && self.kind(node) == Some(WidgetKind::Window) {
             window.present();
         }
+    }
+
+    /// The bar of a window has come, gone or changed: asks GTK for a window whose content
+    /// area has the size `size` as before, or is to get it.
+    pub fn keep_size(&self, node: NodeId, window: &gtk4::Window, size: (i32, i32)) {
+        let has_frame = self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame);
+        // Another size of one that fills the screen would only show later.
+        if !has_frame || window.is_maximized() || window.is_fullscreen() {
+            return;
+        }
+        let frame = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: size.0.into(),
+            height: size.1.into(),
+        };
+        self.size_window(window, node, frame, false);
     }
 
     /// Does what a user does who drags the border of a window: asks GTK for
@@ -1397,24 +1436,14 @@ impl Shared {
             length.map_or(current, |length| round(length).clamp(1, MAX_SIZE))
         };
         let (width, height) = (wanted(width, current.0), wanted(height, current.1));
-        // What the window has besides its content is a title bar that GTK
-        // draws itself. It adds to the height, which the measures tell also
-        // before the first layout.
-        let around_width = if is_laid_out(window, &content) {
-            window.width() - content.width()
-        } else {
-            0
-        };
+        let around_width = around_width(window, &content);
         // GTK would give a window that is asked to be smaller than its minimum
         // that minimum. Asking for it at once leaves nothing to wait for. The
         // width first, as GTK warns of a height asked for a narrower one.
         let least_width = window.measure(gtk4::Orientation::Horizontal, -1).0;
         let width = (width + around_width).max(least_width);
-        let (least_height, natural, ..) = window.measure(gtk4::Orientation::Vertical, width);
-        let content_natural = content
-            .measure(gtk4::Orientation::Vertical, width - around_width)
-            .1;
-        let around_height = natural - content_natural;
+        let least_height = window.measure(gtk4::Orientation::Vertical, width).0;
+        let around_height = around_height(window, &content, width);
         let height = (height + around_height).max(least_height);
         let size = (width - around_width, height - around_height);
         self.ask(node, window, size, (width, height));
@@ -1427,8 +1456,9 @@ impl Shared {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node)?;
             let parent = entry.parent.and_then(|parent| nodes.get(&parent));
-            let children = entry.children.iter();
-            let children = children.filter_map(|c| nodes.get(c).map(|e| e.widget.clone()));
+            let children = entry.children.iter().filter_map(|child| nodes.get(child));
+            let children = children.filter(|child| child.kind != WidgetKind::Menu);
+            let children = children.map(|child| child.widget.clone());
             (
                 entry.kind,
                 entry.host.clone(),
@@ -1444,7 +1474,7 @@ impl Shared {
             return None;
         }
         let window = widget.root()?.downcast::<gtk4::Window>().ok()?;
-        let content = window.child()?;
+        let content = self.content_area(self.top(node)?)?;
         // Not what is still to be taken out of a NativeHost.
         let focusable = match widget.downcast_ref::<Host>() {
             Some(host) => host.shown(),
@@ -1605,6 +1635,13 @@ impl Shared {
         }
     }
 
+    /// What a window has for its nodes, without a menu bar above it.
+    pub fn content_area(&self, window: NodeId) -> Option<gtk4::Widget> {
+        let content = self.host(window).map(|host| host.upcast());
+        // A Message has no container.
+        content.or_else(|| self.gtk_window(window)?.child())
+    }
+
     /// The focus of a window has moved, and nobody but the user has done that:
     /// scrolls to what has it.
     fn show_focus(&self, window: &gtk4::Window) {
@@ -1633,6 +1670,8 @@ impl Shared {
             WidgetKind::NativeHost => self.widget(node).and_then(|host| bounds(&focus, &host)),
             // Has it itself if nothing in it takes it.
             WidgetKind::ScrollView => return,
+            // In its menu bar.
+            WidgetKind::Window => return,
             // As it is once GTK has scrolled to the row, which it does after this.
             WidgetKind::Table => self.widget(node).and_then(|table| {
                 let part = table.downcast_ref::<Table>()?.focused_part(&focus);
@@ -1660,6 +1699,9 @@ impl Shared {
         let table = widget.downcast_ref::<Table>();
         let column = widget.downcast_ref::<Column>();
         match action {
+            Action::Click if self.kind(node) == Some(WidgetKind::MenuItem) => {
+                self.choose(node)?;
+            }
             &Action::Answer(answer) => {
                 let message = {
                     let nodes = self.nodes.borrow();
@@ -1840,6 +1882,26 @@ fn node_of(op: &Op) -> NodeId {
     }
 }
 
+/// How much wider a window is than its content area.
+fn around_width(window: &gtk4::Window, content: &Container) -> i32 {
+    if is_laid_out(window, content) {
+        window.width() - content.width()
+    } else {
+        0
+    }
+}
+
+/// How much higher a window of this width is than its content area: by its menu bar, and
+/// a title bar if GTK draws one. The measures tell this also before GTK has laid it out.
+fn around_height(window: &gtk4::Window, content: &Container, width: i32) -> i32 {
+    let content_width = width - around_width(window, content);
+    let natural = window.measure(gtk4::Orientation::Vertical, width).1;
+    natural
+        - content
+            .measure(gtk4::Orientation::Vertical, content_width)
+            .1
+}
+
 /// Where GTK has put a widget, relative to another.
 fn bounds(widget: &gtk4::Widget, to: &impl IsA<gtk4::Widget>) -> Option<Rect> {
     let bounds = widget.compute_bounds(to)?;
@@ -1859,6 +1921,7 @@ impl Backend for GtkBackend {
                 Capability::MultipleWindows,
                 Capability::Screenshot,
                 Capability::NativeHost,
+                Capability::Menus,
             ],
             layout: LayoutMode::Core,
         }
@@ -1882,9 +1945,12 @@ impl Backend for GtkBackend {
             for op in ops {
                 // It may take the node from one window to another.
                 shared.outdate(node_of(op));
+                shared.outdate_menus(node_of(op));
                 shared.apply_op(op);
                 shared.outdate(node_of(op));
+                shared.outdate_menus(node_of(op));
             }
+            shared.sync_menus();
             shared.follow_dialogs();
             for (window, focus) in had_focus {
                 // It has only moved, unless it has left the window or the user

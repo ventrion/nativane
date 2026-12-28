@@ -239,7 +239,12 @@ impl Ui {
     }
 
     pub fn content(&self, window: NodeId) -> gtk4::Widget {
-        self.gtk_window(window).child().unwrap()
+        let child = self.gtk_window(window).child().unwrap();
+        // Below the menu bar of a Window.
+        match child.downcast_ref::<gtk4::Box>() {
+            Some(place) => place.last_child().unwrap(),
+            None => child,
+        }
     }
 
     /// Runs turns, and GTK until it has laid out and drawn every window.

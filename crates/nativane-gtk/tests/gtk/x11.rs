@@ -24,6 +24,10 @@ pub const RETURN: u32 = 0xff0d;
 pub const ESCAPE: u32 = 0xff1b;
 pub const SPACE: u32 = 0x20;
 pub const DOWN: u32 = 0xff54;
+pub const RIGHT: u32 = 0xff53;
+pub const ALT: u32 = 0xffe9;
+pub const F10: u32 = 0xffc7;
+pub const DELETE: u32 = 0xffff;
 pub const BACKSPACE: u32 = 0xff08;
 pub const LEFT: u32 = 0xff51;
 pub const PAGE_DOWN: u32 = 0xff56;
@@ -271,6 +275,15 @@ impl User {
 
     pub fn shift_press(&self, symbol: u32) {
         self.while_held(SHIFT, || self.press(symbol));
+    }
+
+    /// Presses a key while others are held, such as Ctrl and Shift: the key that types
+    /// `symbol` without them, whatever it types with them.
+    pub fn chord(&self, held: &[u32], symbol: u32) {
+        held.iter().for_each(|key| self.hold(*key));
+        self.hold(symbol);
+        self.release(symbol);
+        held.iter().rev().for_each(|key| self.release(*key));
     }
 
     /// Types ASCII text.

@@ -1220,8 +1220,8 @@ impl WidgetKind {
             WidgetKind::Table => &[],
             WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
-            WidgetKind::Menu => &["gtk4", "win32", "appkit"],
-            WidgetKind::MenuItem => &["gtk4", "win32", "appkit"],
+            WidgetKind::Menu => &["win32", "appkit"],
+            WidgetKind::MenuItem => &["win32", "appkit"],
             WidgetKind::NativeHost => &[],
         }
     }

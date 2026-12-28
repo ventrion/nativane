@@ -23,7 +23,7 @@
 //!
 //! | Kind | Control |
 //! |---|---|
-//! | Window | `gtk::Window` with one container for its content |
+//! | Window | `gtk::Window` with one container for its content, below its menu bar |
 //! | Dialog | a modal `gtk::Window`, transient for that of its owner |
 //! | Message | such a window of our own, which looks like GTK's message dialog |
 //! | Column, Row | a container with Nativane's layout manager |
@@ -38,6 +38,7 @@
 //! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
 //! | TableColumn | a `gtk::ColumnViewColumn` |
 //! | Separator | a `gtk::Separator` in a box, with the line in its middle |
+//! | Menu, MenuItem | an entry of a `gtk::PopoverMenuBar`, or of a menu in it, with a `gio::SimpleAction` |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
 //! Tab moves the focus in the order of the tree, not by position as GTK
@@ -50,6 +51,14 @@
 //! have had it. A window manager draws the title of a Dialog, as of a Window.
 //! The second click of a double click that began in another window presses no
 //! Button and no button of a Message.
+//!
+//! Menus are as GTK has them: a line only between two entries, and one more
+//! after a click on an entry with a box, which an item gets when the application
+//! has first set `checked`. The items of roles have the texts and the keys of the
+//! applications of GNOME, in English. "Undo" and "Redo" are enabled whenever a
+//! `gtk::Entry` has the focus, because it does not say whether it has something
+//! to take back. When a menu closes, what had the focus before gets it back,
+//! which GTK would leave on the entry of the bar.
 //!
 //! GTK allocates whole logical pixels. The edges of a frame are rounded, not
 //! its size, so neighbours neither overlap nor drift apart. A control that
@@ -75,6 +84,7 @@ mod controls;
 mod dialog;
 mod drawing;
 mod host;
+mod menu;
 mod message;
 mod progress;
 mod select;

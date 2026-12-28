@@ -34,8 +34,8 @@ pub(crate) fn has(
     }
 }
 
-/// The number of a relation such as `PosInSet`, if the widget has it.
-pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation) -> Option<i32> {
+/// Whether a widget has a relation such as `LabelledBy`.
+pub(crate) fn is_related(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation) -> bool {
     use glib::translate::{IntoGlib, ToGlibPtr};
     let accessible: &gtk4::Accessible = widget.upcast_ref();
     let accessible = accessible.to_glib_none();
@@ -43,9 +43,18 @@ pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation
     // SAFETY: the accessible is alive.
     #[allow(unsafe_code)]
     let has = unsafe { gtk4::ffi::gtk_test_accessible_has_relation(accessible.0, relation) };
-    if has == glib::ffi::GFALSE {
+    has != glib::ffi::GFALSE
+}
+
+/// The number of a relation such as `PosInSet`, if the widget has it.
+pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation) -> Option<i32> {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+    if !is_related(widget, relation) {
         return None;
     }
+    let accessible: &gtk4::Accessible = widget.upcast_ref();
+    let accessible = accessible.to_glib_none();
+    let relation = relation.into_glib();
     (0..100).find(|&number: &i32| {
         // SAFETY: the accessible is alive, such a relation takes one number
         // as its value, and the answer is ours to free.

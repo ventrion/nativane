@@ -620,7 +620,7 @@ doc = "A list of commands that opens: in the menu bar of a Window, or beside an 
 children = "any"
 only_in = ["Window", "Menu"]
 takes = ["MenuItem", "Menu", "Separator"]
-unfinished = ["gtk4", "win32", "appkit"]
+unfinished = ["win32", "appkit"]
 groups = ["common", "control"]
 properties = ["text"]
 
@@ -629,7 +629,7 @@ name = "MenuItem"
 doc = "A command in a Menu."
 children = "none"
 only_in = ["Menu"]
-unfinished = ["gtk4", "win32", "appkit"]
+unfinished = ["win32", "appkit"]
 groups = ["common", "control"]
 properties = ["text", "checked", "shortcut", "role"]
 events = [

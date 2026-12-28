@@ -11,6 +11,7 @@ mod drawing;
 mod input;
 mod layout;
 mod lifecycle;
+mod menu;
 mod message;
 mod native_host;
 mod resize;

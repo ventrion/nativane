@@ -34,14 +34,13 @@ fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window:
         // Shift and the like do not repeat, nor stop another key from it.
         let event = keys.current_event();
         let event = event.and_then(|event| event.downcast::<gdk::KeyEvent>().ok());
-        if event.is_some_and(|event| event.is_modifier()) {
+        if event.as_ref().is_some_and(|event| event.is_modifier()) {
             return glib::Propagation::Proceed;
         }
         let window = keys.widget().and_downcast::<gtk4::Window>();
-        match (pressed.upgrade(), window) {
-            (Some(shared), Some(window)) => {
-                let time = keys.current_event_time();
-                shared.key_pressed(node, &window, key, code, time, modifiers)
+        match (pressed.upgrade(), window, event) {
+            (Some(shared), Some(window), Some(event)) => {
+                shared.key_pressed(node, &window, &event, key, code, modifiers)
             }
             _ => glib::Propagation::Proceed,
         }
@@ -120,7 +119,15 @@ pub(crate) fn create(
             // class, a picture of the content area has it too.
             content.add_css_class("background");
             content.add_css_class("nativane");
-            window.set_child(Some(&content));
+            if kind == WidgetKind::Window {
+                // Its menu bar comes above the content, see `crate::menu`.
+                let place = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+                content.set_vexpand(true);
+                place.append(&content);
+                window.set_child(Some(&place));
+            } else {
+                window.set_child(Some(&content));
+            }
             let close = report(Signal::Close);
             window.connect_close_request(move |_| {
                 close();
@@ -228,7 +235,7 @@ pub(crate) fn create(
         WidgetKind::ProgressBar => (Progress::new().upcast(), None),
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
-        // Not built yet: in no window, so nothing of them is shown.
+        // In no window: GTK makes what is shown of them, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => (
             gtk4::Box::new(gtk4::Orientation::Vertical, 0).upcast(),
             None,
