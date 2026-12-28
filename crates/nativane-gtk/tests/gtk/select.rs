@@ -4,12 +4,15 @@
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Strings, Value, WidgetKind};
 
-use crate::appearance::has;
+use crate::appearance::{has, is_hidden, relation};
 use crate::support::{Ui, gtk_test, px, text, wait_until};
 use crate::x11::User;
 
 // Keys, as X11 names them.
 const RETURN: u32 = 0xff0d;
+const END: u32 = 0xff57;
+const HOME: u32 = 0xff50;
+const PAGE_UP: u32 = 0xff55;
 const ESCAPE: u32 = 0xff1b;
 const UP: u32 = 0xff52;
 const DOWN: u32 = 0xff54;
@@ -290,6 +293,143 @@ fn a_list_of_a_select_with_nothing_chosen_has_the_options_only() {
     });
 }
 
+/// The options whose rows have the keyboard.
+fn highlighted(ui: &Ui, node: NodeId) -> Vec<String> {
+    let rows = rows(ui, node).into_iter();
+    rows.filter_map(|(text, row)| row.has_focus().then_some(text))
+        .collect()
+}
+
+/// GTK shows nothing chosen only with an item more, whose row the keys can
+/// reach.
+#[test]
+fn the_keys_do_not_leave_the_options_when_nothing_is_chosen() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, _, select) = select(&ui, &["A4", "Letter", "Legal"], "");
+        let user = User::at(&ui.gtk_window(window));
+        let press = |key| {
+            user.press(key);
+            ui.settle();
+            highlighted(&ui, select)
+        };
+
+        open(&ui, &user, select);
+        // Nothing is highlighted, and nothing above can be.
+        assert_eq!(highlighted(&ui, select), [""; 0]);
+        for key in [UP, HOME, PAGE_UP] {
+            assert_eq!(press(key), [""; 0]);
+        }
+        assert_eq!(press(DOWN), ["A4"]);
+        for key in [UP, HOME, PAGE_UP] {
+            assert_eq!(press(key), ["A4"]);
+        }
+        assert_eq!(press(END), ["Legal"]);
+        assert_eq!(press(HOME), ["A4"]);
+        assert_eq!(press(DOWN), ["Letter"]);
+        assert_eq!(press(PAGE_UP), ["A4"]);
+        assert_eq!(ui.take_events(), []);
+        user.press(ESCAPE);
+        wait_closed(&ui, select);
+
+        // Also in a list that opens again.
+        open(&ui, &user, select);
+        assert_eq!(press(DOWN), ["A4"]);
+        assert_eq!(press(UP), ["A4"]);
+        user.press(RETURN);
+        wait_closed(&ui, select);
+        assert_eq!(ui.take_events(), [chosen(select, "A4")]);
+        assert_eq!(shown(&ui, select), "A4");
+    });
+}
+
+/// Which option of how many each row is said to be, and which rows are said
+/// not to be there.
+fn counted(ui: &Ui, node: NodeId) -> (Vec<(String, i32, i32)>, usize) {
+    use gtk4::AccessibleRelation::{PosInSet, SetSize};
+    let popover = popover(ui, node);
+    let all = descendants(popover.upcast_ref()).into_iter();
+    let (hidden, there): (Vec<_>, Vec<_>) = all
+        .filter(|widget| widget.css_name() == "row")
+        .partition(is_hidden);
+    let counted = there.iter().map(|row| {
+        let labels = descendants(row).into_iter();
+        let text = labels
+            .filter_map(|widget| widget.downcast::<gtk4::Label>().ok())
+            .map(|label| label.text().into())
+            .next();
+        let text = text.expect("the text of a row");
+        let place = relation(row, PosInSet).expect("the place of a row");
+        let count = relation(row, SetSize).expect("the number of rows");
+        (text, place, count)
+    });
+    (counted.collect(), hidden.len())
+}
+
+/// `(option, its place, of how many)`, as `counted` gives them.
+fn places(options: &[&str]) -> Vec<(String, i32, i32)> {
+    let count = i32::try_from(options.len()).unwrap();
+    let places = (1..).zip(options);
+    places
+        .map(|(place, option)| ((*option).to_owned(), place, count))
+        .collect()
+}
+
+#[test]
+fn assistive_technology_counts_the_options_only() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, _, select) = select(&ui, &["A4", "Letter"], "");
+        let user = User::at(&ui.gtk_window(window));
+        open(&ui, &user, select);
+        assert_eq!(counted(&ui, select), (places(&["A4", "Letter"]), 1));
+
+        // The empty item goes and comes while the list is open.
+        ui.set(select, PropertyId::Value, "Letter");
+        ui.settle();
+        assert_eq!(counted(&ui, select), (places(&["A4", "Letter"]), 0));
+        ui.set(select, PropertyId::Value, "");
+        ui.settle();
+        assert_eq!(counted(&ui, select), (places(&["A4", "Letter"]), 1));
+        user.press(ESCAPE);
+        wait_closed(&ui, select);
+
+        ui.set(
+            select,
+            PropertyId::Options,
+            list(&["A4", "Letter", "Legal"]),
+        );
+        ui.set(select, PropertyId::Value, "Legal");
+        ui.settle();
+        open(&ui, &user, select);
+        let all = places(&["A4", "Letter", "Legal"]);
+        assert_eq!(counted(&ui, select), (all, 0));
+    });
+}
+
+#[test]
+fn a_select_is_measured_again_when_the_font_changes() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(700.0, 300.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let row = ui.add(column, WidgetKind::Row, &[]);
+        let set = [(PropertyId::Options, list(&["A4", LONG]))];
+        let select = ui.add(row, WidgetKind::Select, &set);
+        ui.settle();
+        let width = ui.core_place(select)[2];
+
+        let settings = gtk4::Settings::default().unwrap();
+        let font = settings.gtk_font_name();
+        settings.set_gtk_font_name(Some("DejaVu Sans 20"));
+        wait_until("a wider control", || ui.core_place(select)[2] > width);
+        ui.settle();
+        ui.assert_placed(window, &[select]);
+        settings.set_gtk_font_name(font.as_deref());
+        wait_until("the width of before", || ui.core_place(select)[2] == width);
+    });
+}
+
 #[test]
 fn the_wheel_over_a_closed_select_scrolls_the_view_around_it() {
     gtk_test(|| {
@@ -407,7 +547,11 @@ fn an_open_list_closes_without_a_choice() {
             ui.app.destroy(column).unwrap();
         }),
         ("window closed", |ui, window, _, _| {
-            User::at(&ui.gtk_window(window)).close(&ui.gtk_window(window));
+            let gtk = ui.gtk_window(window);
+            // Until the window is gone: the server may drop what a
+            // connection that is closed right away has sent.
+            let user = User::at(&gtk);
+            user.close(&gtk);
             wait_until("the window to close", || ui.app.roots().is_empty());
         }),
     ];

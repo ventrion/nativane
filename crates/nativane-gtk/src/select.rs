@@ -7,6 +7,15 @@
 //! wide as that one. So while the value names no option, an empty item is in
 //! front of the options, which the list does not show; and what the button shows
 //! the chosen text in is as wide as the longest option.
+//!
+//! The row of the empty item has the keyboard when a list with nothing chosen
+//! opens, so that Down goes to the first option. It cannot be made one that
+//! takes no focus, as the list then has none at all and no key moves in it. So
+//! the highlight is sent back when it returns there, and assistive technology is
+//! told that the row is not there.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
@@ -17,6 +26,9 @@ use crate::controls::{keep_left_to_right, left_to_right, without_nul};
 
 /// The class of the row of the empty item, which takes no room.
 pub(crate) const NO_ROW: &str = "nativane-no-option";
+
+/// The class of a row that says anew whether it is there when it is shown.
+const WATCHED_ROW: &str = "nativane-watched-row";
 
 mod imp {
     use std::cell::{Cell, RefCell};
@@ -78,6 +90,10 @@ mod imp {
     pub struct Shown {
         pub label: gtk4::Label,
         pub select: glib::WeakRef<super::Select>,
+        /// The width of the longest option, and the serial of the Pango
+        /// context that it was laid out in: it changes with the font. To lay
+        /// out every option takes long where there are many.
+        pub longest: Cell<Option<(u32, i32)>>,
     }
 
     #[glib::object_subclass]
@@ -99,21 +115,35 @@ mod imp {
             if orientation == gtk4::Orientation::Vertical {
                 return (min, natural, -1, -1);
             }
-            let longest = self.select.upgrade().map_or(0, |select| {
-                let layout = self.label.create_pango_layout(None);
-                let options = select.imp().options.borrow();
-                let widths = options.iter().map(|option| {
-                    layout.set_text(&super::as_shown(option));
-                    layout.pixel_size().0
-                });
-                widths.max().unwrap_or(0)
-            });
-            (min, natural.max(longest), -1, -1)
+            (min, natural.max(self.longest()), -1, -1)
         }
 
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             let area = gtk4::Allocation::new(0, 0, width, height);
             self.label.size_allocate(&area, baseline);
+        }
+    }
+
+    impl Shown {
+        fn longest(&self) -> i32 {
+            let serial = self.label.pango_context().serial();
+            if let Some((laid_out_with, width)) = self.longest.get()
+                && laid_out_with == serial
+            {
+                return width;
+            }
+            let Some(select) = self.select.upgrade() else {
+                return 0;
+            };
+            let layout = self.label.create_pango_layout(None);
+            let options = select.imp().options.borrow();
+            let widths = options.iter().map(|option| {
+                layout.set_text(&super::as_shown(option));
+                layout.pixel_size().0
+            });
+            let width = widths.max().unwrap_or(0);
+            self.longest.set(Some((serial, width)));
+            width
         }
     }
 }
@@ -157,13 +187,18 @@ impl Select {
         let rows = drop_down.factory();
         drop_down.set_list_factory(rows.as_ref());
         if let Some(rows) = rows.and_downcast::<gtk4::SignalListItemFactory>() {
-            rows.connect_bind(|_, item| hide_the_empty_row(item));
+            let select = select.downgrade();
+            rows.connect_bind(move |_, item| {
+                if let Some(select) = select.upgrade() {
+                    select.tell_row(item);
+                }
+            });
         }
         drop_down.set_factory(Some(&button_factory(&select)));
         drop_down.set_model(Some(&select.imp().model));
         drop_down.set_hexpand(true);
         select.append(drop_down);
-        select.open_at_the_chosen_one();
+        select.watch_the_highlight();
         select.sync(true);
         select
     }
@@ -232,6 +267,7 @@ impl Select {
         self.imp().options.replace(options.clone());
         self.sync(true);
         if let Some(shown) = self.shown() {
+            shown.imp().longest.set(None);
             shown.queue_resize();
         }
     }
@@ -254,20 +290,108 @@ impl Select {
         self.drop_down().last_child().and_downcast()
     }
 
-    /// GTK keeps the highlight of a list that was left without a choice where
-    /// it was, and Return in the next one would take that option.
-    fn open_at_the_chosen_one(&self) {
+    /// Puts the highlight of the list where it belongs. GTK keeps that of a
+    /// list that was left without a choice where it was, and Return in the next
+    /// one would take that option. And Up and Home lead from the options to the
+    /// row of the empty item, where nothing shows it and Return does nothing.
+    fn watch_the_highlight(&self) {
         let Some(popover) = self.popover() else {
             return;
         };
+        let Some(list) = find::<gtk4::ListView>(popover.upcast_ref()) else {
+            return;
+        };
+        let highlight = list.model().and_downcast::<gtk4::SingleSelection>();
+        let Some(highlight) = highlight else {
+            return;
+        };
+        let before = Rc::new(Cell::new(0));
+        let (was, open) = (Rc::clone(&before), popover.downgrade());
+        let (select, rows) = (self.downgrade(), list.downgrade());
+        highlight.connect_selected_notify(move |highlight| {
+            let was = was.replace(highlight.selected());
+            let is_back = highlight.selected() == 0 && was != 0;
+            let is_open = open.upgrade().is_some_and(|open| open.is_visible());
+            let has_empty_item = select
+                .upgrade()
+                .is_some_and(|select| select.has_empty_item());
+            if !(is_back && is_open && has_empty_item) {
+                return;
+            }
+            // Once GTK has moved the focus there.
+            let rows = rows.clone();
+            glib::idle_add_local_full(glib::Priority::HIGH, move || {
+                if let Some(rows) = rows.upgrade() {
+                    let flags = gtk4::ListScrollFlags::FOCUS | gtk4::ListScrollFlags::SELECT;
+                    rows.scroll_to(1, flags, None);
+                }
+                glib::ControlFlow::Break
+            });
+        });
         let drop_down = self.drop_down().downgrade();
-        popover.connect_show(move |popover| {
-            let list = find::<gtk4::ListView>(popover.upcast_ref());
-            let highlight = list.and_then(|list| list.model());
-            let highlight = highlight.and_downcast::<gtk4::SingleSelection>();
-            if let Some((highlight, drop_down)) = highlight.zip(drop_down.upgrade()) {
+        popover.connect_show(move |_| {
+            if let Some(drop_down) = drop_down.upgrade() {
+                // Where the list opens, not where the user has moved to.
+                before.set(0);
                 highlight.set_selected(drop_down.selected());
             }
+        });
+    }
+
+    /// Makes the row of the empty item one that takes no room, and tells
+    /// assistive technology which of the options every other row is.
+    fn tell_row(&self, item: &glib::Object) {
+        let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+            return;
+        };
+        let string = item.item().and_downcast::<gtk4::StringObject>();
+        let Some((string, child)) = string.zip(item.child()) else {
+            return;
+        };
+        let is_empty = string.string().is_empty();
+        // Which option the row is stays, also when the empty item comes or
+        // goes in front of it.
+        let before = u32::from(self.has_empty_item());
+        let number = (item.position() + 1).saturating_sub(before);
+        let count = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
+        let place = (!is_empty).then(|| {
+            let of = self.imp().options.borrow().len();
+            (count(number as usize), count(of))
+        });
+        keep_left_to_right(&child);
+        child.set_visible(!is_empty);
+        item.set_activatable(!is_empty);
+        // Not yet: a new row has no owner while it is bound, and a reference
+        // from here would be its last.
+        let child = child.clone();
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(row) = child.parent() {
+                match child.get_visible() {
+                    true => row.remove_css_class(NO_ROW),
+                    false => row.add_css_class(NO_ROW),
+                }
+                // GTK says of a row that it is there whenever it shows it.
+                if !row.has_css_class(WATCHED_ROW) {
+                    row.add_css_class(WATCHED_ROW);
+                    row.connect_map(|row| {
+                        // Not yet: it is said after the signal.
+                        let row = row.clone();
+                        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+                            tell_whether_there(&row);
+                            glib::ControlFlow::Break
+                        });
+                    });
+                }
+                tell_whether_there(&row);
+                if let Some((place, of)) = place {
+                    let relations = [
+                        accessible::Relation::PosInSet(place),
+                        accessible::Relation::SetSize(of),
+                    ];
+                    row.update_relation(&relations);
+                }
+            }
+            glib::ControlFlow::Break
         });
     }
 
@@ -331,6 +455,12 @@ fn find<W: IsA<gtk4::Widget>>(widget: &gtk4::Widget) -> Option<W> {
     })
 }
 
+/// Tells assistive technology whether a row is one to count.
+fn tell_whether_there(row: &gtk4::Widget) {
+    let is_hidden = row.has_css_class(NO_ROW);
+    row.update_state(&[accessible::State::Hidden(is_hidden)]);
+}
+
 fn to_u32(position: usize) -> u32 {
     u32::try_from(position).unwrap_or(gtk4::INVALID_LIST_POSITION)
 }
@@ -355,31 +485,4 @@ fn button_factory(select: &Select) -> gtk4::SignalListItemFactory {
         }
     });
     factory
-}
-
-/// Gives the row of the empty item no room, as it is nothing to choose.
-fn hide_the_empty_row(item: &glib::Object) {
-    let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
-        return;
-    };
-    let string = item.item().and_downcast::<gtk4::StringObject>();
-    let is_empty = string.is_some_and(|string| string.string().is_empty());
-    let Some(child) = item.child() else {
-        return;
-    };
-    keep_left_to_right(&child);
-    child.set_visible(!is_empty);
-    item.set_activatable(!is_empty);
-    // Not yet: a new row has no owner while it is bound, and a reference from
-    // here would be its last.
-    let child = child.clone();
-    glib::idle_add_local_full(glib::Priority::HIGH, move || {
-        if let Some(row) = child.parent() {
-            match child.get_visible() {
-                true => row.remove_css_class(NO_ROW),
-                false => row.add_css_class(NO_ROW),
-            }
-        }
-        glib::ControlFlow::Break
-    });
 }
