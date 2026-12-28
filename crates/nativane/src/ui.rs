@@ -9,6 +9,7 @@ use nativane_core::{Application, UsageError, WeakApplication, WidgetKind};
 
 use crate::error::{Call, Error};
 use crate::node::Node;
+use crate::records::Records;
 use crate::sender::Sender;
 use crate::signal::State;
 
@@ -102,6 +103,33 @@ impl Ui {
         let result = self.upgrade().and_then(|app| app.create_source());
         let id = result.map_err(|error| self.report(call.error(error))).ok();
         State::from_source(*self, id, value)
+    }
+
+    /// Makes records: many items, each with a key, which a
+    /// [`Table`](crate::Table) shows and which change one by one. `key` returns the
+    /// key of a record, a text that no other one has.
+    ///
+    /// Two records with the same key are an error, and then there are none. Records are
+    /// never freed, but their content is, see [`Records`].
+    ///
+    /// ```
+    /// # struct File { path: String }
+    /// # fn read_folder() -> Vec<File> { Vec::new() }
+    /// # fn build(ui: nativane::Ui) {
+    /// let files = ui.records(read_folder(), |file: &File| file.path.clone());
+    /// ui.table()
+    ///     .child(ui.table_column().text("Name").grow(1))
+    ///     .records(files, |file| [file.path.clone()]);
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn records<T: 'static>(
+        &self,
+        records: impl IntoIterator<Item = T>,
+        key: impl Fn(&T) -> String + 'static,
+    ) -> Records<T> {
+        let call = self.call("Ui", "records");
+        Records::new(*self, call, records.into_iter().collect(), key)
     }
 
     /// Ends the application, for a "Quit" in a menu: closes all windows without

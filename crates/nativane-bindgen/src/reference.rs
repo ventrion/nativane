@@ -53,6 +53,8 @@ const NOTE: &str = "<!-- Generated from the API of Nativane. Do not edit. -->";
 
 /// The kind that takes a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
+/// The kind that shows records.
+const TABLE: &str = "Table";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
@@ -97,12 +99,14 @@ pub fn generate(
 ) -> Result<Vec<(&'static str, String)>, ReferenceError> {
     let languages: [Option<&dyn Spelling>; 5] =
         [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
+    let short = spec.without_records();
     FILES
         .into_iter()
         .zip(languages)
         .map(|((template, path), language)| {
+            let is_short = language.is_some_and(|language| !language.has_records());
             let page = Page {
-                spec,
+                spec: if is_short { &short } else { spec },
                 read,
                 template,
                 language,
@@ -343,6 +347,9 @@ impl Page<'_> {
                 .filter(|kind| methods_of(kind).contains(method))
                 .map(|kind| kind.name.as_str())
                 .collect();
+            if kinds.is_empty() {
+                continue;
+            }
             let all_but_window = kinds.len() + 1 == self.spec.kinds.len();
             let kinds = match all_but_window {
                 true => "every kind except Window".to_owned(),
@@ -493,6 +500,17 @@ const METHODS: &[(&str, &str)] = &[
          counts.",
     ),
     (
+        "records",
+        "Shows these records, each as a row, in place of those that it has. The function returns \
+         the texts of one, in the order of the columns. It is called again when the record has \
+         changed. Selection and position stay.",
+    ),
+    (
+        "scroll_to",
+        "Scrolls to the record with this key, as far as needed to show its row, when all changes \
+         made so far are shown. Without effect if there is no such record then.",
+    ),
+    (
         "close",
         "Closes the window: runs the handler of `closed`, and then destroys it with all that \
          is in it. It does not ask `close_requested`.",
@@ -529,6 +547,7 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "focus" => kind.focusable,
             "close" => is_closable,
             "scroll_into_view" => kind.is_item(),
+            "records" | "scroll_to" => kind.name == TABLE,
             "detach" | "destroy" => kind.is_child(),
             _ => is_host,
         })
@@ -538,6 +557,12 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
 /// How a binding spells what the spec defines. The names and signatures come
 /// from the generator of the binding.
 trait Spelling {
+    /// Whether it has records. Without them a Table shows nothing, so the reference of
+    /// the language says nothing about it.
+    fn has_records(&self) -> bool {
+        false
+    }
+
     fn constructor(&self, kind: &Kind) -> String;
     fn handle(&self, kind: &Kind) -> String;
     /// The methods of a property.
@@ -556,6 +581,10 @@ struct Python;
 struct Go;
 
 impl Spelling for Rust {
+    fn has_records(&self) -> bool {
+        true
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", snake(&kind.name))
     }
@@ -593,6 +622,8 @@ impl Spelling for Rust {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "records" => "records(records, |record| texts)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",

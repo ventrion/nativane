@@ -343,7 +343,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -689,65 +689,6 @@ format := ui.Select().
 	OnChange(paper.Set)
 ```
 
-### Table
-
-Shows the texts of many records as rows, which can be selected, below the headers of its columns.
-
-`ui.Table()` makes one, a `nativane.Table`. It takes any number of children.
-
-| Property | Default | What it is |
-|---|---|---|
-| `Selection(texts ...string)`<br>`BindSelection(value Signal[[]string])` | `none` | Keys of the selected records. A key that no record has is kept and shows nothing. |
-| `Multiple(value bool)`<br>`BindMultiple(value Signal[bool])` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
-
-Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
-
-| Event | The handler | When |
-|---|---|---|
-| `OnChange(handler)` | `func(selection []string)` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
-| `OnSubmit(handler)` | `func()` | The user confirmed the text input. |
-
-[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
-
-```go
-chosen := nativane.NewState(ui, []string{})
-files := ui.Table().
-	ID("files").
-	AccessibleLabel("Files").
-	Children(
-		ui.TableColumn().Text("Name").Grow(1),
-		ui.TableColumn().Text("Size").Width(90).TextAlign(nativane.TextAlignEnd),
-	).
-	OnChange(chosen.Set)
-```
-
-### TableColumn
-
-A column of a Table, with its header.
-
-`ui.TableColumn()` makes one, a `nativane.TableColumn`. It has no children.
-
-| Property | Default | What it is |
-|---|---|---|
-| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
-| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window, the initial content width. |
-| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
-| `TextAlign(value TextAlign)`<br>`BindTextAlign(value Signal[TextAlign])` | `TextAlignStart` | Where the texts of the column and its header are. |
-| `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are: the application sorts these. |
-
-Shared properties: [common](#shared-common).
-
-| Event | The handler | When |
-|---|---|---|
-| `OnClick(handler)` | `func()` | The user activated the button. |
-
-[Other methods](#other-methods): `Detach()`, `Destroy()`.
-
-```go
-byName := ui.TableColumn().ID("by_name").Text("Name").Grow(1)
-byName.OnClick(func() { byName.Sort(nativane.SortOrderAscending) })
-```
-
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -798,7 +739,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `TableColumn` has these.
+Every kind except `Window` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -806,7 +747,7 @@ Every kind except `Window` and `TableColumn` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `TableColumn` has these.
+How a node takes part in its container's layout. Every kind except `Window` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -824,12 +765,12 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `Child(node)` | Window, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
-| `Children(first, second)` | Column, Row, Table | Adds several nodes, as `child` does. |
-| `Insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `Clear()` | Column, Row, Table | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `Child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
+| `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
+| `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `Clear()` | Column, Row | Destroys all children. |
+| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `ScrollIntoView()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `Destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
@@ -880,23 +821,3 @@ The direction in which the content of a ScrollView scrolls.
 |---|---|
 | `nativane.ScrollAxisVertical` | Up and down. |
 | `nativane.ScrollAxisHorizontal` | To the left and to the right. |
-
-### TextAlign
-
-Where the texts of a TableColumn are.
-
-| Value | What it means |
-|---|---|
-| `nativane.TextAlignStart` | At the left. |
-| `nativane.TextAlignCenter` | In the middle. |
-| `nativane.TextAlignEnd` | At the right, as numbers are. |
-
-### SortOrder
-
-What the arrow in the header of a TableColumn says about the order of the rows.
-
-| Value | What it means |
-|---|---|
-| `nativane.SortOrderNone` | No arrow: the rows are not sorted by this column. |
-| `nativane.SortOrderAscending` | The smallest first. |
-| `nativane.SortOrderDescending` | The largest first. |

@@ -4,6 +4,8 @@
 //! are checked.
 
 #![allow(clippy::unwrap_used)]
+// A list of ranges with one entry.
+#![allow(clippy::single_range_in_vec_init)]
 
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
@@ -229,40 +231,92 @@ fn open(_: Vec<String>) {}
 
 fn table(ui: Ui) -> Table {
     // snippet: Table
+    // Each has a key, a text that no other one has.
     let files = ui.records(read_folder(), |file: &File| file.path.clone());
+    // The keys of the selected records.
     let chosen = ui.state(Vec::new());
     let table = ui
         .table()
         .id("files")
         .accessible_label("Files")
+        .multiple(true)
         .child(ui.table_column().text("Name").grow(1))
-        .child(
-            ui.table_column()
-                .text("Size")
-                .width(90)
-                .text_align(TextAlign::End),
-        )
+        .child(ui.table_column().text("Size").width(90))
         .records(files, |file| {
             [file.name.clone(), format!("{} kB", file.size)]
         })
         .on_change(move |keys| chosen.set(keys))
+        // Enter, or a double click.
         .on_submit(move || open(chosen.get()));
+    let count = files.map(|files| format!("{} files", files.len()));
+    // Changes one row, and copies nothing else.
     files.update("src/main.rs", |file| file.size = 13);
     // end: Table
+    ui.label().text(count);
     table
 }
 
 fn sorted_table(ui: Ui) -> Table {
-    let files = ui.records(read_folder(), |file: &File| file.path.clone());
     // snippet: TableColumn
-    let by_name = ui.table_column().id("by_name").text("Name").grow(1);
-    by_name.on_click(move || {
+    let files = ui.records(read_folder(), |file: &File| file.path.clone());
+    let name = ui.table_column().id("name").text("Name").grow(1);
+    let size = ui.table_column().id("size").text("Size").width(90);
+    size.text_align(TextAlign::End);
+    // The application sorts, and says where the arrow is.
+    name.on_click(move || {
         files.sort_by(|a, b| a.name.cmp(&b.name));
-        by_name.sort(SortOrder::Ascending);
+        name.sort(SortOrder::Ascending);
+        size.sort(SortOrder::None);
+    });
+    size.on_click(move || {
+        files.sort_by(|a, b| b.size.cmp(&a.size));
+        size.sort(SortOrder::Descending);
+        name.sort(SortOrder::None);
     });
     // end: TableColumn
-    let table = ui.table().accessible_label("Sorted files").child(by_name);
-    table.records(files, |file| [file.name.clone()])
+    let table = ui.table().accessible_label("Sorted files");
+    table.child(name).child(size).records(files, |file| {
+        [file.name.clone(), format!("{} kB", file.size)]
+    })
+}
+
+/// The example of the proposal, as it stands there.
+#[test]
+fn a_table_of_files() {
+    let open = |keys: Vec<String>| assert_eq!(keys, ["src/main.rs"]);
+    let (table, app, headless) = start(|ui| {
+        #[rustfmt::skip]
+        let table = {
+            let files = ui.records(read_folder(), |file: &File| file.path.clone());
+            let chosen = ui.state(Vec::new());
+
+            let table = ui.table().grow(1)
+                .child(ui.table_column().text("Name").grow(1)
+                    .on_click(move || files.sort_by(|a, b| a.name.cmp(&b.name))))
+                .child(ui.table_column().text("Size").width(90).text_align(TextAlign::End)
+                    .on_click(move || files.sort_by(|a, b| a.size.cmp(&b.size))))
+                .records(files, |file| [file.name.clone(), format!("{} kB", file.size)])
+                .on_change(move |keys| chosen.set(keys))
+                .on_submit(move || open(chosen.get()));
+
+            files.update("src/main.rs", |file| file.size = 12);
+            table
+        };
+        ui.window().child(ui.column().child(table));
+        table.node_id().unwrap()
+    });
+    let texts = || -> Vec<String> {
+        headless.run().unwrap();
+        let rows = headless.control(table).unwrap().rows.rows;
+        rows.iter().map(|row| row.cells.join(", ")).collect()
+    };
+    assert_eq!(texts(), ["main.rs, 12 kB", "lib.rs, 4 kB"]);
+    headless.select_rows(table, &[0..1]);
+    let name = app.children(table).unwrap()[0];
+    app.perform(name, &Action::Click).unwrap();
+    assert_eq!(texts(), ["lib.rs, 4 kB", "main.rs, 12 kB"]);
+    app.perform(table, &Action::Submit).unwrap();
+    headless.run().unwrap();
 }
 
 fn separator(ui: Ui) -> Separator {

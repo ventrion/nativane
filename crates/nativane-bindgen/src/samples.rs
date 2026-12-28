@@ -86,9 +86,7 @@ impl SampleNode {
 /// they have: without records nothing in it can be operated, and each binding makes
 /// these in its own way.
 pub fn every(spec: &Spec) -> Vec<SampleNode> {
-    let mut spec = spec.clone();
-    let left_out = left_out(&spec);
-    spec.kinds.retain(|kind| !left_out.contains(&kind.name));
+    let spec = spec.without_records();
     let spec = &spec;
     let mut nodes = Vec::new();
     for kind in &spec.kinds {
@@ -111,16 +109,6 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     values_of_enums(spec, &mut nodes);
     other_forms(spec, &mut nodes);
     nodes
-}
-
-/// The kinds that [`every`] leaves out: those that can only be in one other, and that
-/// one.
-fn left_out(spec: &Spec) -> Vec<String> {
-    let parts = spec.kinds.iter().filter_map(|kind| {
-        let parent = kind.only_in.clone()?;
-        Some([kind.name.clone(), parent])
-    });
-    parts.flatten().collect()
 }
 
 /// The node of a kind that has all but the blocking properties, and the events.
@@ -292,9 +280,8 @@ mod tests {
     fn every_property_and_event_of_every_kind_is_used() {
         let spec = spec();
         let nodes = every(&spec);
-        let left_out = left_out(&spec);
-        let kinds = spec.kinds.iter();
-        for kind in kinds.filter(|kind| !left_out.contains(&kind.name)) {
+        let kinds = spec.without_records().kinds;
+        for kind in &kinds {
             let of_kind = || nodes.iter().filter(|n| n.kind == kind.name);
             for property in properties(&spec, kind).filter(|p| p.name != "id") {
                 let is_set = of_kind().any(|n| n.sets.iter().any(|s| s.0 == property.name));

@@ -32,6 +32,7 @@ const TYPES: &[&str] = &[
     "None",
     "Option",
     "PropertyId",
+    "Records",
     "RunError",
     "Sender",
     "Signal",
@@ -53,6 +54,7 @@ const UI_METHODS: &[&str] = &[
     "finish",
     "new",
     "quit",
+    "records",
     "report",
     "sender",
     "state",
@@ -72,7 +74,9 @@ const HANDLE_METHODS: &[&str] = &[
     "insert",
     "node_id",
     "scroll_into_view",
-    // Of the extension traits for a NativeHost, written by hand.
+    // Written by hand: of a Table, and of the extension traits for a NativeHost.
+    "records",
+    "scroll_to",
     "content",
     "remove_content",
 ];

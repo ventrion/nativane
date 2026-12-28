@@ -34,6 +34,10 @@ name = "sender"
 required-features = ["headless"]
 
 [[test]]
+name = "records"
+required-features = ["headless"]
+
+[[test]]
 name = "reference"
 required-features = ["headless"]
 
@@ -52,6 +56,8 @@ name = "examples"
 required-features = ["inspect"]
 
 [dependencies]
+# The keys of records in their order.
+indexmap.workspace = true
 nativane-core.workspace = true
 nativane-headless = { path = "../nativane-headless", optional = true }
 nativane-inspect = { path = "../nativane-inspect", optional = true }
