@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::go::{HEADER, constant, name};
-use crate::samples::{OWNER, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
 use crate::{Spec, Type};
 
 /// Generates `every.go` of the program.
@@ -17,7 +17,21 @@ pub fn generate(spec: &Spec) -> String {
          func every(ui nativane.UI) error {{\n\tlog := newEventLog(ui)\n\tall := ui.Column()\n"
     );
     for node in &every(spec) {
-        let made = call_chain(node);
+        let mut made = call_chain(node);
+        // `TableRecords` is a function, and returns the Table.
+        if let Some(columns) = node.columns_of_records() {
+            let keys = crate::samples::list(&RECORD_KEYS.map(String::from), text);
+            let cells = vec!["key"; columns].join(", ");
+            let _ = write!(
+                out,
+                "\ttable := {made}\n\
+                 \trecords := nativane.NewRecords(ui, []string{{{keys}}}, \
+                 func(key string) string {{ return key }})\n\
+                 \tnativane.TableRecords(table, records, func(key string) []string {{\n\
+                 \t\treturn []string{{{cells}}}\n\t}})\n"
+            );
+            made = "table".into();
+        }
         let _ = match (node.id == WINDOW, node.is_window) {
             (true, _) => writeln!(out, "\t{made}.\n\t\tChild(all)"),
             (false, true) if node.is_opened => writeln!(out, "\t{made}.\n\t\tOpen(owner)"),
@@ -44,6 +58,11 @@ fn call_chain(node: &SampleNode) -> String {
     for event in &node.events {
         out.push_str(&handler(&node.id, event));
     }
+    for part in &node.parts {
+        // One level further in, as gofmt wants it in an argument.
+        let part = call_chain(part).replace("\n\t\t", "\n\t\t\t");
+        let _ = write!(out, ".\n\t\tChild({part})");
+    }
     out
 }
 
@@ -59,6 +78,9 @@ fn handler(id: &str, event: &SampleEvent) -> String {
         ),
         Some(Type::F64) => format!(
             ".\n\t\tOn{method}(func(value float64) {{ log.eventWith(\"{id}\", \"{of}\", value) }})"
+        ),
+        Some(Type::Strings) => format!(
+            ".\n\t\tOn{method}(func(value []string) {{ log.eventWith(\"{id}\", \"{of}\", value) }})"
         ),
         // The compiler asks for a way to write it, when there is one.
         Some(ty) => format!(".\n\t\tnoWayToLogAPayloadOf{ty:?}()"),

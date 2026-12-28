@@ -3,10 +3,17 @@
 
 import os
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from log import Log
 
 from nativane import Align, Button, Label, State, Ui, Window
+
+
+@dataclass(frozen=True)
+class File:
+    name: str
+    size: int
 
 
 def button(ui: Ui, log: Log, id: str, action: Callable[[], object]) -> Button:
@@ -129,6 +136,63 @@ def windows(ui: Ui) -> None:
     ]
     main.on_close_requested(lambda: log.event("main", "close_requested"))
     main.child(ui.column().children(buttons).child(input).child(log.label()))
+
+
+def records(ui: Ui) -> None:
+    """A Table of records, with the name as the key. A click on a header sorts, the
+    buttons change the records, and a Label counts them."""
+    log = Log(ui)
+    files = ui.records(
+        [File("b", 2), File("a", 3), File("c", 1)], key=lambda file: file.name
+    )
+    chosen: State[list[str]] = ui.state([])
+
+    def sort_by_name() -> None:
+        log.event("name", "click")
+        files.sort(key=lambda file: file.name)
+
+    def sort_by_size() -> None:
+        log.event("size", "click")
+        files.sort(key=lambda file: file.size)
+
+    def choose(keys: list[str]) -> None:
+        log.event_with("files", "change", keys)
+        chosen.set(keys)
+
+    table = (
+        ui.table()
+        .id("files")
+        .accessible_label("Files")
+        .multiple(True)
+        .height(200)
+        .width(300)
+        .child(ui.table_column().id("name").text("Name").grow(1).on_click(sort_by_name))
+        .child(
+            ui.table_column().id("size").text("Size").width(90).on_click(sort_by_size)
+        )
+        .records(files, lambda file: [file.name, f"{file.size} kB"])
+        .selection(chosen)
+        .on_change(choose)
+        .on_submit(lambda: log.event("files", "submit"))
+    )
+    count = files.map(lambda files: f"{len(files)} files")
+    buttons = [
+        button(
+            ui,
+            log,
+            "change",
+            lambda: files.update("b", lambda file: replace(file, size=5)),
+        ),
+        button(ui, log, "add", lambda: files.put(File("d", 0))),
+        button(ui, log, "remove", lambda: files.remove("a")),
+    ]
+    ui.window().child(
+        ui.column()
+        .child(table)
+        .child(ui.label().id("count").text(count))
+        .children(buttons)
+        .child(log.label())
+    )
 
 
 def scrolling(ui: Ui) -> None:

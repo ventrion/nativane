@@ -5,12 +5,11 @@ use std::fmt::Write as _;
 
 use crate::Spec;
 use crate::python::{HEADER, method, string};
-use crate::samples::{OWNER, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
 
 /// Generates `every.py` of the program.
 pub fn generate(spec: &Spec) -> String {
-    let shown = spec.without_records();
-    let mut enums: Vec<&str> = shown.enums.iter().map(|e| e.name.as_str()).collect();
+    let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
     enums.extend(["Insets", "Length", "Ui"]);
     enums.sort_unstable();
     let mut out = format!(
@@ -53,6 +52,22 @@ fn methods(node: &SampleNode) -> Vec<String> {
     calls
         .extend(sets.map(|(property, value)| format!(".{}({})", method(property), literal(value))));
     calls.extend(node.events.iter().map(|event| handler(&node.id, event)));
+    for part in &node.parts {
+        let lines: Vec<_> = methods(part)
+            .iter()
+            .map(|call| format!("\n            {call}"))
+            .collect();
+        let (kind, lines) = (method(&part.kind), lines.concat());
+        calls.push(format!(
+            ".child(\n            ui.{kind}(){lines}\n        )"
+        ));
+    }
+    if let Some(columns) = node.columns_of_records() {
+        let keys = crate::samples::list(&RECORD_KEYS.map(String::from), string);
+        calls.push(format!(
+            ".records(\n            ui.records([{keys}], str), lambda key: [key] * {columns}\n        )"
+        ));
+    }
     calls
 }
 

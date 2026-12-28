@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -35,6 +36,8 @@ func run(scenario string) error {
 		return app.Run(children)
 	case "windows":
 		return app.Run(windows)
+	case "records":
+		return app.Run(records)
 	case "scrolling":
 		return app.Run(scrolling)
 	case "quit":
@@ -182,6 +185,49 @@ func windows(ui nativane.UI) error {
 			input,
 			log.label(),
 		))
+	return nil
+}
+
+// records has a Table of records, with the name as the key. A click on a header
+// sorts, the buttons change the records, and a Label counts them.
+func records(ui nativane.UI) error {
+	type file struct {
+		name string
+		size int
+	}
+	log := newEventLog(ui)
+	files := nativane.NewRecords(ui, []file{{"b", 2}, {"a", 3}, {"c", 1}},
+		func(f file) string { return f.name })
+	chosen := nativane.NewState(ui, []string{})
+	table := ui.Table().ID("files").AccessibleLabel("Files").Multiple(true).Height(200).Width(300)
+	table.Children(
+		ui.TableColumn().ID("name").Text("Name").Grow(1).OnClick(func() {
+			log.event("name", "click")
+			files.SortFunc(func(a, b file) int { return strings.Compare(a.name, b.name) })
+		}),
+		ui.TableColumn().ID("size").Text("Size").Width(90).OnClick(func() {
+			log.event("size", "click")
+			files.SortFunc(func(a, b file) int { return cmp.Compare(a.size, b.size) })
+		}),
+	)
+	nativane.TableRecords(table, files, func(f file) []string {
+		return []string{f.name, fmt.Sprint(f.size, " kB")}
+	})
+	table.BindSelection(chosen).OnChange(func(keys []string) {
+		log.eventWith("files", "change", keys)
+		chosen.Set(keys)
+	}).OnSubmit(func() { log.event("files", "submit") })
+	count := nativane.MapRecords(files, func(files []file) string {
+		return fmt.Sprint(len(files), " files")
+	})
+	ui.Window().Child(ui.Column().Children(
+		table,
+		ui.Label().ID("count").BindText(count),
+		button(ui, log, "change", func() { files.Update("b", func(f *file) { f.size = 5 }) }),
+		button(ui, log, "add", func() { files.Put(file{"d", 0}) }),
+		button(ui, log, "remove", func() { files.Remove("a") }),
+		log.label(),
+	))
 	return nil
 }
 

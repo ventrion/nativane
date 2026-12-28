@@ -7,7 +7,7 @@ pub(crate) mod every;
 use std::process::ExitStatus;
 
 use nativane::Length;
-use nativane::untyped::{Align, Capability, Insets, PropertyId, WidgetKind};
+use nativane::untyped::{Align, Capability, Insets, PropertyId, Strings, WidgetKind};
 use nativane_conformance::Driver;
 
 /// One interface and what is expected of it.
@@ -55,6 +55,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     },
     scenario("signals", signals),
     scenario("children", children),
+    scenario("records", records),
     scenario("scrolling", scrolling),
     Scenario {
         needs: &[Capability::MultipleWindows],
@@ -150,6 +151,30 @@ fn children(ui: &mut Driver) {
     ui.expect_gone("d");
     ui.click("own", &["own.click"]);
     ui.expect_gone("own");
+}
+
+fn records(ui: &mut Driver) {
+    let [a, b, c] = ["a|a|3 kB", "b|b|2 kB", "c|c|1 kB"];
+    ui.expect_rows("files", 3, 0, &[b, a, c]);
+    text(ui, "count", "3 files");
+    ui.click("name", &["name.click"]);
+    ui.expect_rows("files", 3, 0, &[a, b, c]);
+    ui.click("size", &["size.click"]);
+    ui.expect_rows("files", 3, 0, &[c, b, a]);
+    // In the order of the rows, however they are named.
+    ui.select("files", &["a", "b"], &["files.change: b a"]);
+    let chosen = Strings::from(vec!["b".to_owned(), "a".to_owned()]);
+    ui.expect("files", PropertyId::Selection, chosen);
+    ui.submit("files", &["files.submit"]);
+    // One record changes, and the selection stays with it.
+    ui.click("change", &["change.click"]);
+    ui.expect_rows("files", 3, 0, &[c, "*b|b|5 kB", "*a|a|3 kB"]);
+    ui.click("add", &["add.click"]);
+    ui.expect_rows("files", 4, 0, &[c, "*b|b|5 kB", "*a|a|3 kB", "d|d|0 kB"]);
+    text(ui, "count", "4 files");
+    ui.click("remove", &["remove.click"]);
+    ui.expect_rows("files", 3, 0, &[c, "*b|b|5 kB", "d|d|0 kB"]);
+    text(ui, "count", "3 files");
 }
 
 fn quit(ui: &mut Driver) {
