@@ -941,9 +941,7 @@ impl Page {
         // The new ones are disabled if the group is.
         refresh_enabled(nodes, id);
         if had_focus && let Some(target) = radio::target(&node.control) {
-            let options = FocusOptions::new();
-            options.set_prevent_scroll(true);
-            target.focus_with_options(&options).map_err(failed)?;
+            focus_quietly(&target).map_err(failed)?;
         }
         Ok(())
     }
@@ -955,6 +953,13 @@ impl Page {
             select.set_selected_index(index_of(select, &node.choice.borrow()));
         } else if node.kind == WidgetKind::RadioGroup {
             radio::show(&node.control, &node.choice.borrow());
+            // The focus in the group is on the chosen option.
+            if self.has_focus_inside(&node.control)
+                && let Some(chosen) = radio::chosen(&node.control)
+            {
+                // A disabled one does not take it, which leaves it where it is.
+                let _ = focus_quietly(&chosen);
+            }
             let focused = self.shadow.active_element();
             radio::set_tab_stop(&node.control, focused.as_ref());
         }
@@ -1620,6 +1625,14 @@ impl WebBackend {
     }
 }
 
+/// Gives an element the focus without scrolling to it, for what the program
+/// itself moves.
+fn focus_quietly(element: &HtmlElement) -> Result<(), JsValue> {
+    let options = FocusOptions::new();
+    options.set_prevent_scroll(true);
+    element.focus_with_options(&options)
+}
+
 impl Backend for WebBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
@@ -1642,6 +1655,16 @@ impl Backend for WebBackend {
         }
         page.input.holding(|| {
             let focused = page.shadow.active_element();
+            // Of the RadioGroup that the focus is in, whose option with it may
+            // be another after these ops.
+            let group = focused.as_ref().and_then(|focused| {
+                let nodes = page.nodes.borrow();
+                let mut groups = nodes
+                    .values()
+                    .filter(|node| node.kind == WidgetKind::RadioGroup);
+                let group = groups.find(|node| node.control.contains(Some(focused)));
+                group.map(|node| node.control.clone())
+            });
             let may_hide = ops.iter().any(|op| {
                 matches!(
                     op,
@@ -1668,16 +1691,24 @@ impl Backend for WebBackend {
             page.settle_tables();
             // A node that moves leaves the document for a moment, and loses
             // the focus with it. That scrolls nothing.
-            if let Some(focused) = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok())
+            let focused = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok());
+            // A RadioGroup has it on the chosen option, which may be a new one.
+            let focused = match group {
+                Some(group) => radio::chosen(&group)
+                    .map(HtmlElement::from)
+                    .filter(|chosen| chosen.is_connected())
+                    .or_else(|| focused.filter(|old| old.is_connected()))
+                    .or_else(|| radio::target(&group).map(HtmlElement::from)),
+                None => focused,
+            };
+            if let Some(focused) = focused
                 && focused.is_connected()
                 // Not from where a RadioGroup with other options has moved it.
                 && page.shadow.active_element().is_none()
                 // Only a Table has it, which is no control that the browser disables.
                 && !focused.has_attribute("aria-disabled")
             {
-                let options = FocusOptions::new();
-                options.set_prevent_scroll(true);
-                let _ = focused.focus_with_options(&options);
+                let _ = focus_quietly(&focused);
             }
             page.follow_dialogs();
             // The browser takes the focus from what is hidden or inert, but not

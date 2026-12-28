@@ -106,6 +106,8 @@ test('tab leaves the group also from an option that the application no longer ch
     await start(page, 'One');
     await radio(page, 'One').focus();
     await set(page, 'sides', 'value', value);
+    // To the option that is chosen now, or where it was.
+    await expect(radio(page, value || 'One'), value).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(button(page, 'Below'), value).toBeFocused();
     await page.keyboard.press('Shift+Tab');
@@ -136,6 +138,117 @@ test('the focus stays in a group with other options, on the chosen one', async (
   await page.keyboard.press('Tab');
   await expect(button(page, 'Below')).toBeFocused();
   expect(await log(page)).toEqual([]);
+});
+
+test('the focus finds the chosen option where the value comes after the options', async ({ page }) => {
+  await start(page, 'One');
+  await radio(page, 'One').focus();
+  // In one turn, the options first.
+  await page.evaluate(async () => {
+    app.set(ids.sides, 'options', ['Four', 'Five']);
+    app.set(ids.sides, 'value', 'Five');
+    await turns();
+  });
+  await expect(radio(page, 'Five')).toBeFocused();
+  expect(await checked(page)).toEqual(['Five']);
+  expect(await log(page)).toEqual([]);
+});
+
+test('a choice made without the focus is where tab goes to', async ({ page }) => {
+  await start(page, 'Two');
+  await button(page, 'Above').focus();
+  expect(await call(page, 'perform', '@sides', 'set_value', 'One')).toBe('ok');
+  await expect(button(page, 'Above')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(radio(page, 'One')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button(page, 'Below')).toBeFocused();
+  // A click that gives no focus, as in Safari, and from behind.
+  await radio(page, 'Three').evaluate((input) => input.click());
+  await page.keyboard.press('Shift+Tab');
+  await expect(radio(page, 'Three')).toBeFocused();
+});
+
+test('a focused group that moves and gets other options keeps the focus', async ({ page }) => {
+  // With the button that had it and without, the move first and the options first.
+  for (const [options, value, name] of [
+    [['Two', 'One'], 'Two', 'Two'],
+    [['Six'], 'One', 'Six'],
+  ]) {
+    for (const isMovedFirst of [true, false]) {
+      await start(page, 'One', ['Three', 'One']);
+      await radio(page, 'One').focus();
+      await page.evaluate(async ([options, value, isMovedFirst]) => {
+        const move = () => {
+          app.detach(ids.sides);
+          app.insert(ids.column, ids.sides, 0);
+        };
+        if (isMovedFirst) move();
+        app.set(ids.sides, 'value', value);
+        app.set(ids.sides, 'options', options);
+        if (!isMovedFirst) move();
+        await turns();
+      }, [options, value, isMovedFirst]);
+      await expect(radio(page, name), `${options} ${isMovedFirst}`).toBeFocused();
+      expect((await observe(page, 'sides')).focused).toBe(true);
+    }
+  }
+});
+
+test('a group that is disabled or hidden loses the focus and takes it again later', async ({ page }) => {
+  for (const property of ['enabled', 'visible']) {
+    await start(page, 'Two');
+    await radio(page, 'Two').focus();
+    await set(page, 'sides', property, false);
+    // By its element, as a hidden one has no role.
+    await expect(page.locator('input[value=Two]'), property).not.toBeFocused();
+    expect((await observe(page, 'sides'))?.focused ?? false, property).toBe(false);
+    await set(page, 'sides', property, true);
+    await button(page, 'Above').focus();
+    await page.keyboard.press('Tab');
+    await expect(radio(page, 'Two'), property).toBeFocused();
+    expect(await log(page), property).toEqual([]);
+  }
+});
+
+test('the text of a disabled option is grey, as that of a disabled Checkbox', async ({ page }) => {
+  for (const media of [{ colorScheme: 'light' }, { colorScheme: 'dark' }, { forcedColors: 'active' }]) {
+    const at = JSON.stringify(media);
+    await page.emulateMedia(media);
+    await load(page);
+    await mount(page, ['Window', {}, ['Column', { name: 'column' },
+      ['RadioGroup', { name: 'sides', options: ['One', 'Two'], value: 'One' }],
+      ['Checkbox', { name: 'box', text: 'Box' }],
+    ]]);
+    const colors = () => Promise.all(['One', 'Two', 'Box'].map((text) =>
+      page.getByText(text, { exact: true }).evaluate((element) => getComputedStyle(element).color)));
+    const grey = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'GrayText';
+      return getComputedStyle(probe).color;
+    });
+    const enabled = await colors();
+    expect(enabled, at).not.toContain(grey);
+    await set(page, 'column', 'enabled', false);
+    expect(await colors(), at).toEqual([grey, grey, grey]);
+    await set(page, 'column', 'enabled', true);
+    expect(await colors(), at).toEqual(enabled);
+  }
+});
+
+test('a Dialog gives its first focus to the option that tab goes to', async ({ page }) => {
+  await start(page);
+  await mount(page, ['Window', {}, ['Column', {}]]);
+  await page.evaluate(async () => {
+    ids.dialog = build(app, ['Dialog', {}, ['Column', {},
+      ['RadioGroup', { name: 'empty' }],
+      ['RadioGroup', { name: 'asked', options: ['Yes', 'No'], value: 'No' }],
+      ['Button', { name: 'fine', text: 'Fine', primary: true }],
+    ]]);
+    app.open(ids.dialog, ids.window);
+    await turns();
+  });
+  await expect(page.getByRole('radio', { name: 'No' })).toBeFocused();
 });
 
 test('a disabled group takes nothing, also with options that come later', async ({ page }) => {

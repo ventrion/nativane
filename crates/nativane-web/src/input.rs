@@ -10,7 +10,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Element, Event, EventTarget, FocusEvent, HtmlButtonElement, HtmlElement, HtmlInputElement,
-    HtmlSelectElement, HtmlSlotElement, KeyboardEvent, UiEvent,
+    HtmlSelectElement, HtmlSlotElement, KeyboardEvent, ShadowRoot, UiEvent,
 };
 
 use crate::{radio, schedule};
@@ -325,11 +325,17 @@ impl Input {
         choice: &Rc<RefCell<String>>,
     ) -> Vec<Listener> {
         let (input, choice) = (Rc::clone(self), Rc::clone(choice));
+        let changed = group.clone();
         let change = Listener::new(group, "change", move |event| {
             let radio = event
                 .target()
                 .and_then(|target| target.dyn_into::<HtmlInputElement>().ok());
             if let Some(radio) = radio.filter(HtmlInputElement::checked) {
+                // A choice may come without the focus, and the core sends nothing
+                // back that would move the Tab stop.
+                let root = changed.get_root_node().dyn_into::<ShadowRoot>().ok();
+                let focused = root.and_then(|root| root.active_element());
+                radio::set_tab_stop(&changed, focused.as_ref());
                 choice.replace(radio.value());
                 input.report(Held::Chosen(node, radio.value()));
             }

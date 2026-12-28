@@ -21,11 +21,14 @@ pub(crate) fn inputs(group: &HtmlElement) -> Vec<HtmlInputElement> {
         .collect()
 }
 
+/// The option that shows its dot.
+pub(crate) fn chosen(group: &HtmlElement) -> Option<HtmlInputElement> {
+    inputs(group).into_iter().find(HtmlInputElement::checked)
+}
+
 /// Where Tab goes to: the chosen option, or else the first one.
 pub(crate) fn target(group: &HtmlElement) -> Option<HtmlInputElement> {
-    let inputs = inputs(group);
-    let chosen = inputs.iter().position(HtmlInputElement::checked);
-    inputs.into_iter().nth(chosen.unwrap_or(0))
+    chosen(group).or_else(|| inputs(group).into_iter().next())
 }
 
 /// Makes one option the only Tab stop: the one with the focus, which is what
