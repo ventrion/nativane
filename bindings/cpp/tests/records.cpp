@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+// With `std::quoted`, which the binding must not take for its own.
+#include <iomanip>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -116,34 +118,34 @@ void every_change_reaches_the_table()
         auto files = at.files;
         return steps{
             [=] {
-                CHECK_EQUAL(at.shown(), "a4 b3 c2 d1");
+                CHECK_SHOWN(at.shown(), "a4 b3 c2 d1");
                 files.put({"e", 9});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "a4 b3 c2 d1 e9");
+                CHECK_SHOWN(at.shown(), "a4 b3 c2 d1 e9");
                 files.put({"b", 7});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "a4 b7 c2 d1 e9");
+                CHECK_SHOWN(at.shown(), "a4 b7 c2 d1 e9");
                 files.insert(0, {"z", 5});
                 files.insert(6, {"y", 5});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "z5 a4 b7 c2 d1 e9 y5");
+                CHECK_SHOWN(at.shown(), "z5 a4 b7 c2 d1 e9 y5");
                 CHECK(files.remove("b"));
                 CHECK(!files.remove(std::string("b")));
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "z5 a4 c2 d1 e9 y5");
+                CHECK_SHOWN(at.shown(), "z5 a4 c2 d1 e9 y5");
                 files.sort_by(&file::size);
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "d1 c2 a4 z5 y5 e9");
+                CHECK_SHOWN(at.shown(), "d1 c2 a4 z5 y5 e9");
                 files.sort_by([](const file& a, const file& b) { return a.size > b.size; });
             },
             [=] {
                 // Equal ones keep their order.
-                CHECK_EQUAL(at.shown(), "e9 z5 y5 a4 c2 d1");
+                CHECK_SHOWN(at.shown(), "e9 z5 y5 a4 c2 d1");
                 // Each is still found by its key.
                 for (const std::string name : {"d", "c", "a", "z", "y", "e"}) {
                     CHECK(files.update(name, [](file& f) { f.size += 10; }));
@@ -151,18 +153,18 @@ void every_change_reaches_the_table()
                 }
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "e19 z15 y15 a14 c12 d11");
+                CHECK_SHOWN(at.shown(), "e19 z15 y15 a14 c12 d11");
                 files.set({{"x", 1}, {"a", 2}});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "x1 a2");
+                CHECK_SHOWN(at.shown(), "x1 a2");
                 CHECK((files.get("a") == file{"a", 2}));
                 CHECK(files.get(std::string_view("b")) == std::nullopt);
                 // Any range will do.
                 files.set(std::views::iota(0, 3)
                     | std::views::transform([](int n) { return file{std::to_string(n), n}; }));
             },
-            [=] { CHECK_EQUAL(at.shown(), "00 11 22"); },
+            [=] { CHECK_SHOWN(at.shown(), "00 11 22"); },
         };
     });
 }
@@ -177,7 +179,7 @@ void one_change_asks_for_one_row_and_none_for_nothing()
                 files.put({"d", 5});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "a4 b3 c5 d5");
+                CHECK_SHOWN(at.shown(), "a4 b3 c5 d5");
                 CHECK_EQUAL(*at.asked, "cd");
                 at.asked->clear();
                 CHECK(!files.update("missing", [](file&) { CHECK(false); }));
@@ -223,28 +225,28 @@ void several_tables_until_they_get_others_or_go()
         at.ui.window().child(second);
         return steps{
             [=] {
-                CHECK_EQUAL(at.shown(second), "a! b! c! d!");
+                CHECK_SHOWN(at.shown(second), "a! b! c! d!");
                 files.remove("a");
             },
             [=] {
-                CHECK_EQUAL(at.shown(second), "b! c! d!");
-                CHECK_EQUAL(at.shown(), "b3 c2 d1");
+                CHECK_SHOWN(at.shown(second), "b! c! d!");
+                CHECK_SHOWN(at.shown(), "b3 c2 d1");
                 at.table.records(others, [](int n) {
                     return std::vector{std::to_string(n), std::string("?")};
                 });
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "1? 2?");
+                CHECK_SHOWN(at.shown(), "1? 2?");
                 // Neither changes what the other one has.
                 files.set({});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "1? 2?");
-                CHECK_EQUAL(at.shown(second), "");
+                CHECK_SHOWN(at.shown(), "1? 2?");
+                CHECK_SHOWN(at.shown(second), "");
                 others.put(3);
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "1? 2? 3?");
+                CHECK_SHOWN(at.shown(), "1? 2? 3?");
                 second.destroy();
                 files.put({"e", 1});
             },
@@ -304,7 +306,7 @@ ui.records: the key of a record: the string is NULL
 )");
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "a4 b3 c2 d1");
+                CHECK_SHOWN(at.shown(), "a4 b3 c2 d1");
                 CHECK_EQUAL(*at.asked, "");
             },
         };
@@ -333,14 +335,14 @@ void what_only_computes_changes_nothing()
                 CHECK(count.get() == 0);
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "d1 c2 b3 a4");
+                CHECK_SHOWN(at.shown(), "d1 c2 b3 a4");
                 at.table.records(files, [=](const file& f) {
                     files.set({});
                     return std::array{f.name, std::string("!")};
                 });
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "d! c! b! a!");
+                CHECK_SHOWN(at.shown(), "d! c! b! a!");
                 std::string four;
                 for (int i = 0; i < 4; ++i)
                     four += "records.set" + refused;
@@ -375,7 +377,7 @@ void a_change_may_change_the_records_itself()
                 }));
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "y0 z0 b8 d1");
+                CHECK_SHOWN(at.shown(), "y0 z0 b8 d1");
                 files.set({{"a", 4}, {"b", 3}, {"c", 2}, {"d", 1}});
                 files.update("a", [=](file& f) {
                     files.update("a", [](file& inner) { inner.size = 99; });
@@ -402,7 +404,7 @@ void a_change_may_change_the_records_itself()
                 CHECK_EQUAL(at.errors(), expected);
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "a99 b98 c97 d96");
+                CHECK_SHOWN(at.shown(), "a99 b98 c97 d96");
                 // What moves a record or changes another one replaces nothing.
                 files.update("a", [=](file& f) {
                     files.update("b", [](file& other) { other.size = 1; });
@@ -410,7 +412,7 @@ void a_change_may_change_the_records_itself()
                     f.size = 0;
                 });
             },
-            [=] { CHECK_EQUAL(at.shown(), "b1 d96 c97 a0"); },
+            [=] { CHECK_SHOWN(at.shown(), "b1 d96 c97 a0"); },
         };
     });
 }
@@ -427,7 +429,7 @@ void the_user_selects_records()
         files.sort_by(&file::size);
         return steps{
             [=] {
-                CHECK_EQUAL(at.shown(), "d1 c2 *b3 a4");
+                CHECK_SHOWN(at.shown(), "d1 c2 *b3 a4");
                 perform(at.table.handle(), "select a d");
             },
             [=] {
@@ -481,7 +483,7 @@ void records_go_when_nothing_needs_them()
         return steps{
             [=] {
                 auto records = *kept.get();
-                CHECK_EQUAL(at.shown(table), "a b c");
+                CHECK_SHOWN(at.shown(table), "a b c");
                 records.remove("a");
                 CHECK(*live == 2);
                 records.update("b", [](counted&) {});
@@ -495,7 +497,7 @@ void records_go_when_nothing_needs_them()
                 table.records(at.files, [](const file& f) { return std::array{f.name}; });
             },
             [=] {
-                CHECK_EQUAL(at.shown(table), "a b c d");
+                CHECK_SHOWN(at.shown(table), "a b c d");
                 CHECK(*live == 0 && *held == 0);
                 // Records and a function that hold each other, and the table.
                 auto own = at.ui.records({counted{"e", token(live)}}, &counted::name);
@@ -505,7 +507,7 @@ void records_go_when_nothing_needs_them()
                 CHECK(*live == 1);
             },
             [=] {
-                CHECK_EQUAL(at.shown(table), "e1");
+                CHECK_SHOWN(at.shown(table), "e1");
                 table.destroy();
             },
             [=] { CHECK(*live == 0 && *held == 0); },
@@ -549,12 +551,12 @@ void records_that_can_only_be_moved_work()
         CHECK(items.remove("9"));
         return steps{
             [=] {
-                CHECK_EQUAL(at.shown(), "1! 2! 3!");
+                CHECK_SHOWN(at.shown(), "1! 2! 3!");
                 std::vector<item> others;
                 others.push_back(std::make_unique<int>(7));
                 items.set(std::move(others));
             },
-            [=] { CHECK_EQUAL(at.shown(), "7!"); },
+            [=] { CHECK_SHOWN(at.shown(), "7!"); },
         };
     });
 }
@@ -602,7 +604,7 @@ void another_thread_is_told_to_post()
                     != std::string::npos);
             },
             [] {},
-            [=] { CHECK_EQUAL(at.shown(), "a4 b3 c2 d1 f1"); },
+            [=] { CHECK_SHOWN(at.shown(), "a4 b3 c2 d1 f1"); },
         };
     });
 }
@@ -617,19 +619,19 @@ void another_number_of_texts_is_an_error()
         });
         return steps{
             [=] {
-                CHECK_EQUAL(at.shown(), "aa bb cc dd");
+                CHECK_SHOWN(at.shown(), "aa bb cc dd");
                 *count = 1;
                 files.put({"b", 1});
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "aa  cc dd");
+                CHECK_SHOWN(at.shown(), "aa  cc dd");
                 CHECK_EQUAL(at.errors(),
                     "table.records: the function has to return a text for each column, of which "
                     "there are 2, not 1 as for the record \"b\"\n");
                 *count = 2;
                 files.put({"b", 2});
             },
-            [=] { CHECK_EQUAL(at.shown(), "aa bb cc dd"); },
+            [=] { CHECK_SHOWN(at.shown(), "aa bb cc dd"); },
         };
     });
 }
@@ -661,7 +663,7 @@ void exceptions_leave_the_method_or_reach_the_error_handler()
         });
         return steps{
             [=] {
-                CHECK_EQUAL(at.shown(), "a4 b3 c2 d1");
+                CHECK_SHOWN(at.shown(), "a4 b3 c2 d1");
                 check_throws([=] { files.update("a", [](file&) { throw std::runtime_error("no"); }); });
                 check_throws([=] {
                     files.sort_by([=](const file& f) { return fails(f); });
@@ -672,17 +674,17 @@ void exceptions_leave_the_method_or_reach_the_error_handler()
                 *breaks = true;
             },
             [=] {
-                CHECK_EQUAL(at.shown(), " b3 c2 d1");
+                CHECK_SHOWN(at.shown(), " b3 c2 d1");
                 CHECK_EQUAL(at.errors(), "table.records: no row\n");
                 files.sort_by(&file::size);
             },
             [=] {
-                CHECK_EQUAL(at.shown(), "   ");
+                CHECK_SHOWN(at.shown(), "   ");
                 CHECK_EQUAL(at.errors(), "table.records: no row\n");
                 *breaks = false;
                 files.sort_by(&file::name);
             },
-            [=] { CHECK_EQUAL(at.shown(), "a9 b3 c2 d1"); },
+            [=] { CHECK_SHOWN(at.shown(), "a9 b3 c2 d1"); },
         };
     });
 }

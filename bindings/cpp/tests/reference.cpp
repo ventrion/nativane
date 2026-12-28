@@ -19,22 +19,11 @@
 #include <thread>
 #include <vector>
 
-extern "C" {
-// Does what a user does, such as "click". See crates/nativane-ffi/tests/c/support.h.
-nva_status nva_test_perform(nva_node node, const char* action);
-const char* nva_test_rows(nva_node table);
-nva_node nva_test_child(nva_node node, size_t index);
-}
+#include "support.hpp"
+
+extern "C" nva_node nva_test_child(nva_node node, size_t index);
 
 namespace {
-
-#define CHECK(condition)                                                              \
-    do {                                                                              \
-        if (!(condition)) {                                                           \
-            std::fprintf(stderr, "%s:%d: not true: %s\n", __FILE__, __LINE__, #condition); \
-            std::exit(1);                                                             \
-        }                                                                             \
-    } while (false)
 
 nativane::window settings_window(nativane::ui ui)
 {
@@ -485,22 +474,29 @@ void a_table_of_files()
         // clang-format on
         ui.window().child(ui.column().child(table));
         const auto shows = [=](std::string_view rows) {
+            return shown_by_now(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
+        };
+        const auto check_shows = [=](std::string_view rows) {
             CHECK(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
         };
-        // One in each turn. The first is before that which shows the window.
-        ui.post([=] { ui.post([=] { ui.post([=] {
-            shows(" in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB");
-            CHECK(nva_test_perform(table.handle(), "select src/main.rs") == NVA_OK);
-            ui.post([=] {
-                // The header of the column "Name".
-                CHECK(nva_test_perform(nva_test_child(table.handle(), 0), "click") == NVA_OK);
-                ui.post([=] {
-                    shows(" in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB");
-                    CHECK(nva_test_perform(table.handle(), "submit") == NVA_OK);
-                    ui.post([=] { ui.quit(); });
-                });
-            });
-        }); }); });
+        run_steps(ui, {
+            [=] {
+                const auto rows = " in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB";
+                if (!shows(rows))
+                    return;
+                check_shows(rows);
+                perform(table.handle(), "select src/main.rs");
+            },
+            // The header of the column "Name".
+            [=] { perform(nva_test_child(table.handle(), 0), "click"); },
+            [=] {
+                const auto rows = " in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB";
+                if (!shows(rows))
+                    return;
+                check_shows(rows);
+                perform(table.handle(), "submit");
+            },
+        });
         opened.clear();
     });
     CHECK(status == 0);

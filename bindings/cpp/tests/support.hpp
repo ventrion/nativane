@@ -4,11 +4,13 @@
 
 #include <nativane.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -64,6 +66,36 @@ inline void click(nativane::button button)
 
 using steps = std::vector<std::function<void()>>;
 
+/// Set by a step that has to look again in the next turn, and since when it does.
+inline bool step_runs_again = false;
+inline std::optional<std::chrono::steady_clock::time_point> step_runs_since;
+
+/// For a step that looks at what the platform shows, which may be later than the turn
+/// does it: with GTK the rows in view may be known only with the next picture. If it
+/// is not there, the step runs again, and has to return at once. After 10 s it is said
+/// to be there, so that the check which follows says what is wrong.
+inline bool shown_by_now(bool is_there)
+{
+    if (is_there)
+        return true;
+    const auto now = std::chrono::steady_clock::now();
+    if (!step_runs_since)
+        step_runs_since = now;
+    if (now - *step_runs_since > std::chrono::seconds(10))
+        return true;
+    step_runs_again = true;
+    return false;
+}
+
+/// `CHECK_EQUAL` for what the platform shows, before the step does anything else.
+#define CHECK_SHOWN(found, expected)                    \
+    do {                                                \
+        const std::string seen = (found);               \
+        if (!shown_by_now(seen == (expected)))          \
+            return;                                     \
+        CHECK_EQUAL(seen, expected);                    \
+    } while (false)
+
 /// Runs one step in each turn, so that the effect of one is there for the next,
 /// and then ends the application, also after one that throws.
 inline void run_from(nativane::ui ui, std::shared_ptr<steps> all, std::size_t next)
@@ -72,7 +104,12 @@ inline void run_from(nativane::ui ui, std::shared_ptr<steps> all, std::size_t ne
         if (next == all->size())
             return ui.quit();
         // Afterwards, as the user can do nothing while work is waiting.
-        const std::shared_ptr<void> then(nullptr, [=](void*) { run_from(ui, all, next + 1); });
+        const std::shared_ptr<void> then(nullptr, [=](void*) {
+            const bool again = std::exchange(step_runs_again, false);
+            if (!again)
+                step_runs_since.reset();
+            run_from(ui, all, again ? next : next + 1);
+        });
         (*all)[next]();
     });
 }

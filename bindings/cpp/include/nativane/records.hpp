@@ -347,7 +347,7 @@ struct rows : shown_in {
                 fail(from,
                     "the function has to return a text for each column, of which there are "
                         + std::to_string(columns) + ", not " + std::to_string(added)
-                        + " as for the record " + quoted(items->list.key(place)));
+                        + " as for the record " + detail::quoted(items->list.key(place)));
                 return;
             }
         }
