@@ -13,6 +13,8 @@ pub(crate) struct Look {
     pub text: String,
     pub placeholder: String,
     pub wraps: bool,
+    /// Of a Separator: its container puts it upright.
+    pub is_upright: bool,
     pub is_enabled: bool,
     pub label: String,
     pub description: String,
@@ -41,6 +43,10 @@ const BUTTON_SIZE: (f64, f64) = (75.0, 23.0);
 
 /// The box of a Checkbox in a contrast theme, in logical pixels.
 const BOX_SIZE: f64 = 13.0;
+
+/// The thickness of the line that Windows etches, in physical pixels at every
+/// scale.
+const LINE: i32 = 2;
 
 /// The natural width of a TextInput, in logical pixels, whatever is in it.
 const INPUT_WIDTH: f64 = 160.0;
@@ -72,7 +78,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
     match kind {
         WidgetKind::Label => Some(Sort::Label { wraps }),
         WidgetKind::Button => Some(Sort::Button),
-        WidgetKind::Checkbox => Some(Sort::Checkbox),
+        WidgetKind::Checkbox | WidgetKind::Toggle => Some(Sort::Checkbox),
+        WidgetKind::Separator => Some(Sort::Separator),
         WidgetKind::TextInput => Some(Sort::TextInput),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
@@ -83,7 +90,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
 pub(crate) fn first_content(kind: WidgetKind) -> Option<Value> {
     match kind {
         WidgetKind::TextInput => Some(Value::String(String::new())),
-        WidgetKind::Checkbox => Some(Value::Bool(false)),
+        WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
         _ => None,
     }
 }
@@ -102,7 +109,7 @@ pub(crate) fn content(kind: WidgetKind, handle: HWND) -> Option<Value> {
                 .is_some_and(|c| c.is_err_and(|half| half.unpaired_surrogate() < 0xdc00));
             (!is_half).then(|| Value::String(String::from_utf16_lossy(&text)))
         }
-        WidgetKind::Checkbox => Some(Value::Bool(sys::is_checked(handle))),
+        WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(sys::is_checked(handle))),
         _ => None,
     }
 }
@@ -125,7 +132,7 @@ pub(crate) fn caret_after(old: &[u16], caret: usize, new: &str) -> usize {
 fn window_text(kind: WidgetKind, text: &str) -> String {
     match kind {
         // An `&` marks the letter after it as a shortcut.
-        WidgetKind::Button | WidgetKind::Checkbox => text.replace('&', "&&"),
+        WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle => text.replace('&', "&&"),
         _ => text.to_owned(),
     }
 }
@@ -180,6 +187,9 @@ pub(crate) fn create(
     if has_lines(kind, look) {
         sys::show_lines(handle, true);
     }
+    if kind == WidgetKind::Separator && look.is_upright {
+        sys::style_separator(handle, true);
+    }
     if kind == WidgetKind::TextInput {
         sys::allow_long_texts(handle);
         sys::set_placeholder(handle, &look.placeholder);
@@ -229,6 +239,9 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
     if kind == WidgetKind::Label && old.wraps != new.wraps {
         sys::style_label(handle, new.wraps);
     }
+    if kind == WidgetKind::Separator && old.is_upright != new.is_upright {
+        sys::style_separator(handle, new.is_upright);
+    }
     if name(old) != name(new) || old.description != new.description {
         names.set(handle, name(new), &new.description);
     }
@@ -273,6 +286,8 @@ pub(crate) fn measure(
             (0, label_size(look, fonts, width).1)
         }
         (WidgetKind::Checkbox, _) => checkbox_size(control, fonts),
+        (WidgetKind::Toggle, _) => toggle_size(control, fonts),
+        (WidgetKind::Separator, _) => (LINE, LINE),
         (WidgetKind::TextInput, _) => {
             let space = scale.up(INPUT_SPACE);
             let height = input_height(control, fonts) + space;
@@ -304,6 +319,10 @@ fn checkbox_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
     ideal_size(control, fonts)
 }
 
+fn toggle_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
+    sys::toggle_size(&fonts.font, &control.look.text, control.dpi)
+}
+
 /// What the text of a Button or a Checkbox needs, with its box.
 fn ideal_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
     // Version 6 of the Common Controls always knows it.
@@ -325,6 +344,9 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         // It scrolls a text that is longer.
         WidgetKind::TextInput => (control.place.width, input_height(control, fonts)),
         WidgetKind::Checkbox => checkbox_size(control, fonts),
+        WidgetKind::Toggle => toggle_size(control, fonts),
+        // Nothing of a line is cut off.
+        WidgetKind::Separator => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),
     };
     let scale = Scale::of(control.dpi);

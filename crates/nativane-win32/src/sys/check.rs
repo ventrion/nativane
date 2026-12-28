@@ -1,4 +1,5 @@
-//! The control of a Checkbox: its mark, and its look on a dark background.
+//! The control of a Checkbox: its mark, and its look on a dark background. A
+//! Toggle is such a control too, drawn by [`switch`](super::switch).
 
 use windows::Win32::Foundation::{HWND, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DrawFocusRect, HDC};
@@ -30,14 +31,14 @@ pub(crate) fn set_checked(control: HWND, is_checked: bool) {
     unsafe { SendMessageW(control, BM_SETCHECK, Some(WPARAM(state.0 as usize)), None) };
 }
 
-/// What the user does with a Checkbox that is to be drawn.
+/// What the user does with a Checkbox or a Toggle that is to be drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct CheckState {
-    is_hot: bool,
-    is_pressed: bool,
+    pub(super) is_hot: bool,
+    pub(super) is_pressed: bool,
     pub is_disabled: bool,
     /// It has the focus, and the user has touched the keyboard.
-    shows_focus: bool,
+    pub(super) shows_focus: bool,
 }
 
 impl CheckState {

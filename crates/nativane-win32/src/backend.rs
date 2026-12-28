@@ -440,6 +440,7 @@ impl Shared {
                 continue;
             };
             let area = area(scale, (left, top), entry.frame);
+            let parent = entry.parent.and_then(|parent| nodes.get(&parent));
             all.push(Wanted {
                 node,
                 kind: entry.kind,
@@ -449,6 +450,7 @@ impl Shared {
                     text: entry.text.clone(),
                     placeholder: entry.placeholder.clone(),
                     wraps: entry.wraps,
+                    is_upright: parent.is_some_and(|parent| parent.kind == WidgetKind::Row),
                     is_enabled,
                     label: entry.label.clone(),
                     description: entry.description.clone(),
@@ -985,7 +987,8 @@ impl Shared {
         };
         match (kind, what) {
             (WidgetKind::Button, BN_CLICKED) => self.signal(node, Signal::Click),
-            (WidgetKind::Checkbox, BN_CLICKED) | (WidgetKind::TextInput, EN_CHANGE) => {
+            (WidgetKind::Checkbox | WidgetKind::Toggle, BN_CLICKED)
+            | (WidgetKind::TextInput, EN_CHANGE) => {
                 self.signal(node, Signal::Change);
             }
             // As in a dialog: Enter presses the button with the focus, and the mark
@@ -1206,7 +1209,11 @@ impl Shared {
                     return Err(disabled());
                 }
             }
-            (Action::Click | Action::Toggle, WidgetKind::Checkbox, Some(checkbox)) => {
+            (
+                Action::Click | Action::Toggle,
+                WidgetKind::Checkbox | WidgetKind::Toggle,
+                Some(checkbox),
+            ) => {
                 if !sys::toggle(checkbox) {
                     return Err(disabled());
                 }
@@ -1228,7 +1235,10 @@ impl Shared {
             }
             (
                 Action::Focus,
-                WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::TextInput,
+                WidgetKind::Button
+                | WidgetKind::Checkbox
+                | WidgetKind::Toggle
+                | WidgetKind::TextInput,
                 Some(control),
             ) => self.give_focus(node, control)?,
             (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,

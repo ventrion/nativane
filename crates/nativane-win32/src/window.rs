@@ -177,6 +177,13 @@ impl Shared {
                 return Some(1);
             }
             Message::Draw(context, area) => {
+                if self.kind_of(handle) == Some(WidgetKind::Separator) {
+                    let is_upright = self.control(node)?.look.is_upright;
+                    let theme = self.theme();
+                    theme.erase(context, area);
+                    sys::draw_separator(context, area, is_upright, &theme);
+                    return Some(1);
+                }
                 let label = self.control(node)?;
                 self.theme().prepare_disabled(context, area);
                 let (font, look) = (self.fonts(label.dpi), label.look);
@@ -197,8 +204,11 @@ impl Shared {
             Message::Colors(context, control) => return self.colors(context, control),
             Message::DrawCheck(control, context, area, state) => {
                 let theme = self.theme();
-                // In the other looks Windows has the right colours.
-                if !theme.is_dark || self.kind_of(control) != Some(WidgetKind::Checkbox) {
+                let kind = self.kind_of(control);
+                // Windows has no switch, so a Toggle is drawn here in every look.
+                // A Checkbox is only where Windows has not the right colours.
+                let is_toggle = kind == Some(WidgetKind::Toggle);
+                if !is_toggle && !(theme.is_dark && kind == Some(WidgetKind::Checkbox)) {
                     return None;
                 }
                 let checkbox = self.control(self.node_of(control)?)?;
@@ -209,6 +219,12 @@ impl Shared {
                     theme.color(context);
                 }
                 let (font, text) = (self.fonts(checkbox.dpi), checkbox.look.text);
+                if is_toggle {
+                    let dpi = checkbox.dpi;
+                    let font = &font.font;
+                    sys::draw_toggle(control, context, area, state, &text, font, &theme, dpi);
+                    return Some(sys::DRAWN);
+                }
                 let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
                 return is_drawn.then_some(sys::DRAWN);
             }

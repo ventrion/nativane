@@ -3,14 +3,17 @@
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_WINDOW, CreateSolidBrush, DeleteObject,
-    FillRect, GetSysColor, HBRUSH, HDC, SYS_COLOR_INDEX, SetBkColor, SetTextColor,
+    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
+    COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GetSysColor, HBRUSH, HDC,
+    SYS_COLOR_INDEX, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::ApplicationInstallationAndServicing::{
     ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, ReleaseActCtx,
 };
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RegGetValueW,
+};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::WindowsProgramming::{
     ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID, ACTCTX_FLAG_RESOURCE_NAME_VALID,
@@ -25,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Error, PCWSTR, Result, w};
 
-use super::{Area, wide};
+use super::{Area, CheckState, wide};
 
 /// The number of the manifest in `shell32.dll` that asks for version 6 of the
 /// Common Controls (ADR 0017).
@@ -178,6 +181,60 @@ pub(crate) fn add_styles(control: HWND, is_input: bool, is_dark: bool) {
     let _ = unsafe { SetWindowTheme(control, theme, PCWSTR::null()) };
 }
 
+/// A colour by its red, green and blue, as Windows holds it.
+const fn rgb(red: u8, green: u8, blue: u8) -> COLORREF {
+    COLORREF(red as u32 | (green as u32) << 8 | (blue as u32) << 16)
+}
+
+/// A colour that is this much of one, and the rest of another.
+fn mix(of: COLORREF, share: f64, with: COLORREF) -> COLORREF {
+    let part = |shift: u32| {
+        let (of, with) = ((of.0 >> shift) & 0xff, (with.0 >> shift) & 0xff);
+        let mixed = f64::from(of) * share + f64::from(with) * (1.0 - share);
+        (mixed.round() as u32 & 0xff) << shift
+    };
+    COLORREF(part(0) | part(8) | part(16))
+}
+
+/// The shade of the user's accent colour that the switches in the settings of
+/// Windows have: a dark one where the look is light, a light one where it is
+/// dark. That of a new Windows if it says none.
+fn accent(is_dark: bool) -> COLORREF {
+    // Eight shades of four bytes each, red first, from the lightest on.
+    let mut shades = [0_u8; 32];
+    let mut size = shades.len() as u32;
+    // SAFETY: the names are static, and the bytes and their number are there for
+    // the call to write into.
+    let found = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"),
+            w!("AccentPalette"),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(shades.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    if found.is_err() || size < 20 {
+        return if is_dark {
+            rgb(0x4c, 0xc2, 0xff)
+        } else {
+            rgb(0x00, 0x67, 0xc0)
+        };
+    }
+    // The second lightest, and the first that is darker than the colour itself.
+    let from = if is_dark { 4 } else { 16 };
+    rgb(shades[from], shades[from + 1], shades[from + 2])
+}
+
+/// The colours of the parts of a switch.
+pub(super) struct SwitchColors {
+    pub track: COLORREF,
+    pub border: COLORREF,
+    pub knob: COLORREF,
+}
+
 /// The colours of a window and of the text in it.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Colors {
@@ -187,6 +244,10 @@ pub(crate) struct Colors {
     background: COLORREF,
     /// Behind the text of a TextInput.
     field: COLORREF,
+    /// What a switch that is on has, outside a contrast theme.
+    accent: COLORREF,
+    is_dark: bool,
+    is_contrast: bool,
 }
 
 impl Colors {
@@ -201,6 +262,9 @@ impl Colors {
                 disabled: COLORREF(0x00a0_a0a0),
                 background: COLORREF(0x0020_2020),
                 field: COLORREF(0x0038_3838),
+                accent: accent(true),
+                is_dark,
+                is_contrast: false,
             }
         } else {
             Colors {
@@ -208,6 +272,73 @@ impl Colors {
                 disabled: of(COLOR_GRAYTEXT),
                 background: of(COLOR_BTNFACE),
                 field: of(COLOR_WINDOW),
+                accent: accent(false),
+                is_dark,
+                is_contrast: high_contrast(),
+            }
+        }
+    }
+}
+
+impl Colors {
+    pub(super) fn text(&self) -> COLORREF {
+        self.text
+    }
+
+    pub(super) fn background(&self) -> COLORREF {
+        self.background
+    }
+
+    /// Those of a switch: of the settings of Windows, light or dark, and the
+    /// system colours in a contrast theme.
+    pub(super) fn switch(&self, is_on: bool, state: CheckState) -> SwitchColors {
+        let colors = |track, border, knob| SwitchColors {
+            track,
+            border,
+            knob,
+        };
+        let is_touched = state.is_hot || state.is_pressed;
+        if self.is_contrast {
+            // SAFETY: takes a constant.
+            let of = |index: SYS_COLOR_INDEX| COLORREF(unsafe { GetSysColor(index) });
+            let (mark, on_mark) = (of(COLOR_HIGHLIGHT), of(COLOR_HIGHLIGHTTEXT));
+            return match (state.is_disabled, is_on) {
+                (true, false) => colors(self.background, self.disabled, self.disabled),
+                (true, true) => colors(self.disabled, self.disabled, self.background),
+                (false, false) if is_touched => colors(self.background, mark, mark),
+                (false, false) => colors(self.background, self.text, self.text),
+                (false, true) if is_touched => colors(on_mark, mark, mark),
+                (false, true) => colors(mark, mark, on_mark),
+            };
+        }
+        let gray = |level| rgb(level, level, level);
+        let pick = |light: u8, dark: u8| gray(if self.is_dark { dark } else { light });
+        match (state.is_disabled, is_on) {
+            (true, false) => colors(self.background, pick(0xc3, 0x45), pick(0xa0, 0x5c)),
+            (true, true) => {
+                let track = pick(0xc3, 0x43);
+                colors(track, track, pick(0xff, 0xa7))
+            }
+            (false, false) => {
+                let track = if state.is_pressed {
+                    pick(0xdc, 0x3c)
+                } else if state.is_hot {
+                    pick(0xeb, 0x34)
+                } else {
+                    pick(0xf7, 0x27)
+                };
+                colors(track, pick(0x85, 0x9a), pick(0x5d, 0xcf))
+            }
+            (false, true) => {
+                let share = if state.is_pressed {
+                    0.8
+                } else if state.is_hot {
+                    0.9
+                } else {
+                    1.0
+                };
+                let track = mix(self.accent, share, self.background);
+                colors(track, track, pick(0xff, 0x00))
             }
         }
     }
@@ -245,6 +376,17 @@ impl Theme {
     pub fn color_disabled(&self, context: HDC) {
         // SAFETY: Windows refuses a context that is none.
         unsafe { SetTextColor(context, self.colors.disabled) };
+    }
+
+    /// Fills a thin area as a dim line.
+    pub(super) fn fill_line(&self, context: HDC, area: RECT) {
+        // SAFETY: the brush is deleted once, and Windows refuses a context that
+        // is none.
+        unsafe {
+            let brush = CreateSolidBrush(rgb(0x50, 0x50, 0x50));
+            FillRect(context, &area, brush);
+            let _ = DeleteObject(brush.into());
+        }
     }
 
     /// Fills an area with the background.

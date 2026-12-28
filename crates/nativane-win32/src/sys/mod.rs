@@ -16,6 +16,7 @@ mod host;
 mod looks;
 mod names;
 mod picture;
+mod switch;
 mod text;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
@@ -50,6 +51,7 @@ pub(crate) use looks::{
 };
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
+pub(crate) use switch::{draw_separator, draw_toggle, toggle_size};
 pub(crate) use text::{
     Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, zero_width,
 };
@@ -402,6 +404,11 @@ fn restyle(control: HWND, bits: u32, to: u32) {
 pub(crate) fn show_lines(button: HWND, has_lines: bool) {
     let bit = wm::BS_MULTILINE as u32;
     restyle(button, bit, if has_lines { bit } else { 0 });
+}
+
+/// Whether the line of a Separator is upright.
+pub(crate) fn style_separator(separator: HWND, is_upright: bool) {
+    restyle(separator, class::LABEL_KIND, class::etched_kind(is_upright));
 }
 
 /// Whether a Label breaks its lines.

@@ -11,7 +11,9 @@ use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleHandleExW, GetModuleHandleW,
 };
-use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
+use windows::Win32::System::SystemServices::{
+    SS_ETCHEDHORZ, SS_ETCHEDVERT, SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX,
+};
 use windows::Win32::UI::Controls::{
     CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
 };
@@ -82,7 +84,8 @@ pub(crate) enum Message<'a> {
     Erase(HDC),
     /// A control asks for the colours of its text and background.
     Colors(HDC, HWND),
-    /// A Checkbox is to be drawn. It does so itself if there is no answer.
+    /// A Checkbox or a Toggle is to be drawn. It does so itself if there is no
+    /// answer.
     DrawCheck(HWND, HDC, Area, CheckState),
     /// A TextInput has drawn its text, here.
     DrawnInput(HDC),
@@ -90,7 +93,8 @@ pub(crate) enum Message<'a> {
     Entered,
     /// What an input method does in a TextInput.
     Composing(Composition),
-    /// A Label for which [`draw_when_disabled`] was called is to be drawn, here.
+    /// A Separator, or a Label for which [`draw_when_disabled`] was called, is to
+    /// be drawn, here.
     Draw(HDC, Area),
     /// The content of a NativeHost is destroyed.
     Gone,
@@ -170,6 +174,52 @@ unsafe extern "system" fn label_procedure(
             _ => {}
         }
         DefSubclassProc(label, message, wparam, lparam)
+    }
+}
+
+/// The style of the line of a Separator.
+pub(super) fn etched_kind(is_upright: bool) -> u32 {
+    if is_upright {
+        SS_ETCHEDVERT.0
+    } else {
+        SS_ETCHEDHORZ.0
+    }
+}
+
+/// An etched `STATIC` draws with colours that do not fit a dark background, and
+/// leaves what is beside its line. So the backend draws it whole.
+unsafe extern "system" fn separator_procedure(
+    separator: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: the calls get what this function was called with. The painting is
+    // ended where it has begun.
+    unsafe {
+        let draw = |context| {
+            let mut area = RECT::default();
+            let _ = wm::GetClientRect(separator, &mut area);
+            tell(separator, Message::Draw(context, area.into()));
+            LRESULT(0)
+        };
+        match message {
+            wm::WM_PAINT => {
+                let mut paint = PAINTSTRUCT::default();
+                let answer = draw(BeginPaint(separator, &mut paint));
+                let _ = EndPaint(separator, &paint);
+                return answer;
+            }
+            wm::WM_PRINTCLIENT => return draw(HDC(wparam.0 as *mut _)),
+            wm::WM_ERASEBKGND => return LRESULT(1),
+            wm::WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(separator, Some(separator_procedure), id);
+            }
+            _ => {}
+        }
+        DefSubclassProc(separator, message, wparam, lparam)
     }
 }
 
@@ -442,8 +492,10 @@ pub(crate) enum Sort {
         wraps: bool,
     },
     Button,
+    /// That of a Checkbox, and of a Toggle, which is drawn differently.
     Checkbox,
     TextInput,
+    Separator,
     /// The window around the content of a NativeHost.
     Host,
 }
@@ -461,6 +513,7 @@ impl Sort {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
             }
+            Sort::Separator => (w!("Static"), etched_kind(false), none),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
         }
@@ -471,6 +524,7 @@ impl Sort {
         match self {
             Sort::Label { .. } | Sort::Host => None,
             Sort::Button | Sort::Checkbox => Some(button_procedure),
+            Sort::Separator => Some(separator_procedure),
             Sort::TextInput => Some(edit_procedure),
         }
     }

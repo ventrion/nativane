@@ -12,4 +12,5 @@ mod native_host;
 mod resize;
 mod support;
 mod text_input;
+mod toggle;
 mod user;
