@@ -181,6 +181,11 @@ impl Shared {
                 return Some(1);
             }
             Message::Draw(context, area) => {
+                // A Toggle asks where its button has no theme.
+                if self.kind_of(handle) == Some(WidgetKind::Toggle) {
+                    let state = sys::check_state(handle);
+                    return self.draw_mark(handle, context, area, state);
+                }
                 if self.kind_of(handle) == Some(WidgetKind::Separator) {
                     let is_upright = self.control(node)?.look.is_upright;
                     let theme = self.theme();

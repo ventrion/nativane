@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
-use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, PAINTSTRUCT};
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleHandleExW, GetModuleHandleW,
@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, CheckState, Styles, edit, wide};
+use super::{Area, CheckState, Styles, edit, is_themed, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -234,6 +234,74 @@ unsafe extern "system" fn button_procedure(
             let _ = RemoveWindowSubclass(button, Some(button_procedure), id);
         }
         DefSubclassProc(button, message, wparam, lparam)
+    }
+}
+
+/// A Toggle where Windows has no theme for it, as in a contrast theme: the button
+/// does not ask then how it is to be drawn, but paints itself, so all of its
+/// painting is done here.
+unsafe extern "system" fn toggle_procedure(
+    button: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    data: usize,
+) -> LRESULT {
+    // What a button shows at once, without waiting to be asked to paint.
+    let changes_look = matches!(
+        message,
+        wm::BM_SETCHECK
+            | wm::BM_SETSTATE
+            | wm::WM_SETFOCUS
+            | wm::WM_KILLFOCUS
+            | wm::WM_ENABLE
+            | wm::WM_SETTEXT
+            | wm::WM_UPDATEUISTATE
+            | wm::WM_LBUTTONDOWN
+            | wm::WM_LBUTTONDBLCLK
+            | wm::WM_LBUTTONUP
+            | wm::WM_MOUSEMOVE
+            | wm::WM_KEYDOWN
+            | wm::WM_KEYUP
+            | wm::WM_CAPTURECHANGED
+    );
+    let paints = matches!(
+        message,
+        wm::WM_PAINT | wm::WM_PRINTCLIENT | wm::WM_ERASEBKGND
+    );
+    // SAFETY: the calls get what this function was called with. The painting is
+    // ended where it has begun.
+    unsafe {
+        if message == wm::WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(button, Some(toggle_procedure), id);
+        }
+        if !(paints || changes_look) || is_themed(button) {
+            return button_procedure(button, message, wparam, lparam, id, data);
+        }
+        let draw = |context| {
+            let mut area = RECT::default();
+            let _ = wm::GetClientRect(button, &mut area);
+            tell(button, Message::Draw(context, area.into()));
+            LRESULT(0)
+        };
+        match message {
+            wm::WM_PAINT => {
+                let mut paint = PAINTSTRUCT::default();
+                let answer = draw(BeginPaint(button, &mut paint));
+                let _ = EndPaint(button, &paint);
+                answer
+            }
+            wm::WM_PRINTCLIENT => draw(HDC(wparam.0 as *mut _)),
+            wm::WM_ERASEBKGND => LRESULT(1),
+            _ => {
+                let answer = button_procedure(button, message, wparam, lparam, id, data);
+                // The button has painted a check box over the switch. It may be
+                // gone by now, which Windows refuses.
+                let _ = InvalidateRect(Some(button), None, false);
+                answer
+            }
+        }
     }
 }
 
@@ -482,8 +550,9 @@ pub(crate) enum Sort {
         wraps: bool,
     },
     Button,
-    /// That of a Checkbox, and of a Toggle, which is drawn differently.
     Checkbox,
+    /// A check box that is drawn here, whole.
+    Toggle,
     TextInput,
     Separator,
     /// The window around the content of a NativeHost.
@@ -498,7 +567,7 @@ impl Sort {
         match self {
             Sort::Label { wraps } => (w!("Static"), label_kind(wraps) | SS_NOPREFIX.0, none),
             Sort::Button => (w!("Button"), button(wm::BS_PUSHBUTTON), none),
-            Sort::Checkbox => (w!("Button"), button(wm::BS_AUTOCHECKBOX), none),
+            Sort::Checkbox | Sort::Toggle => (w!("Button"), button(wm::BS_AUTOCHECKBOX), none),
             Sort::TextInput => {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
@@ -514,6 +583,7 @@ impl Sort {
         match self {
             Sort::Label { .. } | Sort::Host => None,
             Sort::Button | Sort::Checkbox => Some(button_procedure),
+            Sort::Toggle => Some(toggle_procedure),
             Sort::Separator => Some(separator_procedure),
             Sort::TextInput => Some(edit_procedure),
         }

@@ -4,12 +4,16 @@
 use windows::Win32::Foundation::{HWND, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DrawFocusRect, HDC};
 use windows::Win32::UI::Controls::{
-    BP_CHECKBOX, BST_CHECKED, BST_UNCHECKED, CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL, CDIS_DISABLED,
-    CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDIS_SHOWKEYBOARDCUES, CloseThemeData,
+    BP_CHECKBOX, BST_CHECKED, BST_HOT, BST_UNCHECKED, CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL,
+    CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDIS_SHOWKEYBOARDCUES, CloseThemeData,
     DrawThemeBackground, GetThemePartSize, HTHEME, NMCUSTOMDRAW_DRAW_STATE_FLAGS, TS_DRAW,
 };
 use windows::Win32::UI::HiDpi::OpenThemeDataForDpi;
-use windows::Win32::UI::WindowsAndMessaging::{BM_GETCHECK, BM_SETCHECK, SendMessageW};
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows::Win32::UI::WindowsAndMessaging::{
+    BM_GETCHECK, BM_GETSTATE, BM_SETCHECK, BST_FOCUS, BST_PUSHED, SendMessageW, UISF_HIDEFOCUS,
+    WM_QUERYUISTATE,
+};
 use windows::core::w;
 
 use super::{Area, Font, draw_text, text_size, zero_width};
@@ -52,6 +56,21 @@ impl CheckState {
     }
 }
 
+/// What the user does with a button, as the button itself says, for one that
+/// does not ask how it is to be drawn.
+pub(crate) fn check_state(control: HWND) -> CheckState {
+    // SAFETY: the messages have no pointers.
+    let [state, cues] = [BM_GETSTATE, WM_QUERYUISTATE]
+        .map(|message| unsafe { SendMessageW(control, message, None, None) }.0 as u32);
+    CheckState {
+        is_hot: state & BST_HOT != 0,
+        is_pressed: state & BST_PUSHED != 0,
+        // SAFETY: takes a handle, valid or not.
+        is_disabled: !unsafe { IsWindowEnabled(control) }.as_bool(),
+        shows_focus: state & BST_FOCUS != 0 && cues & UISF_HIDEFOCUS == 0,
+    }
+}
+
 /// Does something with the look that Windows has for the box of a Checkbox.
 /// `None` if it has none, as in a contrast theme.
 fn with_theme<T>(control: HWND, work: impl FnOnce(HTHEME) -> Option<T>) -> Option<T> {
@@ -67,6 +86,11 @@ fn with_theme<T>(control: HWND, work: impl FnOnce(HTHEME) -> Option<T>) -> Optio
         let _ = CloseThemeData(theme);
         result
     }
+}
+
+/// Whether Windows draws a button with a theme, and then asks how.
+pub(super) fn is_themed(control: HWND) -> bool {
+    with_theme(control, |_| Some(())).is_some()
 }
 
 fn part_size(theme: HTHEME, state: i32) -> Option<(i32, i32)> {

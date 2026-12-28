@@ -78,7 +78,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
     match kind {
         WidgetKind::Label => Some(Sort::Label { wraps }),
         WidgetKind::Button => Some(Sort::Button),
-        WidgetKind::Checkbox | WidgetKind::Toggle => Some(Sort::Checkbox),
+        WidgetKind::Checkbox => Some(Sort::Checkbox),
+        WidgetKind::Toggle => Some(Sort::Toggle),
         WidgetKind::Separator => Some(Sort::Separator),
         WidgetKind::TextInput => Some(Sort::TextInput),
         WidgetKind::NativeHost => Some(Sort::Host),

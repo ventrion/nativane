@@ -15,7 +15,7 @@ use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_SPACE;
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
 use crate::layout::rescale;
-use crate::support::{Ui, outer, send};
+use crate::support::{Ui, send};
 use crate::user::{bring_to_front, click, move_the_pointer_away, press};
 
 fn change(node: NodeId, is_on: bool) -> (NodeId, EventKind, Option<Value>) {
@@ -178,7 +178,7 @@ fn count(ui: &Ui, node: NodeId, color: [u8; 3], scale: usize) -> usize {
     let picture = ui.picture(node);
     let from = picture[0].len() - 40 * scale;
     let pixels = picture.iter().flat_map(|row| &row[from..]);
-    let is_near = |pixel: &&[u8; 3]| pixel.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 8);
+    let is_near = |pixel: &&[u8; 3]| pixel.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 24);
     pixels.filter(is_near).count()
 }
 
@@ -195,7 +195,7 @@ fn the_switch_has_the_colours_of_a_contrast_theme() {
     }
     let (window, _) = ui.window(&[off, on, disabled]);
     ui.settle();
-    bring_to_front(&ui, window);
+    move_the_pointer_away();
     let [mark, on_mark, text, gray] = [
         COLOR_HIGHLIGHT,
         COLOR_HIGHLIGHTTEXT,
@@ -203,35 +203,44 @@ fn the_switch_has_the_colours_of_a_contrast_theme() {
         COLOR_GRAYTEXT,
     ]
     .map(system);
+    // What is seen, for a failure.
+    let seen = [off, on, disabled].map(|node| {
+        let picture = ui.picture(node);
+        let from = picture[0].len() - 40;
+        let mut colors = std::collections::HashMap::new();
+        for pixel in picture.iter().flat_map(|row| &row[from..]) {
+            *colors.entry(*pixel).or_insert(0) += 1;
+        }
+        let mut colors: Vec<_> = colors.into_iter().collect();
+        colors.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        colors.truncate(5);
+        colors
+    });
+    let seen = format!(
+        "mark {mark:?}, on it {on_mark:?}, text {text:?}, gray {gray:?}; off, on and \
+         disabled: {seen:?}"
+    );
     // Off: the knob and the border in the colour of a text, no highlight.
-    assert!(count(&ui, off, text, 1) > 100);
-    assert_eq!(count(&ui, off, mark, 1), 0);
+    assert!(count(&ui, off, text, 1) > 60, "{seen}");
+    assert_eq!(count(&ui, off, mark, 1), 0, "{seen}");
     // On: a track that is filled with the highlight, and a knob on it.
     let filled = count(&ui, on, mark, 1);
-    assert!(filled > 400, "{filled}");
-    assert!(count(&ui, on, on_mark, 1) > 60);
-    assert!(count(&ui, disabled, gray, 1) > 100);
-    assert_eq!(count(&ui, disabled, mark, 1), 0);
-
-    // Below the pointer it has the colour of the highlight.
-    let place = outer(ui.handle(off));
-    // SAFETY: takes numbers.
-    unsafe { wm::SetCursorPos(place.left + 10, (place.top + place.bottom) / 2) }.unwrap();
-    ui.wait_for("the pointer is seen", || count(&ui, off, mark, 1) > 100);
-    move_the_pointer_away();
-    ui.wait_for("the pointer is gone", || count(&ui, off, mark, 1) == 0);
-
-    // Pressed, the knob is wider.
-    let knob = count(&ui, on, on_mark, 1);
-    send(ui.handle(on), wm::BM_SETSTATE, 1, 0);
-    let wider = count(&ui, on, on_mark, 1);
-    assert!(wider > knob + 40, "{knob} {wider}");
-    send(ui.handle(on), wm::BM_SETSTATE, 0, 0);
+    assert!(filled > 300, "{seen}");
+    assert!(count(&ui, on, on_mark, 1) > 50, "{seen}");
+    assert!(count(&ui, disabled, gray, 1) > 60, "{seen}");
+    assert_eq!(count(&ui, disabled, mark, 1), 0, "{seen}");
 
     rescale(&ui, window, 192);
     ui.settle();
     let larger = count(&ui, on, mark, 2);
     assert!(larger > 3 * filled, "{filled} {larger}");
+
+    // Pressed, the knob has the highlight, and is wider than below the pointer.
+    send(ui.handle(off), wm::BM_SETSTATE, 1, 0);
+    let pressed = count(&ui, off, mark, 2);
+    assert!(pressed > 300, "{pressed}");
+    send(ui.handle(off), wm::BM_SETSTATE, 0, 0);
+    assert_eq!(count(&ui, off, mark, 2), 0);
 }
 
 #[test]

@@ -34,7 +34,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PCWSTR;
 
-pub(crate) use check::{CheckState, box_size, draw_check, is_checked, set_checked};
+use check::is_themed;
+pub(crate) use check::{CheckState, box_size, check_state, draw_check, is_checked, set_checked};
 pub(crate) use class::{
     Class, Composition, DRAWN, Message, Sort, create_control, create_free_control, create_window,
     draw_when_disabled, post, start_timer, stop_timer, take_panic,
