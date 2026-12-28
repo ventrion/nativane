@@ -171,6 +171,11 @@ impl Shared {
                 self.sink.invalidate_measurements();
             }
             Message::CloseRequested => self.signal(node, Signal::Close),
+            // One behind a Dialog keeps what it remembers: Windows may give it the
+            // keyboard for a moment, but no control in it, as it is disabled.
+            Message::Deactivating | Message::Focused if self.is_behind_dialog(node) => {
+                return None;
+            }
             Message::Deactivating => {
                 let focus = sys::focus();
                 let is_inside = focus != handle && sys::contains(handle, focus);
@@ -184,19 +189,7 @@ impl Shared {
                 }
                 return None;
             }
-            Message::Focused => {
-                let focus = self
-                    .nodes
-                    .borrow_mut()
-                    .get_mut(&node)?
-                    .window
-                    .as_mut()?
-                    .focus
-                    .take();
-                if let Some(focus) = focus {
-                    sys::set_focus(focus);
-                }
-            }
+            Message::Focused => self.restore_focus(node),
             Message::Scrolled(control) => {
                 if !self.scrolled(control) {
                     return None;

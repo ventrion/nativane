@@ -107,8 +107,21 @@ impl Shared {
         if was_covered == is_covered || is_covered && !sys::is_enabled(handle) {
             return;
         }
+        if is_covered {
+            // Windows takes the focus from what is in a window that is disabled.
+            self.save_focus(node, self.focus_in(node));
+        }
         self.with_window(node, |window| window.is_covered = is_covered);
         sys::enable(handle, !is_covered);
+        // Windows has given it the keyboard meanwhile, and does not do so again.
+        if !is_covered && sys::active_window() == handle {
+            self.restore_focus(node);
+        }
+    }
+
+    /// Whether a window is disabled because a Dialog is in front of it.
+    pub fn is_behind_dialog(&self, node: NodeId) -> bool {
+        self.with_window(node, |window| window.is_covered) == Some(true)
     }
 
     /// Hides the Dialogs that are not to be shown any more, once the user can operate

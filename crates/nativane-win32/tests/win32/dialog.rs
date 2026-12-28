@@ -649,6 +649,25 @@ fn a_dialog_that_comes_up_under_a_message_box_covers_its_window() {
     assert!(scene.is_enabled(scene.window));
 }
 
+/// Windows gives the keyboard to the owner for a moment where a window of another
+/// program goes at the wrong time.
+#[test]
+fn an_owner_that_gets_the_keyboard_for_a_moment_remembers_its_focus() {
+    let scene = Scene::new(Ui::new());
+    let ui = &scene.ui;
+    handled(ui.app.focus(scene.input));
+    let dialog = scene.dialog("in front", &[scene.button("ok", false)]);
+    ui.settle();
+    bring_to_front(ui, dialog);
+    // SAFETY: takes a handle.
+    let _ = unsafe { SetActiveWindow(ui.handle(scene.window)) };
+    ui.wait_for("the dialog has it again", || scene.is_active(dialog));
+    ui.settle();
+    ui.app.close(dialog).unwrap();
+    ui.settle();
+    ui.wait_for("the focus is back", || ui.is_focused(scene.input));
+}
+
 #[test]
 fn the_application_destroys_and_quits_with_a_dialog_open() {
     let exists = |window: &HWND| {

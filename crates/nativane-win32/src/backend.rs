@@ -1120,6 +1120,12 @@ impl Shared {
         }
     }
 
+    /// Gives the focus to the control that a window with the keyboard remembers.
+    pub fn restore_focus(&self, window: NodeId) {
+        let focus = self.with_window(window, |window| window.focus.take());
+        focus.flatten().into_iter().for_each(sys::set_focus);
+    }
+
     /// Puts the caret of a TextInput that gets the focus behind the text, unless the
     /// user has put it somewhere.
     pub fn settle_caret(&self, node: NodeId, control: HWND) {
@@ -1670,12 +1676,12 @@ impl Shared {
         let focus = has_focus.then(|| self.focus_in(window)).flatten();
         let is_in = |focus| control.is_some_and(|c| sys::contains(c.handle, focus));
         // A window behind a Dialog remembers its focus, and no key reaches it.
-        let is_covered = self.with_window(window, |window| window.is_covered);
+        let is_covered = self.is_behind_dialog(window);
         Some(Observed {
             frame: frame(area.x - parent.x, area.y - parent.y),
             window_frame: frame(area.x, area.y),
             content_size,
-            focused: focus.is_some_and(is_in) && is_covered != Some(true),
+            focused: focus.is_some_and(is_in) && !is_covered,
         })
     }
 
