@@ -83,8 +83,6 @@ struct State {
     reach: f64,
     /// The height that is there for rows, 0 while nothing is shown.
     view: f64,
-    /// The room of the vertical bar.
-    bar: Option<i32>,
     /// The rows in view that were told last.
     told: Option<Range<usize>>,
     is_multiple: bool,
@@ -359,7 +357,6 @@ impl Table {
     /// each has its own width and a part of what is left. The cells take their part
     /// from the grid, by the place of their column.
     fn show_columns(&self) {
-        let bar = self.bar();
         let state = self.state.borrow();
         let style = self.grid.style();
         let shown = || state.columns.iter().filter(|column| column.is_visible());
@@ -385,26 +382,12 @@ impl Table {
         let natural: Vec<_> = shown().map(|column| column.natural()).collect();
         let natural: f64 = column_widths(&natural, 0.0).iter().sum();
         let height = HEADER + NATURAL_ROWS as f64 * ROW;
-        let size = format!("{}px {height}px", natural + bar);
+        // A bar that takes room comes on top, in the browser.
+        let size = format!("{natural}px {height}px");
         set_style(&style, "contain-intrinsic-size", &size);
         let _ = self
             .grid
             .set_attribute("aria-colcount", &shown().count().to_string());
-    }
-
-    /// The room that the vertical bar takes, if a Table of its natural height has one.
-    fn bar(&self) -> f64 {
-        let mut state = self.state.borrow_mut();
-        if state.rows.count <= NATURAL_ROWS {
-            return 0.0;
-        }
-        if state.bar.is_none() && is_shown(&self.grid) {
-            let style = self.grid.style();
-            set_style(&style, "overflow-y", "scroll");
-            state.bar = Some(self.grid.offset_width() - self.grid.client_width());
-            let _ = style.remove_property("overflow-y");
-        }
-        state.bar.map_or(0.0, f64::from)
     }
 
     // -------------------------------------------------------------- position -----

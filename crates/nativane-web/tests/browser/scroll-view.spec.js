@@ -262,3 +262,32 @@ test('a stretched view follows its container and not its content, also when that
   // It still scrolls to the end of what is in it.
   expect(await scroller(page).evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(4750);
 });
+
+// Here and not with the other tests of the Table, as the bars of the browser are hidden there.
+test('the bar of a Table is beside its columns', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { name: 'column', align: 'start' },
+    ['Table', { name: 'table', accessible_label: 'Files' }, ['TableColumn', { width: 100 }]]]]);
+  const records = (count) => page.evaluate(async (count) => {
+    app.records(ids.table, count, (n) => [`File ${n}`]);
+    await turns();
+  }, count);
+  const width = async () => (await observe(page, 'table')).frame[2];
+  await records(10);
+  expect(await width()).toBe(100);
+  await records(11);
+  const grid = page.getByRole('grid');
+  const sizes = () => grid.evaluate((grid) => [grid.offsetWidth - grid.clientWidth, grid.clientWidth, grid.scrollWidth]);
+  const [bar, ...inside] = await sizes();
+  expect(bar).toBeGreaterThan(0);
+  expect(inside).toEqual([100, 100]);
+  expect(await width()).toBe(100 + bar);
+  await records(10);
+  expect(await width()).toBe(100);
+  // A Table that is lower has both bars, and shows its last row above the one at the bottom.
+  await set(page, 'table', 'height', 100);
+  await set(page, 'table', 'width', 90);
+  await grid.evaluate((grid) => { grid.scrollTop = 1000; });
+  const last = await page.getByRole('row').last().boundingBox();
+  expect(last.y + last.height).toBeCloseTo(100 - bar, 0);
+});

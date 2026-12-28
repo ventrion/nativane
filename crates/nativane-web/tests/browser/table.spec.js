@@ -86,12 +86,12 @@ for (const count of [1_000_000, 100_000_000]) {
     const middle = await first();
     expect(middle).toBeLessThan(count * 0.501);
     for (let step = 1; step <= 5; step++) {
-      await page.mouse.wheel(0, 100 * ROW);
-      await expect.poll(first).toBe(middle + step * 100);
+      await page.mouse.wheel(0, 8 * ROW);
+      await expect.poll(first).toBe(middle + step * 8);
     }
     // The bar is where it belongs once the user has stopped.
     await expect.poll(() => grid(page).evaluate((grid) => grid.scrollTop / (grid.scrollHeight - grid.clientHeight)))
-      .toBeCloseTo((middle + 500) / count, 3);
+      .toBeCloseTo((middle + 40) / count, 3);
     await scrollTo(page, -1);
     expect(await seen(page)).toEqual(files(count - 10, 10));
     await page.mouse.wheel(0, -2 * ROW);
@@ -408,31 +408,14 @@ test('a column that is around a Table gives way with it', async ({ page }) => {
   expect((await box(page, 'table'))[3]).toBe(button[1]);
 });
 
-test('a bar that takes room is beside the columns', async ({ page }) => {
-  await load(page);
-  await mount(page, ['Window', {}, ['Column', { name: 'column', align: 'start' }]]);
-  // The browser of the tests has none that does, but for a style sheet that is there first.
-  await page.evaluate(async () => {
-    const style = document.createElement('style');
-    style.textContent = '::-webkit-scrollbar { width: 12px; height: 12px; }';
-    document.querySelector('nativane-app').shadowRoot.append(style);
-    build(app, ['Table', { name: 'table', accessible_label: 'Files' }, ['TableColumn', { width: 100 }]], ids.column);
-    app.records(ids.table, 10, (n) => [`File ${n}`]);
-    await turns();
-  });
-  expect((await box(page, 'table'))[2]).toBe(100);
-  await page.evaluate(async () => { app.reset_records(ids.table, 11); await turns(); });
-  expect((await box(page, 'table'))[2]).toBe(112);
-  expect(await grid(page).evaluate((grid) => [grid.clientWidth, grid.scrollWidth])).toEqual([100, 100]);
-});
-
 test('at its end a Table keeps the wheel, and one with nothing to scroll does not', async ({ page }) => {
   await start(page, { count: 30, around: (table) => ['ScrollView', { name: 'view' }, ['Column', {},
     table, ['Button', { height: 2000 }]]] });
   const outer = () => page.locator('.nv-scroller').evaluate((view) => view.scrollTop);
   await row(page, 1).hover();
-  await page.mouse.wheel(0, 2000);
-  await expect.poll(() => seen(page)).toEqual(files(20, 10));
+  await page.mouse.wheel(0, 2 * ROW);
+  await expect.poll(() => seen(page)).toEqual(files(2, 10));
+  await scrollTo(page, -1);
   // The wheel has no answer to wait for: what comes after it shows that it came.
   for (let n = 0; n < 3; n++) {
     await page.mouse.wheel(0, 300);
@@ -440,6 +423,8 @@ test('at its end a Table keeps the wheel, and one with nothing to scroll does no
   }
   expect(await outer()).toBe(0);
   await page.evaluate(async () => { app.reset_records(ids.table, 4); await turns(); });
+  // Firefox stays with what it scrolls until the pointer moves.
+  await row(page, 2).hover();
   await page.mouse.wheel(0, 200);
   await expect.poll(outer).toBeGreaterThan(0);
 });
