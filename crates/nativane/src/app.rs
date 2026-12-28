@@ -96,9 +96,6 @@ impl App {
     /// but the inspection, or the application with
     /// [`close`](crate::Window::close). Other targets have only `headless` so far.
     ///
-    /// AppKit has no TextInput, Checkbox and NativeHost yet: an application with
-    /// one of them ends with an error.
-    ///
     /// On macOS, logging out and shutting down stop at a running application: the
     /// user has to ask for it again once the application has ended.
     ///
