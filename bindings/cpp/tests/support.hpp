@@ -20,7 +20,6 @@ extern "C" {
 nva_status nva_test_perform(nva_node node, const char* action);
 const char* nva_test_property(nva_node node, const char* name);
 const char* nva_test_rows(nva_node table);
-nva_bool nva_test_is_unfinished(nva_node node);
 }
 
 #define CHECK(condition)                                                              \

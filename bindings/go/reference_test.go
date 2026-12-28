@@ -350,7 +350,6 @@ func TestReferenceKinds(t *testing.T) {
 
 // TestReferenceRecords has the example of the proposal, as it stands there.
 func TestReferenceRecords(t *testing.T) {
-	needsTable(t)
 	run(t, func(ui nativane.UI) []func() {
 		// snippet: records
 		files := nativane.NewRecords(ui, readFolder(), func(f File) string { return f.Path })
@@ -382,7 +381,12 @@ func TestReferenceRecords(t *testing.T) {
 				shows("in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB")
 				perform(t, table, "select src/main.rs")
 			},
-			func() { files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) }) },
+			// The header of the column "Name".
+			func() {
+				if err := testsupport.Perform(testsupport.Child(table.Handle(), 0), "click"); err != nil {
+					t.Error(err)
+				}
+			},
 			func() {
 				shows("in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB")
 				opened = nil

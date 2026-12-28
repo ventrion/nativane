@@ -47,10 +47,17 @@ def described(node: Node) -> str:
     return text.decode()
 
 
-def is_unfinished(node: Node) -> bool:
-    """Whether the platform does not have the kind of a node yet."""
-    ask = _function("nva_test_is_unfinished", ctypes.c_int32, ctypes.c_uint64)
-    return bool(ask(node.node_id))
+def click_child(node: Node, index: int) -> None:
+    """Does what a user does who clicks on what has no handle here, such as the header
+    of a column of a Table. The effect is there after the next turn."""
+    child = _function(
+        "nva_test_child", ctypes.c_uint64, ctypes.c_uint64, ctypes.c_size_t
+    )
+    act = _function(
+        "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
+    )
+    status = act(child(node.node_id, index), b"click")
+    assert status == 0, f"click is refused: {library.nva_last_error_message()}"
 
 
 def rows(table: Node) -> str:

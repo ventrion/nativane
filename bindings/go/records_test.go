@@ -64,24 +64,9 @@ func columns(ui nativane.UI, count int) nativane.Table {
 	return table
 }
 
-// needsTable skips a test on a platform that has no Table yet.
-func needsTable(t *testing.T) {
-	t.Helper()
-	isUnfinished := false
-	run(t, func(ui nativane.UI) []func() {
-		ui.Window()
-		isUnfinished = testsupport.IsUnfinished(ui.Table().Handle())
-		return nil
-	})
-	if isUnfinished {
-		t.Skip("the platform has no Table yet")
-	}
-}
-
 // runScene runs the steps with such an application, and returns the errors.
 func runScene(t *testing.T, build func(s *scene) (steps []func())) string {
 	t.Helper()
-	needsTable(t)
 	return messages(run(t, func(ui nativane.UI) []func() {
 		all := []file{{"a", 4}, {"b", 3}, {"c", 2}, {"d", 1}}
 		s := &scene{T: t, ui: ui, files: nativane.NewRecords(ui, all, nameOf)}

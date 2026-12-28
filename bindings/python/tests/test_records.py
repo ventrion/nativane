@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
-from support import is_unfinished, perform, rows, run
+from support import perform, rows, run
 
 from nativane import (
     App,
@@ -79,19 +79,6 @@ class Scene:
             key, _, cells = row.partition("=")
             shown.append("*" * key.startswith("*") + cells.replace("|", ""))
         return " ".join(shown)
-
-
-def setUpModule() -> None:
-    answers: list[bool] = []
-
-    def interface(ui: Ui) -> Iterator[None]:
-        ui.window()
-        answers.append(is_unfinished(ui.table()))
-        yield
-
-    run(interface)
-    if answers[0]:
-        raise unittest.SkipTest("the platform has no Table yet")
 
 
 class Test(unittest.TestCase):

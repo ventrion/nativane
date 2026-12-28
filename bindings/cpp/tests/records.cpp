@@ -689,24 +689,10 @@ void exceptions_leave_the_method_or_reach_the_error_handler()
 
 #endif
 
-/// Whether the platform does not have tables yet.
-bool is_unfinished()
-{
-    bool is_it = false;
-    run([&](nativane::ui ui) {
-        ui.window();
-        is_it = nva_test_is_unfinished(ui.table().handle()) != 0;
-        run_steps(ui, {});
-    });
-    return is_it;
-}
-
 } // namespace
 
 int main()
 {
-    if (is_unfinished())
-        return 0;
     RUN(every_change_reaches_the_table);
     RUN(one_change_asks_for_one_row_and_none_for_nothing);
     RUN(a_signal_follows_the_records);

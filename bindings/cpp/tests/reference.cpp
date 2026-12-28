@@ -23,7 +23,7 @@ extern "C" {
 // Does what a user does, such as "click". See crates/nativane-ffi/tests/c/support.h.
 nva_status nva_test_perform(nva_node node, const char* action);
 const char* nva_test_rows(nva_node table);
-nva_bool nva_test_is_unfinished(nva_node node);
+nva_node nva_test_child(nva_node node, size_t index);
 }
 
 namespace {
@@ -484,8 +484,6 @@ void a_table_of_files()
         // end: records
         // clang-format on
         ui.window().child(ui.column().child(table));
-        if (nva_test_is_unfinished(table.handle()) != 0)
-            return ui.quit();
         const auto shows = [=](std::string_view rows) {
             CHECK(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
         };
@@ -494,7 +492,8 @@ void a_table_of_files()
             shows(" in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB");
             CHECK(nva_test_perform(table.handle(), "select src/main.rs") == NVA_OK);
             ui.post([=] {
-                files.sort_by(&file::name);
+                // The header of the column "Name".
+                CHECK(nva_test_perform(nva_test_child(table.handle(), 0), "click") == NVA_OK);
                 ui.post([=] {
                     shows(" in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB");
                     CHECK(nva_test_perform(table.handle(), "submit") == NVA_OK);

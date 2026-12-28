@@ -446,13 +446,12 @@ class Reference(unittest.TestCase):
             ui.window().child(ui.column().child(table))
             yield
             yield
-            if support.is_unfinished(table):
-                return
             main, lib = "src/main.rs=main.rs|14 kB", "src/lib.rs=lib.rs|4 kB"
             self.assertTrue(support.rows(table).endswith(f"{main}, {lib}"))
             support.perform(table, "select src/main.rs")
             yield
-            files.sort(key=lambda file: file.name)
+            # The header of the column "Name".
+            support.click_child(table, 0)
             yield
             self.assertTrue(support.rows(table).endswith(f"{lib}, *{main}"))
             opened.clear()
