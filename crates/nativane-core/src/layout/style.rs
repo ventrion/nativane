@@ -4,6 +4,7 @@
 use taffy::prelude as tf;
 use taffy::{MaybeResolve, ResolveOrZero};
 
+use crate::grid::Cell;
 use crate::{
     Align, AlignSelf, EnumValue, Insets, Justify, Length, PropertyId, ScrollAxis, Value, WidgetKind,
 };
@@ -46,6 +47,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Dialog
         | WidgetKind::Message
         | WidgetKind::Column
+        | WidgetKind::Grid
         | WidgetKind::ScrollView
         | WidgetKind::Label
         | WidgetKind::Button
@@ -95,6 +97,13 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         },
         align_self: auto_align(kind),
         justify_content: tf::JustifyContent::FLEX_START,
+        // Only a Grid has rows to place: what it has in height, they do not take.
+        align_content: tf::AlignContent::FLEX_START,
+        // A row is as high as its highest child, also in a Grid that is lower.
+        grid_auto_rows: match kind {
+            WidgetKind::Grid => vec![tf::max_content()],
+            _ => Vec::new(),
+        },
         ..tf::Style::default()
     }
 }
@@ -257,6 +266,50 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::TextAlign
         | PropertyId::Sort
         | PropertyId::Shortcut
-        | PropertyId::Role => {}
+        | PropertyId::Role
+        // They say where the children of a Grid lie, see `super::cells`.
+        | PropertyId::Columns
+        | PropertyId::ColumnSpan => {}
     }
+}
+
+/// The box of one cell of a Grid, which its child lies in as in a Column.
+pub(super) fn cell(at: Option<Cell>, justify: tf::JustifyContent) -> tf::Style {
+    let mut style = tf::Style {
+        display: tf::Display::None,
+        // The cell fills its area, whatever the `align` of the Grid.
+        align_self: Some(tf::AlignSelf::STRETCH),
+        justify_self: Some(tf::AlignSelf::STRETCH),
+        justify_content: justify,
+        ..base(WidgetKind::Column)
+    };
+    let Some(at) = at else {
+        return style;
+    };
+    style.display = tf::Display::Flex;
+    // Both counts have the limits of `nativane_core::grid`, which `i16` holds.
+    let line = |index: usize| tf::line(index as i16 + 1);
+    style.grid_row = taffy::Line {
+        start: line(at.row),
+        end: tf::span(1),
+    };
+    style.grid_column = taffy::Line {
+        start: line(at.column),
+        end: tf::span(at.span as u16),
+    };
+    if at.span > 1 {
+        // It is as wide as its columns, and counts for none of them.
+        style.size.width = tf::Dimension::length(0.0);
+        style.min_size.width = tf::LengthPercentageAuto::percent(1.0);
+    }
+    style
+}
+
+/// The columns of a Grid, as [`crate::grid::place`] has found them.
+pub(super) fn columns(columns: &[Option<f64>]) -> Vec<tf::GridTemplateComponent<String>> {
+    let track = |column: &Option<f64>| match column {
+        None => tf::auto(),
+        Some(factor) => tf::fr(*factor as f32),
+    };
+    columns.iter().map(track).collect()
 }

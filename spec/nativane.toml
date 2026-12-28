@@ -196,7 +196,7 @@ name = "grow"
 type = "f64"
 default = 0
 min = 0
-doc = "Share of the container's free space the node takes."
+doc = "Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width."
 
 [[property]]
 name = "shrink"
@@ -235,13 +235,27 @@ doc = "Space between the container's edges and its children."
 name = "align"
 type = "Align"
 default = "start"
-doc = "Placement of the children on the cross axis."
+doc = "Placement of the children on the cross axis; in a Grid, of each child in its row."
 
 [[property]]
 name = "justify"
 type = "Justify"
 default = "start"
 doc = "Distribution of the children on the main axis."
+
+[[property]]
+name = "columns"
+type = "f64"
+default = 1
+min = 1
+doc = "How many columns the Grid has. The whole part counts, and no more than 1,000."
+
+[[property]]
+name = "column_span"
+type = "f64"
+default = 1
+min = 1
+doc = "How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them."
 
 [[property]]
 name = "axis"
@@ -418,6 +432,7 @@ properties = [
   "grow",
   "shrink",
   "align_self",
+  "column_span",
 ]
 
 [[event]]
@@ -501,6 +516,13 @@ doc = "Lays out its children from left to right."
 children = "any"
 groups = ["common", "control", "item"]
 properties = ["gap", "padding", "align", "justify"]
+
+[[kind]]
+name = "Grid"
+doc = "Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width."
+children = "any"
+groups = ["common", "control", "item"]
+properties = ["columns", "gap", "padding", "align"]
 
 [[kind]]
 name = "ScrollView"

@@ -169,6 +169,7 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         | WidgetKind::Dialog
         | WidgetKind::Column
         | WidgetKind::Row
+        | WidgetKind::Grid
         | WidgetKind::ScrollView
         | WidgetKind::NativeHost => Size::default(),
     }

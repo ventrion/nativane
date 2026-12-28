@@ -13,6 +13,7 @@ mod diff;
 mod error;
 mod event;
 mod generated;
+pub mod grid;
 mod layout;
 mod list;
 mod post;

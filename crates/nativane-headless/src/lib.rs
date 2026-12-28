@@ -1286,7 +1286,11 @@ fn header_frame(controls: &HashMap<NodeId, Control>, node: NodeId, control: &Con
 fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size {
     let frame = control.frame;
     match control.kind {
-        WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => {
+        WidgetKind::Window
+        | WidgetKind::Dialog
+        | WidgetKind::Column
+        | WidgetKind::Row
+        | WidgetKind::Grid => {
             let padding = match control.properties.get(&PropertyId::Padding) {
                 Some(Value::Insets(padding)) => *padding,
                 _ => Default::default(),

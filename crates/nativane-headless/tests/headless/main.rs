@@ -4,6 +4,7 @@
 
 mod dialogs;
 mod frames;
+mod grid;
 mod menus;
 mod messages;
 mod native_host;
