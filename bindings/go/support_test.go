@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 	"github.com/ventrion/nativane/bindings/go/internal/testsupport"
@@ -67,6 +68,32 @@ func run(t *testing.T, build interfaceOf) (told []*nativane.Error) {
 	return told
 }
 
+// stepRunsAgain is set by a step that has to look again in the next turn, and
+// stepRunsSince says since when it does.
+var (
+	stepRunsAgain bool
+	stepRunsSince time.Time
+)
+
+// shownByNow is for a step that looks at what the platform shows, which may be
+// later than the turn does it: with GTK the rows in view may be known only with
+// the next picture. If it is not there, the step runs again, and has to return at
+// once. After 10 s it is said to be there, so that the check which follows says
+// what is wrong.
+func shownByNow(isThere bool) bool {
+	if isThere {
+		return true
+	}
+	if stepRunsSince.IsZero() {
+		stepRunsSince = time.Now()
+	}
+	if time.Since(stepRunsSince) > 10*time.Second {
+		return true
+	}
+	stepRunsAgain = true
+	return false
+}
+
 func runSteps(ui nativane.UI, steps []func()) {
 	ui.Post(func() {
 		if len(steps) == 0 {
@@ -74,7 +101,15 @@ func runSteps(ui nativane.UI, steps []func()) {
 			return
 		}
 		// Also after a panic.
-		defer runSteps(ui, steps[1:])
+		defer func() {
+			if stepRunsAgain {
+				stepRunsAgain = false
+				runSteps(ui, steps)
+				return
+			}
+			stepRunsSince = time.Time{}
+			runSteps(ui, steps[1:])
+		}()
 		steps[0]()
 	})
 }

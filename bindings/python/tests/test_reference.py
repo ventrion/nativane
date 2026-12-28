@@ -447,12 +447,18 @@ class Reference(unittest.TestCase):
             yield
             yield
             main, lib = "src/main.rs=main.rs|14 kB", "src/lib.rs=lib.rs|4 kB"
+            yield from support.until(
+                lambda: support.rows(table).endswith(f"{main}, {lib}")
+            )
             self.assertTrue(support.rows(table).endswith(f"{main}, {lib}"))
             support.perform(table, "select src/main.rs")
             yield
             # The header of the column "Name".
             support.click_child(table, 0)
             yield
+            yield from support.until(
+                lambda: support.rows(table).endswith(f"{lib}, *{main}")
+            )
             self.assertTrue(support.rows(table).endswith(f"{lib}, *{main}"))
             opened.clear()
             support.perform(table, "submit")

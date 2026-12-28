@@ -370,15 +370,23 @@ func TestReferenceRecords(t *testing.T) {
 		files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 		// end: records
 		window(ui, table)
-		shows := func(rows string) {
-			if found := testsupport.Rows(table.Handle()); !strings.HasSuffix(found, rows) {
+		// If the rows are not there yet, the step runs again.
+		shows := func(rows string) bool {
+			found := testsupport.Rows(table.Handle())
+			if !shownByNow(strings.HasSuffix(found, rows)) {
+				return false
+			}
+			if !strings.HasSuffix(found, rows) {
 				t.Errorf("%s does not end with %s", found, rows)
 			}
+			return true
 		}
 		return []func(){
 			func() {},
 			func() {
-				shows("in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB")
+				if !shows("in view, src/main.rs=main.rs|14 kB, src/lib.rs=lib.rs|4 kB") {
+					return
+				}
 				perform(t, table, "select src/main.rs")
 			},
 			// The header of the column "Name".
@@ -388,7 +396,9 @@ func TestReferenceRecords(t *testing.T) {
 				}
 			},
 			func() {
-				shows("in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB")
+				if !shows("in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB") {
+					return
+				}
 				opened = nil
 				perform(t, table, "submit")
 			},

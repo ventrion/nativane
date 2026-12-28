@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -66,6 +67,16 @@ def rows(table: Node) -> str:
     describe = _function("nva_test_rows", ctypes.c_char_p, ctypes.c_uint64)
     text: bytes = describe(table.node_id)
     return text.decode()
+
+
+def until(is_there: Callable[[], bool]) -> Iterator[None]:
+    """For a step that looks at what the platform shows, which may be later than the
+    turn does it: with GTK the rows in view may be known only with the next picture.
+    Goes on in the turn in which it is there, and after 10 s in any case, so that the
+    check which follows says what is wrong."""
+    end = time.monotonic() + 10
+    while not is_there() and time.monotonic() < end:
+        yield
 
 
 def run(

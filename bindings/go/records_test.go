@@ -43,7 +43,8 @@ func (s *scene) texts(f file) []string {
 }
 
 // shows compares what a Table shows, such as "a4 b3", with a * for what is selected.
-func (s *scene) shows(table nativane.Table, expected string) {
+// If it is not there yet, the step runs again, and has to return at once.
+func (s *scene) shows(table nativane.Table, expected string) bool {
 	s.Helper()
 	_, rows, _ := strings.Cut(testsupport.Rows(table.Handle()), " in view")
 	var all []string
@@ -52,7 +53,11 @@ func (s *scene) shows(table nativane.Table, expected string) {
 		mark := key[:len(key)-len(strings.TrimPrefix(key, "*"))]
 		all = append(all, mark+strings.ReplaceAll(cells, "|", ""))
 	}
+	if !shownByNow(strings.Join(all, " ") == expected) {
+		return false
+	}
 	equal(s.T, strings.Join(all, " "), expected)
+	return true
 }
 
 func columns(ui nativane.UI, count int) nativane.Table {
@@ -82,28 +87,38 @@ func TestEveryChangeReachesTheTable(t *testing.T) {
 		files := s.files
 		return []func(){
 			func() {
-				s.shows(s.table, "a4 b3 c2 d1")
+				if !s.shows(s.table, "a4 b3 c2 d1") {
+					return
+				}
 				files.Put(file{"e", 9})
 				files.Put(file{"b", 7})
 			},
 			func() {
-				s.shows(s.table, "a4 b7 c2 d1 e9")
+				if !s.shows(s.table, "a4 b7 c2 d1 e9") {
+					return
+				}
 				equal(t, s.asked, "abcde")
 				files.Insert(0, file{"z", 5})
 				files.Insert(6, file{"y", 5})
 			},
 			func() {
-				s.shows(s.table, "z5 a4 b7 c2 d1 e9 y5")
+				if !s.shows(s.table, "z5 a4 b7 c2 d1 e9 y5") {
+					return
+				}
 				equal(t, files.Remove("b"), true)
 				equal(t, files.Remove("b"), false)
 			},
 			func() {
-				s.shows(s.table, "z5 a4 c2 d1 e9 y5")
+				if !s.shows(s.table, "z5 a4 c2 d1 e9 y5") {
+					return
+				}
 				files.SortFunc(bySize)
 			},
 			func() {
 				// Equal ones keep their order.
-				s.shows(s.table, "d1 c2 a4 z5 y5 e9")
+				if !s.shows(s.table, "d1 c2 a4 z5 y5 e9") {
+					return
+				}
 				// Each is still found by its key.
 				for _, name := range []string{"d", "c", "a", "z", "y", "e"} {
 					equal(t, files.Update(name, func(f *file) { f.size += 10 }), true)
@@ -113,11 +128,15 @@ func TestEveryChangeReachesTheTable(t *testing.T) {
 				}
 			},
 			func() {
-				s.shows(s.table, "d11 c12 a14 z15 y15 e19")
+				if !s.shows(s.table, "d11 c12 a14 z15 y15 e19") {
+					return
+				}
 				files.Set([]file{{"x", 1}, {"a", 2}})
 			},
 			func() {
-				s.shows(s.table, "x1 a2")
+				if !s.shows(s.table, "x1 a2") {
+					return
+				}
 				_, isThere := files.Get("b")
 				equal(t, isThere, false)
 				s.asked = ""
@@ -125,7 +144,9 @@ func TestEveryChangeReachesTheTable(t *testing.T) {
 				equal(t, files.Update("missing", func(*file) { t.Error("called") }), false)
 			},
 			func() {
-				s.shows(s.table, "x1 a3")
+				if !s.shows(s.table, "x1 a3") {
+					return
+				}
 				equal(t, s.asked, "a")
 				// They are in this order.
 				files.SortFunc(bySize)
@@ -167,28 +188,42 @@ func TestSeveralTablesUntilTheyGetOthersOrGo(t *testing.T) {
 		others := nativane.NewRecords(s.ui, []int{1, 2}, strconv.Itoa)
 		return []func(){
 			func() {
-				s.shows(second, "a! b! c! d!")
+				if !s.shows(second, "a! b! c! d!") {
+					return
+				}
 				files.Remove("a")
 			},
 			func() {
-				s.shows(second, "b! c! d!")
-				s.shows(s.table, "b3 c2 d1")
+				if !s.shows(second, "b! c! d!") {
+					return
+				}
+				if !s.shows(s.table, "b3 c2 d1") {
+					return
+				}
 				nativane.TableRecords(s.table, others, func(n int) []string {
 					return []string{strconv.Itoa(n), "?"}
 				})
 			},
 			func() {
-				s.shows(s.table, "1? 2?")
+				if !s.shows(s.table, "1? 2?") {
+					return
+				}
 				// Neither changes what the other one has.
 				files.Set(nil)
 			},
 			func() {
-				s.shows(s.table, "1? 2?")
-				s.shows(second, "")
+				if !s.shows(s.table, "1? 2?") {
+					return
+				}
+				if !s.shows(second, "") {
+					return
+				}
 				others.Put(3)
 			},
 			func() {
-				s.shows(s.table, "1? 2? 3?")
+				if !s.shows(s.table, "1? 2? 3?") {
+					return
+				}
 				second.Destroy()
 				files.Put(file{"e", 1})
 			},
@@ -224,7 +259,9 @@ func TestWrongCallsOfRecordsChangeNothing(t *testing.T) {
 				equal(t, count.Get(), 0)
 			},
 			func() {
-				s.shows(s.table, "a4 b3 c2 d1")
+				if !s.shows(s.table, "a4 b3 c2 d1") {
+					return
+				}
 				equal(t, s.asked, "")
 			},
 		}
@@ -266,7 +303,9 @@ func TestWhatOnlyComputesChangesNoRecords(t *testing.T) {
 				equal(t, count.Get(), 0)
 			},
 			func() {
-				s.shows(s.table, "d1 c2 b3 a4")
+				if !s.shows(s.table, "d1 c2 b3 a4") {
+					return
+				}
 				nativane.TableRecords(s.table, files, func(f file) []string {
 					if f.name == "c" {
 						files.Set(nil)
@@ -275,7 +314,9 @@ func TestWhatOnlyComputesChangesNoRecords(t *testing.T) {
 				})
 			},
 			func() {
-				s.shows(s.table, "d! c! b! a!")
+				if !s.shows(s.table, "d! c! b! a!") {
+					return
+				}
 				length := nativane.MapRecords(files, func(all []file) int {
 					files.Set(nil)
 					return len(all)
@@ -302,7 +343,9 @@ func TestAChangeMayChangeTheRecordsItself(t *testing.T) {
 				equal(t, files.Update("c", func(*file) { files.Remove("c") }), true)
 			},
 			func() {
-				s.shows(s.table, "z0 b8 d1")
+				if !s.shows(s.table, "z0 b8 d1") {
+					return
+				}
 				files.Update("b", func(f *file) {
 					files.Update("b", func(f *file) { f.size = 99 })
 					f.size++
@@ -335,7 +378,9 @@ func TestTheUserSelectsRecords(t *testing.T) {
 		s.files.SortFunc(bySize)
 		return []func(){
 			func() {
-				s.shows(s.table, "d1 c2 *b3 a4")
+				if !s.shows(s.table, "d1 c2 *b3 a4") {
+					return
+				}
 				perform(t, s.table, "select a d")
 			},
 			func() { perform(t, s.table, "submit") },
@@ -351,7 +396,11 @@ func TestTheUserSelectsRecords(t *testing.T) {
 			},
 			func() {},
 			func() {
-				if !strings.HasSuffix(testsupport.Rows(s.table.Handle()), "last=last|0") {
+				isThere := strings.HasSuffix(testsupport.Rows(s.table.Handle()), "last=last|0")
+				if !shownByNow(isThere) {
+					return
+				}
+				if !isThere {
 					t.Error(testsupport.Rows(s.table.Handle()))
 				}
 			},
@@ -377,19 +426,27 @@ func TestARowThatFailsStaysEmpty(t *testing.T) {
 		return []func(){
 			func() { change(func() []string { panic(broken) }) },
 			func() {
-				s.shows(s.table, "a!  c! d!")
+				if !s.shows(s.table, "a!  c! d!") {
+					return
+				}
 				change(func() []string { return []string{"b"} })
 			},
 			func() {
-				s.shows(s.table, "a!  c! d!")
+				if !s.shows(s.table, "a!  c! d!") {
+					return
+				}
 				change(func() []string { return []string{"b", "\xff"} })
 			},
 			func() {
-				s.shows(s.table, "a!  c! d!")
+				if !s.shows(s.table, "a!  c! d!") {
+					return
+				}
 				change(nil)
 			},
 			func() {
-				s.shows(s.table, "a! b! c! d!")
+				if !s.shows(s.table, "a! b! c! d!") {
+					return
+				}
 				// A panic goes on through the method, and nothing is left over from it.
 				for _, call := range []func(){
 					func() { s.files.Update("a", func(*file) { panic(broken) }) },
@@ -520,7 +577,9 @@ func TestRecordsAreReleased(t *testing.T) {
 		show()
 		return []func(){
 			func() {
-				s.shows(table, "true true")
+				if !s.shows(table, "true true") {
+					return
+				}
 				equal(t, next(20*time.Millisecond), "none")
 				table.Destroy()
 			},

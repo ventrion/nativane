@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
-from support import perform, rows, run
+from support import perform, rows, run, until
 
 from nativane import (
     App,
@@ -96,6 +96,13 @@ class Test(unittest.TestCase):
 
         run(interface, self.errors.append)
 
+    def expect(
+        self, scene: Scene, expected: str, table: Table | None = None
+    ) -> Iterator[None]:
+        """Compares what a Table shows, in a later turn if it is not there yet."""
+        yield from until(lambda: scene.shown(table) == expected)
+        self.assertEqual(scene.shown(table), expected)
+
     def told(self) -> list[str]:
         """The errors since the last look, without their places."""
         told = [f"{e.receiver}.{e.method}: {e.message}" for e in self.errors]
@@ -109,27 +116,27 @@ class Changes(Test):
     def test_every_change_reaches_the_table(self) -> None:
         def steps(scene: Scene) -> Iterator[None]:
             files = scene.files
-            self.assertEqual(scene.shown(), "a4 b3 c2 d1")
+            yield from self.expect(scene, "a4 b3 c2 d1")
             files.put(File("e", 9))
             yield
-            self.assertEqual(scene.shown(), "a4 b3 c2 d1 e9")
+            yield from self.expect(scene, "a4 b3 c2 d1 e9")
             files.put(File("b", 7))
             yield
-            self.assertEqual(scene.shown(), "a4 b7 c2 d1 e9")
+            yield from self.expect(scene, "a4 b7 c2 d1 e9")
             files.insert(0, File("z", 5))
             files.insert(6, File("y", 5))
             yield
-            self.assertEqual(scene.shown(), "z5 a4 b7 c2 d1 e9 y5")
+            yield from self.expect(scene, "z5 a4 b7 c2 d1 e9 y5")
             self.assertTrue(files.remove("b"))
             yield
-            self.assertEqual(scene.shown(), "z5 a4 c2 d1 e9 y5")
+            yield from self.expect(scene, "z5 a4 c2 d1 e9 y5")
             files.sort(key=by_size)
             yield
-            self.assertEqual(scene.shown(), "d1 c2 a4 z5 y5 e9")
+            yield from self.expect(scene, "d1 c2 a4 z5 y5 e9")
             files.sort(key=by_size, reverse=True)
             yield
             # Equal ones keep their order.
-            self.assertEqual(scene.shown(), "e9 z5 y5 a4 c2 d1")
+            yield from self.expect(scene, "e9 z5 y5 a4 c2 d1")
             # Each is still found by its key.
             for name in "dcazye":
                 bigger = files.update(name, lambda f: replace(f, size=f.size + 10))
@@ -138,10 +145,10 @@ class Changes(Test):
                 assert file is not None
                 self.assertEqual(file.name, name)
             yield
-            self.assertEqual(scene.shown(), "e19 z15 y15 a14 c12 d11")
+            yield from self.expect(scene, "e19 z15 y15 a14 c12 d11")
             files.set(iter([File("x", 1), File("a", 2)]))
             yield
-            self.assertEqual(scene.shown(), "x1 a2")
+            yield from self.expect(scene, "x1 a2")
             self.assertEqual(files.get("a"), File("a", 2))
             self.assertIsNone(files.get("b"))
 
@@ -154,7 +161,7 @@ class Changes(Test):
             files.update("c", lambda file: replace(file, size=5))
             files.put(File("d", 5))
             yield
-            self.assertEqual(scene.shown(), "a4 b3 c5 d5")
+            yield from self.expect(scene, "a4 b3 c5 d5")
             self.assertEqual("".join(scene.asked), "cd")
             scene.asked.clear()
 
@@ -203,24 +210,24 @@ class Changes(Test):
             second = scene.shows(files, lambda file: [file.name.upper()], 1)
             yield
             yield
-            self.assertEqual(scene.shown(second), "A B C D")
+            yield from self.expect(scene, "A B C D", second)
             files.remove("a")
             yield
-            self.assertEqual(scene.shown(second), "B C D")
-            self.assertEqual(scene.shown(), "b3 c2 d1")
+            yield from self.expect(scene, "B C D", second)
+            yield from self.expect(scene, "b3 c2 d1")
 
             others = scene.ui.records([1, 2], str)
             scene.table.records(others, lambda n: (f"{n}", "!"))
             yield
-            self.assertEqual(scene.shown(), "1! 2!")
+            yield from self.expect(scene, "1! 2!")
             # Neither changes what the other one has.
             files.set([])
             yield
-            self.assertEqual(scene.shown(), "1! 2!")
-            self.assertEqual(scene.shown(second), "")
+            yield from self.expect(scene, "1! 2!")
+            yield from self.expect(scene, "", second)
             others.put(3)
             yield
-            self.assertEqual(scene.shown(), "1! 2! 3!")
+            yield from self.expect(scene, "1! 2! 3!")
             second.destroy()
             files.put(File("e", 1))
             yield
@@ -240,7 +247,7 @@ class Changes(Test):
 
             self.assertTrue(files.update("b", change))
             yield
-            self.assertEqual(scene.shown(), "y0 z0 b8 c2 d1")
+            yield from self.expect(scene, "y0 z0 b8 c2 d1")
 
             def remove(file: File) -> File:
                 files.remove(file.name)
@@ -249,7 +256,7 @@ class Changes(Test):
             # It was there.
             self.assertTrue(files.update("c", remove))
             yield
-            self.assertEqual(scene.shown(), "y0 z0 b8 d1")
+            yield from self.expect(scene, "y0 z0 b8 d1")
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -276,8 +283,8 @@ class Changes(Test):
                 assert item is not None
                 item.then = then
 
-            def check(expected: str) -> None:
-                self.assertEqual(scene.shown(table), " ".join(expected))
+            def check(expected: str) -> Iterator[None]:
+                yield from self.expect(scene, " ".join(expected), table)
                 self.assertEqual(keys.get(), expected)
                 for key in expected:
                     item = items.get(key)
@@ -289,19 +296,19 @@ class Changes(Test):
             when_gone("a", lambda: items.remove("b"))
             items.remove("a")
             yield
-            check("cd")
+            yield from check("cd")
             when_gone("d", lambda: items.remove("c"))
             items.put(Item("d"))
             yield
-            check("d")
+            yield from check("d")
             when_gone("d", lambda: items.insert(0, Item("e")))
             self.assertTrue(items.update("d", lambda item: Item("d")))
             yield
-            check("ed")
+            yield from check("ed")
             when_gone("e", lambda: items.remove("y"))
             items.set([Item("x"), Item("y"), Item("z")])
             yield
-            check("xz")
+            yield from check("xz")
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -314,7 +321,7 @@ class Changes(Test):
             scene.table.on_submit(lambda: submitted.append(chosen.get()))
             scene.files.sort(key=by_size)
             yield
-            self.assertEqual(scene.shown(), "d1 c2 *b3 a4")
+            yield from self.expect(scene, "d1 c2 *b3 a4")
             # Without a rest between the change and the user.
             scene.files.put(File("ä", 9))
             yield
@@ -327,7 +334,7 @@ class Changes(Test):
             yield
             yield
             self.assertEqual(submitted, [["d", "a"]])
-            self.assertEqual(scene.shown(), "d1 c2 b3 a4 *ä9")
+            yield from self.expect(scene, "d1 c2 b3 a4 *ä9")
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -346,12 +353,8 @@ class Changes(Test):
             scene.files.set(File(str(n), n) for n in range(200))
             scene.files.put(File("last", 0))
             scene.table.scroll_to("last")
-            for _ in range(100):
-                yield
-                if scene.shown().endswith("last0"):
-                    break
-            else:
-                self.fail(rows(scene.table))
+            yield from until(lambda: scene.shown().endswith("last0"))
+            self.assertTrue(scene.shown().endswith("last0"), rows(scene.table))
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -397,9 +400,8 @@ class Changes(Test):
                 self.assertEqual(files.map(list).get(), plain)
             yield
             yield
-            self.assertEqual(
-                scene.shown(), " ".join(f"{file.name}{file.size}" for file in plain)
-            )
+            expected = " ".join(f"{file.name}{file.size}" for file in plain)
+            yield from self.expect(scene, expected)
 
         self.run_scene(steps)
         # Those that were there.
@@ -426,7 +428,7 @@ class Mistakes(Test):
             for records in (scene.ui.records([1, 1], str), scene.ui.records("a", str)):
                 self.assertEqual(records.map(len).get(), 0)
             yield
-            self.assertEqual(scene.shown(), "a4 b3 c2 d1")
+            yield from self.expect(scene, "a4 b3 c2 d1")
             self.assertEqual(scene.asked, [])
 
         self.run_scene(steps)
@@ -471,7 +473,7 @@ class Mistakes(Test):
 
             files.sort(key=order)
             yield
-            self.assertEqual(scene.shown(), "d1 c2 b3 a4")
+            yield from self.expect(scene, "d1 c2 b3 a4")
             yield
             self.assertEqual(state.get(), 0)
             self.assertEqual(
@@ -484,7 +486,7 @@ class Mistakes(Test):
 
             scene.table.records(files, row)
             yield
-            self.assertEqual(scene.shown(), "d c b a")
+            yield from self.expect(scene, "d c b a")
             yield
             self.assertEqual(self.told(), [f"Records.set: {refused}"] * 4)
 
@@ -532,7 +534,7 @@ class Mistakes(Test):
 
             files.update("d", while_changed(put_another))
             yield
-            self.assertEqual(scene.shown(), "a99 b98 c97 d96")
+            yield from self.expect(scene, "a99 b98 c97 d96")
             self.assertEqual(
                 self.told(),
                 [
@@ -549,7 +551,7 @@ class Mistakes(Test):
 
             files.update("a", while_changed(change_others))
             yield
-            self.assertEqual(scene.shown(), "b1 d96 c97 a100")
+            yield from self.expect(scene, "b1 d96 c97 a100")
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -567,24 +569,24 @@ class Mistakes(Test):
             files = scene.files
             scene.table.records(files, row)
             yield
-            self.assertEqual(scene.shown(), "a! b! c! d!")
+            yield from self.expect(scene, "a! b! c! d!")
             for number, answer in enumerate(
                 [ValueError("no"), ["b"], ["b", "!", "!"], "b!", None, ["b", 5]]
             ):
                 answers["b"] = answer
                 files.put(File("b", number))
                 yield
-                self.assertEqual(scene.shown(), "a!  c! d!")
+                yield from self.expect(scene, "a!  c! d!")
                 yield
             # One that fails leaves all empty that are asked for with it.
             scene.table.records(files, row)
             yield
             yield
-            self.assertEqual(scene.shown(), "   ")
+            yield from self.expect(scene, "   ")
             answers.clear()
             files.sort(key=by_size)
             yield
-            self.assertEqual(scene.shown(), "d! c! a! b!")
+            yield from self.expect(scene, "d! c! a! b!")
 
         self.run_scene(steps)
         cause = self.errors[0].__cause__
@@ -634,7 +636,7 @@ class Mistakes(Test):
             with self.assertRaisesRegex(TypeError, "neither true nor false"):
                 bool(files)
             yield
-            self.assertEqual(scene.shown(), "a8 b3 c2 d1")
+            yield from self.expect(scene, "a8 b3 c2 d1")
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -695,7 +697,7 @@ class Threads(Test):
             thread.join()
             yield
             yield
-            self.assertEqual(scene.shown(), "a4 b3 c2 d1 f1")
+            yield from self.expect(scene, "a4 b3 c2 d1 f1")
 
         self.run_scene(steps)
         self.assertEqual(len(self.errors), 11)
