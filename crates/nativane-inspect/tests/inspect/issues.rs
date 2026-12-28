@@ -342,6 +342,24 @@ fn duplicate_shortcut_and_names_in_a_menu() {
 }
 
 #[test]
+fn a_context_menu_needs_no_text_and_its_shortcuts_may_be_those_of_the_bar() {
+    let ui = Ui::new();
+    let (window, column) = ui.window("main");
+    let bar = ui.add(window, WidgetKind::Menu, "", "File");
+    let menu = ui.app.create(WidgetKind::Menu).unwrap();
+    ui.app.set_context_menu(column, Some(menu)).unwrap();
+    for menu in [bar, menu, menu] {
+        let item = ui.add(menu, WidgetKind::MenuItem, "", "Save");
+        ui.set(item, PropertyId::Shortcut, "ctrl+s");
+    }
+    assert_eq!(ui.issues(), []);
+    ui.add(menu, WidgetKind::Menu, "", "");
+    let path = "main/column[0]/menu[0]/menu[0]".to_string();
+    let nameless = json!({ "type": "missing_accessible_name" });
+    assert_eq!(ui.issues(), [(path, nameless)]);
+}
+
+#[test]
 fn a_real_layout_reports_a_defect_once_and_nothing_that_is_hidden() {
     // Five buttons of 24 in a column of 60, which is wrapped in another one.
     let (ui, column, _) = one(WidgetKind::Label, "");

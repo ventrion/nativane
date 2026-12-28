@@ -1084,7 +1084,7 @@ impl Headless {
         if let (Some(row), Some(control), Some(_)) = (row, control, menu()) {
             let mut selected = control.rows.selected.iter();
             if !selected.any(|range| range.contains(&row)) {
-                self.select_rows(node, &[row..row + 1]);
+                self.select_rows(node, std::slice::from_ref(&(row..row + 1)));
                 self.run()?;
             }
         }
