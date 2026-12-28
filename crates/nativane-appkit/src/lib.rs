@@ -27,7 +27,7 @@ nativane_appkit::run(|app| {
 | Window | `NSWindow` with a title bar |
 | Dialog | a sheet of the one that is in front of its window, or of that, with its `title` in bold above its child |
 | Message | a sheet like a Dialog, built like an `NSAlert`: the icon of the application, its `title` in bold, its `text`, and its buttons as `NSButton` |
-| Column, Row | none: the controls in it are in the content view of the window |
+| Column, Row, Grid | none: the controls in it are in the content view of the window |
 | Label | `NSTextField`, not editable |
 | Button | `NSButton` |
 | TextInput | `NSTextField` with one line |

@@ -10,7 +10,7 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, List, MenuItem,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Justify, Label, List, MenuItem,
     MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
     Table, TextAlign, TextInput, Toggle, Ui, Window,
 };
@@ -84,6 +84,33 @@ fn row(ui: Ui) -> Row {
         .child(ui.button().text("Find"));
     // end: Row
     row
+}
+
+fn grid(ui: Ui) -> Grid {
+    // snippet: Grid
+    let news = ui.state(false);
+    // Cells are filled row by row. The column of the fields has `grow` and takes
+    // the rest of the width, that of the labels is as wide as the widest.
+    let form = ui
+        .grid()
+        .columns(2)
+        .gap(8)
+        .padding(16)
+        .align(Align::Center)
+        .child(ui.label().text("Name"))
+        .child(ui.text_input().accessible_label("Name").grow(1))
+        .child(ui.label().text("City"))
+        .child(ui.text_input().accessible_label("City").grow(1))
+        // Takes both columns of a row of its own, and makes neither wider.
+        .child(
+            ui.checkbox()
+                .text("Send me news")
+                .checked(news)
+                .on_change(move |is_checked| news.set(is_checked))
+                .column_span(2),
+        );
+    // end: Grid
+    form
 }
 
 fn scroll_view(ui: Ui) -> Column {
@@ -549,6 +576,7 @@ fn every_kind_of_node_runs() {
     });
     show(column);
     show(row);
+    show(grid);
     show(scroll_view);
     show(label);
     show(button);

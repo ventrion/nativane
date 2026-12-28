@@ -317,10 +317,10 @@ ui.Tabs().Grow(1).Children(
 | natural width | an `auto` column has that of its widest child; `fr` columns with the same `grow` are all as wide as the widest of them |
 | too little room | the `fr` columns give way first, down to their `min-content` width, then the others, where a Label wraps; after that the Grid sticks out, like a Row |
 | a child in its cell | with `grow` it fills the width, any other has its natural width, at the start; `width` and the limits apply, `shrink` has no effect |
-| height | a row is as high as its highest child and does not grow; `align` places the others in it |
+| height | a row is as high as its highest child and neither grows nor shrinks, so a Grid does not get lower than its content (`grid-auto-rows: max-content`; with `auto` rows, whether Chromium shrinks them depends on details that Taffy does not have); `align` or the child's `align_self` places a child in it. There are at most 10,000 rows |
 | a child that spans | its cell has the width of its columns and the gaps between them. It makes no column wider, and with `grow` it fills the cell, but no column takes the rest for it. If it does not fit into the row, it begins the next one; more than `columns` counts as all |
 
-- **Why a child that spans widens nothing:** the engines do not agree on which column then gets how much. I compared Taffy 0.17 with Chromium and Firefox on 3,000 random grids: with ordinary cells over several columns, 2 to 4 % differed, and with this rule none. In CSS and Taffy, the cell is a box with `width: 0; min-width: 100%`, and the child lies in it as in a Column. What is wider than the form, such as a row of buttons, goes into a Column with the Grid.
+- **Why a child that spans widens nothing:** the engines do not agree on which column then gets how much. I compared Taffy 0.17 with Chromium and Firefox on 3,000 random grids: with ordinary cells over several columns, 2 to 4 % differed, and with this rule none. In CSS and Taffy, every child lies in a box for its cell, in which it is as in a Column; that of a child that spans has `width: 0; min-width: 100%`. What is wider than the form, such as a row of buttons, goes into a Column with the Grid.
 - Cells over several rows are left out.
 
 ## 4. Many rows

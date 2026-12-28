@@ -30,6 +30,14 @@ _Avoid_: Item, entry, index
 The widget kind of a switch that is on or off, with its text before it.
 _Avoid_: Switch (a keyword of several host languages), toggle button
 
+**Grid**:
+The widget kind that places its children in rows and columns, which they fill row by row.
+_Avoid_: Form, table
+
+**Cell**:
+The place of a child in a Grid: a row, and one or more columns of it. Also where a Table shows one text.
+_Avoid_: Slot, area
+
 **Table**:
 The widget kind that shows the texts of many records as rows, which the user can select.
 _Avoid_: List view, grid, tree view

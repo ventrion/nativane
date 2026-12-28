@@ -62,6 +62,7 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | Dialog | exactly one | as Window | as Window |
 | Message | none | `title` (""), `text` (""), `confirm` ("OK"), `reject` (""), `cancel` ("") | `confirm`, `reject`, `cancel` |
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
+| Grid | any | `columns` (1), `gap` (0), `padding` (0), `align` (start) | |
 | ScrollView | one | `axis` (vertical; or horizontal) | |
 | Label | none | `text` (""), `wrap` (true) | |
 | Button | none | `text` (""), `primary` (false) | `click` |
@@ -285,7 +286,7 @@ An input event whose value the property does not allow, or that does not fit the
 
 A Window is a root from its creation, a Dialog from `open`, and neither is ever a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
 
-A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `nativane-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
+A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `nativane-core`), of which a Grid counts as five (`GRID_DEPTH`), as its layout needs that much more stack; an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
 
 Inserting a node that has a parent moves it. Destroying a node destroys its subtree and emits nothing. A node has at most one handler per event.
 
@@ -436,10 +437,18 @@ Layout follows CSS flexbox with `box-sizing: border-box` (ADR 0003). Backends st
 
 ### Properties
 
-Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto).
+Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (auto), `grow` (0), `shrink` (1), `align_self` (auto), `column_span` (1, which counts only in a Grid).
 `align`: start, center, end, stretch. `align_self`: auto (follow the container's `align`) or one of those. `justify`: start, center, end, space_between.
 
 Defaults are Nativane's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
+
+A **Grid** places its children in rows and columns, which they fill row by row. It has `columns` columns, of which the whole part counts, up to 1,000. An invisible child takes no cell. The core finds the cell of each child and what each column is, for both kinds of layout.
+
+- **A column is as wide as the widest of its children,** unless one of them has `grow` greater than 0: then it takes a share of the rest of the width, in proportion to the largest `grow` in the column (the `fr` of CSS; one share is at most 1,000,000 times another).
+- **A child takes `column_span` columns** of its row, the whole part of it, and all of them if the Grid has fewer. If it does not fit into the row, it begins the next one, and no later child goes back to fill the place. A child that spans is as wide as its columns with the gaps between them, but counts for none of them: it makes no column wider, and its `grow` gives no column a share. So what is wider than a form, such as a line of buttons, goes into a Column with the Grid rather than across it.
+- **A row is as high as its highest child** and neither grows nor shrinks, so a Grid does not get lower than its rows, and a vertical ScrollView in one scrolls only with a `height` or `max_height` of its own. There are at most 10,000 rows; further children lie in the last one.
+- **In its cell** a child is like one in a Column, but `grow` decides across: with it the child fills the width of the cell, else it has its natural width, at the start. Its `align_self`, or the `align` of the Grid if that is `auto`, places it in the height of the row, and with `stretch` and no `height` it fills it. `shrink` has no effect. A Separator lies flat, and needs `grow` to be a line across its cell.
+- **Where the Grid is narrower than its content,** the shares give way first, down to the `min-content` width of what is in them, then the other columns, where a Label wraps. After that the content sticks out, as from a Row.
 
 A **ScrollView** shows one child, which may be larger than the view on its `axis` ([ADR 0019](adr/0019-containers-that-scroll.md)):
 
@@ -450,7 +459,7 @@ A **ScrollView** shows one child, which may be larger than the view on its `axis
 
   A size or limits that the application sets hold as for any node. So two views with `grow` 1 in a Column are equally high whatever is in them, and the containers around them need the height of everything else and 100 for each view. **In nested containers a ScrollView should fill its own, and these theirs.** The child of a Window or of another ScrollView is not meant: it fills that anyway, and is measured by its content.
 - Any other ScrollView without a size is as large as its content. The smallest size `auto` is 0 along the axis, as for what scrolls in CSS, and that of its content across it.
-- **The containers around a vertical one that is measured by its content give way with it:** every node that has one in it, at any depth, has the smallest height 0 as well where `min_height` is `auto`. In CSS alone, a Column in a Column would keep the height of all that scrolls, and nothing would scroll. But such a container may get lower than what else is in it, which then sticks out over its neighbours: `shrink` shares what is missing by the size of the content. That happens where several of them share a height. A view that fills its container on its axis makes nothing give way, neither by itself nor by what is in it. For a horizontal one that needs no rule, as its `min-content` width is 0.
+- **The containers around a vertical one that is measured by its content give way with it:** every node that has one in it, at any depth, has the smallest height 0 as well where `min_height` is `auto`. In CSS alone, a Column in a Column would keep the height of all that scrolls, and nothing would scroll. But such a container may get lower than what else is in it, which then sticks out over its neighbours: `shrink` shares what is missing by the size of the content. That happens where several of them share a height. A Grid itself does not get lower, but what is around it does. A view that fills its container on its axis makes nothing give way, neither by itself nor by what is in it. For a horizontal one that needs no rule, as its `min-content` width is 0.
 - In a Row with `align` start, a ScrollView has the height of its content, like any child there. It scrolls with `stretch`, or with a height of its own.
 - **The room of the bar** is always kept where bars take room, also while there is nothing to scroll. Otherwise the bar would change the width, the width the height, and the height whether there is a bar. Bars that lie over the content take none.
 - **A List** follows these rules like a vertical ScrollView, but for the layout around it it is a leaf: 240 pixels wide by nature, and as high as its rows, but no more than ten of them. Its smallest width `auto` is 0. Each row is laid out by itself. Its frame is exactly as wide as the List without its bar and as high as every row: its own size, limits, `grow`, `shrink` and `align_self` have no effect, only that `height` and the limits count while it decides the height of all. The backend cuts off what sticks out of that frame, also where the row is a Row or a Column, which elsewhere show it, so that nothing reaches over the next row.
@@ -474,6 +483,8 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 |---|---|
 | every node | `box-sizing: border-box; margin: 0; border: 0; overflow: visible; position: static` |
 | Column, Row | `display: flex; flex-direction: column` or `row; flex-wrap: nowrap` |
+| Grid | `display: grid; grid-auto-rows: max-content; justify-content: start; align-content: start`, with `grid-template-columns` of `auto` and `fr` |
+| a child of a Grid | in an element of its own, its cell, which has `grid-row`, `grid-column` and `display: flex; flex-direction: column`, with `justify-content` for where the child is in the row. The child is in it as in a Column, stretched across with `grow`. A cell of several columns has `width: 0; min-width: 100%` |
 | `gap`, `padding` | `gap`, `padding`, in px |
 | `align` | `align-items: flex-start \| center \| flex-end \| stretch` |
 | `justify` | `justify-content: flex-start \| center \| flex-end \| space-between` |

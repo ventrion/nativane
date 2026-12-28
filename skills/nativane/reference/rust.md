@@ -385,7 +385,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -540,7 +540,7 @@ Lays out its children from top to bottom.
 |---|---|---|
 | `gap(gap: impl IntoProperty<f64>)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `padding(padding: impl IntoProperty<Insets>)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
-| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis. |
+| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `justify(justify: impl IntoProperty<Justify>)` | `Justify::Start` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -570,7 +570,7 @@ Lays out its children from left to right.
 |---|---|---|
 | `gap(gap: impl IntoProperty<f64>)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `padding(padding: impl IntoProperty<Insets>)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
-| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis. |
+| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `justify(justify: impl IntoProperty<Justify>)` | `Justify::Start` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -584,6 +584,47 @@ let row = ui
     .align(Align::Center)
     .child(ui.text_input().accessible_label("Search").grow(1))
     .child(ui.button().text("Find"));
+```
+
+### Grid
+
+Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+
+`ui.grid()` makes one, a `Grid`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `columns(columns: impl IntoProperty<f64>)` | `1` | How many columns the Grid has. The whole part counts, and no more than 1,000. Smallest: `1`. |
+| `gap(gap: impl IntoProperty<f64>)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(padding: impl IntoProperty<Insets>)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
+| `align(align: impl IntoProperty<Align>)` | `Align::Start` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```rust
+let news = ui.state(false);
+// Cells are filled row by row. The column of the fields has `grow` and takes
+// the rest of the width, that of the labels is as wide as the widest.
+let form = ui
+    .grid()
+    .columns(2)
+    .gap(8)
+    .padding(16)
+    .align(Align::Center)
+    .child(ui.label().text("Name"))
+    .child(ui.text_input().accessible_label("Name").grow(1))
+    .child(ui.label().text("City"))
+    .child(ui.text_input().accessible_label("City").grow(1))
+    // Takes both columns of a row of its own, and makes neither wider.
+    .child(
+        ui.checkbox()
+            .text("Send me news")
+            .checked(news)
+            .on_change(move |is_checked| news.set(is_checked))
+            .column_span(2),
+    );
 ```
 
 ### ScrollView
@@ -929,7 +970,7 @@ A column of a Table, with its header.
 |---|---|---|
 | `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
 | `width(width: impl IntoProperty<Length>)` | `Length::AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
-| `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `text_align(text_align: impl IntoProperty<TextAlign>)` | `TextAlign::Start` | Where the texts of the column and its header are. |
 | `sort(sort: impl IntoProperty<SortOrder>)` | `SortOrder::None` | The arrow in the header. The rows are as the records are: the application sorts these. |
 
@@ -1138,26 +1179,27 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `min_height(min_height: impl IntoProperty<Length>)` | `Length::AUTO` | Smallest height the layout may give the node. |
 | `max_width(max_width: impl IntoProperty<Length>)` | `Length::AUTO` | Largest width the layout may give the node. |
 | `max_height(max_height: impl IntoProperty<Length>)` | `Length::AUTO` | Largest height the layout may give the node. |
-| `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `shrink(shrink: impl IntoProperty<f64>)` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
 | `align_self(align_self: impl IntoProperty<AlignSelf>)` | `AlignSelf::Auto` | Placement on the cross axis, overriding the container's `align`. |
+| `column_span(column_span: impl IntoProperty<f64>)` | `1` | How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them. Smallest: `1`. |
 
 ## Other methods
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Dialog, Column, Row, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `children(nodes_of_one_kind)` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row, Table, Menu | Destroys all children. |
+| `child(node)` | Window, Dialog, Column, Row, Grid, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children(nodes_of_one_kind)` | Column, Row, Grid, Table, Menu | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Grid, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, \|record\| texts)` | Table, List | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

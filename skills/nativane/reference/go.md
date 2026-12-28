@@ -391,7 +391,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -526,7 +526,7 @@ Lays out its children from top to bottom.
 |---|---|---|
 | `Gap(value float64)`<br>`BindGap(value Signal[float64])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `Padding(all float64)`<br>`PaddingInsets(value Insets)`<br>`BindPadding(value Signal[Insets])` | `0 on all sides` | Space between the container's edges and its children. Smallest: `0`. |
-| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis. |
+| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `Justify(value Justify)`<br>`BindJustify(value Signal[Justify])` | `JustifyStart` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -557,7 +557,7 @@ Lays out its children from left to right.
 |---|---|---|
 | `Gap(value float64)`<br>`BindGap(value Signal[float64])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `Padding(all float64)`<br>`PaddingInsets(value Insets)`<br>`BindPadding(value Signal[Insets])` | `0 on all sides` | Space between the container's edges and its children. Smallest: `0`. |
-| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis. |
+| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `Justify(value Justify)`<br>`BindJustify(value Signal[Justify])` | `JustifyStart` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -568,6 +568,39 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 row := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
 	ui.TextInput().AccessibleLabel("Search").Grow(1),
 	ui.Button().Text("Find"),
+)
+```
+
+### Grid
+
+Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+
+`ui.Grid()` makes one, a `nativane.Grid`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Columns(value float64)`<br>`BindColumns(value Signal[float64])` | `1` | How many columns the Grid has. The whole part counts, and no more than 1,000. Smallest: `1`. |
+| `Gap(value float64)`<br>`BindGap(value Signal[float64])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `Padding(all float64)`<br>`PaddingInsets(value Insets)`<br>`BindPadding(value Signal[Insets])` | `0 on all sides` | Space between the container's edges and its children. Smallest: `0`. |
+| `Align(value Align)`<br>`BindAlign(value Signal[Align])` | `AlignStart` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
+
+```go
+news := nativane.NewState(ui, false)
+// Cells are filled row by row. The column of the fields has Grow and takes
+// the rest of the width, that of the labels is as wide as the widest.
+form := ui.Grid().Columns(2).Gap(8).Padding(16).Align(nativane.AlignCenter).Children(
+	ui.Label().Text("Name"),
+	ui.TextInput().AccessibleLabel("Name").Grow(1),
+	ui.Label().Text("City"),
+	ui.TextInput().AccessibleLabel("City").Grow(1),
+	// Takes both columns of a row of its own, and makes neither wider.
+	ui.Checkbox().Text("Send me news").BindChecked(news).OnChange(func(checked bool) {
+		news.Set(checked)
+	}).ColumnSpan(2),
 )
 ```
 
@@ -908,7 +941,7 @@ A column of a Table, with its header.
 |---|---|---|
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
-| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `TextAlign(value TextAlign)`<br>`BindTextAlign(value Signal[TextAlign])` | `TextAlignStart` | Where the texts of the column and its header are. |
 | `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are: the application sorts these. |
 
@@ -1067,26 +1100,27 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `MinHeight(value Length)`<br>`BindMinHeight(value Signal[Length])` | `Auto` | Smallest height the layout may give the node. |
 | `MaxWidth(value Length)`<br>`BindMaxWidth(value Signal[Length])` | `Auto` | Largest width the layout may give the node. |
 | `MaxHeight(value Length)`<br>`BindMaxHeight(value Signal[Length])` | `Auto` | Largest height the layout may give the node. |
-| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `Shrink(value float64)`<br>`BindShrink(value Signal[float64])` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
 | `AlignSelf(value AlignSelf)`<br>`BindAlignSelf(value Signal[AlignSelf])` | `AlignSelfAuto` | Placement on the cross axis, overriding the container's `align`. |
+| `ColumnSpan(value float64)`<br>`BindColumnSpan(value Signal[float64])` | `1` | How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them. Smallest: `1`. |
 
 ## Other methods
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `Child(node)` | Window, Dialog, Column, Row, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `Children(first, second)` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
-| `Insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `Clear()` | Column, Row, Table, Menu | Destroys all children. |
+| `Child(node)` | Window, Dialog, Column, Row, Grid, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `Children(first, second)` | Column, Row, Grid, Table, Menu | Adds several nodes, as `child` does. |
+| `Insert(index, node)` | Column, Row, Grid, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `Clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
 | `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `ScrollIntoView()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `nativane.TableRecords(table, records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `ScrollTo(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
