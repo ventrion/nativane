@@ -6,6 +6,7 @@ use gtk4::{TextDirection, pango};
 use nativane_core::{NodeId, PropertyId, WidgetKind};
 
 use crate::support::{Ui, gtk_test, px, text, wait_until};
+use crate::table::Names;
 use crate::x11::{LEFT, User};
 
 /// GTK's direction of a right-to-left locale, for as long as this lives.
@@ -28,7 +29,7 @@ impl Drop for RightToLeft {
 /// A window with every kind that GTK could mirror. The texts are set once the
 /// controls are there, which makes GTK build new widgets inside them.
 fn form(ui: &Ui) -> (NodeId, Vec<NodeId>) {
-    let window = ui.window(320.0, 260.0);
+    let window = ui.window(320.0, 460.0);
     ui.set(window, PropertyId::Title, text("Form"));
     let column = ui.add(window, WidgetKind::Column, &[]);
     let wide = (PropertyId::Width, px(300.0));
@@ -54,6 +55,25 @@ fn form(ui: &Ui) -> (NodeId, Vec<NodeId>) {
     ui.set(check, PropertyId::Text, "Keep it.");
     ui.set(input, PropertyId::Value, "typed.");
     ui.set(empty, PropertyId::Placeholder, "Search...");
+    // More rows and columns than there is room for, so that it shows its bars.
+    let size = [
+        (PropertyId::Width, px(300.0)),
+        (PropertyId::Height, px(150.0)),
+    ];
+    let table = ui.add(column, WidgetKind::Table, &size);
+    for (name, width) in [("Name (1)", 200.0), ("Size.", 160.0)] {
+        let set = [
+            (PropertyId::Text, text(name)),
+            (PropertyId::Width, px(width)),
+        ];
+        ui.add(table, WidgetKind::TableColumn, &set);
+    }
+    let names = Names::default();
+    names
+        .all
+        .replace((0..50).map(|n| format!("Row {n}.")).collect());
+    ui.app.set_records(table, 50, names).unwrap();
+    ui.app.scroll_to_record(table, "Row 30.").unwrap();
     ui.settle();
     (window, vec![label, first, check, input, empty])
 }

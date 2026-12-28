@@ -251,14 +251,32 @@ fn a_window_opens_with_forty_rows_in_one_batch() {
 fn scrolling_asks_only_for_what_is_missing_and_not_at_every_step() {
     let scene = scene(100_000);
     scene.asked();
-    for row in 1..=20 {
+    let scroll = |row: i32| {
         scene.headless.scroll(scene.table, f64::from(row) * 20.0);
         scene.run();
+        scene.asked()
+    };
+    // Three times the margin in the direction in which the user scrolls, and again when
+    // half of it is left.
+    assert_eq!(scroll(1), [40..71]);
+    for row in 2..=31 {
+        assert_eq!(scroll(row), []);
     }
-    assert_eq!(scene.asked(), []);
-    scene.headless.scroll(scene.table, 21.0 * 20.0);
+    assert_eq!(scroll(32), [71..102]);
+    // Behind the view as much is kept as there is ahead of it at most.
+    for row in 33..=62 {
+        assert_eq!(scroll(row), []);
+    }
+    assert_eq!(scroll(63), [102..133]);
+    let table = scene.headless.control(scene.table).unwrap();
+    assert_eq!((table.rows.first, table.rows.rows.len()), (3, 130));
+    // A record that is kept so is fetched again like any other.
+    scene.names.mark.replace("!".into());
+    scene.app.update_record(scene.table, 3).unwrap();
     scene.run();
-    assert_eq!(scene.asked(), [40..51]);
+    assert_eq!(scene.asked(), [3..4]);
+    assert_eq!(scene.text(3).as_deref(), Some("n3!"));
+    scene.names.mark.replace(String::new());
     // Far away nothing of it is of use.
     scene.headless.scroll(scene.table, 50_000.0 * 20.0);
     scene.run();
@@ -267,6 +285,56 @@ fn scrolling_asks_only_for_what_is_missing_and_not_at_every_step() {
         scene.headless.control(scene.table).unwrap().rows.first,
         49_980
     );
+}
+
+/// What the moves of a view to each of `rows` ask for, one turn for each.
+fn visit(scene: &Scene, rows: &[usize]) -> Vec<Range<usize>> {
+    let scroll = |row: &usize| {
+        scene.headless.scroll(scene.table, *row as f64 * 20.0);
+        scene.run();
+        scene.asked()
+    };
+    rows.iter().flat_map(scroll).collect()
+}
+
+#[test]
+fn a_view_that_turns_back_asks_once_and_comes_to_rest() {
+    let scene = scene(100_000);
+    visit(&scene, &[1_000, 1_001]);
+    assert_eq!(visit(&scene, &[1_000]), [940..980]);
+    assert_eq!(visit(&scene, &[1_001, 1_000, 1_001, 1_000]), []);
+}
+
+#[test]
+fn a_view_that_moves_back_and_forth_comes_to_rest_wherever_it_is() {
+    for (count, in_view) in [
+        (100_000_usize, 10),
+        (100_000, 40),
+        (200, 10),
+        (55, 10),
+        (15, 10),
+    ] {
+        // By one row, by a page less one, and by a whole page.
+        for step in [1, in_view - 1, in_view] {
+            let last = count - in_view;
+            for from in [0, last / 2, last.saturating_sub(step)] {
+                let scene = scene(count);
+                let size = Size {
+                    width: 400.0,
+                    height: 24.0 + in_view as f64 * 20.0,
+                };
+                scene.headless.resize(scene.window, size).unwrap();
+                scene.run();
+                let there = [from, from + step.min(last - from)];
+                // Once in each direction may ask.
+                visit(&scene, &[there, there].concat());
+                let asked = visit(&scene, &[there, there, there].concat());
+                let case = (count, in_view, step, from);
+                assert_eq!(asked, [], "{case:?}");
+                assert_eq!(scene.empty_rows(), [], "{case:?}");
+            }
+        }
+    }
 }
 
 #[test]

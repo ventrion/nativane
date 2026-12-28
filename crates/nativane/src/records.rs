@@ -561,7 +561,8 @@ impl Table {
     /// the end of the current or next turn. So it can be called right after the record
     /// was put in. The last call before that counts.
     ///
-    /// Has no effect if there is no such record then, or the Table is not shown.
+    /// Has no effect if there is no such record then, or the Table is not shown. A
+    /// platform that has not laid the Table out scrolls with its next picture.
     #[track_caller]
     pub fn scroll_to(&self, key: &str) -> Table {
         self.node()
