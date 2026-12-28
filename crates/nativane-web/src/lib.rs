@@ -102,6 +102,7 @@ mod host;
 mod input;
 mod schedule;
 mod style;
+mod table;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

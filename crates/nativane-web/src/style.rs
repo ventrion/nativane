@@ -32,6 +32,11 @@ const MAX_LENGTH: f64 = 33_554_432.0;
 /// own, on which `stretch` would have no effect. For a width that takes `contain`:
 /// the content width of a flexbox does not follow from `flex-basis`.
 ///
+/// A Table gives way in both directions like a ScrollView, with the same grid around
+/// it. What scrolls in it has the natural size of the Table as its own, whatever the
+/// rows and the bars are. Its border is drawn over it and takes no room, as the columns
+/// fill the Table. The header is 28 px high and a row, too, as `table/mod.rs` has it.
+///
 /// The element in a NativeHost gets the frame of the node, and the node the
 /// natural size of the element. Only as an item along the main axis does an
 /// element grow and shrink away from a size that its own style sheet gives it,
@@ -49,7 +54,7 @@ label { display: block; border: 0; padding: 0; }
 .nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
 .nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
 .nv-column, .nv-row, .nv-horizontal { min-height: auto; }
-:is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(.nv-vertical:not(.nv-fills, .nv-vertical.nv-fills *, [hidden], [hidden] *)) {
+:is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(:is(.nv-vertical:not(.nv-fills), .nv-table):not(.nv-vertical.nv-fills *, [hidden], [hidden] *)) {
     min-height: 0; }
 .nv-vertical { display: flex; flex-direction: column; min-height: 0; }
 .nv-horizontal { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
@@ -124,6 +129,46 @@ button, select { white-space: pre; }
         left / 18px 100% no-repeat Canvas; }
     .nv-toggle > input:checked:disabled {
         background-position: right; }
+}
+.nv-table { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0;
+    min-height: 0; position: relative; isolation: isolate; }
+.nv-table::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    border: 1px solid light-dark(#00000040, #ffffff4d); }
+.nv-table:has(> .nv-grid:focus-visible)::after { border: 2px solid light-dark(#0067d8, #99c8ff); }
+.nv-grid { contain: size; min-width: 0; min-height: 0; overflow: auto; overflow-anchor: none;
+    outline: none; background: light-dark(#fff, #1e1e1e); user-select: none;
+    -webkit-user-select: none; }
+.nv-headers { display: flex; position: sticky; top: 0; z-index: 1; height: 28px;
+    min-width: var(--nv-width); background: light-dark(#f3f3f3, #2d2d2d);
+    border-bottom: 1px solid light-dark(#0003, #fff3); }
+.nv-header { display: flex; align-items: center; gap: 4px; position: relative; min-width: 0;
+    padding: 0 8px; overflow: hidden; white-space: pre; font-weight: 600; }
+.nv-header > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nv-header[aria-sort]::after { flex: none; font-size: 9px; }
+.nv-header[aria-sort=ascending]::after { content: '▲'; content: '▲' / ''; }
+.nv-header[aria-sort=descending]::after { content: '▼'; content: '▼' / ''; }
+.nv-clickable:hover { background: light-dark(#0000000f, #ffffff14); }
+.nv-clickable:active { background: light-dark(#0000001f, #ffffff24); }
+.nv-grip { position: absolute; top: 0; right: 0; bottom: 0; width: 8px; cursor: col-resize;
+    touch-action: none; border-right: 1px solid light-dark(#0003, #fff3); }
+.nv-rows { position: relative; min-width: var(--nv-width); }
+.nv-slice { position: sticky; }
+.nv-line { display: flex; height: 28px; contain: strict; }
+.nv-apart { position: absolute; left: 0; right: 0; }
+.nv-cell { min-width: 0; padding: 4px 8px; overflow: hidden; white-space: pre;
+    text-overflow: ellipsis; }
+.nv-line:hover { background: light-dark(#0000000a, #ffffff0f); }
+.nv-line[aria-selected=true] { background: light-dark(#dcdcdc, #4a4a4a); }
+.nv-grid:focus > * > * > .nv-line[aria-selected=true], .nv-grid:focus > * > .nv-line[aria-selected=true] {
+    background: light-dark(#cce4ff, #1d4a78); }
+.nv-grid:focus-visible .nv-line[data-active] { outline: 2px solid light-dark(#0067d8, #99c8ff);
+    outline-offset: -2px; }
+.nv-grid[aria-disabled] { pointer-events: none; color: GrayText; background: transparent; }
+@media (forced-colors: active) {
+    .nv-grid .nv-line[aria-selected=true] { forced-color-adjust: none; background: Highlight;
+        color: HighlightText; }
+    .nv-grid:focus-visible .nv-line[data-active] { outline-color: CanvasText; }
+    .nv-grid[aria-disabled] .nv-line[aria-selected=true] { background: GrayText; color: Canvas; }
 }
 .nv-separator { display: flex; flex-direction: column; justify-content: center; }
 .nv-separator::before { content: ''; flex: none; min-width: 1px; height: 1px;

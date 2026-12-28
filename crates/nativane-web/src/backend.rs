@@ -17,10 +17,11 @@ use web_sys::{
     ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
-use crate::dialog::{self, Dialogs, HostObserver};
+use crate::dialog::{self, Dialogs, SizeObserver};
 use crate::host::Hosts;
 use crate::input::{Input, Listener, Range};
 use crate::style::Place;
+use crate::table::{Column, Table};
 use crate::{schedule, style};
 
 /// The name in [`BackendInfo`].
@@ -67,12 +68,14 @@ pub(crate) struct Page {
     pub(crate) input: Rc<Input>,
     pub hosts: Hosts,
     pub(crate) dialogs: Dialogs,
+    /// The Tables that the batch under way has changed.
+    unsettled: RefCell<Vec<Rc<Table>>>,
     /// The Window and its element.
     pub(crate) window: Rc<RefCell<Option<(NodeId, HtmlElement)>>>,
     /// For the keys while nothing has the focus.
     page_keys: RefCell<Option<Listener>>,
     /// For the Dialogs of an application that the page hides.
-    host_observer: RefCell<Option<HostObserver>>,
+    host_observer: RefCell<Option<SizeObserver>>,
     /// Whether the application is in the body, which makes the page its own.
     pub(crate) is_owned: bool,
     is_gone: Cell<bool>,
@@ -120,7 +123,8 @@ pub(crate) struct Node {
     pub(crate) control: HtmlElement,
     /// The title in a Dialog.
     heading: Option<HtmlElement>,
-    /// The text next to the `input` of a Checkbox or a Toggle.
+    /// The text next to the `input` of a Checkbox or a Toggle, or in the header
+    /// of a TableColumn.
     text: Option<HtmlElement>,
     description: Option<Element>,
     parent: Option<NodeId>,
@@ -134,8 +138,12 @@ pub(crate) struct Node {
     choice: Rc<RefCell<String>>,
     /// Of a Slider.
     range: Option<Rc<Cell<Range>>>,
+    pub(crate) table: Option<Rc<Table>>,
+    column: Option<Rc<Column>>,
     /// Removed from the control when the node is dropped.
     _listeners: Vec<Listener>,
+    /// Of a Table.
+    _size: Option<SizeObserver>,
 }
 
 impl Node {
@@ -346,6 +354,7 @@ impl Page {
             nodes: RefCell::default(),
             input: Input::new(sink),
             dialogs: Dialogs::default(),
+            unsettled: RefCell::default(),
             window: Rc::default(),
             page_keys: RefCell::default(),
             host_observer: RefCell::default(),
@@ -387,6 +396,8 @@ impl Page {
         let mut content = None;
         let mut range = None;
         let mut heading = None;
+        let mut table = None;
+        let mut column = None;
         let (element, control, class, listeners) = match kind {
             WidgetKind::Window => {
                 let element = create_element(document, "div")?;
@@ -502,18 +513,20 @@ impl Page {
                 let element = around(document, &progress)?;
                 (element, progress, "nv-progress-bar", Vec::new())
             }
-            // Not finished: an empty place, in which the columns are not seen.
             WidgetKind::Table => {
-                let element = create_element(document, "div")?;
-                let columns = create_element(document, "div")?;
-                columns.set_hidden(true);
-                element.append_child(&columns).map_err(failed)?;
-                content = Some(columns);
-                (element.clone(), element, "nv-table", Vec::new())
+                let (made, element, listeners) = Table::new(document, id, &self.input)?;
+                content = Some(made.headers.clone());
+                let grid = made.grid.clone();
+                self.touch(&made);
+                table = Some(made);
+                (element, grid, "nv-table", listeners)
             }
             WidgetKind::TableColumn => {
-                let element = create_element(document, "div")?;
-                (element.clone(), element, "nv-table-column", Vec::new())
+                let (made, listeners) = Column::new(document, id, &self.input)?;
+                let element = made.element.clone();
+                text = Some(made.text.clone());
+                column = Some(made);
+                (element.clone(), element, "nv-header", listeners)
             }
             WidgetKind::Separator => {
                 let element = create_element(document, "div")?;
@@ -545,6 +558,9 @@ impl Page {
             composing,
             choice,
             _listeners: listeners,
+            _size: table.as_ref().and_then(Table::follow_size),
+            table,
+            column,
         };
         node.take_number();
         node.show_numbers()?;
@@ -590,6 +606,7 @@ impl Page {
                     let index = index.min(parent_node.children.len());
                     parent_node.children.insert(index, child);
                 }
+                self.columns_changed(nodes, parent);
                 self.move_to(nodes, child, Some(parent));
             }
             Op::Open { node, owner } => {
@@ -612,10 +629,56 @@ impl Page {
             }
             // Only with core layout.
             Op::SetFrame { .. } | Op::SetMinSize { .. } => {}
-            // Of a kind that is not finished.
-            Op::SetRows { .. } | Op::SetClickable { .. } => {}
+            Op::SetRows { node, ref rows } => {
+                let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
+                if let Some(table) = &state.table
+                    && table.set_rows(rows.clone())
+                {
+                    self.touch(table);
+                }
+            }
+            Op::SetClickable { node, is_clickable } => {
+                let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
+                if let Some(column) = &state.column {
+                    column.set_clickable(is_clickable);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Has [`settle_tables`](Self::settle_tables) lay the Table out.
+    fn touch(&self, table: &Rc<Table>) {
+        let mut unsettled = self.unsettled.borrow_mut();
+        if table.touch() || !unsettled.iter().any(|other| Rc::ptr_eq(other, table)) {
+            unsettled.push(Rc::clone(table));
+        }
+    }
+
+    /// Lays the Tables out that a batch has changed, after it: their columns may come
+    /// later in it than their rows.
+    fn settle_tables(&self) {
+        for table in self.unsettled.take() {
+            table.settle();
+        }
+    }
+
+    /// Tells a Table which columns it has now.
+    fn columns_changed(&self, nodes: &HashMap<NodeId, Node>, parent: NodeId) {
+        let Some(node) = nodes.get(&parent) else {
+            return;
+        };
+        let Some(table) = &node.table else {
+            return;
+        };
+        let children = node.children.iter();
+        let columns = children.filter_map(|child| nodes.get(child)?.column.clone());
+        let columns: Vec<_> = columns.collect();
+        for column in &columns {
+            column.move_to(Some(table));
+        }
+        table.set_columns(columns);
+        self.touch(table);
     }
 
     /// Takes a node out of its parent, if it has one.
@@ -628,7 +691,14 @@ impl Page {
         }
         if let Some(node) = nodes.get(&child) {
             node.element.remove();
+            if let Some(column) = &node.column {
+                column.move_to(None);
+            }
+            if let Some(table) = &node.table {
+                table.end_drag();
+            }
         }
+        self.columns_changed(nodes, parent);
         end_compositions(nodes, child);
         self.move_to(nodes, child, None);
     }
@@ -664,11 +734,22 @@ impl Page {
         focused: Option<&Element>,
     ) -> Result<(), BackendError> {
         let node = nodes.get(&id).ok_or_else(|| unknown(id))?;
+        if let (Some(column), Some(value)) = (&node.column, node.properties.get(&property)) {
+            column.set(property, value)?;
+            if let Some(table) = column.table() {
+                self.touch(&table);
+            }
+        }
         match property {
             PropertyId::Id => {
                 set_attribute(&node.element, "data-nativane-id", node.string(property))?
             }
-            PropertyId::Visible => node.element.set_hidden(!node.is_on(property)),
+            PropertyId::Visible => {
+                node.element.set_hidden(!node.is_on(property));
+                if let Some(table) = &node.table {
+                    table.end_drag();
+                }
+            }
             PropertyId::Enabled => refresh_enabled(nodes, id),
             PropertyId::AccessibleLabel => set_name(node)?,
             PropertyId::AccessibleDescription => self.set_description(nodes, id)?,
@@ -694,6 +775,8 @@ impl Page {
                     restyle(nodes, child);
                 }
             }
+            // The column has taken its own.
+            PropertyId::Text if node.column.is_some() => {}
             PropertyId::Text => set_text(node),
             PropertyId::Value => {
                 // Writing the content it has would move the caret and end a
@@ -752,11 +835,16 @@ impl Page {
             | PropertyId::Padding
             | PropertyId::Justify
             | PropertyId::Wrap => restyle(nodes, node),
-            // Of a kind that is not finished.
-            PropertyId::Selection
-            | PropertyId::Multiple
-            | PropertyId::TextAlign
-            | PropertyId::Sort => {}
+            PropertyId::Multiple => {
+                if let Some(table) = &node.table {
+                    let is_multiple = node.properties.get(&property) == Some(&Value::Bool(true));
+                    table.set_multiple(is_multiple)?;
+                }
+            }
+            // The core sends the places of the selected rows instead.
+            PropertyId::Selection => {}
+            // Of a TableColumn, which has taken it.
+            PropertyId::TextAlign | PropertyId::Sort => {}
             PropertyId::Align => {
                 restyle(nodes, node);
                 // It says whether a ScrollView fills it.
@@ -817,11 +905,18 @@ impl Page {
         let own = rect(seen);
         let parent = node.parent.and_then(|parent| nodes.get(&parent));
         // What a ScrollView scrolls begins where the ScrollView does without that.
-        let frame = relative_to(own, parent.map_or(own, |parent| rect(&parent.content)));
+        let frame = relative_to(
+            own,
+            parent.map_or(own, |parent| match parent.kind {
+                // The headers move when it scrolls sideways.
+                WidgetKind::Table => rect(&parent.element),
+                _ => rect(&parent.content),
+            }),
+        );
         let window_frame = relative_to(own, rect(&root.content));
-        // A text input scrolls what does not fit; nothing is clipped.
+        // A text input and a Table scroll what does not fit; nothing is clipped.
         let overflow = |scroll: i32, client: i32| {
-            if node.kind == WidgetKind::TextInput {
+            if matches!(node.kind, WidgetKind::TextInput | WidgetKind::Table) {
                 0.0
             } else {
                 f64::from((scroll - client).max(0))
@@ -831,7 +926,9 @@ impl Page {
         // around both does not see. Nor does a `select` say that it cuts off an
         // option.
         let cut_off = match (&node.text, node.kind) {
-            (Some(text), WidgetKind::Toggle) => overflow(text.scroll_width(), text.client_width()),
+            (Some(text), WidgetKind::Toggle | WidgetKind::TableColumn) => {
+                overflow(text.scroll_width(), text.client_width())
+            }
             (_, WidgetKind::Select) => (natural_width(&node.control) - own.width).max(0.0),
             _ => 0.0,
         };
@@ -903,6 +1000,9 @@ impl Page {
             {
                 node.position.set(position(&scroller, axis));
             }
+            if let Some(table) = &node.table {
+                table.keep();
+            }
         }
     }
 
@@ -913,6 +1013,9 @@ impl Page {
                 && position(&scroller, axis) != node.position.get()
             {
                 set_position(&scroller, axis, node.position.get());
+            }
+            if let Some(table) = &node.table {
+                table.restore();
             }
         }
     }
@@ -1204,6 +1307,10 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         Some(parent) if parent.kind == WidgetKind::Row => Place::Row { stretches },
         _ => Place::Column { stretches },
     };
+    // Its Table says how wide it is.
+    if node.kind == WidgetKind::TableColumn {
+        return;
+    }
     if node.kind == WidgetKind::ScrollView {
         let class = style::view_class(&node.properties, place);
         node.element.set_class_name(class);
@@ -1229,6 +1336,9 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             continue;
         };
         let enabled = above && node.is_on(PropertyId::Enabled);
+        if let Some(table) = &node.table {
+            table.set_enabled(enabled);
+        }
         let attribute = match node.kind {
             WidgetKind::Button
             | WidgetKind::TextInput
@@ -1457,11 +1567,14 @@ impl Backend for WebBackend {
             if may_hide {
                 page.restore_positions();
             }
+            page.settle_tables();
             // A node that moves leaves the document for a moment, and loses
             // the focus with it. That scrolls nothing.
             if let Some(focused) = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok())
                 && focused.is_connected()
                 && !page.is_focused(&focused)
+                // Only a Table has it, which is no control that the browser disables.
+                && !focused.has_attribute("aria-disabled")
             {
                 let options = FocusOptions::new();
                 options.set_prevent_scroll(true);
@@ -1507,7 +1620,7 @@ impl Backend for WebBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let page = &self.page;
         // Not borrowed while the element acts: listeners of the page run.
-        let (kind, control, composing, range) = {
+        let (kind, control, composing, range, table) = {
             let nodes = page.nodes.borrow();
             let state = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
             let range = state.range.clone();
@@ -1516,6 +1629,7 @@ impl Backend for WebBackend {
                 state.control.clone(),
                 state.composing.get(),
                 range,
+                state.table.clone(),
             )
         };
         // The user cannot operate what is inert either.
@@ -1528,6 +1642,14 @@ impl Backend for WebBackend {
             (Action::Click, WidgetKind::Button, _)
             | (Action::Click | Action::Toggle, WidgetKind::Checkbox | WidgetKind::Toggle, _) => {
                 control.click()
+            }
+            // The core has refused one that does not react.
+            (Action::Click, WidgetKind::TableColumn, _) => control.click(),
+            (Action::SelectRows(rows), WidgetKind::Table, _) => {
+                table.iter().for_each(|table| table.choose(rows.to_vec()));
+            }
+            (Action::ScrollToRow(row), WidgetKind::Table, _) => {
+                table.iter().for_each(|table| table.scroll_to(*row));
             }
             (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
                 PropertyId::Value
@@ -1561,7 +1683,7 @@ impl Backend for WebBackend {
                     page.input.set_number(node, input, range, chosen);
                 }
             }
-            (Action::Submit, WidgetKind::TextInput, _) => {
+            (Action::Submit, WidgetKind::TextInput | WidgetKind::Table, _) => {
                 if composing {
                     let reason = "an input method is composing in it".to_owned();
                     return Err(ActionError::Failed(reason));
@@ -1583,7 +1705,8 @@ impl Backend for WebBackend {
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
                 | WidgetKind::Slider
-                | WidgetKind::Select,
+                | WidgetKind::Select
+                | WidgetKind::Table,
                 _,
             ) => {
                 control.focus().map_err(refused)?;

@@ -5,13 +5,14 @@
 #![allow(missing_docs)]
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, Align, AlignSelf, Application, EnumValue, EventKind, Insets, Justify, Length, NodeId,
-    PropertyId, ScrollAxis, Value, ValueType, WidgetKind,
+    PropertyId, RecordSource, ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -92,6 +93,12 @@ impl Fixture {
                 Some(Value::String(text)) => format!(" {text}"),
                 Some(Value::Bool(on)) => format!(" {on}"),
                 Some(Value::F64(number)) => format!(" {number}"),
+                // Of a long selection the ends, and how long it is.
+                Some(Value::Strings(keys)) if keys.len() > 5 => {
+                    let last = keys.last().map_or("", |key| key);
+                    format!(" {}..{last} ({})", keys[0], keys.len())
+                }
+                Some(Value::Strings(keys)) => format!(" {}", keys.join(",")),
                 _ => String::new(),
             };
             let line = format!("{name} {}{value}", number(event.node));
@@ -119,6 +126,9 @@ impl Fixture {
                 Some("write-back") => match event.value.clone() {
                     Some(value @ Value::F64(_)) => {
                         handled.set(event.node, PropertyId::Number, value)
+                    }
+                    Some(value @ Value::Strings(_)) => {
+                        handled.set(event.node, PropertyId::Selection, value)
                     }
                     Some(value) => handled.set(event.node, PropertyId::Value, value),
                     None => Ok(()),
@@ -198,6 +208,27 @@ impl Fixture {
         }))
     }
 
+    /// Gives a Table records. The record n has the key `kn`, and the texts that `cells`
+    /// returns for n.
+    pub fn records(
+        &self,
+        table: f64,
+        count: usize,
+        cells: js_sys::Function,
+    ) -> Result<(), JsError> {
+        Ok(self
+            .app()?
+            .set_records(id(table)?, count, Numbered(cells))?)
+    }
+
+    pub fn reset_records(&self, table: f64, count: usize) -> Result<(), JsError> {
+        Ok(self.app()?.reset_records(id(table)?, count)?)
+    }
+
+    pub fn update_record(&self, table: f64, index: usize) -> Result<(), JsError> {
+        Ok(self.app()?.update_record(id(table)?, index)?)
+    }
+
     /// `"ok"` or the error.
     pub fn perform(&self, node: f64, action: &str, value: JsValue) -> String {
         let action = match action {
@@ -207,7 +238,12 @@ impl Fixture {
                 Some(number) => Value::F64(number),
                 None => value.as_string().unwrap_or_default().into(),
             }),
+            "select" => Action::SetValue(match convert(PropertyId::Selection, &value) {
+                Some(keys) => keys,
+                None => return "no list".to_owned(),
+            }),
             "submit" => Action::Submit,
+            "scroll_to_key" => Action::ScrollToKey(value.as_string().unwrap_or_default()),
             "focus" => Action::Focus,
             "scroll_to" => Action::ScrollTo,
             "close" => Action::Close,
@@ -287,6 +323,29 @@ impl Fixture {
     }
 }
 
+/// Records that JavaScript makes the texts of.
+struct Numbered(js_sys::Function);
+
+impl RecordSource for Numbered {
+    fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+        let texts = rows.flat_map(|row| {
+            let texts = self.0.call1(&JsValue::NULL, &(row as f64).into());
+            let texts = js_sys::Array::from(&texts.unwrap_or_default());
+            (0..columns).map(move |column| texts.get(column as u32).as_string().unwrap_or_default())
+        });
+        texts.collect()
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        rows.map(|row| format!("k{row}")).collect()
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        let place = |key: &String| key.strip_prefix('k')?.parse().ok();
+        Some(keys.iter().map(place).collect())
+    }
+}
+
 impl Fixture {
     fn app(&self) -> Result<Application, JsError> {
         let app = self.mounted.application();
@@ -351,6 +410,12 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::Justify, "center") => EnumValue::Justify(Justify::Center),
             (PropertyId::Justify, "end") => EnumValue::Justify(Justify::End),
             (PropertyId::Justify, "space_between") => EnumValue::Justify(Justify::SpaceBetween),
+            (PropertyId::TextAlign, "start") => EnumValue::TextAlign(TextAlign::Start),
+            (PropertyId::TextAlign, "center") => EnumValue::TextAlign(TextAlign::Center),
+            (PropertyId::TextAlign, "end") => EnumValue::TextAlign(TextAlign::End),
+            (PropertyId::Sort, "none") => EnumValue::SortOrder(SortOrder::None),
+            (PropertyId::Sort, "ascending") => EnumValue::SortOrder(SortOrder::Ascending),
+            (PropertyId::Sort, "descending") => EnumValue::SortOrder(SortOrder::Descending),
             _ => return None,
         }),
     })
