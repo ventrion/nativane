@@ -1253,7 +1253,7 @@ impl WidgetKind {
             WidgetKind::Separator => &[],
             WidgetKind::Menu => &[],
             WidgetKind::MenuItem => &[],
-            WidgetKind::List => &["appkit"],
+            WidgetKind::List => &[],
             WidgetKind::NativeHost => &[],
         }
     }

@@ -109,7 +109,7 @@ pub(crate) enum Native {
     RadioGroup(Retained<RadioView>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
-    /// The view of a ScrollView.
+    /// The view of a ScrollView or a List.
     View(Retained<ScrollingView>),
     /// The view that scrolls the table of a Table.
     Table(Retained<TableFrame>),
@@ -143,7 +143,7 @@ impl Native {
     }
 
     /// The view by which the backend knows the control: that of the control, but of a
-    /// Toggle the switch in it, and of a ScrollView or a Table what it scrolls.
+    /// Toggle the switch in it, and of a ScrollView, a List or a Table what it scrolls.
     pub fn told(&self) -> &NSView {
         match self {
             Native::Toggle(toggle) => toggle.switch(),
@@ -603,6 +603,7 @@ impl Control {
             WidgetKind::RadioGroup => Native::RadioGroup(RadioView::new(main)),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             WidgetKind::ScrollView => Native::View(ScrollingView::new(main, listener)),
+            WidgetKind::List => Native::View(ScrollingView::new_list(main, listener)),
             WidgetKind::Table => Native::Table(TableFrame::new(main, listener, node)),
             _ => Native::Label(new_label(main)),
         };
@@ -708,6 +709,9 @@ impl Control {
                 Native::Toggle(toggle) => colour(toggle.label(), new.is_enabled),
                 Native::Host(host) => host.set_enabled(new.is_enabled),
                 Native::Table(table) => table.table().show_cells(None),
+                Native::View(view) if view.content().is_list() => {
+                    view.content().set_takes_focus(new.is_enabled);
+                }
                 _ => {}
             }
         }
@@ -739,8 +743,9 @@ impl Control {
         | Native::Table(_)
         | Native::RadioGroup(_) = &self.native
         {
-            let view = match &self.native {
+            let view: &NSView = match &self.native {
                 Native::Table(table) => table.table(),
+                Native::View(view) if view.content().is_list() => view.content(),
                 _ => self.native.view(),
             };
             if old.label != new.label {

@@ -1,18 +1,20 @@
-//! The views of a ScrollView: the one that scrolls, and in it the one with what is
-//! scrolled.
+//! The views of a ScrollView and of a List: the one that scrolls, and in it the one with
+//! what is scrolled.
 
 use std::cell::Cell;
 use std::rc::Weak;
 
 use nativane_core::ScrollAxis;
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBezierPath, NSBorderType, NSControlSize, NSEvent, NSEventModifierFlags,
-    NSEventPhase, NSFocusRingType, NSScrollElasticity, NSScrollView, NSScroller, NSScrollerStyle,
-    NSView,
+    NSAccessibility, NSAccessibilityListRole, NSAccessibilityRoleDescription,
+    NSAccessibilityTableRole, NSApplication, NSBezierPath, NSBorderType, NSControlSize, NSEvent,
+    NSEventModifierFlags, NSEventPhase, NSFocusRingType, NSScrollElasticity, NSScrollView,
+    NSScroller, NSScrollerStyle, NSView, NSViewBoundsDidChangeNotification,
 };
-use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSArray, NSInteger, NSNotificationCenter, NSPoint, NSRect, NSSize};
 
 use super::classes::{Listener, guard};
 use crate::backend::Shared;
@@ -38,7 +40,7 @@ pub(crate) struct Own {
 }
 
 define_class!(
-    /// The view of a ScrollView.
+    /// The view of a ScrollView or a List.
     // SAFETY: `NSScrollView` has no requirements for these methods, and there is no
     // `Drop`.
     #[unsafe(super = NSScrollView)]
@@ -101,6 +103,36 @@ impl ScrollingView {
         this
     }
 
+    /// The view of a List: it tells the backend of each step, takes the focus itself, and is a
+    /// list for screen readers.
+    pub fn new_list(main: MainThreadMarker, listener: &Listener) -> Retained<ScrollingView> {
+        let this = ScrollingView::new(main, listener);
+        this.content().ivars().is_list.set(true);
+        this.content().set_takes_focus(true);
+        this.content().setAccessibilityElement(true);
+        // SAFETY: constants of the system.
+        let (table, list) = unsafe { (NSAccessibilityTableRole, NSAccessibilityListRole) };
+        // The rows of a table say their place and their number, those of a list do not.
+        this.content().setAccessibilityRole(Some(table));
+        let name = NSAccessibilityRoleDescription(list, None);
+        this.content()
+            .setAccessibilityRoleDescription(name.as_deref());
+        let clip = this.contentView();
+        clip.setPostsBoundsChangedNotifications(true);
+        let listener: &AnyObject = listener;
+        // SAFETY: the method takes a notification. The center forgets an observer that is
+        // gone.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                listener,
+                sel!(listScrolled:),
+                Some(NSViewBoundsDidChangeNotification),
+                Some(&clip),
+            );
+        }
+        this
+    }
+
     /// The view with what is scrolled.
     pub fn content(&self) -> &DocumentView {
         &self.ivars().content
@@ -133,7 +165,7 @@ impl ScrollingView {
     }
 
     /// The part of the content that is in view.
-    fn page(&self) -> NSSize {
+    pub fn page(&self) -> NSSize {
         self.contentView().bounds().size
     }
 
@@ -287,15 +319,16 @@ pub(crate) fn bar_size(main: MainThreadMarker) -> f64 {
     NSScroller::scrollerWidthForControlSize_scrollerStyle(NSControlSize::Regular, style, main)
 }
 
-/// What the view with the content of a ScrollView knows.
+/// What the view with the content of a ScrollView or a List knows.
 pub(crate) struct Content {
     shared: Weak<Shared>,
+    is_list: Cell<bool>,
     /// Whether it takes the focus, so that the keys can scroll it.
     is_stop: Cell<bool>,
 }
 
 define_class!(
-    /// Everything in a ScrollView. It counts from the top, as the core does.
+    /// Everything in a ScrollView or a List. It counts from the top, as the core does.
     // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSView)]
     #[thread_kind = MainThreadOnly]
@@ -329,7 +362,11 @@ define_class!(
         fn accessibility_children(&self) -> Option<Retained<NSArray>> {
             let own = guard(|| {
                 let shared = self.ivars().shared.upgrade()?;
-                shared.accessible_in_view(shared.node_of(self)?)
+                let node = shared.node_of(self)?;
+                match self.is_list() {
+                    true => Some(shared.accessible_rows(node)),
+                    false => shared.accessible_in_view(node),
+                }
             });
             if own.is_some() {
                 own
@@ -338,6 +375,27 @@ define_class!(
                 unsafe { msg_send![super(self), accessibilityChildren] }
             }
         }
+
+        /// Of a List: those that a screen reader finds, as only they are there.
+        #[unsafe(method_id(accessibilityRows))]
+        fn accessibility_rows(&self) -> Option<Retained<NSArray>> {
+            self.rows()
+        }
+
+        #[unsafe(method_id(accessibilityVisibleRows))]
+        fn accessibility_visible_rows(&self) -> Option<Retained<NSArray>> {
+            self.rows()
+        }
+
+        /// Of a List: how many rows there are, with those that have no view.
+        #[unsafe(method(accessibilityRowCount))]
+        fn accessibility_row_count(&self) -> NSInteger {
+            let count = guard(|| {
+                let shared = self.ivars().shared.upgrade()?;
+                shared.row_count(shared.node_of(self)?)
+            });
+            count.map_or(0, |count| NSInteger::try_from(count).unwrap_or(NSInteger::MAX))
+        }
     }
 );
 
@@ -345,6 +403,7 @@ impl DocumentView {
     fn new(main: MainThreadMarker, listener: &Listener) -> Retained<DocumentView> {
         let this = DocumentView::alloc(main).set_ivars(Content {
             shared: listener.ivars().clone(),
+            is_list: Cell::new(false),
             is_stop: Cell::new(false),
         });
         // SAFETY: the initializer of `NSView`.
@@ -373,5 +432,32 @@ impl DocumentView {
 
     pub fn is_stop(&self) -> bool {
         self.ivars().is_stop.get()
+    }
+
+    /// Whether the view of a List takes the focus. Tab stops there also without the setting,
+    /// as it does at every list of macOS.
+    pub fn set_takes_focus(&self, takes_focus: bool) {
+        self.ivars().is_stop.set(takes_focus);
+    }
+
+    /// The ring of the focus lies along the edge of what is in view, which has moved.
+    pub fn follow_ring(&self) {
+        let window = self.window();
+        let focus = window.and_then(|window| window.firstResponder());
+        if focus.is_some_and(|focus| std::ptr::addr_eq(&raw const *focus, self)) {
+            self.noteFocusRingMaskChanged();
+        }
+    }
+
+    pub fn is_list(&self) -> bool {
+        self.ivars().is_list.get()
+    }
+
+    fn rows(&self) -> Option<Retained<NSArray>> {
+        guard(|| {
+            let shared = self.ivars().shared.upgrade()?;
+            let list = shared.node_of(self).filter(|_| self.is_list())?;
+            Some(shared.accessible_rows(list))
+        })
     }
 }
