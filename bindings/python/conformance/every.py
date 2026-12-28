@@ -172,6 +172,26 @@ def every(ui: Ui) -> None:
         )
     )
     everything.child(
+        ui.select()
+        .id("select")
+        .accessible_label("accessible_label of Select é🙂")
+        .accessible_description("accessible_description of Select é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(AlignSelf.START)
+        .options(["value of Select é🙂", "options of Select é🙂", "last of Select é🙂"])
+        .value("value of Select é🙂")
+        .on_change(
+            lambda value: log.event_with("select", "change", value)
+        )
+    )
+    everything.child(
         ui.separator()
         .id("separator")
         .accessible_label("accessible_label of Separator é🙂")
@@ -289,6 +309,16 @@ def every(ui: Ui) -> None:
     everything.child(
         ui.toggle()
         .id("toggle_enabled")
+        .enabled(False)
+    )
+    everything.child(
+        ui.select()
+        .id("select_visible")
+        .visible(False)
+    )
+    everything.child(
+        ui.select()
+        .id("select_enabled")
         .enabled(False)
     )
     everything.child(

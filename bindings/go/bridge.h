@@ -30,6 +30,7 @@ typedef nva_status (*nativane_go_number_fn)(nva_node, double);
 typedef nva_status (*nativane_go_insets_fn)(nva_node, double, double, double, double);
 typedef nva_status (*nativane_go_enum_fn)(nva_node, int32_t);
 typedef nva_status (*nativane_go_string_fn)(nva_node, const char *, size_t);
+typedef nva_status (*nativane_go_strings_fn)(nva_node, const char *const *, const size_t *, size_t);
 typedef nva_status (*nativane_go_bind_fn)(nva_node, const nva_signal *, size_t, nva_value_fn,
         void *, nva_release_fn);
 typedef nva_status (*nativane_go_event_fn)(nva_node, nva_event_fn, void *, nva_release_fn);
@@ -70,6 +71,10 @@ nativane_go_result nativane_go_set_insets(nativane_go_insets_fn function, nva_no
 nativane_go_result nativane_go_set_enum(nativane_go_enum_fn function, nva_node node, int32_t value);
 nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_node node,
         const char *value, size_t size);
+/* The texts are one after the other at `texts`, as Go may hand over no pointers to
+   pointers of its own. */
+nativane_go_result nativane_go_set_strings(nativane_go_strings_fn function, nva_node node,
+        const char *texts, const size_t *lengths, size_t count);
 /* A signal that is 0 never changes. */
 nativane_go_result nativane_go_bind(nativane_go_bind_fn function, nva_node node, nva_signal signal,
         uintptr_t callback);
@@ -94,6 +99,8 @@ nativane_go_result nativane_go_pass_insets(nva_value out, double top, double rig
         double left);
 nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value);
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size);
+nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,
+        size_t count);
 
 /* The application that runs on this thread, as a cgo.Handle, or 0. Setting it
    returns the one before. */

@@ -222,6 +222,29 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
     return finish(function(node, value, size));
 }
 
+/* Where each text begins; free() takes it. NULL if there is no memory, which the
+   library then refuses. */
+static const char **starts(const char *texts, const size_t *lengths, size_t count)
+{
+    const char **list = count == 0 ? NULL : calloc(count, sizeof *list);
+    if (list == NULL)
+        return NULL;
+    for (size_t index = 0; index < count; index++) {
+        list[index] = texts;
+        texts += lengths[index];
+    }
+    return list;
+}
+
+nativane_go_result nativane_go_set_strings(nativane_go_strings_fn function, nva_node node,
+        const char *texts, const size_t *lengths, size_t count)
+{
+    const char **list = starts(texts, lengths, count);
+    const nativane_go_result result = finish(function(node, list, lengths, count));
+    free(list);
+    return result;
+}
+
 nativane_go_result nativane_go_bind(nativane_go_bind_fn function, nva_node node, nva_signal signal,
         uintptr_t callback)
 {
@@ -299,4 +322,13 @@ nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value)
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size)
 {
     return finish(nva_value_set_string(out, value, size));
+}
+
+nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,
+        size_t count)
+{
+    const char **list = starts(texts, lengths, count);
+    const nativane_go_result result = finish(nva_value_set_strings(out, list, lengths, count));
+    free(list);
+    return result;
 }

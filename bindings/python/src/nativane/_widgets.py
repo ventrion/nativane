@@ -22,7 +22,7 @@ from ._node import (
 )
 from ._signal import Signal
 from ._ui import UiBase
-from ._values import BOOL, F64, INSETS, LENGTH, STRING, Insets, Length, enum_type
+from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type
 
 __all__ = [
     "Align",
@@ -36,6 +36,7 @@ __all__ = [
     "Row",
     "ScrollAxis",
     "ScrollView",
+    "Select",
     "Separator",
     "TextInput",
     "Toggle",
@@ -1740,8 +1741,8 @@ class TextInput(Focusable, Child):
         return self
 
     def value(self, value: str | Signal[str]) -> TextInput:
-        """Content of the text input. It is one line: the core removes line breaks (CR
-        and LF).
+        """What the user edits: the content of a text input, or the chosen option, empty
+        for none. It is one line: the core removes line breaks (CR and LF).
 
         Default: ``""``.
         """
@@ -1774,8 +1775,9 @@ class TextInput(Focusable, Child):
     def on_change(self, handler: Callable[[str], object]) -> TextInput:
         """The user changed the node's value.
 
-        The handler gets ``value``: Content of the text input. It is one line: the core
-        removes line breaks (CR and LF). It replaces the handler set before.
+        The handler gets ``value``: What the user edits: the content of a text input, or
+        the chosen option, empty for none. It is one line: the core removes line breaks
+        (CR and LF). It replaces the handler set before.
         """
         set_handler(
             self,
@@ -2321,6 +2323,271 @@ class Toggle(Focusable, Child):
         return self
 
 
+class Select(Focusable, Child):
+    """Shows one of several options and lets the user choose another from a list.
+
+    Made by ``Ui.select``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Select:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_select_set_id,
+            library.nva_select_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Select:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_select_set_visible,
+            library.nva_select_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Select:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_select_set_accessible_label,
+            library.nva_select_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Select:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_select_set_accessible_description,
+            library.nva_select_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Select:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_select_set_enabled,
+            library.nva_select_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Select:
+        """Width in logical pixels; for a Window, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_select_set_width,
+            library.nva_select_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Select:
+        """Height in logical pixels; for a Window, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_select_set_height,
+            library.nva_select_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Select:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_select_set_min_width,
+            library.nva_select_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Select:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_select_set_min_height,
+            library.nva_select_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Select:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_select_set_max_width,
+            library.nva_select_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Select:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_select_set_max_height,
+            library.nva_select_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Select:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_select_set_grow,
+            library.nva_select_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Select:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_select_set_shrink,
+            library.nva_select_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Select:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_select_set_align_self,
+            library.nva_select_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def options(self, options: Texts | Signal[Texts]) -> Select:
+        """Texts to choose from, all different and none empty. Each is one line: the
+        core removes line breaks (CR and LF).
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "options",
+            STRINGS,
+            library.nva_select_set_options,
+            library.nva_select_bind_options,
+            options,
+        )
+        return self
+
+    def value(self, value: str | Signal[str]) -> Select:
+        """What the user edits: the content of a text input, or the chosen option, empty
+        for none. It is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_select_set_value,
+            library.nva_select_bind_value,
+            value,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[str], object]) -> Select:
+        """The user changed the node's value.
+
+        The handler gets ``value``: What the user edits: the content of a text input, or
+        the chosen option, empty for none. It is one line: the core removes line breaks
+        (CR and LF). It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_string_event, library.nva_select_on_change, handler
+        )
+        return self
+
+
 class Separator(Child):
     """A line across its container, between what comes before and after it.
 
@@ -2842,6 +3109,15 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Toggle(self, create(self, "toggle", library.nva_toggle_new))
+
+    def select(self) -> Select:
+        """Makes a ``Select``. Shows one of several options and lets the user choose
+        another from a list.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Select(self, create(self, "select", library.nva_select_new))
 
     def separator(self) -> Separator:
         """Makes a ``Separator``. A line across its container, between what comes before

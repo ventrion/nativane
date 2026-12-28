@@ -5,10 +5,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include "signal.hpp"
 
@@ -173,6 +176,49 @@ struct transfer<insets> {
     }
 };
 
+/// What can be an element of a list of texts. A text that the range makes anew
+/// would be gone before it is read, so it is none.
+template <class R>
+concept text_element = transfer<std::string>::accepts<std::remove_cvref_t<R>>
+    && (std::is_lvalue_reference_v<R> || std::is_same_v<std::remove_cvref_t<R>, std::string_view>
+        || std::is_convertible_v<R, const char*>);
+
+template <class V>
+concept text_range
+    = std::ranges::forward_range<const V&> && text_element<std::ranges::range_reference_t<const V&>>;
+
+template <>
+struct transfer<std::vector<std::string>> {
+    template <class V>
+    static constexpr bool accepts = text_range<V>;
+    /// The library copies the texts too, but wants them one after the other.
+    struct raw {
+        std::vector<const char*> starts;
+        std::vector<std::size_t> sizes;
+    };
+    using set_fn = nva_status (*)(nva_node, const char* const*, const std::size_t*, std::size_t);
+
+    template <text_range V>
+    static raw from(const V& texts)
+    {
+        raw list;
+        for (auto&& each : texts) {
+            const auto text = transfer<std::string>::from(each);
+            list.starts.push_back(text.start);
+            list.sizes.push_back(text.size);
+        }
+        return list;
+    }
+    static nva_status set(set_fn to, nva_node node, const raw& list)
+    {
+        return to(node, list.starts.data(), list.sizes.data(), list.starts.size());
+    }
+    static nva_status pass(nva_value out, const raw& list)
+    {
+        return nva_value_set_strings(out, list.starts.data(), list.sizes.data(), list.starts.size());
+    }
+};
+
 /// The enums have the numbers of the library.
 template <class T>
     requires std::is_enum_v<T>
@@ -230,6 +276,8 @@ inline void bound_value(void* user_data, nva_value out) noexcept
 /// | `double`      | any number                                                  |
 /// | `length`      | `length`, or any number, in logical pixels                  |
 /// | `insets`      | `insets`, or any number, for all four sides                 |
+/// | `std::vector<std::string>` | a list such as {"A4", "Letter"}, or a range of  |
+/// |               | such texts that are there already, as in a `std::vector`    |
 /// | an enum       | its values                                                  |
 ///
 /// It is made where a method is called, and is not to be kept.
@@ -241,6 +289,13 @@ public:
     template <class V>
         requires detail::value_for<V, T>
     property(const V& value) : value_(transfer::from(value)) // NOLINT: stands for the property
+    {
+    }
+
+    /// The texts of a list such as {"A4", "Letter"}.
+    property(std::initializer_list<std::string_view> texts) // NOLINT: stands for the property
+        requires std::is_same_v<T, std::vector<std::string>>
+        : value_(transfer::from(texts))
     {
     }
 

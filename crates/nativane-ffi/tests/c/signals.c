@@ -262,11 +262,12 @@ static void passes_wrong_ones(struct callback *callback, nva_value out)
     CHECK_REFUSED(nva_value_set_length(out, 1), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_value_set_insets(out, 1, 1, 1, 1), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_value_set_enum(out, NVA_ALIGN_CENTER), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_value_set_strings(out, NULL, NULL, 0), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_value_set_string(out, "\377", 1), NVA_ERROR_VALUE);
     /* The one before it has returned. */
     CHECK(last_out != out);
     CHECK_REFUSED(nva_value_set_string(last_out, "", 0), NVA_ERROR_HANDLE);
-    CHECK_TOLD(6, NVA_ERROR_HANDLE, "nva_value_set_string");
+    CHECK_TOLD(7, NVA_ERROR_HANDLE, "nva_value_set_string");
 }
 
 static void passes_and_fails(struct callback *callback, nva_value out)

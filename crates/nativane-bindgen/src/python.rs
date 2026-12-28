@@ -33,6 +33,7 @@ const TYPES: &[&str] = &[
     "Focusable",
     "HostContent",
     "Insets",
+    "Texts",
     "InterfaceError",
     "Length",
     "Node",
@@ -202,7 +203,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
-         from ._values import BOOL, F64, INSETS, LENGTH, STRING, Insets, Length, enum_type\n\n\
+         from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type\n\n\
          __all__ = [\n",
         handlers.join(", "),
     );

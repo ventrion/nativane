@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import enum
-from collections.abc import Callable
-from typing import Final, NamedTuple
+from collections.abc import Callable, Iterator, Sequence
+from typing import Final, NamedTuple, Protocol
 
 from ._abi import AUTO
 
@@ -29,6 +30,20 @@ class Insets(NamedTuple):
 
 
 Insets.__module__ = "nativane"
+
+
+class Texts(Protocol):
+    """A list or another sequence of ``str``, but not a ``str``, which is a sequence
+    of its characters."""
+
+    # A `str` only knows whether it contains a `str`, so type checkers refuse it.
+    def __contains__(self, value: object, /) -> bool: ...
+    def __getitem__(self, index: int, /) -> str: ...
+    def __len__(self) -> int: ...
+    def __iter__(self) -> Iterator[str]: ...
+
+
+Texts.__module__ = "nativane"
 
 
 class Refused(Exception):
@@ -74,6 +89,28 @@ def _text(value: object) -> tuple[object, ...]:
             f"a str without halves of surrogate pairs such as {half!r} at {error.start}"
         ) from None
     return data, len(data)
+
+
+def _texts(value: object) -> tuple[object, ...]:
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+        raise Refused("a list of str")
+    # Once, as another sequence may make its elements anew.
+    texts: list[bytes] = []
+    for text in value:
+        try:
+            texts.append(str.encode(text))
+        except (TypeError, UnicodeEncodeError):
+            try:
+                _text(text)
+            except Refused as refused:
+                number = f"number {len(texts)}, counted from 0,"
+                raise Refused(
+                    f"a list, each {refused}, which {number} is not"
+                ) from None
+            raise
+    count = len(texts)
+    lengths = (ctypes.c_size_t * count)(*map(len, texts))
+    return (ctypes.c_char_p * count)(*texts), lengths, count
 
 
 def _number(value: object, takes: str) -> float:
@@ -125,3 +162,4 @@ F64: Final = PropertyType(_f64, "nva_value_set_f64")
 STRING: Final = PropertyType(_text, "nva_value_set_string")
 LENGTH: Final = PropertyType(_length, "nva_value_set_length")
 INSETS: Final = PropertyType(_insets, "nva_value_set_insets")
+STRINGS: Final = PropertyType(_texts, "nva_value_set_strings")

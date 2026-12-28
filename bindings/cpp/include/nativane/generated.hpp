@@ -1552,7 +1552,7 @@ public:
         return *this;
     }
 
-    /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::text_input value(const property<std::string>& value,
@@ -1576,7 +1576,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -2110,6 +2110,241 @@ private:
     explicit toggle(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
+/// Shows one of several options and lets the user choose another from a list.
+///
+/// Made by `ui::select`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class select : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::select id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_select_set_id, &nva_select_bind_id,
+            {"select", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::select visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_select_set_visible, &nva_select_bind_visible,
+            {"select", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::select accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_select_set_accessible_label, &nva_select_bind_accessible_label,
+            {"select", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::select accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_select_set_accessible_description, &nva_select_bind_accessible_description,
+            {"select", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::select enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_select_set_enabled, &nva_select_bind_enabled,
+            {"select", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_select_set_width, &nva_select_bind_width,
+            {"select", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_select_set_height, &nva_select_bind_height,
+            {"select", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_select_set_min_width, &nva_select_bind_min_width,
+            {"select", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_select_set_min_height, &nva_select_bind_min_height,
+            {"select", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_select_set_max_width, &nva_select_bind_max_width,
+            {"select", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_select_set_max_height, &nva_select_bind_max_height,
+            {"select", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::select grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_select_set_grow, &nva_select_bind_grow,
+            {"select", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::select shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_select_set_shrink, &nva_select_bind_shrink,
+            {"select", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::select align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_select_set_align_self, &nva_select_bind_align_self,
+            {"select", "align_self", where});
+        return *this;
+    }
+
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: none.
+    nativane::select options(const property<std::vector<std::string>>& options,
+        std::source_location where = std::source_location::current()) const
+    {
+        options.apply(handle(), &nva_select_set_options, &nva_select_bind_options,
+            {"select", "options", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::select value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_select_set_value, &nva_select_bind_value,
+            {"select", "value", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::select on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_select_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"select", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::select focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"select", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::select scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"select", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"select", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"select", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit select(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
 /// A line across its container, between what comes before and after it.
 ///
 /// Made by `ui::separator`. This is a handle: copies refer to the same node, and every
@@ -2611,6 +2846,15 @@ public:
     nativane::toggle toggle(std::source_location where = std::source_location::current()) const
     {
         return nativane::toggle(make(&nva_toggle_new, {"ui", "toggle", where}));
+    }
+
+    /// Makes a `select`. Shows one of several options and lets the user choose another from a list.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::select select(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::select(make(&nva_select_new, {"ui", "select", where}));
     }
 
     /// Makes a `separator`. A line across its container, between what comes before and after it.

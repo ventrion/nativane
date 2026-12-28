@@ -36,6 +36,8 @@ _TYPES: Final[dict[str, Any]] = {
     "U32": ctypes.c_uint32,
     "Size": ctypes.c_size_t,
     "Text": ctypes.c_char_p,
+    "TextList": ctypes.POINTER(ctypes.c_char_p),
+    "Lengths": ctypes.POINTER(ctypes.c_size_t),
     "Signals": ctypes.POINTER(ctypes.c_uint64),
     "GtkWidget": ctypes.c_void_p,
     "Window": ctypes.c_void_p,

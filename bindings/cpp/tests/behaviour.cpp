@@ -6,6 +6,7 @@
 #include <nativane.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -14,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <vector>
@@ -620,6 +622,45 @@ void run_is_refused_in_a_callback()
         == 0);
 }
 
+void lists_of_texts_arrive()
+{
+    const char* const none = nullptr;
+    const auto told = run([=](nativane::ui ui) {
+        auto select = ui.select();
+        ui.window().child(select);
+        const auto shows = [=](const std::string& texts) {
+            const std::string shown = nva_test_property(select.handle(), "options");
+            CHECK_EQUAL(shown, "Strings(Strings([" + texts + "]))");
+        };
+        const std::string made = "Letter";
+        select.options({"A4", made, std::string("a\0b", 3)});
+        shows(R"("A4", "Letter", "a\0b")");
+        select.options({});
+        shows("");
+        select.options(std::vector<const char*>{"one"});
+        shows(R"("one")");
+        select.options(std::array<std::string_view, 2>{"two", std::string_view("three").substr(1)});
+        shows(R"("two", "hree")");
+        std::vector<std::string> many;
+        for (int i = 0; i < 5000; ++i)
+            many.push_back("Option " + std::to_string(i));
+        select.options(many | std::views::drop(4999));
+        shows(R"("Option 4999")");
+        auto kept = ui.state(std::vector<std::string>{"a", "b"});
+        select.options(kept);
+        shows(R"("a", "b")");
+        // An error while the interface is built would keep it from running.
+        ui.post([=] {
+            select.options({"A4", "A4"});
+            select.options(std::vector<const char*>{"A4", none});
+            shows(R"("a", "b")");
+            ui.quit();
+        });
+    });
+    CHECK(told->size() == 2);
+    CHECK_EQUAL(told->at(1), "select.options: text number 1, counted from 0: the string is NULL");
+}
+
 /// A null pointer where text is to be is an error, as it is for `label.text`.
 void text_must_be_there()
 {
@@ -910,6 +951,7 @@ int main(int count, char** arguments)
     RUN(other_threads_post);
     RUN(signals_of_another_thread_are_not_read);
     RUN(run_is_refused_in_a_callback);
+    RUN(lists_of_texts_arrive);
     RUN(text_must_be_there);
 #ifndef __cpp_exceptions
     RUN(get_on_another_thread_ends_the_program);

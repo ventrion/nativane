@@ -47,6 +47,8 @@ func mistakes(ui nativane.UI) error {
 	label.Width("3")                       // wrong
 	label.Width(words)                     // wrong
 	ui.Column().Gap(nativane.Auto)         // wrong
+	ui.Select().Options([]string{"A4"})    // wrong
+	ui.Select().Options("A4", 5)           // wrong
 	ui.Column().Padding(1, 2)              // wrong
 	ui.Column().Align("center")            // wrong
 	ui.Column().Align(nativane.JustifyEnd) // wrong

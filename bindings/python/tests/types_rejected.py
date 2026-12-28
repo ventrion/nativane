@@ -29,6 +29,9 @@ def values(ui: Ui) -> None:
     ui.row().padding((1, 2, 3, 4))  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.row().padding(Insets(1, 2))  # type: ignore[call-arg] # pyright: ignore[reportCallIssue]
     ui.row().align(Justify.END)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.select().options("A4")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.select().options([1])  # type: ignore[list-item] # pyright: ignore[reportArgumentType]
+    ui.select().options(ui.state("A4"))  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.row().align("center")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
 
 
@@ -79,6 +82,8 @@ def accepted(ui: Ui, title: str | Signal[str], part: Child) -> None:
     size.set(5)
     ui.label().text(title).width(count).height(size).grow(count)
     ui.column().padding(count).padding(count.map(lambda n: Insets(n, n, n, n)))
+    ui.select().options(["A4"]).options(("A4", "A5")).options([])
+    ui.select().options(ui.state(["A4"])).options(count.map(lambda n: ("A4",) * n))
     ui.row().children([ui.label(), ui.button(), part]).child(part)
     ui.row().align(count.map(lambda n: Align.END if n else Align.START))
     ui.post(count.set, 5)
