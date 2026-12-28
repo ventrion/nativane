@@ -286,7 +286,7 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
 }
 
 fn setter(out: &mut String, kind: &str, property: &Property) {
-    let Property { name, doc, .. } = property;
+    let Property { key, name, doc, .. } = property;
     let default = default_text(property, |item| format!("[`{item}`]"));
     let min = property.min.map(|min| format!(" Smallest: `{min}`."));
     let _ = writeln!(
@@ -297,7 +297,7 @@ fn setter(out: &mut String, kind: &str, property: &Property) {
          self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
         min.unwrap_or_default(),
         setter_parameter(property),
-        pascal(name),
+        pascal(key),
     );
 }
 

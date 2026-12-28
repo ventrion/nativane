@@ -52,6 +52,11 @@ fn handler(id: &str, event: &SampleEvent) -> String {
                 "\n        .on_{of}([=](bool value) {{ log.event(\"{id}\", \"{of}\", value); }})"
             )
         }
+        Some(Type::F64) => {
+            format!(
+                "\n        .on_{of}([=](double value) {{ log.event(\"{id}\", \"{of}\", value); }})"
+            )
+        }
         // The compiler asks for a way to write it, when there is one.
         Some(ty) => format!("\n#error no way to log a payload of {ty:?}\n"),
     }

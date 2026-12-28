@@ -21,6 +21,8 @@
     KIND(text_input, TextInput, 0, 1) \
     KIND(checkbox, Checkbox, 0, 1) \
     KIND(toggle, Toggle, 0, 1) \
+    KIND(slider, Slider, 0, 1) \
+    KIND(progress_bar, ProgressBar, 0, 0) \
     KIND(separator, Separator, 0, 0) \
     KIND(native_host, NativeHost, 0, 1)
 
@@ -163,6 +165,41 @@
     ENUM(toggle, align_self, AlignSelf) \
     STRING(toggle, text) \
     BOOL(toggle, checked) \
+    STRING(slider, id) \
+    BOOL(slider, visible) \
+    STRING(slider, accessible_label) \
+    STRING(slider, accessible_description) \
+    BOOL(slider, enabled) \
+    LENGTH(slider, width) \
+    LENGTH(slider, height) \
+    LENGTH(slider, min_width) \
+    LENGTH(slider, min_height) \
+    LENGTH(slider, max_width) \
+    LENGTH(slider, max_height) \
+    F64(slider, grow, 0.0) \
+    F64(slider, shrink, 0.0) \
+    ENUM(slider, align_self, AlignSelf) \
+    F64(slider, value, -INFINITY) \
+    F64(slider, minimum, -INFINITY) \
+    F64(slider, maximum, -INFINITY) \
+    F64(slider, step, 0.0) \
+    STRING(progress_bar, id) \
+    BOOL(progress_bar, visible) \
+    STRING(progress_bar, accessible_label) \
+    STRING(progress_bar, accessible_description) \
+    BOOL(progress_bar, enabled) \
+    LENGTH(progress_bar, width) \
+    LENGTH(progress_bar, height) \
+    LENGTH(progress_bar, min_width) \
+    LENGTH(progress_bar, min_height) \
+    LENGTH(progress_bar, max_width) \
+    LENGTH(progress_bar, max_height) \
+    F64(progress_bar, grow, 0.0) \
+    F64(progress_bar, shrink, 0.0) \
+    ENUM(progress_bar, align_self, AlignSelf) \
+    F64(progress_bar, value, -INFINITY) \
+    F64(progress_bar, maximum, -INFINITY) \
+    BOOL(progress_bar, indeterminate) \
     STRING(separator, id) \
     BOOL(separator, visible) \
     STRING(separator, accessible_label) \
@@ -192,15 +229,16 @@
     F64(native_host, shrink, 0.0) \
     ENUM(native_host, align_self, AlignSelf)
 
-/* PLAIN(kind, event, ""), or with a payload STRING or BOOL(kind, event, the property that the event has changed) */
-#define EVERY_EVENT(PLAIN, STRING, BOOL) \
+/* PLAIN(kind, event, ""), or with a payload STRING, BOOL or F64(kind, event, the property that the event has changed) */
+#define EVERY_EVENT(PLAIN, STRING, BOOL, F64) \
     PLAIN(window, close_requested, "") \
     PLAIN(window, closed, "") \
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
     BOOL(checkbox, change, "checked") \
-    BOOL(toggle, change, "checked")
+    BOOL(toggle, change, "checked") \
+    F64(slider, change, "value")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
@@ -548,6 +586,79 @@
     FUNCTION(nva_toggle_set_checked) \
     FUNCTION(nva_toggle_bind_checked) \
     FUNCTION(nva_toggle_on_change) \
+    FUNCTION(nva_slider_new) \
+    FUNCTION(nva_slider_set_id) \
+    FUNCTION(nva_slider_bind_id) \
+    FUNCTION(nva_slider_set_visible) \
+    FUNCTION(nva_slider_bind_visible) \
+    FUNCTION(nva_slider_set_accessible_label) \
+    FUNCTION(nva_slider_bind_accessible_label) \
+    FUNCTION(nva_slider_set_accessible_description) \
+    FUNCTION(nva_slider_bind_accessible_description) \
+    FUNCTION(nva_slider_set_enabled) \
+    FUNCTION(nva_slider_bind_enabled) \
+    FUNCTION(nva_slider_set_width) \
+    FUNCTION(nva_slider_bind_width) \
+    FUNCTION(nva_slider_set_height) \
+    FUNCTION(nva_slider_bind_height) \
+    FUNCTION(nva_slider_set_min_width) \
+    FUNCTION(nva_slider_bind_min_width) \
+    FUNCTION(nva_slider_set_min_height) \
+    FUNCTION(nva_slider_bind_min_height) \
+    FUNCTION(nva_slider_set_max_width) \
+    FUNCTION(nva_slider_bind_max_width) \
+    FUNCTION(nva_slider_set_max_height) \
+    FUNCTION(nva_slider_bind_max_height) \
+    FUNCTION(nva_slider_set_grow) \
+    FUNCTION(nva_slider_bind_grow) \
+    FUNCTION(nva_slider_set_shrink) \
+    FUNCTION(nva_slider_bind_shrink) \
+    FUNCTION(nva_slider_set_align_self) \
+    FUNCTION(nva_slider_bind_align_self) \
+    FUNCTION(nva_slider_set_value) \
+    FUNCTION(nva_slider_bind_value) \
+    FUNCTION(nva_slider_set_minimum) \
+    FUNCTION(nva_slider_bind_minimum) \
+    FUNCTION(nva_slider_set_maximum) \
+    FUNCTION(nva_slider_bind_maximum) \
+    FUNCTION(nva_slider_set_step) \
+    FUNCTION(nva_slider_bind_step) \
+    FUNCTION(nva_slider_on_change) \
+    FUNCTION(nva_progress_bar_new) \
+    FUNCTION(nva_progress_bar_set_id) \
+    FUNCTION(nva_progress_bar_bind_id) \
+    FUNCTION(nva_progress_bar_set_visible) \
+    FUNCTION(nva_progress_bar_bind_visible) \
+    FUNCTION(nva_progress_bar_set_accessible_label) \
+    FUNCTION(nva_progress_bar_bind_accessible_label) \
+    FUNCTION(nva_progress_bar_set_accessible_description) \
+    FUNCTION(nva_progress_bar_bind_accessible_description) \
+    FUNCTION(nva_progress_bar_set_enabled) \
+    FUNCTION(nva_progress_bar_bind_enabled) \
+    FUNCTION(nva_progress_bar_set_width) \
+    FUNCTION(nva_progress_bar_bind_width) \
+    FUNCTION(nva_progress_bar_set_height) \
+    FUNCTION(nva_progress_bar_bind_height) \
+    FUNCTION(nva_progress_bar_set_min_width) \
+    FUNCTION(nva_progress_bar_bind_min_width) \
+    FUNCTION(nva_progress_bar_set_min_height) \
+    FUNCTION(nva_progress_bar_bind_min_height) \
+    FUNCTION(nva_progress_bar_set_max_width) \
+    FUNCTION(nva_progress_bar_bind_max_width) \
+    FUNCTION(nva_progress_bar_set_max_height) \
+    FUNCTION(nva_progress_bar_bind_max_height) \
+    FUNCTION(nva_progress_bar_set_grow) \
+    FUNCTION(nva_progress_bar_bind_grow) \
+    FUNCTION(nva_progress_bar_set_shrink) \
+    FUNCTION(nva_progress_bar_bind_shrink) \
+    FUNCTION(nva_progress_bar_set_align_self) \
+    FUNCTION(nva_progress_bar_bind_align_self) \
+    FUNCTION(nva_progress_bar_set_value) \
+    FUNCTION(nva_progress_bar_bind_value) \
+    FUNCTION(nva_progress_bar_set_maximum) \
+    FUNCTION(nva_progress_bar_bind_maximum) \
+    FUNCTION(nva_progress_bar_set_indeterminate) \
+    FUNCTION(nva_progress_bar_bind_indeterminate) \
     FUNCTION(nva_separator_new) \
     FUNCTION(nva_separator_set_id) \
     FUNCTION(nva_separator_bind_id) \

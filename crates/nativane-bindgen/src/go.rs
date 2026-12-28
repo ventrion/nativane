@@ -421,6 +421,7 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
     let (helper, function) = match payload.map(|payload| &payload.ty) {
         None => ("onEvent", "event"),
         Some(Type::Bool) => ("onBoolEvent", "bool_event"),
+        Some(Type::F64) => ("onF64Event", "f64_event"),
         Some(_) => ("onStringEvent", "string_event"),
     };
     methods.chained(

@@ -152,6 +152,29 @@ nativane::checkbox checkbox(nativane::ui ui)
     return terms;
 }
 
+nativane::slider slider(nativane::ui ui)
+{
+    // snippet: Slider
+    auto volume = ui.state(30.0);
+    auto slider = ui.slider()
+                      .id("volume")
+                      .accessible_label("Volume")
+                      .step(5)
+                      .value(volume)
+                      .on_change([=](double value) { volume.set(value); });
+    // end: Slider
+    return slider;
+}
+
+nativane::progress_bar progress_bar(nativane::ui ui)
+{
+    // snippet: ProgressBar
+    auto done = ui.state(3.0);
+    auto progress = ui.progress_bar().id("upload").accessible_label("Upload").maximum(8).value(done);
+    // end: ProgressBar
+    return progress;
+}
+
 nativane::toggle toggle(nativane::ui ui)
 {
     // snippet: Toggle
@@ -239,8 +262,8 @@ void every_kind_of_node_runs()
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
         ui.window().child(ui.column().children({column(ui), row(ui), scroll_view(ui), label(ui),
-            button(ui), text_input(ui), checkbox(ui), toggle(ui), separator(ui), states(ui),
-            children(ui)}));
+            button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
+            separator(ui), states(ui), children(ui)}));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

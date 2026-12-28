@@ -24,8 +24,10 @@ from nativane import (
     InterfaceError,
     Justify,
     Label,
+    ProgressBar,
     Row,
     Separator,
+    Slider,
     TextInput,
     Toggle,
     Ui,
@@ -162,6 +164,31 @@ def checkbox(ui: Ui) -> Checkbox:
     return terms
 
 
+def slider(ui: Ui) -> Slider:
+    # snippet: Slider
+    volume = ui.state(30.0)
+    slider = (
+        ui.slider()
+        .id("volume")
+        .accessible_label("Volume")
+        .step(5)
+        .value(volume)
+        .on_change(volume.set)
+    )
+    # end: Slider
+    return slider
+
+
+def progress_bar(ui: Ui) -> ProgressBar:
+    # snippet: ProgressBar
+    done = ui.state(3.0)
+    progress = (
+        ui.progress_bar().id("upload").accessible_label("Upload").maximum(8).value(done)
+    )
+    # end: ProgressBar
+    return progress
+
+
 def toggle(ui: Ui) -> Toggle:
     # snippet: Toggle
     is_dark = ui.state(False)
@@ -247,6 +274,8 @@ class Reference(unittest.TestCase):
             text_input,
             checkbox,
             toggle,
+            slider,
+            progress_bar,
             separator,
             states,
             children,

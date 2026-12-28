@@ -46,6 +46,11 @@ fn issue(defect: Defect, message: String) -> Issue {
 }
 
 fn is_control(kind: WidgetKind) -> bool {
+    has_words(kind) || matches!(kind, WidgetKind::Slider | WidgetKind::ProgressBar)
+}
+
+/// Whether a control shows words, which can be cut off.
+fn has_words(kind: WidgetKind) -> bool {
     matches!(
         kind,
         WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox | WidgetKind::Toggle
@@ -96,7 +101,7 @@ fn size(entry: &Entry) -> Option<Issue> {
     // Only these have a text that can be clipped.
     let has_text = match entry.kind {
         WidgetKind::Label => !entry.text(PropertyId::Text).trim().is_empty(),
-        kind => is_control(kind),
+        kind => has_words(kind),
     };
     if !has_text {
         return None;
@@ -141,6 +146,7 @@ fn name(entry: &Entry) -> Option<Issue> {
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {
         WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
+        WidgetKind::Slider | WidgetKind::ProgressBar => "set accessible_label",
         _ => "set text or accessible_label",
     };
     is_nameless.then(|| {

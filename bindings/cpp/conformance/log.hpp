@@ -5,6 +5,7 @@
 
 #include <nativane.hpp>
 
+#include <sstream>
 #include <string>
 
 class event_log {
@@ -26,6 +27,14 @@ public:
     void event(const std::string& id, const std::string& event, const std::string& value) const
     {
         write(id + "." + event + ": " + value);
+    }
+
+    void event(const std::string& id, const std::string& event, double value) const
+    {
+        // As the other languages write it: a whole number without a point.
+        std::ostringstream number;
+        number << value;
+        write(id + "." + event + ": " + number.str());
     }
 
     void event(const std::string& id, const std::string& event, bool value) const

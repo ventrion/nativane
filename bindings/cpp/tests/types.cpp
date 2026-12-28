@@ -41,7 +41,7 @@ void test()
     // Names.
     POSSIBLE(u.ui().label().text("a"));
     IMPOSSIBLE(u.ui().label().title("a"));
-    IMPOSSIBLE(u.ui().slider());
+    IMPOSSIBLE(u.ui().gauge());
 
     // Events, and what their handlers get and return.
     POSSIBLE(u.ui().button().on_click([] {}));

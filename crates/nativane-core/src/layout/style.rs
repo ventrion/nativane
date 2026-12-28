@@ -50,6 +50,8 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::TextInput
         | WidgetKind::Checkbox
         | WidgetKind::Toggle
+        | WidgetKind::Slider
+        | WidgetKind::ProgressBar
         | WidgetKind::Separator
         | WidgetKind::NativeHost => tf::FlexDirection::Column,
     };
@@ -226,6 +228,11 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Text
         | PropertyId::Wrap
         | PropertyId::Value
+        | PropertyId::Number
+        | PropertyId::Minimum
+        | PropertyId::Maximum
+        | PropertyId::Step
+        | PropertyId::Indeterminate
         | PropertyId::Placeholder
         | PropertyId::Checked => {}
     }

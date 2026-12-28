@@ -53,8 +53,8 @@
 extern "C" {
 #endif
 
-/* The version of this header, 0.6: the major part in the upper 16 bits. */
-#define NVA_ABI_VERSION 0x00000006
+/* The version of this header, 0.7: the major part in the upper 16 bits. */
+#define NVA_ABI_VERSION 0x00000007
 
 /* An application, or 0. */
 typedef uint64_t nva_app;
@@ -210,6 +210,9 @@ typedef void (*nva_string_event_fn)(void *user_data, nva_node node,
 /* Handles an event that carries a truth value, 0 or 1. */
 typedef void (*nva_bool_event_fn)(void *user_data, nva_node node,
         nva_bool value);
+
+/* Handles an event that carries a number. */
+typedef void (*nva_f64_event_fn)(void *user_data, nva_node node, double value);
 
 /* ---- Errors --------------------------------------------------------------- */
 
@@ -1832,6 +1835,364 @@ nva_status nva_toggle_bind_checked(nva_node node, const nva_signal *signals,
 /* The user changed the node's value. Gets `checked`: Whether the box is
    checked. */
 nva_status nva_toggle_on_change(nva_node node, nva_bool_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- Slider --------------------------------------------------------------- */
+
+/* A handle on a line that the user moves to choose a number. */
+
+/* Makes a Slider. Returns 0 if it fails. */
+nva_node nva_slider_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_slider_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_slider_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_slider_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_slider_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_slider_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_slider_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_slider_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_slider_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_slider_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_slider_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window, the initial content width. Default:
+   NVA_AUTO. */
+nva_status nva_slider_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_slider_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window, the initial content height. Default:
+   NVA_AUTO. */
+nva_status nva_slider_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_slider_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_slider_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_slider_bind_min_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_slider_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_slider_bind_min_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_slider_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_slider_bind_max_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_slider_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_slider_bind_max_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_slider_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_slider_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_slider_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_slider_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_slider_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_slider_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The number the control shows: where a Slider stands, or how far a ProgressBar
+   is. Default: 0. */
+nva_status nva_slider_set_value(nva_node node, double value);
+
+/* Has `value` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_slider_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The smallest number the user can choose. Default: 0. */
+nva_status nva_slider_set_minimum(nva_node node, double value);
+
+/* Has `minimum` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_slider_bind_minimum(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The largest number: the end of a Slider, or a full ProgressBar. Default:
+   100. */
+nva_status nva_slider_set_maximum(nva_node node, double value);
+
+/* Has `maximum` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_slider_bind_maximum(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How far apart the numbers are that the user can choose, counted from
+   `minimum`; 0 for no steps. Default: 1. Smallest: 0. */
+nva_status nva_slider_set_step(nva_node node, double value);
+
+/* Has `step` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_slider_bind_step(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user changed the node's value. Gets `value`: The number the control
+   shows: where a Slider stands, or how far a ProgressBar is. */
+nva_status nva_slider_on_change(nva_node node, nva_f64_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- ProgressBar ---------------------------------------------------------- */
+
+/* A bar that shows how far some work is. */
+
+/* Makes a ProgressBar. Returns 0 if it fails. */
+nva_node nva_progress_bar_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_progress_bar_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_progress_bar_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_visible(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_progress_bar_set_accessible_label(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_progress_bar_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_progress_bar_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_progress_bar_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_progress_bar_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_enabled(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Width in logical pixels; for a Window, the initial content width. Default:
+   NVA_AUTO. */
+nva_status nva_progress_bar_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window, the initial content height. Default:
+   NVA_AUTO. */
+nva_status nva_progress_bar_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_progress_bar_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_progress_bar_bind_min_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_progress_bar_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_progress_bar_bind_min_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_progress_bar_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_progress_bar_bind_max_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_progress_bar_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_progress_bar_bind_max_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_progress_bar_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_progress_bar_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_shrink(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_progress_bar_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_progress_bar_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* The number the control shows: where a Slider stands, or how far a ProgressBar
+   is. Default: 0. */
+nva_status nva_progress_bar_set_value(nva_node node, double value);
+
+/* Has `value` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The largest number: the end of a Slider, or a full ProgressBar. Default:
+   100. */
+nva_status nva_progress_bar_set_maximum(nva_node node, double value);
+
+/* Has `maximum` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_progress_bar_bind_maximum(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the progress is unknown: the bar then moves by itself and shows no
+   `value`. Default: 0. */
+nva_status nva_progress_bar_set_indeterminate(nva_node node, nva_bool value);
+
+/* Has `indeterminate` follow signals, through nva_value_set_bool, until it is
+   set or bound again. */
+nva_status nva_progress_bar_bind_indeterminate(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
 /* ---- Separator ------------------------------------------------------------ */

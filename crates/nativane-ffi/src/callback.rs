@@ -17,6 +17,7 @@ pub(crate) type ValueFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
 pub(crate) type EventFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
 pub(crate) type StringEventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, *const c_char, usize);
 pub(crate) type BoolEventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, i32);
+pub(crate) type F64EventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, f64);
 
 thread_local! {
     /// How many callbacks are running on this thread, one inside the other.

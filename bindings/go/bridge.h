@@ -35,6 +35,8 @@ typedef nva_status (*nativane_go_bind_fn)(nva_node, const nva_signal *, size_t, 
 typedef nva_status (*nativane_go_event_fn)(nva_node, nva_event_fn, void *, nva_release_fn);
 typedef nva_status (*nativane_go_bool_event_fn)(nva_node, nva_bool_event_fn, void *,
         nva_release_fn);
+typedef nva_status (*nativane_go_f64_event_fn)(nva_node, nva_f64_event_fn, void *,
+        nva_release_fn);
 typedef nva_status (*nativane_go_string_event_fn)(nva_node, nva_string_event_fn, void *,
         nva_release_fn);
 typedef nva_status (*nativane_go_pointer_fn)(nva_node, void *);
@@ -77,6 +79,8 @@ nativane_go_result nativane_go_bind(nativane_go_bind_fn function, nva_node node,
 nativane_go_result nativane_go_on_event(nativane_go_event_fn function, nva_node node,
         uintptr_t callback);
 nativane_go_result nativane_go_on_bool_event(nativane_go_bool_event_fn function, nva_node node,
+        uintptr_t callback);
+nativane_go_result nativane_go_on_f64_event(nativane_go_f64_event_fn function, nva_node node,
         uintptr_t callback);
 nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn function, nva_node node,
         uintptr_t callback);

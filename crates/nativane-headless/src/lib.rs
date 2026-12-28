@@ -29,6 +29,8 @@
 //! | TextInput | 160 x 24, whatever its content and placeholder |
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
+//! | Slider | 160 x 16, whatever its numbers |
+//! | ProgressBar | 160 x 8, whatever its numbers |
 //! | Separator | 1 x 1, the thickness of its line |
 //! | ScrollView | keeps 12 for its bar, at the right, or at the bottom if it scrolls horizontally |
 //! | NativeHost | that of the [`StandIn`] it was given with [`Headless::attach`]; empty 0 x 0 |
@@ -80,7 +82,7 @@ use std::thread::{self, Thread};
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
     CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
-    MAX_LENGTH, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size,
+    MAX_LENGTH, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size,
     TurnError, UsageError, Value, View, WidgetKind, positions_to_show,
 };
 
@@ -427,6 +429,39 @@ impl Headless {
         if is_edit && (!self.0.applying.get() || self.0.sends_echoes.get()) {
             self.0.sink.push(InputEvent::Edit { node, value });
         }
+    }
+
+    /// Moves a slider as a user would: to the allowed number nearest to
+    /// `value`, which reports a change only if the handle moves.
+    fn choose(&self, node: NodeId, value: &Value) -> Result<(), ActionError> {
+        let refused = |error: &dyn std::fmt::Display| ActionError::Failed(error.to_string());
+        let checked = PropertyId::Number.check(value);
+        checked.map_err(|error| refused(&error))?;
+        let &Value::F64(wanted) = value else {
+            return Ok(());
+        };
+        let (chosen, shown) = {
+            let controls = self.0.controls.borrow();
+            let control = controls.get(&node).ok_or(ActionError::StaleNode(node))?;
+            let number = |property: PropertyId| match control.properties.get(&property) {
+                Some(&Value::F64(number)) => number,
+                _ => match property.default_value() {
+                    Value::F64(number) => number,
+                    _ => 0.0,
+                },
+            };
+            let scale = Scale::new(
+                number(PropertyId::Minimum),
+                number(PropertyId::Maximum),
+                number(PropertyId::Step),
+            );
+            let chosen = scale.chosen(wanted).map_err(|error| refused(&error))?;
+            (chosen, scale.shown(number(PropertyId::Number)))
+        };
+        if chosen != shown {
+            self.write(node, PropertyId::Number, Value::F64(chosen));
+        }
+        Ok(())
     }
 
     /// Carries out an op, or refuses it and changes nothing.
@@ -799,6 +834,8 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Button
         | WidgetKind::Checkbox
         | WidgetKind::Toggle
+        | WidgetKind::Slider
+        | WidgetKind::ProgressBar
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {
             metrics::natural(control.kind, &control.properties, Some(frame.width))
@@ -906,13 +943,15 @@ impl Backend for HeadlessBackend {
                 checked.map_err(|error| ActionError::Failed(error.to_string()))?;
                 headless.write(node, PropertyId::Value, value.clone());
             }
+            (Action::SetValue(value), WidgetKind::Slider) => headless.choose(node, value)?,
             (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
             (
                 Action::Focus,
                 WidgetKind::Button
                 | WidgetKind::TextInput
                 | WidgetKind::Checkbox
-                | WidgetKind::Toggle,
+                | WidgetKind::Toggle
+                | WidgetKind::Slider,
             ) => headless.0.focus.set(Some(node)),
             (Action::Focus, WidgetKind::NativeHost) => {
                 let contents = headless.0.contents.borrow();

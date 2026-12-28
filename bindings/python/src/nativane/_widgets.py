@@ -7,7 +7,7 @@ from __future__ import annotations
 import enum
 from collections.abc import Callable
 
-from ._callbacks import run_bool_event, run_event, run_string_event
+from ._callbacks import run_bool_event, run_event, run_f64_event, run_string_event
 from ._host import HostContent
 from ._library import library
 from ._node import (
@@ -33,10 +33,12 @@ __all__ = [
     "Justify",
     "Label",
     "NativeHost",
+    "ProgressBar",
     "Row",
     "ScrollAxis",
     "ScrollView",
     "Separator",
+    "Slider",
     "TextInput",
     "Toggle",
     "Ui",
@@ -2321,6 +2323,568 @@ class Toggle(Focusable, Child):
         return self
 
 
+class Slider(Focusable, Child):
+    """A handle on a line that the user moves to choose a number.
+
+    Made by ``Ui.slider``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Slider:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_slider_set_id,
+            library.nva_slider_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Slider:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_slider_set_visible,
+            library.nva_slider_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Slider:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_slider_set_accessible_label,
+            library.nva_slider_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Slider:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_slider_set_accessible_description,
+            library.nva_slider_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Slider:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_slider_set_enabled,
+            library.nva_slider_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Slider:
+        """Width in logical pixels; for a Window, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_slider_set_width,
+            library.nva_slider_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Slider:
+        """Height in logical pixels; for a Window, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_slider_set_height,
+            library.nva_slider_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Slider:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_slider_set_min_width,
+            library.nva_slider_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Slider:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_slider_set_min_height,
+            library.nva_slider_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Slider:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_slider_set_max_width,
+            library.nva_slider_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Slider:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_slider_set_max_height,
+            library.nva_slider_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Slider:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_slider_set_grow,
+            library.nva_slider_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Slider:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_slider_set_shrink,
+            library.nva_slider_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Slider:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_slider_set_align_self,
+            library.nva_slider_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def value(self, value: float | Signal[float]) -> Slider:
+        """The number the control shows: where a Slider stands, or how far a ProgressBar
+        is.
+
+        Default: ``0``.
+        """
+        set_property(
+            self,
+            "value",
+            F64,
+            library.nva_slider_set_value,
+            library.nva_slider_bind_value,
+            value,
+        )
+        return self
+
+    def minimum(self, minimum: float | Signal[float]) -> Slider:
+        """The smallest number the user can choose.
+
+        Default: ``0``.
+        """
+        set_property(
+            self,
+            "minimum",
+            F64,
+            library.nva_slider_set_minimum,
+            library.nva_slider_bind_minimum,
+            minimum,
+        )
+        return self
+
+    def maximum(self, maximum: float | Signal[float]) -> Slider:
+        """The largest number: the end of a Slider, or a full ProgressBar.
+
+        Default: ``100``.
+        """
+        set_property(
+            self,
+            "maximum",
+            F64,
+            library.nva_slider_set_maximum,
+            library.nva_slider_bind_maximum,
+            maximum,
+        )
+        return self
+
+    def step(self, step: float | Signal[float]) -> Slider:
+        """How far apart the numbers are that the user can choose, counted from
+        ``minimum``; 0 for no steps.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "step",
+            F64,
+            library.nva_slider_set_step,
+            library.nva_slider_bind_step,
+            step,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[float], object]) -> Slider:
+        """The user changed the node's value.
+
+        The handler gets ``value``: The number the control shows: where a Slider stands,
+        or how far a ProgressBar is. It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_f64_event, library.nva_slider_on_change, handler
+        )
+        return self
+
+
+class ProgressBar(Child):
+    """A bar that shows how far some work is.
+
+    Made by ``Ui.progress_bar``. This is a handle: every method changes the node at
+    once, while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> ProgressBar:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_progress_bar_set_id,
+            library.nva_progress_bar_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> ProgressBar:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_progress_bar_set_visible,
+            library.nva_progress_bar_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> ProgressBar:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_progress_bar_set_accessible_label,
+            library.nva_progress_bar_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> ProgressBar:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_progress_bar_set_accessible_description,
+            library.nva_progress_bar_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> ProgressBar:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_progress_bar_set_enabled,
+            library.nva_progress_bar_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Width in logical pixels; for a Window, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_progress_bar_set_width,
+            library.nva_progress_bar_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Height in logical pixels; for a Window, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_progress_bar_set_height,
+            library.nva_progress_bar_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_progress_bar_set_min_width,
+            library.nva_progress_bar_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_progress_bar_set_min_height,
+            library.nva_progress_bar_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_progress_bar_set_max_width,
+            library.nva_progress_bar_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_progress_bar_set_max_height,
+            library.nva_progress_bar_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> ProgressBar:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_progress_bar_set_grow,
+            library.nva_progress_bar_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> ProgressBar:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_progress_bar_set_shrink,
+            library.nva_progress_bar_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> ProgressBar:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_progress_bar_set_align_self,
+            library.nva_progress_bar_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def value(self, value: float | Signal[float]) -> ProgressBar:
+        """The number the control shows: where a Slider stands, or how far a ProgressBar
+        is.
+
+        Default: ``0``.
+        """
+        set_property(
+            self,
+            "value",
+            F64,
+            library.nva_progress_bar_set_value,
+            library.nva_progress_bar_bind_value,
+            value,
+        )
+        return self
+
+    def maximum(self, maximum: float | Signal[float]) -> ProgressBar:
+        """The largest number: the end of a Slider, or a full ProgressBar.
+
+        Default: ``100``.
+        """
+        set_property(
+            self,
+            "maximum",
+            F64,
+            library.nva_progress_bar_set_maximum,
+            library.nva_progress_bar_bind_maximum,
+            maximum,
+        )
+        return self
+
+    def indeterminate(self, indeterminate: bool | Signal[bool]) -> ProgressBar:
+        """Whether the progress is unknown: the bar then moves by itself and shows no
+        ``value``.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "indeterminate",
+            BOOL,
+            library.nva_progress_bar_set_indeterminate,
+            library.nva_progress_bar_bind_indeterminate,
+            indeterminate,
+        )
+        return self
+
+
 class Separator(Child):
     """A line across its container, between what comes before and after it.
 
@@ -2842,6 +3406,23 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Toggle(self, create(self, "toggle", library.nva_toggle_new))
+
+    def slider(self) -> Slider:
+        """Makes a ``Slider``. A handle on a line that the user moves to choose a
+        number.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Slider(self, create(self, "slider", library.nva_slider_new))
+
+    def progress_bar(self) -> ProgressBar:
+        """Makes a ``ProgressBar``. A bar that shows how far some work is.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return ProgressBar(self, create(self, "progress_bar", library.nva_progress_bar_new))
 
     def separator(self) -> Separator:
         """Makes a ``Separator``. A line across its container, between what comes before

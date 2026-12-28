@@ -502,6 +502,7 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
     let run = match event.payload.as_ref().map(|payload| &payload.ty) {
         None => "run_event",
         Some(Type::Bool) => "run_bool_event",
+        Some(Type::F64) => "run_f64_event",
         Some(_) => "run_string_event",
     };
     let method = format!("on_{}", event.name);

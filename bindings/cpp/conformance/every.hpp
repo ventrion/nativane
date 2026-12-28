@@ -141,6 +141,38 @@ inline void every(nativane::ui ui)
         .text("text of Toggle é🙂")
         .checked(true)
         .on_change([=](bool value) { log.event("toggle", "change", value); }));
+    all.child(ui.slider().id("slider")
+        .accessible_label("accessible_label of Slider é🙂")
+        .accessible_description("accessible_description of Slider é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .value(27)
+        .minimum(28)
+        .maximum(29)
+        .step(30)
+        .on_change([=](double value) { log.event("slider", "change", value); }));
+    all.child(ui.progress_bar().id("progress_bar")
+        .accessible_label("accessible_label of ProgressBar é🙂")
+        .accessible_description("accessible_description of ProgressBar é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .value(27)
+        .maximum(29)
+        .indeterminate(true));
     all.child(ui.separator().id("separator")
         .accessible_label("accessible_label of Separator é🙂")
         .accessible_description("accessible_description of Separator é🙂")
@@ -200,6 +232,14 @@ inline void every(nativane::ui ui)
     all.child(ui.toggle().id("toggle_visible")
         .visible(false));
     all.child(ui.toggle().id("toggle_enabled")
+        .enabled(false));
+    all.child(ui.slider().id("slider_visible")
+        .visible(false));
+    all.child(ui.slider().id("slider_enabled")
+        .enabled(false));
+    all.child(ui.progress_bar().id("progress_bar_visible")
+        .visible(false));
+    all.child(ui.progress_bar().id("progress_bar_enabled")
         .enabled(false));
     all.child(ui.separator().id("separator_visible")
         .visible(false));

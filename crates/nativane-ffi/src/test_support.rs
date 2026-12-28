@@ -30,10 +30,17 @@ unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
             "focus" => Action::Focus,
             "scroll_to" => Action::ScrollTo,
             "close" => Action::Close,
-            text => match text.strip_prefix("type ") {
-                Some(text) => Action::SetValue(text.into()),
-                None => return Err(Failure::new(status::VALUE, format!("no action {text:?}"))),
-            },
+            text => {
+                let number = text.strip_prefix("number ");
+                let number = number.and_then(|number| number.parse::<f64>().ok());
+                match (text.strip_prefix("type "), number) {
+                    (Some(text), _) => Action::SetValue(text.into()),
+                    (None, Some(number)) => Action::SetValue(number.into()),
+                    (None, None) => {
+                        return Err(Failure::new(status::VALUE, format!("no action {text:?}")));
+                    }
+                }
+            }
         };
         with_node(node, |app, node| {
             let result = app.core.perform(node, &action);

@@ -191,6 +191,8 @@ fn the_spec_holds_the_first_widget_set() {
         ("TextInput", &widget, "value placeholder", "change submit"),
         ("Checkbox", &widget, "text checked", "change"),
         ("Toggle", &widget, "text checked", "change"),
+        ("Slider", &widget, "number minimum maximum step", "change"),
+        ("ProgressBar", &widget, "number maximum indeterminate", ""),
         ("Separator", &widget, "", ""),
         ("NativeHost", &widget, "", ""),
     ];
@@ -246,6 +248,12 @@ fn the_spec_holds_the_first_widget_set() {
             text("value"),
             text("placeholder"),
             ("checked", Default::Bool(false), None),
+            // Spelled `value`; its entry is `number`.
+            ("value", Default::F64(0.0), None),
+            ("minimum", Default::F64(0.0), None),
+            ("maximum", Default::F64(100.0), None),
+            ("step", Default::F64(1.0), Some(0.0)),
+            ("indeterminate", Default::Bool(false), None),
         ]
     );
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
@@ -796,7 +804,14 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
     let marked: Vec<_> = marked.map(|kind| kind.name.as_str()).collect();
     assert_eq!(
         marked,
-        ["Button", "TextInput", "Checkbox", "Toggle", "NativeHost"]
+        [
+            "Button",
+            "TextInput",
+            "Checkbox",
+            "Toggle",
+            "Slider",
+            "NativeHost"
+        ]
     );
 }
 
@@ -832,7 +847,8 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window column row scroll_view label button text_input checkbox toggle separator native_host"
+        "window column row scroll_view label button text_input checkbox toggle slider \
+         progress_bar separator native_host"
     );
 }
 
@@ -853,6 +869,10 @@ fn a_property_may_be_spelled_differently_in_the_api() {
     let binding = rust_binding::generate(&spec).unwrap();
     assert!(binding.contains("fn value("), "{binding}");
     assert!(!binding.contains("fn gap("), "{binding}");
+    assert!(
+        binding.contains("PropertyId::Gap, value.into_property()"),
+        "{binding}"
+    );
 }
 
 #[test]

@@ -7,6 +7,16 @@ use crate::{Properties, StandIn};
 const CHARACTER: f64 = 8.0;
 const LINE: f64 = 16.0;
 const BUTTON_PADDING: [f64; 2] = [8.0, 4.0];
+/// A Slider, whatever its numbers.
+const SLIDER: Size = Size {
+    width: 160.0,
+    height: 16.0,
+};
+/// A ProgressBar, whatever its numbers.
+const PROGRESS_BAR: Size = Size {
+    width: 160.0,
+    height: 8.0,
+};
 const TEXT_INPUT: Size = Size {
     width: 160.0,
     height: 24.0,
@@ -90,6 +100,8 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             height: LINE,
         },
         WidgetKind::Separator => SEPARATOR,
+        WidgetKind::Slider => SLIDER,
+        WidgetKind::ProgressBar => PROGRESS_BAR,
         WidgetKind::Window
         | WidgetKind::Column
         | WidgetKind::Row

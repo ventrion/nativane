@@ -41,6 +41,22 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "a Separator takes no input, and the inspection does not see how it looks",
     ),
     (
+        "ProgressBar.enabled",
+        "a ProgressBar takes no input, and the inspection does not see how it looks",
+    ),
+    (
+        "ProgressBar.value",
+        "the inspection does not see how much of the bar is filled",
+    ),
+    (
+        "ProgressBar.maximum",
+        "the inspection does not see how much of the bar is filled",
+    ),
+    (
+        "ProgressBar.indeterminate",
+        "the inspection does not see the bar move",
+    ),
+    (
         "NativeHost.enabled",
         "it shows in what the widget lets the user do, and there is none without \
          the capability native_host",

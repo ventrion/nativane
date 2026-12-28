@@ -8,8 +8,8 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, Row, RunError,
-    Separator, TextInput, Toggle, Ui, Window,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
+    RunError, Separator, Slider, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -167,6 +167,33 @@ fn toggle(ui: Ui) -> Toggle {
     dark
 }
 
+fn slider(ui: Ui) -> Slider {
+    // snippet: Slider
+    let volume = ui.state(30.0);
+    let slider = ui
+        .slider()
+        .id("volume")
+        .accessible_label("Volume")
+        .step(5)
+        .value(volume)
+        .on_change(move |value| volume.set(value));
+    // end: Slider
+    slider
+}
+
+fn progress_bar(ui: Ui) -> ProgressBar {
+    // snippet: ProgressBar
+    let done = ui.state(3.0);
+    let progress = ui
+        .progress_bar()
+        .id("upload")
+        .accessible_label("Upload")
+        .maximum(8)
+        .value(done);
+    // end: ProgressBar
+    progress
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");
@@ -248,6 +275,8 @@ fn every_kind_of_node_runs() {
     show(text_input);
     show(checkbox);
     show(toggle);
+    show(slider);
+    show(progress_bar);
     show(separator);
     show(states);
     show(children);

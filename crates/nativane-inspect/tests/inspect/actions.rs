@@ -151,6 +151,32 @@ fn a_value_of_the_wrong_type_says_what_to_send() {
 }
 
 #[test]
+fn a_slider_is_set_to_a_number_and_a_progress_bar_to_nothing() {
+    let ui = controls();
+    let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
+    ui.add(column, WidgetKind::Slider, "volume", "");
+    ui.add(column, WidgetKind::ProgressBar, "upload", "");
+
+    let node = act(&ui, "volume", "set_value=30.4").unwrap().node.unwrap();
+    assert_eq!(node.properties["value"], PropertyValue::Number(30.0));
+    let error = act(&ui, "volume", r#"set_value="30""#).unwrap_err();
+    assert_eq!(error.code, codes::INVALID_PARAMS);
+    let message = "volume: \"value\" for a Slider must be a number, not a string";
+    assert_eq!(error.message, message);
+    let error = act(&ui, "volume", "set_value=101").unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Failed));
+    assert_eq!(error.message, "volume: 101 is outside the limits, 0 to 100");
+    let node = act(&ui, "volume", "focus").unwrap().node.unwrap();
+    assert!(node.focused);
+    assert_eq!(node.properties["value"], PropertyValue::Number(30.0));
+
+    for action in ["set_value=1", "focus"] {
+        let error = act(&ui, "upload", action).unwrap_err();
+        assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+    }
+}
+
+#[test]
 fn set_value_on_a_control_without_a_value_says_what_to_use() {
     let ui = controls_and_switch();
     for (target, kind, instead) in [

@@ -48,6 +48,14 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
             let checked = expected(node).get(property.name()) == Some(&PropertyValue::Bool(true));
             ui.toggle(id, &[&format!("{line}: {}", !checked)]);
         }
+        ("change", Some("F64")) => {
+            // The sample of a slider is below its minimum: the maximum is
+            // somewhere else.
+            let Some(&PropertyValue::Number(maximum)) = expected(node).get("maximum") else {
+                panic!("{id} has no maximum");
+            };
+            ui.set_number(id, maximum, &[&format!("{line}: {maximum}")]);
+        }
         _ => panic!("the suite has no way to cause {name} of a {}", node.kind),
     }
 }

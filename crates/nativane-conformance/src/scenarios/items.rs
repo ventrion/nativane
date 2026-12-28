@@ -373,6 +373,32 @@ items!(
 );
 
 items!(
+    "slider_items", build_slider, check_slider, SLIDER,
+    is_host: false,
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    make: |ui| ui.slider().accessible_label("x"),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.slider()
+            .id("enabled")
+            .accessible_label("x")
+            .enabled(enabled(changed)),
+    ))
+);
+
+items!(
+    "progress_bar_items", build_progress_bar, check_progress_bar, PROGRESS_BAR,
+    is_host: false,
+    traits: Traits { text: false, operated: None, is_line: false },
+    make: |ui| ui.progress_bar().accessible_label("x"),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.progress_bar()
+            .id("enabled")
+            .accessible_label("x")
+            .enabled(enabled(changed)),
+    ))
+);
+
+items!(
     "separator_items", build_separator, check_separator, SEPARATOR,
     is_host: false,
     traits: Traits { text: false, operated: None, is_line: true },

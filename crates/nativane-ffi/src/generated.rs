@@ -13,7 +13,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 6);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 7);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
@@ -6152,6 +6152,1497 @@ unsafe extern "C" fn nva_toggle_on_change(
     };
     export(c"nva_toggle_on_change", node, move || {
         node::on_bool(WidgetKind::Toggle, EventKind::Change, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_new(app: u64) -> u64 {
+    export(c"nva_slider_new", app, move || {
+        node::create(app, WidgetKind::Slider)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_slider_set_id", node, move || {
+        node::set_string(WidgetKind::Slider, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_id", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Id, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_slider_set_visible", node, move || {
+        node::set_bool(WidgetKind::Slider, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_visible", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::Visible,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_slider_set_accessible_label", node, move || {
+        node::set_string(WidgetKind::Slider, PropertyId::AccessibleLabel, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_slider_set_accessible_description", node, move || {
+        node::set_string(
+            WidgetKind::Slider,
+            PropertyId::AccessibleDescription,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_accessible_description", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::AccessibleDescription,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_enabled(node: u64, value: i32) -> i32 {
+    export(c"nva_slider_set_enabled", node, move || {
+        node::set_bool(WidgetKind::Slider, PropertyId::Enabled, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_enabled(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_enabled",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_enabled", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::Enabled,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_width(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_width", node, move || {
+        node::set_length(WidgetKind::Slider, PropertyId::Width, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_width", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Width, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_height(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_height", node, move || {
+        node::set_length(WidgetKind::Slider, PropertyId::Height, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_height", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Height, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_min_width(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_min_width", node, move || {
+        node::set_length(WidgetKind::Slider, PropertyId::MinWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_min_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_min_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_min_width", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::MinWidth,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_min_height(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_min_height", node, move || {
+        node::set_length(WidgetKind::Slider, PropertyId::MinHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_min_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_min_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_min_height", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::MinHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_max_width(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_max_width", node, move || {
+        node::set_length(WidgetKind::Slider, PropertyId::MaxWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_max_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_max_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_max_width", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::MaxWidth,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_max_height(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_max_height", node, move || {
+        node::set_length(WidgetKind::Slider, PropertyId::MaxHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_max_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_max_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_max_height", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::MaxHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_grow(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_grow", node, move || {
+        node::set_f64(WidgetKind::Slider, PropertyId::Grow, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_grow(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_grow",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_grow", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Grow, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_shrink(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_shrink", node, move || {
+        node::set_f64(WidgetKind::Slider, PropertyId::Shrink, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_shrink(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_shrink",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_shrink", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Shrink, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_align_self(node: u64, value: i32) -> i32 {
+    export(c"nva_slider_set_align_self", node, move || {
+        node::set_enum(WidgetKind::Slider, PropertyId::AlignSelf, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_align_self(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_align_self",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_align_self", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::AlignSelf,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_value(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_value", node, move || {
+        node::set_f64(WidgetKind::Slider, PropertyId::Number, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_value(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_value", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Number, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_minimum(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_minimum", node, move || {
+        node::set_f64(WidgetKind::Slider, PropertyId::Minimum, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_minimum(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_minimum",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_minimum", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::Minimum,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_maximum(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_maximum", node, move || {
+        node::set_f64(WidgetKind::Slider, PropertyId::Maximum, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_maximum(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_maximum",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_maximum", node, move || {
+        node::bind(
+            WidgetKind::Slider,
+            PropertyId::Maximum,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_slider_set_step(node: u64, value: f64) -> i32 {
+    export(c"nva_slider_set_step", node, move || {
+        node::set_f64(WidgetKind::Slider, PropertyId::Step, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_bind_step(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_bind_step",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_bind_step", node, move || {
+        node::bind(WidgetKind::Slider, PropertyId::Step, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_slider_on_change(
+    node: u64,
+    handler: Option<callback::F64EventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_slider_on_change",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_slider_on_change", node, move || {
+        node::on_f64(WidgetKind::Slider, EventKind::Change, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_new(app: u64) -> u64 {
+    export(c"nva_progress_bar_new", app, move || {
+        node::create(app, WidgetKind::ProgressBar)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_set_id(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_progress_bar_set_id", node, move || {
+        node::set_string(WidgetKind::ProgressBar, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_id", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Id,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_progress_bar_set_visible", node, move || {
+        node::set_bool(WidgetKind::ProgressBar, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_visible", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Visible,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_progress_bar_set_accessible_label", node, move || {
+        node::set_string(
+            WidgetKind::ProgressBar,
+            PropertyId::AccessibleLabel,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(
+        c"nva_progress_bar_set_accessible_description",
+        node,
+        move || {
+            node::set_string(
+                WidgetKind::ProgressBar,
+                PropertyId::AccessibleDescription,
+                node,
+                value,
+            )
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(
+        c"nva_progress_bar_bind_accessible_description",
+        node,
+        move || {
+            node::bind(
+                WidgetKind::ProgressBar,
+                PropertyId::AccessibleDescription,
+                node,
+                signals,
+                value,
+            )
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_enabled(node: u64, value: i32) -> i32 {
+    export(c"nva_progress_bar_set_enabled", node, move || {
+        node::set_bool(WidgetKind::ProgressBar, PropertyId::Enabled, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_enabled(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_enabled",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_enabled", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Enabled,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_width(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_width", node, move || {
+        node::set_length(WidgetKind::ProgressBar, PropertyId::Width, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_width", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Width,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_height(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_height", node, move || {
+        node::set_length(WidgetKind::ProgressBar, PropertyId::Height, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_height", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Height,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_min_width(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_min_width", node, move || {
+        node::set_length(WidgetKind::ProgressBar, PropertyId::MinWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_min_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_min_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_min_width", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::MinWidth,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_min_height(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_min_height", node, move || {
+        node::set_length(WidgetKind::ProgressBar, PropertyId::MinHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_min_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_min_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_min_height", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::MinHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_max_width(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_max_width", node, move || {
+        node::set_length(WidgetKind::ProgressBar, PropertyId::MaxWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_max_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_max_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_max_width", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::MaxWidth,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_max_height(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_max_height", node, move || {
+        node::set_length(WidgetKind::ProgressBar, PropertyId::MaxHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_max_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_max_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_max_height", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::MaxHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_grow(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_grow", node, move || {
+        node::set_f64(WidgetKind::ProgressBar, PropertyId::Grow, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_grow(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_grow",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_grow", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Grow,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_shrink(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_shrink", node, move || {
+        node::set_f64(WidgetKind::ProgressBar, PropertyId::Shrink, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_shrink(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_shrink",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_shrink", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Shrink,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_align_self(node: u64, value: i32) -> i32 {
+    export(c"nva_progress_bar_set_align_self", node, move || {
+        node::set_enum(WidgetKind::ProgressBar, PropertyId::AlignSelf, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_align_self(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_align_self",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_align_self", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::AlignSelf,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_value(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_value", node, move || {
+        node::set_f64(WidgetKind::ProgressBar, PropertyId::Number, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_value(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_value", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Number,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_maximum(node: u64, value: f64) -> i32 {
+    export(c"nva_progress_bar_set_maximum", node, move || {
+        node::set_f64(WidgetKind::ProgressBar, PropertyId::Maximum, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_maximum(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_maximum",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_maximum", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Maximum,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_progress_bar_set_indeterminate(node: u64, value: i32) -> i32 {
+    export(c"nva_progress_bar_set_indeterminate", node, move || {
+        node::set_bool(
+            WidgetKind::ProgressBar,
+            PropertyId::Indeterminate,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_progress_bar_bind_indeterminate(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_progress_bar_bind_indeterminate",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_progress_bar_bind_indeterminate", node, move || {
+        node::bind(
+            WidgetKind::ProgressBar,
+            PropertyId::Indeterminate,
+            node,
+            signals,
+            value,
+        )
     })
 }
 

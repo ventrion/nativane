@@ -44,19 +44,19 @@ pub fn generate(spec: &Spec) -> String {
         kinds,
     );
     let properties = spec.kinds.iter().flat_map(|kind| {
-        spec.properties_of(kind).filter_map(|property| {
+        spec.properties_of(kind).map(|property| {
             let of = format!("{}, {}", snake(&kind.name), property.name);
             let min = property
                 .min
                 .map_or("-INFINITY".to_owned(), |min| format!("{min:?}"));
-            Some(match &property.ty {
+            match &property.ty {
                 Type::Bool => format!("BOOL({of})"),
                 Type::F64 => format!("F64({of}, {min})"),
                 Type::String => format!("STRING({of})"),
                 Type::Length => format!("LENGTH({of})"),
                 Type::Insets => format!("INSETS({of}, {min})"),
                 Type::Enum(name) => format!("ENUM({of}, {name})"),
-            })
+            }
         })
     });
     list(
@@ -72,7 +72,9 @@ pub fn generate(spec: &Spec) -> String {
             let Some(payload) = &event.payload else {
                 return format!("PLAIN({of}, \"\")");
             };
-            let property = payload.property.as_deref().unwrap_or_default();
+            // As the API calls it, which need not be the key.
+            let edited = payload.property.as_ref().map(|_| &payload.name);
+            let property = edited.map_or("", String::as_str);
             let ty = match &payload.ty {
                 Type::Bool => "BOOL",
                 Type::F64 => "F64",
@@ -87,9 +89,9 @@ pub fn generate(spec: &Spec) -> String {
     // Only the types that the ABI has a handler for so far.
     list(
         &mut out,
-        "PLAIN(kind, event, \"\"), or with a payload STRING or BOOL(kind, event, the property \
-         that the event has changed)",
-        "EVERY_EVENT(PLAIN, STRING, BOOL)",
+        "PLAIN(kind, event, \"\"), or with a payload STRING, BOOL or F64(kind, event, the \
+         property that the event has changed)",
+        "EVERY_EVENT(PLAIN, STRING, BOOL, F64)",
         events,
     );
     let codes = c_abi::codes(spec);

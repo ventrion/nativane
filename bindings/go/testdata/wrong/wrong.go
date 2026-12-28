@@ -15,7 +15,7 @@ func mistakes(ui nativane.UI) error {
 	label := ui.Label().Text("a").BindText(name).Width(3).Width(3.5).Width(nativane.Auto)
 
 	// Names.
-	ui.Slider()                  // wrong
+	ui.Gauge()                   // wrong
 	label.Caption("a")           // wrong
 	label.Gap(1)                 // wrong
 	ui.Window().Width(1).Grow(1) // wrong

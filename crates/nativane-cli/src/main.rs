@@ -97,7 +97,8 @@ enum Command {
     Issues,
     /// Click a control
     Click { target: String },
-    /// Replace the content of a control; `true` or `false` for a Checkbox or Toggle
+    /// Replace the content of a control; `true` or `false` for a Checkbox or Toggle,
+    /// a number for a Slider
     #[command(after_help = SET_VALUE_HELP)]
     SetValue {
         target: String,

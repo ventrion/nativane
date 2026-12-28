@@ -128,6 +128,31 @@ func exampleCheckbox(ui nativane.UI) nativane.Child {
 	return terms
 }
 
+func exampleSlider(ui nativane.UI) nativane.Child {
+	// snippet: Slider
+	volume := nativane.NewState(ui, 30.0)
+	slider := ui.Slider().
+		ID("volume").
+		AccessibleLabel("Volume").
+		Step(5).
+		BindValue(volume).
+		OnChange(volume.Set)
+	// end: Slider
+	return slider
+}
+
+func exampleProgressBar(ui nativane.UI) nativane.Child {
+	// snippet: ProgressBar
+	done := nativane.NewState(ui, 3.0)
+	progress := ui.ProgressBar().
+		ID("upload").
+		AccessibleLabel("Upload").
+		Maximum(8).
+		BindValue(done)
+	// end: ProgressBar
+	return progress
+}
+
 func exampleToggle(ui nativane.UI) nativane.Child {
 	// snippet: Toggle
 	isDark := nativane.NewState(ui, false)
@@ -204,7 +229,8 @@ func TestReferenceKinds(t *testing.T) {
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
-			exampleSeparator(ui), exampleStates(ui), exampleChildren(ui),
+			exampleSlider(ui), exampleProgressBar(ui), exampleSeparator(ui),
+			exampleStates(ui), exampleChildren(ui),
 		)
 		return nil
 	})

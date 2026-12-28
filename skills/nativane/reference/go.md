@@ -343,7 +343,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -604,6 +604,62 @@ dark := ui.Toggle().
 	OnChange(isDark.Set)
 ```
 
+### Slider
+
+A handle on a line that the user moves to choose a number.
+
+`ui.Slider()` makes one, a `nativane.Slider`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Value(value float64)`<br>`BindValue(value Signal[float64])` | `0` | The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+| `Minimum(value float64)`<br>`BindMinimum(value Signal[float64])` | `0` | The smallest number the user can choose. |
+| `Maximum(value float64)`<br>`BindMaximum(value Signal[float64])` | `100` | The largest number: the end of a Slider, or a full ProgressBar. |
+| `Step(value float64)`<br>`BindStep(value Signal[float64])` | `1` | How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps. Smallest: `0`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnChange(handler)` | `func(value float64)` | The user changed the node's value. The handler gets `value`: The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
+
+```go
+volume := nativane.NewState(ui, 30.0)
+slider := ui.Slider().
+	ID("volume").
+	AccessibleLabel("Volume").
+	Step(5).
+	BindValue(volume).
+	OnChange(volume.Set)
+```
+
+### ProgressBar
+
+A bar that shows how far some work is.
+
+`ui.ProgressBar()` makes one, a `nativane.ProgressBar`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Value(value float64)`<br>`BindValue(value Signal[float64])` | `0` | The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+| `Maximum(value float64)`<br>`BindMaximum(value Signal[float64])` | `100` | The largest number: the end of a Slider, or a full ProgressBar. |
+| `Indeterminate(value bool)`<br>`BindIndeterminate(value Signal[bool])` | `false` | Whether the progress is unknown: the bar then moves by itself and shows no `value`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `ScrollIntoView()`, `Detach()`, `Destroy()`.
+
+```go
+done := nativane.NewState(ui, 3.0)
+progress := ui.ProgressBar().
+	ID("upload").
+	AccessibleLabel("Upload").
+	Maximum(8).
+	BindValue(done)
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -684,7 +740,7 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 | `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `ScrollIntoView()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |

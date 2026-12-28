@@ -368,7 +368,7 @@ fn tools() -> Vec<Tool> {
                 },
                 "value": {
                     "type": "string",
-                    "description": "set_value: \"true\" or \"false\" for a Checkbox or Toggle. resize: \"400x300\", \"400x\" or \"x300\""
+                    "description": "set_value: \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider. resize: \"400x300\", \"400x\" or \"x300\""
                 },
                 "pid": pid
             }),

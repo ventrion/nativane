@@ -340,7 +340,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -612,6 +612,64 @@ let dark = ui
     .on_change(move |is_on| is_dark.set(is_on));
 ```
 
+### Slider
+
+A handle on a line that the user moves to choose a number.
+
+`ui.slider()` makes one, a `Slider`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: impl IntoProperty<f64>)` | `0` | The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+| `minimum(minimum: impl IntoProperty<f64>)` | `0` | The smallest number the user can choose. |
+| `maximum(maximum: impl IntoProperty<f64>)` | `100` | The largest number: the end of a Slider, or a full ProgressBar. |
+| `step(step: impl IntoProperty<f64>)` | `1` | How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps. Smallest: `0`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `FnMut(f64) + 'static` | The user changed the node's value. The handler gets `value`: The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```rust
+let volume = ui.state(30.0);
+let slider = ui
+    .slider()
+    .id("volume")
+    .accessible_label("Volume")
+    .step(5)
+    .value(volume)
+    .on_change(move |value| volume.set(value));
+```
+
+### ProgressBar
+
+A bar that shows how far some work is.
+
+`ui.progress_bar()` makes one, a `ProgressBar`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: impl IntoProperty<f64>)` | `0` | The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+| `maximum(maximum: impl IntoProperty<f64>)` | `100` | The largest number: the end of a Slider, or a full ProgressBar. |
+| `indeterminate(indeterminate: impl IntoProperty<bool>)` | `false` | Whether the progress is unknown: the bar then moves by itself and shows no `value`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+
+```rust
+let done = ui.state(3.0);
+let progress = ui
+    .progress_bar()
+    .id("upload")
+    .accessible_label("Upload")
+    .maximum(8)
+    .value(done);
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -701,7 +759,7 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 | `children(nodes_of_one_kind)` | Column, Row | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
