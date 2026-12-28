@@ -777,13 +777,13 @@ They belong to a milestone for packaging, which makes these three things.
 ```
 main Window "Files" 0,0 640x480
   main/menu[0] Menu "File" (5 items)
-  files Table selection=["src/main.rs"] 100000 rows, 0-13 in view 0,24 640x400
+  files Table selection=["src/main.rs"] 100000 rows, 0-13 shown 0,24 640x400
     files/table_column[0] TableColumn "Name" sort=ascending
     row "src/lib.rs": "lib.rs", "4 kB"
-    row "src/main.rs": "main.rs", "12 kB"
+    row "src/main.rs": "main.rs", "12 kB"  selected
 ```
 
-- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-600` reads others without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
+- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
 - **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused, and the message names what is in front of it.
 
@@ -810,7 +810,7 @@ typedef void (*nva_keys_fn)(void *context, size_t first, size_t count, nva_value
 typedef void (*nva_find_fn)(void *context, const char *const *keys, const size_t *lengths,
                             size_t count, int64_t *places);
 nva_status nva_table_set_records(nva_node table, size_t count, nva_cells_fn cells, nva_keys_fn keys,
-                                 nva_find_fn find, void *context, nva_release_fn release);
+                                 nva_find_fn find, void *user_data, nva_release_fn release);
 /* Other records, or another order. */
 nva_status nva_node_reset_records(nva_node node, size_t count);
 /* Only the content of this record has changed. */
@@ -823,7 +823,8 @@ typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
 - **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
 - **The records stay in the program.** The library knows their number and asks in a turn, with one call for a range: for texts only in view and margin, for keys also where the user selects beyond that. So 100,000 records cost no more than 120 do. The type for records is written by hand in each binding, like signals.
 - **The selected keys** are looked up again only after `nva_node_reset_records`, in one call of `find`. This grows with the selection: after Ctrl+A, each sorting looks up 100,000 keys. `find` may be NULL; the library then asks for all keys and searches itself. This is for programs in C.
-- The three callbacks may do what `recompute` may. They return nothing, as ADR 0011 wants it: `find` writes into memory of the library, which is a new type of argument.
+- Another number of texts than asked for is an error, `NVA_ERROR_VALUE`.
+- The three callbacks share their user data and may do what `recompute` may. They return nothing, as ADR 0011 wants it: `find` writes into memory of the library, which is a new type of argument.
 
 ## 10. What changes in the contract
 
@@ -887,6 +888,8 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 4. After 16 and 19: a small editor with menu, "Save the changes?" and file dialogs.
 
 **To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting, also with everything selected. In Rust and in Python, as Python is the slowest, there also with a second thread that computes all the time. The target: open in less than half a second, no step longer than one picture (16 ms).
+
+**Measured in slice 9** in Rust without a screen, with [scripts/measure/records.rs](../../scripts/measure/records.rs) on an Ampere Neoverse-N1, while other work ran. So this is the share of the library, and what a platform takes to draw comes on top. The median of 15 runs with 100,000 records: opening 11 ms, one changed record 0.004 ms, a new one at the front 0.8 ms, scrolling to another place 0.05 ms, selecting all 12 ms. Sorting takes 17 ms, and 36 ms with all selected, which is the one step above the target. A record costs about 200 bytes with its content, and as much once more while all are replaced.
 
 ## 12. Left out
 

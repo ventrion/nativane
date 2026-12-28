@@ -55,6 +55,11 @@ required-features = ["headless"]
 name = "examples"
 required-features = ["inspect"]
 
+[[example]]
+name = "measure-records"
+path = "../../scripts/measure/records.rs"
+required-features = ["headless"]
+
 [dependencies]
 # The keys of records in their order.
 indexmap.workspace = true

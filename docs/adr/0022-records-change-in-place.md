@@ -8,6 +8,9 @@ A Table and later a List show many items that change. A state would copy and com
 - **What the user selects is read as the user saw it.** With the input event the core keeps the rows that the control showed, so a click that waits while the records change means the record that was there. Rows that it does not hold, as after Ctrl+A, count by their place. While such an event waits and the order is the same, a batch does not touch what is selected.
 - **At most 100,000,000 records,** which is the limit of the list view of Windows.
 
+- **In Rust, records are `Copy` and leaked like a state** (ADR 0010), but only their box. A record is dropped as soon as it is replaced or removed, so 100,000 records that `set` replaces do not stay. The last ones do, unless the application sets none. `update` changes a copy of the one record, so its function may use the records itself, and a changed key can be refused.
+- **A key that no record has** is no error: `get` returns nothing, and `update`, `remove` and `scroll_to` do nothing, as the user or another thread may have been faster. Two equal keys are one, and so are a changed key and a place past the end.
+
 ## Considered options
 
 - **A state with a list:** one copy and one comparison of everything for each change.
