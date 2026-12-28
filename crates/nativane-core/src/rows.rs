@@ -164,6 +164,29 @@ impl RowState {
         start..(view.end + margin(Direction::Down)).min(count)
     }
 
+    /// The rows that may be held: those in view and, on both sides, as many as the
+    /// margin has in the direction of a movement.
+    fn reach(&self) -> Range<usize> {
+        let view = self.view();
+        let margin = AHEAD * view.len().max(MIN_MARGIN);
+        view.start.saturating_sub(margin)..(view.end + margin).min(self.known.count)
+    }
+
+    /// `wanted`, and the rows next to it that are known and within [`reach`](Self::reach).
+    /// So a view that turns back, by a row or by a page, asks once and then comes to
+    /// rest, though the margin on the side that it turns to is the larger one from then
+    /// on. None of these rows is asked for unless it has changed.
+    fn with_kept(&self, wanted: Range<usize>) -> Range<usize> {
+        if self.is_outdated {
+            return wanted;
+        }
+        let reach = self.reach();
+        let is_known = |place: &usize| self.known.get(*place).is_some();
+        let below = (reach.start..wanted.start).rev().take_while(is_known);
+        let above = (wanted.end..reach.end).take_while(is_known);
+        wanted.start - below.count()..wanted.end + above.count()
+    }
+
     /// The backend reports other rows in view.
     fn move_to(&mut self, view: Range<usize>) {
         let before = self.view.replace(view.clone()).unwrap_or(0..0);
@@ -177,8 +200,7 @@ impl RowState {
     }
 
     /// Whether texts have to be fetched. Half the margin may be used up before that, so
-    /// that not every step does, and a view that moves back and forth by a row or two
-    /// because of the texts comes to rest.
+    /// that not every step does.
     pub fn lacks_rows(&self) -> bool {
         let known = self.known.first..self.known.first + self.known.rows.len();
         let needed = self.around(|margin| margin / 2);
@@ -201,7 +223,8 @@ impl RowState {
             return Vec::new();
         }
         self.columns = columns;
-        let rows = self.around(|margin| margin);
+        let wanted = self.around(|margin| margin);
+        let rows = self.with_kept(wanted);
         let is_known = |place: &usize| {
             !self.is_outdated && self.known.get(*place).is_some() && !self.outdated.contains(place)
         };
