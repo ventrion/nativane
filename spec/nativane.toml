@@ -403,7 +403,6 @@ properties = ["gap", "padding", "align", "justify"]
 name = "ScrollView"
 doc = "Shows one child, which may be larger than the view, and lets the user scroll it."
 children = "one"
-unfinished = ["win32", "appkit"]
 groups = ["common", "control", "item"]
 properties = ["axis"]
 

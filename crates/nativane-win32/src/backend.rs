@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value, WidgetKind,
+    EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed,
+    Op, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -30,6 +30,7 @@ use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
 use crate::scale::{MAX_SIZE, Scale};
+use crate::scroll::{Port, Scroll};
 use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
 use crate::window::Window;
 
@@ -87,8 +88,10 @@ pub(crate) struct Node {
     /// that the caret is nowhere in particular.
     is_caret_loose: bool,
     composition: Composition,
+    /// Of a ScrollView.
+    pub scroll: Scroll,
     /// Of a kind that has one, if the node is or was in a window.
-    control: Option<Control>,
+    pub control: Option<Control>,
     /// Of a Window.
     pub window: Option<Window>,
 }
@@ -134,6 +137,8 @@ pub(crate) struct Shared {
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
     has_failed: Cell<bool>,
+    /// The room of the scroll bars, at the scale of 96 dpi.
+    bars: Cell<(i32, i32)>,
     styles: Styles,
     pub names: Names,
 }
@@ -241,6 +246,7 @@ impl Win32Backend {
             errors: RefCell::default(),
             on_error: RefCell::default(),
             has_failed: Cell::new(false),
+            bars: Cell::new(sys::bar_sizes(96)),
             styles,
             names: Names::new(),
         });
@@ -299,12 +305,16 @@ fn clean(value: &Value) -> Value {
 }
 
 /// Where a node is: in which window, and what is around it says of it.
-struct Surroundings {
-    inside: HWND,
-    dpi: u32,
-    /// The corner of the parent in the content area of the window.
-    corner: (f64, f64),
-    is_visible: bool,
+pub(crate) struct Surroundings {
+    /// The window that it is in, or the hub.
+    window: HWND,
+    pub dpi: u32,
+    /// The ScrollView that it is in, the innermost one.
+    pub view: Option<NodeId>,
+    /// The corner of the parent in what that scrolls, or in the content area of the
+    /// window.
+    pub corner: (f64, f64),
+    pub is_visible: bool,
     is_enabled: bool,
 }
 
@@ -316,9 +326,23 @@ struct Wanted {
     look: Look,
     /// For a control that is still to be made.
     value: Option<Value>,
+    /// The ScrollView whose control it belongs in, if it is not the window.
+    view: Option<NodeId>,
     place: Area,
+    is_beyond: bool,
     is_visible: bool,
     had: Option<Control>,
+}
+
+/// On the way from a node down to what is in it.
+#[derive(Clone, Copy)]
+struct Step {
+    node: NodeId,
+    /// The ScrollView around it, and what that shows.
+    view: Option<(NodeId, Port)>,
+    corner: (f64, f64),
+    is_visible: bool,
+    is_enabled: bool,
 }
 
 /// What a batch leaves to do once the state is that after it.
@@ -385,10 +409,11 @@ impl Shared {
             .collect()
     }
 
-    fn surroundings(&self, nodes: &HashMap<NodeId, Node>, node: NodeId) -> Surroundings {
+    pub fn surroundings(&self, nodes: &HashMap<NodeId, Node>, node: NodeId) -> Surroundings {
         let mut around = Surroundings {
-            inside: self.hub,
+            window: self.hub,
             dpi: 96,
+            view: None,
             corner: (0.0, 0.0),
             is_visible: true,
             is_enabled: true,
@@ -400,14 +425,20 @@ impl Shared {
         } else {
             nodes.get(&node).and_then(|entry| entry.parent)
         };
-        while let Some(entry) = above.and_then(|above| nodes.get(&above)) {
+        while let Some((node, entry)) = above.and_then(|above| nodes.get_key_value(&above)) {
             if let Some(window) = &entry.window {
-                around.inside = window.handle;
+                around.window = window.handle;
                 around.dpi = window.dpi;
                 return around;
             }
-            around.corner.0 += entry.frame.x;
-            around.corner.1 += entry.frame.y;
+            if around.view.is_none() {
+                if entry.kind == WidgetKind::ScrollView {
+                    around.view = Some(*node);
+                } else {
+                    around.corner.0 += entry.frame.x;
+                    around.corner.1 += entry.frame.y;
+                }
+            }
             around.is_visible &= entry.shows_children();
             around.is_enabled &= entry.enabled;
             above = entry.parent;
@@ -417,13 +448,16 @@ impl Shared {
         around
     }
 
-    /// Whether the user can reach a node: it is in a Window, and neither it nor
-    /// what it is in is invisible or disabled. The Window itself may be hidden.
-    fn is_reachable(&self, node: NodeId) -> bool {
+    /// Whether what has the focus may keep it: it is shown in a Window and not
+    /// disabled. A ScrollView scrolls also then, so Tab gives it the focus.
+    fn keeps_focus(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
         let around = self.surroundings(&nodes, node);
-        let own = nodes.get(&node).map(|e| e.visible && e.enabled);
-        around.is_visible && around.is_enabled && own == Some(true)
+        let Some(entry) = nodes.get(&node) else {
+            return false;
+        };
+        let is_enabled = entry.kind == WidgetKind::ScrollView || around.is_enabled && entry.enabled;
+        around.is_visible && entry.visible && is_enabled
     }
 
     // -------------------------------------------------- the controls -----
@@ -441,40 +475,56 @@ impl Shared {
         Rc::clone(&self.theme.borrow())
     }
 
-    /// What the controls of a node and all in it have to follow, and the window
-    /// that they belong in.
+    /// What the controls of a node and all in it have to follow, each after the one
+    /// that it is in, and the window that they are in.
     fn wanted(&self, node: NodeId) -> (Vec<Wanted>, HWND, u32) {
         let nodes = self.nodes.borrow();
         let around = self.surroundings(&nodes, node);
-        let (inside, dpi) = (around.inside, around.dpi);
+        let (window, dpi) = (around.window, around.dpi);
         let scale = Scale::of(dpi);
         let mut all = Vec::new();
-        let mut waiting = vec![(node, around.corner, around.is_visible, around.is_enabled)];
-        while let Some((node, (x, y), is_visible, is_enabled)) = waiting.pop() {
+        let port = |view| Some((view, self.port(&nodes, view)?));
+        let mut waiting = vec![Step {
+            node,
+            view: around.view.and_then(port),
+            corner: around.corner,
+            is_visible: around.is_visible,
+            is_enabled: around.is_enabled,
+        }];
+        while let Some(step) = waiting.pop() {
+            let node = step.node;
             let Some(entry) = nodes.get(&node) else {
                 continue;
             };
             // Windows itself hides what is in a window that is hidden.
-            let is_visible = is_visible && (entry.visible || entry.window.is_some());
-            let is_enabled = is_enabled && entry.enabled;
-            let (left, top) = match entry.window {
-                Some(_) => (0.0, 0.0),
-                None => (x + entry.frame.x, y + entry.frame.y),
+            let is_visible = step.is_visible && (entry.visible || entry.window.is_some());
+            let is_enabled = step.is_enabled && entry.enabled;
+            let area = area(scale, step.corner, entry);
+            let (view, corner) = match entry.kind {
+                WidgetKind::Window => (None, (0.0, 0.0)),
+                WidgetKind::ScrollView => {
+                    let port = Port::new(area, scale, &entry.scroll);
+                    (Some((node, port)), (0.0, 0.0))
+                }
+                _ => {
+                    let (x, y) = step.corner;
+                    (step.view, (x + entry.frame.x, y + entry.frame.y))
+                }
             };
-            let children = entry.children.iter();
-            let is_seen = is_visible && !is_unfinished(entry.kind);
-            waiting.extend(children.map(|child| (*child, (left, top), is_seen, is_enabled)));
+            waiting.extend(entry.children.iter().map(|child| Step {
+                node: *child,
+                view,
+                corner,
+                is_visible: is_visible && !is_unfinished(entry.kind),
+                is_enabled,
+            }));
             let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
                 continue;
             };
-            let mut area = area(scale, (left, top), entry.frame);
-            if let Some(height) = controls::centered_height(entry.kind) {
-                let height = scale.up(height);
-                if area.height > height {
-                    area.y += (area.height - height) / 2;
-                    area.height = height;
-                }
-            }
+            let (place, is_beyond) = match step.view {
+                Some((_, port)) => port.place(area),
+                None => (area, false),
+            };
             let parent = entry.parent.and_then(|parent| nodes.get(&parent));
             all.push(Wanted {
                 node,
@@ -486,33 +536,34 @@ impl Shared {
                     placeholder: entry.placeholder.clone(),
                     wraps: entry.wraps,
                     is_upright: parent.is_some_and(|parent| parent.kind == WidgetKind::Row),
-                    is_enabled,
+                    // One that is disabled scrolls all the same.
+                    is_enabled: is_enabled || entry.kind == WidgetKind::ScrollView,
                     range: entry.range,
+                    axis: entry.scroll.axis,
                     label: entry.label.clone(),
                     description: entry.description.clone(),
                     options: entry.options.clone(),
                 },
-                place: Area {
-                    width: area.width.min(MAX_SIZE),
-                    height: area.height.min(MAX_SIZE),
-                    ..area
-                },
+                view: step.view.map(|(view, _)| view),
+                place,
+                is_beyond,
                 is_visible,
                 had: entry.control.clone(),
             });
         }
-        (all, inside, dpi)
+        (all, window, dpi)
     }
 
     /// Has the controls of a node and all in it follow the state. A control is
     /// made when it is needed first.
     pub fn sync(&self, node: NodeId) -> Result<(), BackendError> {
-        let (all, inside, dpi) = self.wanted(node);
+        let (all, window, dpi) = self.wanted(node);
         let (theme, fonts) = (self.theme(), self.fonts(dpi));
         let mut moves = Vec::new();
         let mut hosts = Vec::new();
         let mut selects = Vec::new();
         let mut lists = Vec::new();
+        let mut focus = None;
         for wanted in all {
             let Wanted {
                 node,
@@ -520,12 +571,17 @@ impl Shared {
                 sort,
                 look,
                 value,
+                view,
                 place,
+                is_beyond,
                 is_visible,
                 had,
             } = wanted;
+            // That of the ScrollView is there by now, unless both are in no window.
+            let view = view.and_then(|view| self.control(view));
+            let inside = view.map_or(window, |view| view.handle);
             let handle = match &had {
-                None if inside == self.hub => continue,
+                None if window == self.hub => continue,
                 None => {
                     let common = controls::Common {
                         styles: &self.styles,
@@ -550,7 +606,15 @@ impl Shared {
                             // Windows would leave the list open where it was.
                             sys::close_list(had.handle);
                         }
+                        // Windows takes the focus from what gets another parent.
+                        let has_focus = sys::contains(had.handle, sys::focus());
+                        focus = focus.or(has_focus.then(sys::focus));
+                        sys::release_mouse(had.handle);
                         sys::move_into(had.handle, inside);
+                    }
+                    if had.is_visible && !is_visible && kind == WidgetKind::ScrollView {
+                        // The user may be dragging its bar, or in it.
+                        sys::release_mouse(had.handle);
                     }
                     if had.dpi != dpi {
                         controls::rescale(kind, had.handle, &fonts.font, dpi);
@@ -580,16 +644,23 @@ impl Shared {
             if kind == WidgetKind::Select && is_resized {
                 sys::set_select_height(handle, place.height);
             }
+            if kind == WidgetKind::ScrollView && had.is_some() && is_moved {
+                self.close_lists_in(node);
+            }
             if let Some(had) = &had
                 && kind == WidgetKind::Select
                 && is_moved
                 && had.inside == inside
             {
+                if is_beyond {
+                    sys::close_list(handle);
+                }
                 lists.push((handle, (place.x - had.place.x, place.y - had.place.y)));
             }
             if is_moved {
                 moves.push(Move {
                     control: handle,
+                    inside,
                     place,
                     is_resized,
                     is_visible,
@@ -604,6 +675,7 @@ impl Shared {
                     inside,
                     dpi,
                     place,
+                    is_beyond,
                     is_visible,
                     runs: had.is_some_and(|had| had.runs),
                     look,
@@ -616,6 +688,9 @@ impl Shared {
         }
         // Once the node has the control with these options.
         selects.into_iter().for_each(|node| self.write_value(node));
+        if let Some(focus) = focus {
+            sys::set_focus(focus);
+        }
         hosts.into_iter().for_each(|host| self.settle(host));
         self.animate();
         Ok(())
@@ -641,26 +716,42 @@ impl Shared {
         }
     }
 
-    /// Puts the controls of a window into the order of the tree, which is that of
-    /// Tab.
+    /// Puts the controls of a window, and those in each ScrollView in it, into the
+    /// order of the tree, which is that of Tab.
     fn order(&self, window: NodeId) {
-        let (handle, controls) = {
+        let all: Vec<(HWND, Vec<HWND>)> = {
             let nodes = self.nodes.borrow();
-            let Some(handle) = nodes
-                .get(&window)
-                .and_then(|e| Some(e.window.as_ref()?.handle))
-            else {
-                return;
-            };
-            let mut controls = Vec::new();
-            let mut waiting = vec![window];
-            while let Some(entry) = waiting.pop().and_then(|node| nodes.get(&node)) {
-                controls.extend(entry.control.as_ref().map(|control| control.handle));
-                waiting.extend(entry.children.iter().rev());
+            let mut all = Vec::new();
+            let mut containers = vec![window];
+            while let Some(container) = containers.pop() {
+                let Some(entry) = nodes.get(&container) else {
+                    continue;
+                };
+                let window = entry.window.as_ref().map(|window| window.handle);
+                let control = || entry.control.as_ref().map(|control| control.handle);
+                let Some(handle) = window.or_else(control) else {
+                    continue;
+                };
+                let mut controls = Vec::new();
+                let mut waiting: Vec<_> = entry.children.iter().rev().copied().collect();
+                while let Some(node) = waiting.pop() {
+                    let Some(entry) = nodes.get(&node) else {
+                        continue;
+                    };
+                    controls.extend(entry.control.as_ref().map(|control| control.handle));
+                    if entry.kind == WidgetKind::ScrollView {
+                        containers.push(node);
+                    } else {
+                        waiting.extend(entry.children.iter().rev());
+                    }
+                }
+                all.push((handle, controls));
             }
-            (handle, controls)
+            all
         };
-        sys::order(handle, &controls);
+        for (window, controls) in all {
+            sys::order(window, &controls);
+        }
     }
 
     /// The user has changed the font, the colours or something else.
@@ -688,7 +779,9 @@ impl Shared {
             }
             self.settle_all();
         }
-        if has_other_font || is_remeasured {
+        let bars = sys::bar_sizes(96);
+        let has_other_bars = self.bars.replace(bars) != bars;
+        if has_other_font || has_other_bars || is_remeasured {
             self.sink.invalidate_measurements();
         }
     }
@@ -816,6 +909,7 @@ impl Shared {
             is_taken: false,
             is_caret_loose: true,
             composition: Composition::None,
+            scroll: Scroll::default(),
             control: None,
             window,
         };
@@ -851,6 +945,10 @@ impl Shared {
                 (PropertyId::Maximum, Value::F64(number)) => entry.range.maximum = *number,
                 (PropertyId::Step, Value::F64(number)) => entry.range.step = *number,
                 (PropertyId::Indeterminate, _) => entry.range.indeterminate = is_on,
+                (PropertyId::Axis, Value::Enum(EnumValue::ScrollAxis(axis))) => {
+                    // It begins anew.
+                    entry.scroll = Scroll::on(*axis);
+                }
                 (PropertyId::AccessibleLabel, _) => entry.label = text(value),
                 (PropertyId::AccessibleDescription, _) => entry.description = text(value),
                 (PropertyId::Padding, Value::Insets(p)) => {
@@ -911,6 +1009,7 @@ impl Shared {
         for node in topmost {
             self.sync(node)?;
         }
+        self.settle_views();
         for node in batch.valued {
             self.write_value(node);
         }
@@ -969,7 +1068,7 @@ impl Shared {
             };
             let owner = sys::find_above(focus, |handle| self.node_of(handle));
             let is_kept = owner.is_some_and(|owner| {
-                self.is_reachable(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window)
+                self.keeps_focus(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window)
             });
             if !is_kept {
                 self.save_focus(window, None);
@@ -1176,12 +1275,27 @@ impl Shared {
         }
     }
 
-    /// Closes the lists of the Selects in a window. Windows would take what the arrow
-    /// keys have reached for the choice of the user.
-    pub fn close_lists_in(&self, window: NodeId) {
-        for (kind, control) in self.controls() {
-            if kind == WidgetKind::Select && self.handle(window) == Some(control.inside) {
-                sys::close_list(control.handle);
+    /// Closes the lists of the Selects in a window or a ScrollView. Windows would take
+    /// what the arrow keys have reached for the choice of the user, and leaves a list
+    /// where it is as its control moves.
+    pub fn close_lists_in(&self, around: NodeId) {
+        let Some(around) = self.handle(around) else {
+            return;
+        };
+        // Only the handles: this is done for each step of the wheel. They are
+        // collected first, as closing a list calls back.
+        let selects: Vec<HWND> = {
+            let nodes = self.nodes.borrow();
+            let selects = nodes
+                .values()
+                .filter(|entry| entry.kind == WidgetKind::Select);
+            selects
+                .filter_map(|entry| Some(entry.control.as_ref()?.handle))
+                .collect()
+        };
+        for select in selects {
+            if sys::contains(around, select) {
+                sys::close_list(select);
             }
         }
     }
@@ -1419,21 +1533,41 @@ impl Shared {
         }
         let around = self.surroundings(&nodes, node);
         let scale = Scale::of(around.dpi);
+        let origin = match around.view {
+            Some(view) => {
+                let (place, _) = self.places(view)?;
+                let (x, y) = self.port(&nodes, view)?.shift();
+                (place.x - x, place.y - y)
+            }
+            None => (0, 0),
+        };
         let (x, y) = around.corner;
         let parent = Area {
-            x: scale.edge(x),
-            y: scale.edge(y),
+            x: origin.0 + scale.edge(x),
+            y: origin.1 + scale.edge(y),
             ..Area::default()
         };
         // A control is where Windows has it, unless it is only in the middle of
-        // its frame.
-        let area = match &entry.control {
-            Some(control) if controls::centered_height(entry.kind).is_none() => {
-                let (inside, handle) = (control.inside, control.handle);
+        // its frame, or it or a ScrollView around it is far away.
+        let above = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        let is_beyond = std::iter::successors(Some(node), above)
+            .filter_map(|node| nodes.get(&node)?.control.as_ref())
+            .any(|control| control.is_beyond);
+        let is_there = |_: &&Control| !is_beyond && controls::centered_height(entry.kind).is_none();
+        let area = match entry.control.as_ref().filter(is_there) {
+            Some(control) => {
+                let handle = control.handle;
                 drop(nodes);
-                sys::place_in(inside, handle)
+                sys::place_in(around.window, handle)
             }
-            _ => area(scale, (x + entry.frame.x, y + entry.frame.y), entry.frame),
+            None => {
+                let area = frame_area(scale, around.corner, entry.frame);
+                Area {
+                    x: origin.0 + area.x,
+                    y: origin.1 + area.y,
+                    ..area
+                }
+            }
         };
         Some((area, parent))
     }
@@ -1475,6 +1609,9 @@ impl Shared {
         };
         let content_size = match &control {
             Some(_) if kind == WidgetKind::NativeHost => self.natural_size(node),
+            Some(control) if kind == WidgetKind::ScrollView => {
+                self.view_content(node, control, &children)
+            }
             Some(control) => controls::content_size(kind, control, &self.fonts(control.dpi)),
             None => {
                 let [top, right, bottom, left] = padding;
@@ -1494,7 +1631,9 @@ impl Shared {
                 size
             }
         };
-        let focus = control.as_ref().and_then(|_| self.focus_in(window));
+        // Nobody has it if a ScrollView itself does.
+        let has_focus = control.is_some() && kind != WidgetKind::ScrollView;
+        let focus = has_focus.then(|| self.focus_in(window)).flatten();
         let is_in = |focus| control.is_some_and(|c| sys::contains(c.handle, focus));
         Some(Observed {
             frame: frame(area.x - parent.x, area.y - parent.y),
@@ -1565,6 +1704,7 @@ impl Shared {
                 Some(control),
             ) => self.give_focus(node, control)?,
             (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
+            (Action::ScrollTo, ..) => self.show_part(node, None),
             (Action::Close, WidgetKind::Window, Some(window)) => sys::ask_to_close(window),
             (&Action::Resize { width, height }, WidgetKind::Window, _) => {
                 self.drag_border(node, width, height);
@@ -1575,14 +1715,32 @@ impl Shared {
     }
 }
 
-/// The physical pixels of a frame whose corner is here in the content area.
-fn area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> Area {
+/// The physical pixels of a frame in a parent whose corner is here.
+pub(crate) fn frame_area(scale: Scale, (x, y): (f64, f64), frame: Rect) -> Area {
+    let (left, top) = (x + frame.x, y + frame.y);
     let (x, y) = (scale.edge(left), scale.edge(top));
     Area {
         x,
         y,
         width: scale.edge(left + frame.width) - x,
         height: scale.edge(top + frame.height) - y,
+    }
+}
+
+/// Where the control of a node goes in a parent whose corner is here.
+pub(crate) fn area(scale: Scale, corner: (f64, f64), entry: &Node) -> Area {
+    let mut area = frame_area(scale, corner, entry.frame);
+    if let Some(height) = controls::centered_height(entry.kind) {
+        let height = scale.up(height);
+        if area.height > height {
+            area.y += (area.height - height) / 2;
+            area.height = height;
+        }
+    }
+    Area {
+        width: area.width.min(MAX_SIZE),
+        height: area.height.min(MAX_SIZE),
+        ..area
     }
 }
 
@@ -1625,8 +1783,8 @@ impl Backend for Win32Backend {
         })
     }
 
-    fn insets(&self, _: NodeId) -> Insets {
-        Insets::default()
+    fn insets(&self, node: NodeId) -> Insets {
+        self.0.insets(node)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

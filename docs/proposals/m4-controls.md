@@ -913,7 +913,7 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal, except for the comparison of grids in section 3. Open are:
 
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
-- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether a TextInput keeps an input method while its ScrollView moves. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
+- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.

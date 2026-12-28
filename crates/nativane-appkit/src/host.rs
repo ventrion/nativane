@@ -314,6 +314,13 @@ impl Shared {
         is_given.then_some(()).ok_or_else(|| failed(reason))
     }
 
+    /// Whether something in the content of a NativeHost takes the focus.
+    pub fn stops_in(&self, content: &NSView) -> bool {
+        with_all_inside(content)
+            .iter()
+            .any(|view| sys::takes_focus(view))
+    }
+
     /// The views that Tab goes through in a NativeHost, in their order. The links
     /// between them become those of the backend until the content goes.
     pub fn order_in(&self, node: NodeId) -> Vec<Retained<NSView>> {

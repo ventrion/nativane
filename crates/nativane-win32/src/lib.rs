@@ -25,7 +25,7 @@ nativane_win32::run(|app| {
 | Kind | Control |
 |---|---|
 | Window | a window with a frame and a title bar |
-| Column, Row | none: the controls in it are in the window itself |
+| Column, Row | none: the controls in it are in the window itself, or in the ScrollView |
 | Label | `STATIC` |
 | Button | `BUTTON` |
 | TextInput | `EDIT` with one line |
@@ -34,6 +34,7 @@ nativane_win32::run(|app| {
 | Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
+| ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
@@ -44,11 +45,15 @@ followed, also while the application runs. ADR 0017 has the reasons.
 Each window has the scale of its monitor. The edges of a frame are rounded to
 physical pixels, not its size, so neighbours neither overlap nor drift apart. No
 control is wider or higher than 16,384 physical pixels, and none is further than
-32,768 from the corner of its window. A control is cut off at its frame.
+32,768 from the corner of its window. A control is cut off at its frame. What is
+scrolled may be 16,777,216 logical pixels long; what is out of view has its control
+just outside of the view.
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
 Button, as Space does, or submits the focused TextInput. The arrow keys move the
-focus too, except in a TextInput or a Slider, as in the dialogs of Windows.
+focus too, except in a TextInput or a Slider, as in the dialogs of Windows. Page Up
+and Down, Home and End scroll the ScrollView around a control that has no use for
+them. One in which nothing takes the focus takes it itself.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
@@ -64,6 +69,7 @@ mod controls;
 mod event_loop;
 mod host;
 mod scale;
+mod scroll;
 mod sys;
 mod window;
 

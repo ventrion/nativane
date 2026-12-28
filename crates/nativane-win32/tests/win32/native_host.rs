@@ -73,7 +73,7 @@ fn resize(window: HWND, (width, height): (i32, i32)) {
 }
 
 /// A window with two text fields in it that takes no focus itself.
-fn two_fields() -> (HWND, [HWND; 2]) {
+pub fn two_fields() -> (HWND, [HWND; 2]) {
     let around = plain((120.0, 60.0));
     // SAFETY: takes handles and numbers.
     let fields = [0, 30].map(|y| unsafe {

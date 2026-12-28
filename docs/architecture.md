@@ -328,15 +328,16 @@ A **ScrollView** shows one child, which may be larger than the view on its `axis
 - In a Row with `align` start, a ScrollView has the height of its content, like any child there. It scrolls with `stretch`, or with a height of its own.
 - **The room of the bar** is always kept where bars take room, also while there is nothing to scroll. Otherwise the bar would change the width, the width the height, and the height whether there is a bar. Bars that lie over the content take none.
 - What sticks out of the view is cut off. Across the axis nothing scrolls, so it cannot be reached there.
+- **Keys.** Tab and `scroll_into_view` bring a node into view. A ScrollView with something to scroll in which nothing takes the focus can be reached and scrolled with the keyboard, on macOS with the setting "Keyboard navigation", as a Button is. A control that uses a key keeps it. Which keys scroll a view is up to the platform.
 - The position stays when the content changes, as far as it still exists, and when the ScrollView is hidden or moved.
 
 A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
 
 **The largest size of GTK4.** The GTK4 backend gives GTK no width or height above 8,192 logical pixels, neither as the size or the minimum size of a window nor to a control. The frames of the core stay as they are: a control with a larger frame keeps its left and top edge and is cut off where the limit ends, and a window asked to be larger reports the size it gets. GTK does not check what X11 can take, and an X11 error ends the process: a window addresses at most 65,535 device pixels, cairo 32,767, and the pixels of a window that is large in both directions need more memory than the server gives. In a ScrollView, a Column or Row may be 16,777,216 pixels wide and high, up to where GTK's positions have whole pixels, and a Label 1,048,576: GTK draws only what is in view, and the X server and cairo never see the size of the content. A control that draws itself, such as a Button or a NativeHost, has the limit there too. 8,192 is wider than an 8K screen, and a window of that size in both directions can still be drawn at scale 2.
 
-**The largest size of Win32.** The Win32 backend gives Windows no width or height above 16,384 physical pixels, the largest picture that most graphics cards take, and Windows places no control further than 32,768 physical pixels from the corner of its window. As with GTK4, the frames of the core stay as they are, and a window reports the size it gets.
+**The largest size of Win32.** The Win32 backend gives Windows no width or height above 16,384 physical pixels, the largest picture that most graphics cards take, and Windows places no control further than 32,768 physical pixels from the corner of its window. As with GTK4, the frames of the core stay as they are, and a window reports the size it gets. What a ScrollView scrolls may be 16,777,216 logical pixels long, as what is out of view is put just outside of it. A single control in it, also a Label, still ends at 16,384.
 
-**The largest size of AppKit.** The AppKit backend gives AppKit no width or height above 10,000 points, the limit that it has for a window, and leaves the frames of the core as they are, like the others. macOS also lets no window open larger than the screen.
+**The largest size of AppKit.** The AppKit backend gives AppKit no width or height above 10,000 points, the limit that it has for a window, and leaves the frames of the core as they are, like the others. What a ScrollView scrolls may be 16,777,216 long, but a single control in it, also a Label, not longer than that. macOS also lets no window open larger than the screen.
 
 ### As CSS
 
