@@ -46,6 +46,8 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Button
         | WidgetKind::TextInput
         | WidgetKind::Checkbox
+        | WidgetKind::Toggle
+        | WidgetKind::Separator
         | WidgetKind::NativeHost => tf::FlexDirection::Column,
     };
     let auto = tf::Size {
@@ -75,10 +77,16 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
             WidgetKind::Window => tf::AlignItems::STRETCH,
             _ => tf::AlignItems::FLEX_START,
         },
-        align_self: None,
+        align_self: auto_align(kind),
         justify_content: tf::JustifyContent::FLEX_START,
         ..tf::Style::default()
     }
+}
+
+/// What `align_self` `auto` means for a kind: as the container's `align` says,
+/// except for a Separator, which has no length unless it is stretched.
+fn auto_align(kind: WidgetKind) -> Option<tf::AlignSelf> {
+    (kind == WidgetKind::Separator).then_some(tf::AlignSelf::STRETCH)
 }
 
 /// The sums of the horizontal and of the vertical padding.
@@ -115,8 +123,8 @@ pub(super) fn floor_at_padding(style: &mut tf::Style) {
     floor(&mut style.size.height, height);
 }
 
-/// Writes one property into the style.
-pub(super) fn set(style: &mut tf::Style, property: PropertyId, value: &Value) {
+/// Writes one property into the style of a node of `kind`.
+pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId, value: &Value) {
     let size = || px(value).map_or(tf::Dimension::auto(), tf::Dimension::length);
     let bound = || {
         px(value).map_or(
@@ -143,7 +151,7 @@ pub(super) fn set(style: &mut tf::Style, property: PropertyId, value: &Value) {
         PropertyId::AlignSelf => {
             style.align_self = match value {
                 Value::Enum(EnumValue::AlignSelf(align)) => match align {
-                    AlignSelf::Auto => None,
+                    AlignSelf::Auto => auto_align(kind),
                     AlignSelf::Start => Some(tf::AlignSelf::FLEX_START),
                     AlignSelf::Center => Some(tf::AlignSelf::CENTER),
                     AlignSelf::End => Some(tf::AlignSelf::FLEX_END),

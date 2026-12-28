@@ -601,7 +601,7 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
             ActionError::StaleNode(_) | ActionError::Failed(_) => Refusal::Failed,
         };
         let instead = match (kind, &action) {
-            (WidgetKind::Checkbox, Action::SetValue(_)) => Some("toggle"),
+            (WidgetKind::Checkbox | WidgetKind::Toggle, Action::SetValue(_)) => Some("toggle"),
             (WidgetKind::Button, Action::SetValue(_)) => Some("click"),
             _ => None,
         };

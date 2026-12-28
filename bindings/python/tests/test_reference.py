@@ -25,7 +25,9 @@ from nativane import (
     Justify,
     Label,
     Row,
+    Separator,
     TextInput,
+    Toggle,
     Ui,
     Window,
 )
@@ -142,6 +144,21 @@ def checkbox(ui: Ui) -> Checkbox:
     return terms
 
 
+def toggle(ui: Ui) -> Toggle:
+    # snippet: Toggle
+    is_dark = ui.state(False)
+    dark = ui.toggle().id("dark").text("Dark mode").checked(is_dark).on_change(is_dark.set)
+    # end: Toggle
+    return dark
+
+
+def separator(ui: Ui) -> Separator:
+    # snippet: Separator
+    line = ui.separator().id("line")
+    # end: Separator
+    return line
+
+
 def states(ui: Ui) -> Column:
     # snippet: states
     name = ui.state("")
@@ -208,6 +225,8 @@ class Reference(unittest.TestCase):
             button,
             text_input,
             checkbox,
+            toggle,
+            separator,
             states,
             children,
         ]

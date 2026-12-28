@@ -17,6 +17,9 @@ struct Traits {
     /// What takes the focus and, when disabled, refuses an action: the node
     /// itself or a button in it.
     operated: Option<(&'static str, ActionKind)>,
+    /// It is stretched unless `align_self` says otherwise, and has no length
+    /// of its own.
+    is_line: bool,
 }
 
 /// The boxes are this wide and high.
@@ -60,6 +63,11 @@ macro_rules! items {
             macro_rules! node {
                 ($id:expr, $width:expr, $height:expr) => {{
                     let node = $make.id($id);
+                    // A line is stretched by itself. So where its width is
+                    // under test it gets the one it has on its own.
+                    if $traits.is_line && $width == 0 {
+                        node.align_self(AlignSelf::Start);
+                    }
                     if $is_host {
                         if $width > 0 {
                             node.width($width);
@@ -210,6 +218,13 @@ fn check(ui: &mut Driver, traits: Traits) {
             at.right("align_self"),
             at.right("align_self_box"),
         );
+        if traits.is_line {
+            at.at_least(
+                "a line at the end is stretched no more",
+                8.0,
+                at.width("align_self"),
+            );
+        }
     });
 
     if traits.text {
@@ -242,6 +257,7 @@ fn enabled(changed: State<bool>) -> Signal<bool> {
 const CONTAINER: Traits = Traits {
     text: false,
     operated: Some(("inner", ActionKind::Click)),
+    is_line: false,
 };
 
 items!(
@@ -277,7 +293,7 @@ items!(
 items!(
     "label_items", build_label, check_label, LABEL,
     is_host: false,
-    traits: Traits { text: true, operated: None },
+    traits: Traits { text: true, operated: None, is_line: false },
     make: |ui| ui.label().text("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.label().id("text").text(longer(changed))))
@@ -289,7 +305,7 @@ items!(
 items!(
     "button_items", build_button, check_button, BUTTON,
     is_host: false,
-    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Click)) },
+    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Click)), is_line: false },
     make: |ui| ui.button().text("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.button().id("text").text(longer(changed))))
@@ -301,7 +317,7 @@ items!(
 items!(
     "text_input_items", build_input, check_input, TEXT_INPUT,
     is_host: false,
-    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)) },
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
     make: |ui| ui.text_input().accessible_label("x"),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.text_input()
@@ -314,7 +330,7 @@ items!(
 items!(
     "checkbox_items", build_checkbox, check_checkbox, CHECKBOX,
     is_host: false,
-    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)) },
+    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)), is_line: false },
     make: |ui| ui.checkbox().accessible_label("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.checkbox().id("text").text(longer(changed))))
@@ -327,9 +343,34 @@ items!(
 );
 
 items!(
+    "toggle_items", build_toggle, check_toggle, TOGGLE,
+    is_host: false,
+    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)), is_line: false },
+    make: |ui| ui.toggle().accessible_label("x"),
+    more: |column, boxed, changed| column
+        .child(boxed("text").child(ui.toggle().id("text").text(longer(changed))))
+        .child(boxed("enabled").child(
+            ui.toggle()
+                .id("enabled")
+                .accessible_label("x")
+                .enabled(enabled(changed)),
+        ))
+);
+
+items!(
+    "separator_items", build_separator, check_separator, SEPARATOR,
+    is_host: false,
+    traits: Traits { text: false, operated: None, is_line: true },
+    make: |ui| ui.separator(),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.separator().id("enabled").enabled(enabled(changed)),
+    ))
+);
+
+items!(
     "native_host_items", build_host, check_host, NATIVE_HOST,
     is_host: true,
-    traits: Traits { text: false, operated: None },
+    traits: Traits { text: false, operated: None, is_line: false },
     make: |ui| ui.native_host(),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.native_host()

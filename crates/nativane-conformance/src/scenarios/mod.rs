@@ -14,8 +14,10 @@ mod resizing;
 mod row;
 mod rows;
 mod screenshot;
+mod separator;
 mod text;
 mod text_input;
+mod toggle;
 mod turns;
 mod visibility;
 mod windows;
@@ -27,6 +29,8 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::ANSWERS,
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
+    toggle::TOGGLE,
+    separator::SEPARATOR,
     closing::CLOSING,
     quit::QUIT,
     resizing::RESIZING,
@@ -37,6 +41,8 @@ pub static SCENARIOS: &[Scenario] = &[
     items::BUTTON,
     items::TEXT_INPUT,
     items::CHECKBOX,
+    items::TOGGLE,
+    items::SEPARATOR,
     items::NATIVE_HOST,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,

@@ -112,6 +112,25 @@ func exampleCheckbox(ui nativane.UI) nativane.Child {
 	return terms
 }
 
+func exampleToggle(ui nativane.UI) nativane.Child {
+	// snippet: Toggle
+	isDark := nativane.NewState(ui, false)
+	dark := ui.Toggle().
+		ID("dark").
+		Text("Dark mode").
+		BindChecked(isDark).
+		OnChange(isDark.Set)
+	// end: Toggle
+	return dark
+}
+
+func exampleSeparator(ui nativane.UI) nativane.Child {
+	// snippet: Separator
+	line := ui.Separator().ID("line")
+	// end: Separator
+	return line
+}
+
 func exampleStates(ui nativane.UI) nativane.Child {
 	// snippet: states
 	name := nativane.NewState(ui, "")
@@ -168,7 +187,8 @@ func TestReferenceKinds(t *testing.T) {
 		settingsWindow(ui)
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleLabel(ui), exampleButton(ui),
-			exampleTextInput(ui), exampleCheckbox(ui), exampleStates(ui), exampleChildren(ui),
+			exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui), exampleSeparator(ui),
+			exampleStates(ui), exampleChildren(ui),
 		)
 		return nil
 	})

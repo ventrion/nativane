@@ -194,7 +194,7 @@ impl Engine {
                     let Some(entry) = self.nodes.get_mut(&node) else {
                         continue;
                     };
-                    style::set(&mut entry.style, property, value);
+                    style::set(&mut entry.style, entry.kind, property, value);
                     match property {
                         PropertyId::Width => entry.root.requested[0] = true,
                         PropertyId::Height => entry.root.requested[1] = true,
@@ -230,7 +230,7 @@ impl Engine {
     fn create(&mut self, node: NodeId, kind: WidgetKind) {
         let mut style = style::base(kind);
         for &property in kind.properties() {
-            style::set(&mut style, property, &property.default_value());
+            style::set(&mut style, kind, property, &property.default_value());
         }
         // Only containers have no content of their own.
         let is_leaf = kind.children() == crate::Children::None;

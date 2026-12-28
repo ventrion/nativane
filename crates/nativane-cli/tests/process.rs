@@ -788,6 +788,35 @@ fn a_picture_does_not_replace_what_appeared_in_the_meantime() {
 }
 
 #[test]
+fn a_toggle_takes_a_truth_value() {
+    let place = Place::new();
+    let toggle = |checked: bool| {
+        let mut node = button("t", "r/toggle[0]");
+        node["kind"] = json!("Toggle");
+        node["properties"] = json!({ "checked": checked });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(toggle(false)),
+        Some("action") => {
+            assert_eq!(request["params"]["action"], "toggle");
+            Ok(json!({ "node": toggle(true) }))
+        }
+        _ => Ok(json!({ "backend": "fake", "roots": [toggle(false)] })),
+    });
+    let output = place.run(&["set-value", "t", "true"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(out(&output).contains("checked"), "{}", out(&output));
+    let wrong = place.run(&["set-value", "t", "yes"]);
+    assert_eq!(code(&wrong), 2);
+    assert!(
+        err(&wrong).contains("a Toggle takes `true`"),
+        "{}",
+        err(&wrong)
+    );
+}
+
+#[test]
 fn a_check_mark_that_has_changed_in_between_is_reported() {
     let place = Place::new();
     let checkbox = |checked: bool| {

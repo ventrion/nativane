@@ -225,6 +225,14 @@ fn missing_accessible_name() {
             false,
         ),
         (WidgetKind::Checkbox, PropertyId::Text, "", true),
+        (WidgetKind::Toggle, PropertyId::Text, "", true),
+        (WidgetKind::Toggle, PropertyId::Text, "Dark mode", false),
+        (
+            WidgetKind::Separator,
+            PropertyId::AccessibleLabel,
+            "",
+            false,
+        ),
         (WidgetKind::TextInput, PropertyId::Placeholder, "Name", true),
         (WidgetKind::TextInput, PropertyId::Value, "Ada", true),
         (

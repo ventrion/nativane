@@ -48,7 +48,7 @@ fn issue(defect: Defect, message: String) -> Issue {
 fn is_control(kind: WidgetKind) -> bool {
     matches!(
         kind,
-        WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox
+        WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox | WidgetKind::Toggle
     )
 }
 

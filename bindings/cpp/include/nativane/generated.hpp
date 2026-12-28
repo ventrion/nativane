@@ -1603,6 +1603,413 @@ private:
     explicit checkbox(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
+/// A switch that is on or off, with a label.
+///
+/// Made by `ui::toggle`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class toggle : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::toggle id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_toggle_set_id, &nva_toggle_bind_id,
+            {"toggle", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::toggle visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_toggle_set_visible, &nva_toggle_bind_visible,
+            {"toggle", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::toggle accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_toggle_set_accessible_label, &nva_toggle_bind_accessible_label,
+            {"toggle", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::toggle accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_toggle_set_accessible_description, &nva_toggle_bind_accessible_description,
+            {"toggle", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::toggle enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_toggle_set_enabled, &nva_toggle_bind_enabled,
+            {"toggle", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_toggle_set_width, &nva_toggle_bind_width,
+            {"toggle", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_toggle_set_height, &nva_toggle_bind_height,
+            {"toggle", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_toggle_set_min_width, &nva_toggle_bind_min_width,
+            {"toggle", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_toggle_set_min_height, &nva_toggle_bind_min_height,
+            {"toggle", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_toggle_set_max_width, &nva_toggle_bind_max_width,
+            {"toggle", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_toggle_set_max_height, &nva_toggle_bind_max_height,
+            {"toggle", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::toggle grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_toggle_set_grow, &nva_toggle_bind_grow,
+            {"toggle", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::toggle shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_toggle_set_shrink, &nva_toggle_bind_shrink,
+            {"toggle", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::toggle align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_toggle_set_align_self, &nva_toggle_bind_align_self,
+            {"toggle", "align_self", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::toggle text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_toggle_set_text, &nva_toggle_bind_text,
+            {"toggle", "text", where});
+        return *this;
+    }
+
+    /// Whether the box is checked.
+    ///
+    /// Default: `false`.
+    nativane::toggle checked(const property<bool>& checked,
+        std::source_location where = std::source_location::current()) const
+    {
+        checked.apply(handle(), &nva_toggle_set_checked, &nva_toggle_bind_checked,
+            {"toggle", "checked", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `checked`, a `bool`: Whether the box is checked.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, bool>
+    nativane::toggle on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_toggle_on_change, &detail::run_bool_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"toggle", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::toggle focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"toggle", "focus", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"toggle", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"toggle", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit toggle(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A line across its container, between what comes before and after it.
+///
+/// Made by `ui::separator`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class separator : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::separator id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_separator_set_id, &nva_separator_bind_id,
+            {"separator", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::separator visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_separator_set_visible, &nva_separator_bind_visible,
+            {"separator", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::separator accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_separator_set_accessible_label, &nva_separator_bind_accessible_label,
+            {"separator", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::separator accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_separator_set_accessible_description, &nva_separator_bind_accessible_description,
+            {"separator", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::separator enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_separator_set_enabled, &nva_separator_bind_enabled,
+            {"separator", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_separator_set_width, &nva_separator_bind_width,
+            {"separator", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_separator_set_height, &nva_separator_bind_height,
+            {"separator", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_separator_set_min_width, &nva_separator_bind_min_width,
+            {"separator", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_separator_set_min_height, &nva_separator_bind_min_height,
+            {"separator", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_separator_set_max_width, &nva_separator_bind_max_width,
+            {"separator", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_separator_set_max_height, &nva_separator_bind_max_height,
+            {"separator", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::separator grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_separator_set_grow, &nva_separator_bind_grow,
+            {"separator", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::separator shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_separator_set_shrink, &nva_separator_bind_shrink,
+            {"separator", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::separator align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_separator_set_align_self, &nva_separator_bind_align_self,
+            {"separator", "align_self", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"separator", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"separator", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit separator(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
 /// Hosts one platform widget supplied by the application.
 ///
 /// Made by `ui::native_host`. This is a handle: copies refer to the same node, and every
@@ -1887,6 +2294,24 @@ public:
     nativane::checkbox checkbox(std::source_location where = std::source_location::current()) const
     {
         return nativane::checkbox(make(&nva_checkbox_new, {"ui", "checkbox", where}));
+    }
+
+    /// Makes a `toggle`. A switch that is on or off, with a label.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::toggle toggle(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::toggle(make(&nva_toggle_new, {"ui", "toggle", where}));
+    }
+
+    /// Makes a `separator`. A line across its container, between what comes before and after it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::separator separator(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::separator(make(&nva_separator_new, {"ui", "separator", where}));
     }
 
     /// Makes a `native_host`. Hosts one platform widget supplied by the application.

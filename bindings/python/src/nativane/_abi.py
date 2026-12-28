@@ -5,7 +5,7 @@
 
 from typing import Final
 
-ABI_VERSION: Final = 0x00000005
+ABI_VERSION: Final = 0x00000006
 AUTO: Final = -1e300
 
 OK: Final = 0
@@ -516,6 +516,129 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_checkbox_on_change": (
         "Status(Node, nva_bool_event_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_new": "Node(App)",
+    "nva_toggle_set_id": "Status(Node, Text, Size)",
+    "nva_toggle_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_visible": "Status(Node, Bool)",
+    "nva_toggle_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_toggle_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_toggle_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_enabled": "Status(Node, Bool)",
+    "nva_toggle_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_width": "Status(Node, F64)",
+    "nva_toggle_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_height": "Status(Node, F64)",
+    "nva_toggle_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_min_width": "Status(Node, F64)",
+    "nva_toggle_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_min_height": "Status(Node, F64)",
+    "nva_toggle_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_max_width": "Status(Node, F64)",
+    "nva_toggle_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_max_height": "Status(Node, F64)",
+    "nva_toggle_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_grow": "Status(Node, F64)",
+    "nva_toggle_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_shrink": "Status(Node, F64)",
+    "nva_toggle_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_align_self": "Status(Node, I32)",
+    "nva_toggle_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_text": "Status(Node, Text, Size)",
+    "nva_toggle_bind_text": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_set_checked": "Status(Node, Bool)",
+    "nva_toggle_bind_checked": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_toggle_on_change": "Status(Node, nva_bool_event_fn, UserData, nva_release_fn)",
+    "nva_separator_new": "Node(App)",
+    "nva_separator_set_id": "Status(Node, Text, Size)",
+    "nva_separator_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_visible": "Status(Node, Bool)",
+    "nva_separator_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_separator_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_separator_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_enabled": "Status(Node, Bool)",
+    "nva_separator_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_width": "Status(Node, F64)",
+    "nva_separator_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_height": "Status(Node, F64)",
+    "nva_separator_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_min_width": "Status(Node, F64)",
+    "nva_separator_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_min_height": "Status(Node, F64)",
+    "nva_separator_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_max_width": "Status(Node, F64)",
+    "nva_separator_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_max_height": "Status(Node, F64)",
+    "nva_separator_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_grow": "Status(Node, F64)",
+    "nva_separator_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_shrink": "Status(Node, F64)",
+    "nva_separator_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_align_self": "Status(Node, I32)",
+    "nva_separator_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_native_host_new": "Node(App)",
     "nva_native_host_set_id": "Status(Node, Text, Size)",

@@ -9,7 +9,7 @@ use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, Row, RunError,
-    TextInput, Ui, Window,
+    Separator, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -138,6 +138,26 @@ fn checkbox(ui: Ui) -> Checkbox {
     terms
 }
 
+fn toggle(ui: Ui) -> Toggle {
+    // snippet: Toggle
+    let is_dark = ui.state(false);
+    let dark = ui
+        .toggle()
+        .id("dark")
+        .text("Dark mode")
+        .checked(is_dark)
+        .on_change(move |is_on| is_dark.set(is_on));
+    // end: Toggle
+    dark
+}
+
+fn separator(ui: Ui) -> Separator {
+    // snippet: Separator
+    let line = ui.separator().id("line");
+    // end: Separator
+    line
+}
+
 fn states(ui: Ui) -> Column {
     // snippet: states
     let name = ui.state(String::new());
@@ -210,6 +230,8 @@ fn every_kind_of_node_runs() {
     show(button);
     show(text_input);
     show(checkbox);
+    show(toggle);
+    show(separator);
     show(states);
     show(children);
 }

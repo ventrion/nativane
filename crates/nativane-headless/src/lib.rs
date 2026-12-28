@@ -28,6 +28,8 @@
 //! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
 //! | TextInput | 160 x 24, whatever its content and placeholder |
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
+//! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
+//! | Separator | 1 x 1, the thickness of its line |
 //! | NativeHost | that of the [`StandIn`] it was given with [`Headless::attach`]; empty 0 x 0 |
 //!
 //! A Label with `wrap` breaks its text after spaces so that no line is wider
@@ -662,7 +664,12 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
             width: frame.width,
             height: frame.height,
         },
-        WidgetKind::Label | WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::NativeHost => {
+        WidgetKind::Label
+        | WidgetKind::Button
+        | WidgetKind::Checkbox
+        | WidgetKind::Toggle
+        | WidgetKind::Separator
+        | WidgetKind::NativeHost => {
             metrics::natural(control.kind, &control.properties, Some(frame.width))
         }
     }
@@ -753,7 +760,7 @@ impl Backend for HeadlessBackend {
         let push = |event| headless.0.sink.push(event);
         match (action, kind) {
             (Action::Click, WidgetKind::Button) => push(InputEvent::Click { node }),
-            (Action::Click | Action::Toggle, WidgetKind::Checkbox) => {
+            (Action::Click | Action::Toggle, WidgetKind::Checkbox | WidgetKind::Toggle) => {
                 headless.write(node, PropertyId::Checked, Value::Bool(!checked));
             }
             (Action::SetValue(value), WidgetKind::TextInput) => {
@@ -762,9 +769,13 @@ impl Backend for HeadlessBackend {
                 headless.write(node, PropertyId::Value, value.clone());
             }
             (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
-            (Action::Focus, WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox) => {
-                headless.0.focus.set(Some(node))
-            }
+            (
+                Action::Focus,
+                WidgetKind::Button
+                | WidgetKind::TextInput
+                | WidgetKind::Checkbox
+                | WidgetKind::Toggle,
+            ) => headless.0.focus.set(Some(node)),
             (Action::Focus, WidgetKind::NativeHost) => {
                 let contents = headless.0.contents.borrow();
                 let reason = match contents.get(&node) {

@@ -190,7 +190,7 @@ fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
     };
     let reply = call(cli.front, &mut client, Call::Node(params))?;
     let node: Node = read(cli.front, &reply)?;
-    if node.kind == "Checkbox" {
+    if node.kind == "Checkbox" || node.kind == "Toggle" {
         return set_checked(cli, &mut client, target, value, &node, &reply);
     }
     let value = Some(Scalar::String(value.into()));
@@ -198,7 +198,7 @@ fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
     Ok(done)
 }
 
-/// No control takes `set_value` for a check mark: a user can only toggle it, so
+/// No control takes `set_value` for a check mark or a switch: a user can only toggle it, so
 /// that is done if it is not as wanted.
 fn set_checked(
     cli: &Cli,
@@ -210,7 +210,8 @@ fn set_checked(
 ) -> Result<Done, Failure> {
     let Ok(wanted) = value.parse::<bool>() else {
         return Err(Failure::usage(format!(
-            "a Checkbox takes `true` or `false`, not {}",
+            "a {} takes `true` or `false`, not {}",
+            node.kind,
             text::quoted(value)
         )));
     };

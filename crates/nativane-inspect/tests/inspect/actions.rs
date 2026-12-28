@@ -41,14 +41,27 @@ pub fn controls() -> Ui {
     ui
 }
 
+/// The same with a Toggle "switch" and a Separator "line".
+fn controls_and_switch() -> Ui {
+    let ui = controls();
+    let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
+    ui.add(column, WidgetKind::Toggle, "switch", "Switch");
+    ui.add(column, WidgetKind::Separator, "line", "");
+    ui
+}
+
 #[test]
 fn an_action_answers_with_the_settled_node() {
-    let ui = controls();
+    let ui = controls_and_switch();
     let result = act(&ui, "input", r#"set_value="Ada""#).unwrap();
     let value = PropertyValue::String("Ada".into());
     assert_eq!(result.node.unwrap().properties["value"], value);
-    let node = act(&ui, "check", "toggle").unwrap().node.unwrap();
-    assert_eq!(node.properties["checked"], PropertyValue::Bool(true));
+    for target in ["check", "switch"] {
+        let node = act(&ui, target, "toggle").unwrap().node.unwrap();
+        assert_eq!(node.properties["checked"], PropertyValue::Bool(true));
+        let node = act(&ui, target, "click").unwrap().node.unwrap();
+        assert_eq!(node.properties["checked"], PropertyValue::Bool(false));
+    }
     let node = act(&ui, "input", "focus").unwrap().node.unwrap();
     assert!(node.focused);
     assert!(act(&ui, "input", "submit").unwrap().turn_error.is_none());
@@ -87,7 +100,7 @@ fn changes_that_wait_come_first_and_later_turns_are_waited_for() {
 
 #[test]
 fn an_impossible_action_says_why() {
-    let ui = controls();
+    let ui = controls_and_switch();
     let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
     let reason = |target, action| {
         let error = act(&ui, target, action).unwrap_err();
@@ -96,6 +109,8 @@ fn an_impossible_action_says_why() {
         error.data.unwrap().reason.unwrap()
     };
     assert_eq!(reason("button", "toggle"), Refusal::Unsupported);
+    assert_eq!(reason("line", "click"), Refusal::Unsupported);
+    assert_eq!(reason("line", "focus"), Refusal::Unsupported);
     ui.set(column, PropertyId::Enabled, false);
     assert_eq!(reason("button", "click"), Refusal::Disabled);
     ui.set(column, PropertyId::Visible, false);
@@ -137,9 +152,10 @@ fn a_value_of_the_wrong_type_says_what_to_send() {
 
 #[test]
 fn set_value_on_a_control_without_a_value_says_what_to_use() {
-    let ui = controls();
+    let ui = controls_and_switch();
     for (target, kind, instead) in [
         ("check", "Checkbox", "toggle"),
+        ("switch", "Toggle", "toggle"),
         ("button", "Button", "click"),
     ] {
         let error = act(&ui, target, r#"set_value="x""#).unwrap_err();

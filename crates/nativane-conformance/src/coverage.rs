@@ -37,6 +37,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "a Label takes no input, and the inspection does not see how it looks",
     ),
     (
+        "Separator.enabled",
+        "a Separator takes no input, and the inspection does not see how it looks",
+    ),
+    (
         "NativeHost.enabled",
         "it shows in what the widget lets the user do, and there is none without \
          the capability native_host",

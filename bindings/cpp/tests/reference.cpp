@@ -135,6 +135,27 @@ nativane::checkbox checkbox(nativane::ui ui)
     return terms;
 }
 
+nativane::toggle toggle(nativane::ui ui)
+{
+    // snippet: Toggle
+    auto is_dark = ui.state(false);
+    auto dark = ui.toggle()
+                    .id("dark")
+                    .text("Dark mode")
+                    .checked(is_dark)
+                    .on_change([=](bool is_on) { is_dark.set(is_on); });
+    // end: Toggle
+    return dark;
+}
+
+nativane::separator separator(nativane::ui ui)
+{
+    // snippet: Separator
+    auto line = ui.separator().id("line");
+    // end: Separator
+    return line;
+}
+
 nativane::column states(nativane::ui ui)
 {
     // snippet: states
@@ -201,7 +222,7 @@ void every_kind_of_node_runs()
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
         ui.window().child(ui.column().children({column(ui), row(ui), label(ui), button(ui),
-            text_input(ui), checkbox(ui), states(ui), children(ui)}));
+            text_input(ui), checkbox(ui), toggle(ui), separator(ui), states(ui), children(ui)}));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

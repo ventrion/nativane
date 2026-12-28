@@ -109,6 +109,33 @@ func every(ui nativane.UI) error {
 		Text("text of Checkbox é🙂").
 		Checked(true).
 		OnChange(func(value bool) { log.eventWith("checkbox", "change", value) }))
+	all.Child(ui.Toggle().ID("toggle").
+		AccessibleLabel("accessible_label of Toggle é🙂").
+		AccessibleDescription("accessible_description of Toggle é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		Text("text of Toggle é🙂").
+		Checked(true).
+		OnChange(func(value bool) { log.eventWith("toggle", "change", value) }))
+	all.Child(ui.Separator().ID("separator").
+		AccessibleLabel("accessible_label of Separator é🙂").
+		AccessibleDescription("accessible_description of Separator é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart))
 	all.Child(ui.NativeHost().ID("native_host").
 		AccessibleLabel("accessible_label of NativeHost é🙂").
 		AccessibleDescription("accessible_description of NativeHost é🙂").
@@ -148,6 +175,14 @@ func every(ui nativane.UI) error {
 	all.Child(ui.Checkbox().ID("checkbox_visible").
 		Visible(false))
 	all.Child(ui.Checkbox().ID("checkbox_enabled").
+		Enabled(false))
+	all.Child(ui.Toggle().ID("toggle_visible").
+		Visible(false))
+	all.Child(ui.Toggle().ID("toggle_enabled").
+		Enabled(false))
+	all.Child(ui.Separator().ID("separator_visible").
+		Visible(false))
+	all.Child(ui.Separator().ID("separator_enabled").
 		Enabled(false))
 	all.Child(ui.NativeHost().ID("native_host_visible").
 		Visible(false))

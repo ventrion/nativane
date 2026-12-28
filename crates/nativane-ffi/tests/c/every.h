@@ -19,6 +19,8 @@
     KIND(button, Button, 0, 1) \
     KIND(text_input, TextInput, 0, 1) \
     KIND(checkbox, Checkbox, 0, 1) \
+    KIND(toggle, Toggle, 0, 1) \
+    KIND(separator, Separator, 0, 0) \
     KIND(native_host, NativeHost, 0, 1)
 
 /* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM the name of the enum */
@@ -129,6 +131,36 @@
     ENUM(checkbox, align_self, AlignSelf) \
     STRING(checkbox, text) \
     BOOL(checkbox, checked) \
+    STRING(toggle, id) \
+    BOOL(toggle, visible) \
+    STRING(toggle, accessible_label) \
+    STRING(toggle, accessible_description) \
+    BOOL(toggle, enabled) \
+    LENGTH(toggle, width) \
+    LENGTH(toggle, height) \
+    LENGTH(toggle, min_width) \
+    LENGTH(toggle, min_height) \
+    LENGTH(toggle, max_width) \
+    LENGTH(toggle, max_height) \
+    F64(toggle, grow, 0.0) \
+    F64(toggle, shrink, 0.0) \
+    ENUM(toggle, align_self, AlignSelf) \
+    STRING(toggle, text) \
+    BOOL(toggle, checked) \
+    STRING(separator, id) \
+    BOOL(separator, visible) \
+    STRING(separator, accessible_label) \
+    STRING(separator, accessible_description) \
+    BOOL(separator, enabled) \
+    LENGTH(separator, width) \
+    LENGTH(separator, height) \
+    LENGTH(separator, min_width) \
+    LENGTH(separator, min_height) \
+    LENGTH(separator, max_width) \
+    LENGTH(separator, max_height) \
+    F64(separator, grow, 0.0) \
+    F64(separator, shrink, 0.0) \
+    ENUM(separator, align_self, AlignSelf) \
     STRING(native_host, id) \
     BOOL(native_host, visible) \
     STRING(native_host, accessible_label) \
@@ -151,7 +183,8 @@
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
-    BOOL(checkbox, change, "checked")
+    BOOL(checkbox, change, "checked") \
+    BOOL(toggle, change, "checked")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
@@ -431,6 +464,69 @@
     FUNCTION(nva_checkbox_set_checked) \
     FUNCTION(nva_checkbox_bind_checked) \
     FUNCTION(nva_checkbox_on_change) \
+    FUNCTION(nva_toggle_new) \
+    FUNCTION(nva_toggle_set_id) \
+    FUNCTION(nva_toggle_bind_id) \
+    FUNCTION(nva_toggle_set_visible) \
+    FUNCTION(nva_toggle_bind_visible) \
+    FUNCTION(nva_toggle_set_accessible_label) \
+    FUNCTION(nva_toggle_bind_accessible_label) \
+    FUNCTION(nva_toggle_set_accessible_description) \
+    FUNCTION(nva_toggle_bind_accessible_description) \
+    FUNCTION(nva_toggle_set_enabled) \
+    FUNCTION(nva_toggle_bind_enabled) \
+    FUNCTION(nva_toggle_set_width) \
+    FUNCTION(nva_toggle_bind_width) \
+    FUNCTION(nva_toggle_set_height) \
+    FUNCTION(nva_toggle_bind_height) \
+    FUNCTION(nva_toggle_set_min_width) \
+    FUNCTION(nva_toggle_bind_min_width) \
+    FUNCTION(nva_toggle_set_min_height) \
+    FUNCTION(nva_toggle_bind_min_height) \
+    FUNCTION(nva_toggle_set_max_width) \
+    FUNCTION(nva_toggle_bind_max_width) \
+    FUNCTION(nva_toggle_set_max_height) \
+    FUNCTION(nva_toggle_bind_max_height) \
+    FUNCTION(nva_toggle_set_grow) \
+    FUNCTION(nva_toggle_bind_grow) \
+    FUNCTION(nva_toggle_set_shrink) \
+    FUNCTION(nva_toggle_bind_shrink) \
+    FUNCTION(nva_toggle_set_align_self) \
+    FUNCTION(nva_toggle_bind_align_self) \
+    FUNCTION(nva_toggle_set_text) \
+    FUNCTION(nva_toggle_bind_text) \
+    FUNCTION(nva_toggle_set_checked) \
+    FUNCTION(nva_toggle_bind_checked) \
+    FUNCTION(nva_toggle_on_change) \
+    FUNCTION(nva_separator_new) \
+    FUNCTION(nva_separator_set_id) \
+    FUNCTION(nva_separator_bind_id) \
+    FUNCTION(nva_separator_set_visible) \
+    FUNCTION(nva_separator_bind_visible) \
+    FUNCTION(nva_separator_set_accessible_label) \
+    FUNCTION(nva_separator_bind_accessible_label) \
+    FUNCTION(nva_separator_set_accessible_description) \
+    FUNCTION(nva_separator_bind_accessible_description) \
+    FUNCTION(nva_separator_set_enabled) \
+    FUNCTION(nva_separator_bind_enabled) \
+    FUNCTION(nva_separator_set_width) \
+    FUNCTION(nva_separator_bind_width) \
+    FUNCTION(nva_separator_set_height) \
+    FUNCTION(nva_separator_bind_height) \
+    FUNCTION(nva_separator_set_min_width) \
+    FUNCTION(nva_separator_bind_min_width) \
+    FUNCTION(nva_separator_set_min_height) \
+    FUNCTION(nva_separator_bind_min_height) \
+    FUNCTION(nva_separator_set_max_width) \
+    FUNCTION(nva_separator_bind_max_width) \
+    FUNCTION(nva_separator_set_max_height) \
+    FUNCTION(nva_separator_bind_max_height) \
+    FUNCTION(nva_separator_set_grow) \
+    FUNCTION(nva_separator_bind_grow) \
+    FUNCTION(nva_separator_set_shrink) \
+    FUNCTION(nva_separator_bind_shrink) \
+    FUNCTION(nva_separator_set_align_self) \
+    FUNCTION(nva_separator_bind_align_self) \
     FUNCTION(nva_native_host_new) \
     FUNCTION(nva_native_host_set_id) \
     FUNCTION(nva_native_host_bind_id) \

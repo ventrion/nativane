@@ -343,7 +343,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -549,6 +549,48 @@ terms := ui.Checkbox().
 	OnChange(isAccepted.Set)
 ```
 
+### Toggle
+
+A switch that is on or off, with a label.
+
+`ui.Toggle()` makes one, a `nativane.Toggle`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box is checked. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+
+[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+
+```go
+isDark := nativane.NewState(ui, false)
+dark := ui.Toggle().
+	ID("dark").
+	Text("Dark mode").
+	BindChecked(isDark).
+	OnChange(isDark.Set)
+```
+
+### Separator
+
+A line across its container, between what comes before and after it.
+
+`ui.Separator()` makes one, a `nativane.Separator`. It has no children.
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Detach()`, `Destroy()`.
+
+```go
+line := ui.Separator().ID("line")
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -615,7 +657,7 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 | `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row | Destroys all children. |
-| `Focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `Focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `Destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |

@@ -219,7 +219,7 @@ fn the_natural_sizes_of_the_widgets() {
         ui.run();
         assert_eq!(ui.size(node), expected, "{kind:?} {set:?}");
     };
-    use WidgetKind::{Button, Checkbox, Label, NativeHost, TextInput};
+    use WidgetKind::{Button, Checkbox, Label, NativeHost, Separator, TextInput, Toggle};
     check(Label, &[], [0., 16.]);
     check(Label, &[text("ab\ncdef")], [32., 32.]);
     check(Button, &[text("OK")], [32., 24.]);
@@ -234,6 +234,38 @@ fn the_natural_sizes_of_the_widgets() {
     check(Checkbox, &[], [16., 16.]);
     check(Checkbox, &[text("ab")], [40., 16.]);
     check(NativeHost, &[], [0., 0.]);
+    check(Toggle, &[], [32., 16.]);
+    check(Toggle, &[text("ab")], [56., 16.]);
+    // A Separator is as thick as a line, and as long as its container is wide.
+    check(Separator, &[], [400., 1.]);
+}
+
+/// A Separator lies across its container: `align_self` `auto` stretches it,
+/// whatever the container's `align` says.
+#[test]
+fn a_separator_lies_across_its_container() {
+    let frame = |container, set: Set| {
+        let ui = Ui::new();
+        let window = ui.window(200., 100.);
+        let container = ui.add(window, container, &[align(Align::Center)]);
+        ui.add(container, WidgetKind::Label, &[text("abcd")]);
+        let separator = ui.add(container, WidgetKind::Separator, set);
+        ui.add(container, WidgetKind::Label, &[text("abcd")]);
+        ui.run();
+        ui.frame(separator)
+    };
+    use WidgetKind::{Column, Row};
+    assert_eq!(frame(Column, &[]), [0., 16., 200., 1.]);
+    assert_eq!(frame(Row, &[]), [32., 0., 1., 100.]);
+    // Set back to `auto`, it stretches again.
+    let back = [own(AlignSelf::Start), own(AlignSelf::Auto)];
+    assert_eq!(frame(Column, &back), [0., 16., 200., 1.]);
+    // Anything else is what it says, and leaves a dot as long as it is thick.
+    assert_eq!(frame(Column, &[own(AlignSelf::Start)]), [0., 16., 1., 1.]);
+    assert_eq!(frame(Row, &[own(AlignSelf::End)]), [32., 99., 1., 1.]);
+    // A length stays.
+    assert_eq!(frame(Column, &[length(Width, 40.)]), [0., 16., 40., 1.]);
+    assert_eq!(frame(Row, &[length(Height, 40.)]), [32., 0., 1., 40.]);
 }
 
 /// The child of a window fills it. `grow`, `shrink` and `align_self` have no

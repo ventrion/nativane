@@ -1973,6 +1973,527 @@ func (n Checkbox) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Checkbox", "Destroy")
 }
 
+// Toggle makes a node of the kind [Toggle]: a switch that is on or off, with a label.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Toggle() Toggle {
+	return Toggle{item{ui.make(C.nativane_go_make_fn(C.nva_toggle_new), "Toggle")}}
+}
+
+// Toggle is a handle of a node: a switch that is on or off, with a label.
+//
+// [UI.Toggle] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Toggle struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Toggle) ID(value string) Toggle {
+	n.setString(C.nativane_go_string_fn(C.nva_toggle_set_id), "Toggle", "ID", value)
+	return n
+}
+
+// BindID has the property of [Toggle.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindID(value Signal[string]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_id), "Toggle", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Toggle) Visible(value bool) Toggle {
+	n.setBool(C.nativane_go_bool_fn(C.nva_toggle_set_visible), "Toggle", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Toggle.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindVisible(value Signal[bool]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_visible), "Toggle", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Toggle) AccessibleLabel(value string) Toggle {
+	n.setString(C.nativane_go_string_fn(C.nva_toggle_set_accessible_label), "Toggle", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Toggle.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindAccessibleLabel(value Signal[string]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_accessible_label), "Toggle", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Toggle) AccessibleDescription(value string) Toggle {
+	n.setString(C.nativane_go_string_fn(C.nva_toggle_set_accessible_description), "Toggle", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Toggle.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindAccessibleDescription(value Signal[string]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_accessible_description), "Toggle", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Toggle) Enabled(value bool) Toggle {
+	n.setBool(C.nativane_go_bool_fn(C.nva_toggle_set_enabled), "Toggle", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Toggle.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindEnabled(value Signal[bool]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_enabled), "Toggle", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window, the initial content width.
+//
+// Default: [Auto].
+func (n Toggle) Width(value Length) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_width), "Toggle", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Toggle.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindWidth(value Signal[Length]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_width), "Toggle", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window, the initial content height.
+//
+// Default: [Auto].
+func (n Toggle) Height(value Length) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_height), "Toggle", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Toggle.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindHeight(value Signal[Length]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_height), "Toggle", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Toggle) MinWidth(value Length) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_min_width), "Toggle", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Toggle.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindMinWidth(value Signal[Length]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_min_width), "Toggle", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Toggle) MinHeight(value Length) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_min_height), "Toggle", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Toggle.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindMinHeight(value Signal[Length]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_min_height), "Toggle", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Toggle) MaxWidth(value Length) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_max_width), "Toggle", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Toggle.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindMaxWidth(value Signal[Length]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_max_width), "Toggle", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Toggle) MaxHeight(value Length) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_max_height), "Toggle", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Toggle.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindMaxHeight(value Signal[Length]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_max_height), "Toggle", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes.
+//
+// Default: 0. Smallest: 0.
+func (n Toggle) Grow(value float64) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_grow), "Toggle", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Toggle.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindGrow(value Signal[float64]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_grow), "Toggle", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Toggle) Shrink(value float64) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_shrink), "Toggle", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Toggle.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindShrink(value Signal[float64]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_shrink), "Toggle", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Toggle) AlignSelf(value AlignSelf) Toggle {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_toggle_set_align_self), "Toggle", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Toggle.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindAlignSelf(value Signal[AlignSelf]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_align_self), "Toggle", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// Text sets a property: text the node shows.
+//
+// Default: "".
+func (n Toggle) Text(value string) Toggle {
+	n.setString(C.nativane_go_string_fn(C.nva_toggle_set_text), "Toggle", "Text", value)
+	return n
+}
+
+// BindText has the property of [Toggle.Text] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindText(value Signal[string]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_text), "Toggle", "BindText", value, passString)
+	return n
+}
+
+// Checked sets a property: whether the box is checked.
+//
+// Default: false.
+func (n Toggle) Checked(value bool) Toggle {
+	n.setBool(C.nativane_go_bool_fn(C.nva_toggle_set_checked), "Toggle", "Checked", value)
+	return n
+}
+
+// BindChecked has the property of [Toggle.Checked] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindChecked(value Signal[bool]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_checked), "Toggle", "BindChecked", value, passBool)
+	return n
+}
+
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets checked: whether the box is checked.
+//
+// It replaces the handler set before.
+func (n Toggle) OnChange(handler func(checked bool)) Toggle {
+	n.onBoolEvent(C.nativane_go_bool_event_fn(C.nva_toggle_on_change), "Toggle", "OnChange", handler)
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n Toggle) Focus() Toggle {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "Toggle", "Focus")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Toggle.Destroy]
+// if it is not needed again.
+func (n Toggle) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Toggle", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Toggle) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Toggle", "Destroy")
+}
+
+// Separator makes a node of the kind [Separator]: a line across its container, between what comes before and after it.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Separator() Separator {
+	return Separator{item{ui.make(C.nativane_go_make_fn(C.nva_separator_new), "Separator")}}
+}
+
+// Separator is a handle of a node: a line across its container, between what comes before and after it.
+//
+// [UI.Separator] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Separator struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Separator) ID(value string) Separator {
+	n.setString(C.nativane_go_string_fn(C.nva_separator_set_id), "Separator", "ID", value)
+	return n
+}
+
+// BindID has the property of [Separator.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindID(value Signal[string]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_id), "Separator", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Separator) Visible(value bool) Separator {
+	n.setBool(C.nativane_go_bool_fn(C.nva_separator_set_visible), "Separator", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Separator.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindVisible(value Signal[bool]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_visible), "Separator", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Separator) AccessibleLabel(value string) Separator {
+	n.setString(C.nativane_go_string_fn(C.nva_separator_set_accessible_label), "Separator", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Separator.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindAccessibleLabel(value Signal[string]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_accessible_label), "Separator", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Separator) AccessibleDescription(value string) Separator {
+	n.setString(C.nativane_go_string_fn(C.nva_separator_set_accessible_description), "Separator", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Separator.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindAccessibleDescription(value Signal[string]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_accessible_description), "Separator", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Separator) Enabled(value bool) Separator {
+	n.setBool(C.nativane_go_bool_fn(C.nva_separator_set_enabled), "Separator", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Separator.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindEnabled(value Signal[bool]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_enabled), "Separator", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window, the initial content width.
+//
+// Default: [Auto].
+func (n Separator) Width(value Length) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_width), "Separator", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Separator.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindWidth(value Signal[Length]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_width), "Separator", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window, the initial content height.
+//
+// Default: [Auto].
+func (n Separator) Height(value Length) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_height), "Separator", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Separator.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindHeight(value Signal[Length]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_height), "Separator", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Separator) MinWidth(value Length) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_min_width), "Separator", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Separator.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindMinWidth(value Signal[Length]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_min_width), "Separator", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Separator) MinHeight(value Length) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_min_height), "Separator", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Separator.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindMinHeight(value Signal[Length]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_min_height), "Separator", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Separator) MaxWidth(value Length) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_max_width), "Separator", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Separator.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindMaxWidth(value Signal[Length]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_max_width), "Separator", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Separator) MaxHeight(value Length) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_max_height), "Separator", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Separator.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindMaxHeight(value Signal[Length]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_max_height), "Separator", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes.
+//
+// Default: 0. Smallest: 0.
+func (n Separator) Grow(value float64) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_grow), "Separator", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Separator.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindGrow(value Signal[float64]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_grow), "Separator", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Separator) Shrink(value float64) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_shrink), "Separator", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Separator.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindShrink(value Signal[float64]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_shrink), "Separator", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Separator) AlignSelf(value AlignSelf) Separator {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_separator_set_align_self), "Separator", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Separator.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindAlignSelf(value Signal[AlignSelf]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_align_self), "Separator", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Separator.Destroy]
+// if it is not needed again.
+func (n Separator) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Separator", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Separator) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Separator", "Destroy")
+}
+
 // NativeHost makes a node of the kind [NativeHost]: hosts one platform widget supplied by the application.
 //
 // It is not shown until it is the child of another node. One that never is stays,

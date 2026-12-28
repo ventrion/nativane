@@ -518,6 +518,10 @@ pub enum WidgetKind {
     TextInput,
     /// A box the user can check, with a label.
     Checkbox,
+    /// A switch that is on or off, with a label.
+    Toggle,
+    /// A line across its container, between what comes before and after it.
+    Separator,
     /// Hosts one platform widget supplied by the application.
     NativeHost,
 }
@@ -532,6 +536,8 @@ impl WidgetKind {
         WidgetKind::Button,
         WidgetKind::TextInput,
         WidgetKind::Checkbox,
+        WidgetKind::Toggle,
+        WidgetKind::Separator,
         WidgetKind::NativeHost,
     ];
 
@@ -545,6 +551,8 @@ impl WidgetKind {
             WidgetKind::Button => "Button",
             WidgetKind::TextInput => "TextInput",
             WidgetKind::Checkbox => "Checkbox",
+            WidgetKind::Toggle => "Toggle",
+            WidgetKind::Separator => "Separator",
             WidgetKind::NativeHost => "NativeHost",
         }
     }
@@ -561,6 +569,8 @@ impl WidgetKind {
             WidgetKind::Button => Children::None,
             WidgetKind::TextInput => Children::None,
             WidgetKind::Checkbox => Children::None,
+            WidgetKind::Toggle => Children::None,
+            WidgetKind::Separator => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
     }
@@ -575,6 +585,8 @@ impl WidgetKind {
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
             WidgetKind::Checkbox => true,
+            WidgetKind::Toggle => true,
+            WidgetKind::Separator => false,
             WidgetKind::NativeHost => true,
         }
     }
@@ -702,6 +714,40 @@ impl WidgetKind {
                 PropertyId::Text,
                 PropertyId::Checked,
             ],
+            WidgetKind::Toggle => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Text,
+                PropertyId::Checked,
+            ],
+            WidgetKind::Separator => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+            ],
             WidgetKind::NativeHost => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -761,6 +807,12 @@ impl WidgetKind {
                 payload: Some(ValueType::Bool),
                 property: Some(PropertyId::Checked),
             }],
+            WidgetKind::Toggle => &[EventSignature {
+                kind: EventKind::Change,
+                payload: Some(ValueType::Bool),
+                property: Some(PropertyId::Checked),
+            }],
+            WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }
     }

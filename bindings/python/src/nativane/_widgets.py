@@ -34,7 +34,9 @@ __all__ = [
     "Label",
     "NativeHost",
     "Row",
+    "Separator",
     "TextInput",
+    "Toggle",
     "Ui",
     "Window",
 ]
@@ -1807,6 +1809,489 @@ class Checkbox(Focusable, Child):
         return self
 
 
+class Toggle(Focusable, Child):
+    """A switch that is on or off, with a label.
+
+    Made by ``Ui.toggle``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Toggle:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_toggle_set_id,
+            library.nva_toggle_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Toggle:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_toggle_set_visible,
+            library.nva_toggle_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Toggle:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_toggle_set_accessible_label,
+            library.nva_toggle_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Toggle:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_toggle_set_accessible_description,
+            library.nva_toggle_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Toggle:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_toggle_set_enabled,
+            library.nva_toggle_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Toggle:
+        """Width in logical pixels; for a Window, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_toggle_set_width,
+            library.nva_toggle_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Toggle:
+        """Height in logical pixels; for a Window, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_toggle_set_height,
+            library.nva_toggle_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Toggle:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_toggle_set_min_width,
+            library.nva_toggle_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Toggle:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_toggle_set_min_height,
+            library.nva_toggle_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Toggle:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_toggle_set_max_width,
+            library.nva_toggle_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Toggle:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_toggle_set_max_height,
+            library.nva_toggle_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Toggle:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_toggle_set_grow,
+            library.nva_toggle_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Toggle:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_toggle_set_shrink,
+            library.nva_toggle_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Toggle:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_toggle_set_align_self,
+            library.nva_toggle_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Toggle:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_toggle_set_text,
+            library.nva_toggle_bind_text,
+            text,
+        )
+        return self
+
+    def checked(self, checked: bool | Signal[bool]) -> Toggle:
+        """Whether the box is checked.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "checked",
+            BOOL,
+            library.nva_toggle_set_checked,
+            library.nva_toggle_bind_checked,
+            checked,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[bool], object]) -> Toggle:
+        """The user changed the node's value.
+
+        The handler gets ``checked``: Whether the box is checked. It replaces the
+        handler set before.
+        """
+        set_handler(
+            self, "on_change", run_bool_event, library.nva_toggle_on_change, handler
+        )
+        return self
+
+
+class Separator(Child):
+    """A line across its container, between what comes before and after it.
+
+    Made by ``Ui.separator``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Separator:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_separator_set_id,
+            library.nva_separator_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Separator:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_separator_set_visible,
+            library.nva_separator_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Separator:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_separator_set_accessible_label,
+            library.nva_separator_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Separator:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_separator_set_accessible_description,
+            library.nva_separator_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Separator:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_separator_set_enabled,
+            library.nva_separator_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Separator:
+        """Width in logical pixels; for a Window, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_separator_set_width,
+            library.nva_separator_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Separator:
+        """Height in logical pixels; for a Window, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_separator_set_height,
+            library.nva_separator_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Separator:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_separator_set_min_width,
+            library.nva_separator_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Separator:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_separator_set_min_height,
+            library.nva_separator_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Separator:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_separator_set_max_width,
+            library.nva_separator_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Separator:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_separator_set_max_height,
+            library.nva_separator_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Separator:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_separator_set_grow,
+            library.nva_separator_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Separator:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_separator_set_shrink,
+            library.nva_separator_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Separator:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_separator_set_align_self,
+            library.nva_separator_bind_align_self,
+            align_self,
+        )
+        return self
+
+
 class NativeHost(HostContent, Focusable, Child):
     """Hosts one platform widget supplied by the application.
 
@@ -2090,6 +2575,23 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Checkbox(self, create(self, "checkbox", library.nva_checkbox_new))
+
+    def toggle(self) -> Toggle:
+        """Makes a ``Toggle``. A switch that is on or off, with a label.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Toggle(self, create(self, "toggle", library.nva_toggle_new))
+
+    def separator(self) -> Separator:
+        """Makes a ``Separator``. A line across its container, between what comes before
+        and after it.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Separator(self, create(self, "separator", library.nva_separator_new))
 
     def native_host(self) -> NativeHost:
         """Makes a ``NativeHost``. Hosts one platform widget supplied by the

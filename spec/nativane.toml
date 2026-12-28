@@ -18,7 +18,7 @@
 # which part.
 [abi]
 major = 0
-minor = 5
+minor = 6
 
 [[capability]]
 name = "multiple_windows"
@@ -333,6 +333,23 @@ properties = ["text", "checked"]
 events = [
   { name = "change", property = "checked" },
 ]
+
+[[kind]]
+name = "Toggle"
+doc = "A switch that is on or off, with a label."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["text", "checked"]
+events = [
+  { name = "change", property = "checked" },
+]
+
+[[kind]]
+name = "Separator"
+doc = "A line across its container, between what comes before and after it."
+children = "none"
+groups = ["common", "control", "item"]
 
 [[kind]]
 name = "NativeHost"

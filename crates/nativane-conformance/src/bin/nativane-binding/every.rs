@@ -129,6 +129,39 @@ pub(crate) fn every(ui: Ui) {
             .on_change(move |value| log.event_with("checkbox", "change", value)),
     );
     all.child(
+        ui.toggle()
+            .id("toggle")
+            .accessible_label("accessible_label of Toggle é🙂")
+            .accessible_description("accessible_description of Toggle é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .text("text of Toggle é🙂")
+            .checked(true)
+            .on_change(move |value| log.event_with("toggle", "change", value)),
+    );
+    all.child(
+        ui.separator()
+            .id("separator")
+            .accessible_label("accessible_label of Separator é🙂")
+            .accessible_description("accessible_description of Separator é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start),
+    );
+    all.child(
         ui.native_host()
             .id("native_host")
             .accessible_label("accessible_label of NativeHost é🙂")
@@ -159,6 +192,10 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.text_input().id("text_input_enabled").enabled(false));
     all.child(ui.checkbox().id("checkbox_visible").visible(false));
     all.child(ui.checkbox().id("checkbox_enabled").enabled(false));
+    all.child(ui.toggle().id("toggle_visible").visible(false));
+    all.child(ui.toggle().id("toggle_enabled").enabled(false));
+    all.child(ui.separator().id("separator_visible").visible(false));
+    all.child(ui.separator().id("separator_enabled").enabled(false));
     all.child(ui.native_host().id("native_host_visible").visible(false));
     all.child(ui.native_host().id("native_host_enabled").enabled(false));
     all.child(

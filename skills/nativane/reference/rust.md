@@ -340,7 +340,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -556,6 +556,49 @@ let terms = ui
     .on_change(move |is_checked| is_accepted.set(is_checked));
 ```
 
+### Toggle
+
+A switch that is on or off, with a label.
+
+`ui.toggle()` makes one, a `Toggle`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
+| `checked(checked: impl IntoProperty<bool>)` | `false` | Whether the box is checked. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `FnMut(bool) + 'static` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+
+[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+
+```rust
+let is_dark = ui.state(false);
+let dark = ui
+    .toggle()
+    .id("dark")
+    .text("Dark mode")
+    .checked(is_dark)
+    .on_change(move |is_on| is_dark.set(is_on));
+```
+
+### Separator
+
+A line across its container, between what comes before and after it.
+
+`ui.separator()` makes one, a `Separator`. It has no children.
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```rust
+let line = ui.separator().id("line");
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -631,7 +674,7 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 | `children(nodes_of_one_kind)` | Column, Row | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |

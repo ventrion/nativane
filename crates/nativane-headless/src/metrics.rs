@@ -13,6 +13,12 @@ const TEXT_INPUT: Size = Size {
 };
 const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
+const SWITCH_WIDTH: f64 = 32.0;
+const SWITCH_SPACING: f64 = 8.0;
+const SEPARATOR: Size = Size {
+    width: 1.0,
+    height: 1.0,
+};
 
 /// How much smaller than a line a width may be and still hold it. The core
 /// adds and subtracts lengths as `f32`.
@@ -73,6 +79,15 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             },
             height: LINE,
         },
+        WidgetKind::Toggle => Size {
+            width: if text.is_empty() {
+                SWITCH_WIDTH
+            } else {
+                line_width(text) + SWITCH_SPACING + SWITCH_WIDTH
+            },
+            height: LINE,
+        },
+        WidgetKind::Separator => SEPARATOR,
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost => {
             Size::default()
         }

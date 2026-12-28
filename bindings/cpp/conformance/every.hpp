@@ -113,6 +113,33 @@ inline void every(nativane::ui ui)
         .text("text of Checkbox é🙂")
         .checked(true)
         .on_change([=](bool value) { log.event("checkbox", "change", value); }));
+    all.child(ui.toggle().id("toggle")
+        .accessible_label("accessible_label of Toggle é🙂")
+        .accessible_description("accessible_description of Toggle é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .text("text of Toggle é🙂")
+        .checked(true)
+        .on_change([=](bool value) { log.event("toggle", "change", value); }));
+    all.child(ui.separator().id("separator")
+        .accessible_label("accessible_label of Separator é🙂")
+        .accessible_description("accessible_description of Separator é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start));
     all.child(ui.native_host().id("native_host")
         .accessible_label("accessible_label of NativeHost é🙂")
         .accessible_description("accessible_description of NativeHost é🙂")
@@ -152,6 +179,14 @@ inline void every(nativane::ui ui)
     all.child(ui.checkbox().id("checkbox_visible")
         .visible(false));
     all.child(ui.checkbox().id("checkbox_enabled")
+        .enabled(false));
+    all.child(ui.toggle().id("toggle_visible")
+        .visible(false));
+    all.child(ui.toggle().id("toggle_enabled")
+        .enabled(false));
+    all.child(ui.separator().id("separator_visible")
+        .visible(false));
+    all.child(ui.separator().id("separator_enabled")
         .enabled(false));
     all.child(ui.native_host().id("native_host_visible")
         .visible(false));
