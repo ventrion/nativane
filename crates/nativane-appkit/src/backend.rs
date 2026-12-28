@@ -701,6 +701,8 @@ impl Shared {
                     window.set_min_size(size);
                 }
             }
+            // Of a kind that is not finished.
+            Op::SetRows { .. } | Op::SetClickable { .. } => {}
         }
         Ok(())
     }

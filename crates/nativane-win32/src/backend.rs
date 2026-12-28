@@ -777,6 +777,8 @@ impl Shared {
                     window.may_be_small = true;
                 }
             }
+            // Of a kind that is not finished.
+            Op::SetRows { .. } | Op::SetClickable { .. } => {}
         }
         Ok(())
     }

@@ -97,6 +97,18 @@ pub(crate) fn create(
             }
             (view.upcast(), Some(content))
         }
+        // Not finished: an empty place, in which the columns are not seen.
+        WidgetKind::Table => {
+            let place = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let columns = container(false);
+            columns.set_visible(false);
+            place.append(&columns);
+            (place.upcast(), Some(columns))
+        }
+        WidgetKind::TableColumn => {
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            (column.upcast(), None)
+        }
         WidgetKind::NativeHost => (Host::new(shared.clone(), node).upcast(), None),
         WidgetKind::Label => {
             let label = gtk4::Label::new(None);

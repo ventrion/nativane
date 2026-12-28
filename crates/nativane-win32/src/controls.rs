@@ -237,7 +237,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
         // Not finished.
-        WidgetKind::ScrollView => None,
+        WidgetKind::ScrollView | WidgetKind::Table | WidgetKind::TableColumn => None,
     }
 }
 

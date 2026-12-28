@@ -1031,6 +1031,8 @@ impl Shared {
                     host.queue_resize();
                 }
             }
+            // Of a kind that is not finished.
+            Op::SetRows { .. } | Op::SetClickable { .. } => {}
         }
     }
 
@@ -1630,7 +1632,9 @@ fn node_of(op: &Op) -> NodeId {
         | Op::Set { node, .. }
         | Op::Destroy { node }
         | Op::SetFrame { node, .. }
-        | Op::SetMinSize { node, .. } => node,
+        | Op::SetMinSize { node, .. }
+        | Op::SetRows { node, .. }
+        | Op::SetClickable { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }
 }
