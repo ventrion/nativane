@@ -513,6 +513,14 @@ impl Application {
                 return Err(ActionError::Failed(reason.into()));
             }
         }
+        // An option is one line, and so is what an action chooses.
+        let line = match action {
+            Action::SetValue(value) if self.kind(node) == Ok(WidgetKind::Select) => {
+                Some(Action::SetValue(PropertyId::Value.normalize(value.clone())))
+            }
+            _ => None,
+        };
+        let action = line.as_ref().unwrap_or(action);
         {
             let tree = self.inner.tree.borrow();
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;

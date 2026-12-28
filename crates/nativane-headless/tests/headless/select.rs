@@ -90,3 +90,61 @@ fn equal_options_are_not_sent_again() {
     assert_eq!(set, 1);
     assert!(ui.tap.measured.borrow().contains(&select));
 }
+
+/// What the application or an action sets is made one line, as the options are.
+#[test]
+fn a_value_with_a_line_break_is_the_option_without_it() {
+    let ui = Ui::new();
+    let select = select(&ui, &["A4", "Letter"], "Let\nter");
+    let shown = || {
+        let control = ui.headless.control(select).unwrap();
+        control.value(PropertyId::Value).cloned()
+    };
+    assert_eq!(shown(), Some("Letter".into()));
+    choose(&ui, select, "A\r\n4").unwrap();
+    assert_eq!(shown(), Some("A4".into()));
+    let value = ui.app.property(select, PropertyId::Value).unwrap();
+    assert_eq!(value, "A4".into());
+}
+
+/// The user chooses, and before the core has heard of it the application sends
+/// other options and another value. The choice is what the control looks up in
+/// these, whether they have it or not.
+#[test]
+fn a_choice_counts_before_the_core_has_handled_it() {
+    let lists: [&[&str]; 2] = [&["Letter", "A4", "A5"], &["Letter", "A5"]];
+    for options in lists {
+        let ui = Ui::new();
+        let select = select(&ui, &["A4", "Letter"], "Letter");
+        let other = ui.window(100.0, 100.0);
+        let button = ui.add(other, WidgetKind::Button, &[]);
+        ui.run();
+        // Handled before the choice, as it comes before it.
+        let weak = ui.app.downgrade();
+        let change = move |_: &nativane_core::Event| {
+            let app = weak.upgrade().unwrap();
+            app.set(select, PropertyId::Options, list(options)).unwrap();
+            app.set(select, PropertyId::Value, "A5").unwrap();
+        };
+        ui.app
+            .set_handler(button, EventKind::Click, change)
+            .unwrap();
+        ui.tap.batches.borrow_mut().clear();
+        ui.app.perform(button, &Action::Click).unwrap();
+        ui.app
+            .perform(select, &Action::SetValue("A4".into()))
+            .unwrap();
+        ui.run();
+
+        let batches = ui.tap.batches.borrow();
+        let set = batches.iter().flatten().filter_map(|op| match op {
+            Op::Set { property, .. } => Some(*property),
+            _ => None,
+        });
+        assert_eq!(set.collect::<Vec<_>>(), [PropertyId::Options]);
+        let control = ui.headless.control(select).unwrap();
+        assert_eq!(control.value(PropertyId::Value), Some(&"A4".into()));
+        let value = ui.app.property(select, PropertyId::Value).unwrap();
+        assert_eq!(value, "A4".into());
+    }
+}
