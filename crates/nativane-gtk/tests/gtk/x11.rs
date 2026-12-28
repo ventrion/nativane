@@ -291,6 +291,31 @@ impl User {
         self.send(BUTTON_RELEASE, 5, 0, 0);
     }
 
+    /// Presses the button at one place of a widget, moves through the others
+    /// and lets go. A place is how far across the widget it is, from 0 to 1,
+    /// in the middle of its height.
+    pub fn drag(
+        &self,
+        window: &gtk4::Window,
+        widget: &impl IsA<gtk4::Widget>,
+        places: &[f32],
+        // GTK keeps only the last of the moves that wait.
+        mut wait: impl FnMut(usize),
+    ) {
+        let bounds = widget.compute_bounds(window).unwrap();
+        let (dx, dy) = window.surface_transform();
+        let y = (f64::from(bounds.y() + bounds.height() / 2.0) + dy) as i16;
+        for (index, place) in places.iter().enumerate() {
+            let x = (f64::from(bounds.x() + bounds.width() * place) + dx) as i16;
+            self.send(MOTION, 0, x, y);
+            if index == 0 {
+                self.send(BUTTON_PRESS, 1, 0, 0);
+            }
+            wait(index);
+        }
+        self.send(BUTTON_RELEASE, 1, 0, 0);
+    }
+
     /// What a window manager sends for the close button of a window.
     pub fn close(&self, window: &gtk4::Window) {
         let target = self.find(window);

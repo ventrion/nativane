@@ -23,6 +23,7 @@ use crate::container::{Container, Role};
 use crate::controls;
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::slider::Slider;
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -276,7 +277,12 @@ fn add_style(display: &gdk::Display) {
     STYLED.with_borrow_mut(|styled| {
         if !styled.contains(display) {
             let provider = gtk4::CssProvider::new();
-            provider.load_from_string(".nativane { margin: 0; }");
+            provider.load_from_string(concat!(
+                ".nativane { margin: 0; }",
+                // The theme would have a ProgressBar be 150 wide at least.
+                ".nativane progressbar.horizontal > trough,",
+                ".nativane progressbar.horizontal > trough > progress { min-width: 0; }",
+            ));
             gtk4::style_context_add_provider_for_display(
                 display,
                 &provider,
@@ -1088,7 +1094,9 @@ impl Shared {
                 (PropertyId::Value, _) => {
                     entry.known = Some(Value::String(controls::text(value)));
                 }
-                (PropertyId::Checked, _) => entry.known = Some(value.clone()),
+                (PropertyId::Checked | PropertyId::Number, _) => {
+                    entry.known = Some(value.clone());
+                }
                 _ => {}
             }
             (entry.widget.clone(), entry.kind)
@@ -1480,8 +1488,16 @@ impl Shared {
         let check = widget.downcast_ref::<gtk4::CheckButton>();
         let entry = widget.downcast_ref::<gtk4::Entry>();
         let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
+        let slider = widget.downcast_ref::<Slider>();
         let window = widget.downcast_ref::<gtk4::Window>();
         match action {
+            Action::SetValue(value) if slider.is_some() => {
+                let allowed = PropertyId::Number.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let (Some(slider), &Value::F64(number)) = (slider, value) {
+                    slider.choose(number).map_err(ActionError::Failed)?;
+                }
+            }
             Action::Click if button.is_some() => {
                 button
                     .into_iter()
@@ -1518,7 +1534,11 @@ impl Shared {
                 }
             }
             Action::Focus
-                if button.is_some() || check.is_some() || entry.is_some() || switch.is_some() =>
+                if button.is_some()
+                    || check.is_some()
+                    || entry.is_some()
+                    || switch.is_some()
+                    || slider.is_some() =>
             {
                 let control = switch.map_or(&widget, |switch| switch.upcast_ref());
                 if !control.grab_focus() {
