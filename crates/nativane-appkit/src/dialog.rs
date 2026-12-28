@@ -4,7 +4,13 @@
 //! AppKit shows one sheet of a window at a time, and has another one wait until that is
 //! gone. A Dialog that is opened later is to be in front, whichever window it is over.
 //! So each is the sheet of the one before it, and the first that of the Window; when one
-//! goes or comes back, those behind it are put up again after it.
+//! goes or comes back, those over it are put up again after it. Each step of a sheet on
+//! the screen blocks until it has slid into its place or away, and nothing says
+//! otherwise, so there are as few of them as can be: a window that is ordered out keeps
+//! its sheets, and one that is over a sheet that is gone is off the screen and goes at
+//! once.
+
+use std::collections::HashMap;
 
 use nativane_core::{NodeId, WidgetKind};
 use objc2::rc::Retained;
@@ -30,14 +36,11 @@ pub(crate) struct Sheets {
 }
 
 impl Shared {
-    /// The Dialogs over a Window that are to be shown, in their order.
+    /// The Dialogs over a Window that are to be shown while that is, in their order.
     fn wanted_over(&self, window: NodeId) -> Vec<NodeId> {
         let (nodes, opened) = (self.nodes.borrow(), self.opened.borrow());
         let is_wanted = |node: &NodeId| nodes.get(node).is_some_and(Node::is_wanted);
         let mut shown = Vec::new();
-        if !is_wanted(&window) {
-            return shown;
-        }
         // Each comes after its owner.
         for Opened { node, owner } in opened.iter() {
             let is_over_shown = *owner == window || shown.contains(owner);
@@ -56,16 +59,17 @@ impl Shared {
             let wanted = self.wanted_over(sheets.window);
             let same = sheets.up.iter().zip(&wanted);
             let kept = same.take_while(|((up, _), wanted)| up == *wanted).count();
-            // The front one first.
-            while sheets.up.len() > kept {
-                let Some((node, sheet)) = sheets.up.pop() else {
-                    break;
-                };
+            // The lowest first: those over it are off the screen with it, and then go
+            // without a slide.
+            for (node, sheet) in sheets.up.split_off(kept) {
                 self.close_menus_in(node);
                 sys::end_sheet(&sheet);
                 if !wanted.contains(&node) {
                     self.with_window(node, |window| window.is_up = false);
                 }
+            }
+            if sheets.up.is_empty() {
+                presence::sheets_gone(&sheets.native);
             }
         }
         all.retain(|sheets| !sheets.up.is_empty());
@@ -76,7 +80,9 @@ impl Shared {
     pub fn put_sheets_up(&self) {
         for (window, native) in self.windows() {
             let kind = self.with_node(window, |entry| entry.kind);
-            if kind != Some(WidgetKind::Window) {
+            let is_wanted = self.with_node(window, |entry| entry.is_wanted());
+            // What is over a window that is hidden comes up with it.
+            if kind != Some(WidgetKind::Window) || is_wanted != Some(true) {
                 continue;
             }
             let wanted = self.wanted_over(window);
@@ -117,6 +123,27 @@ impl Shared {
                 self.sheets.borrow_mut().push(sheets);
             }
         }
+    }
+
+    /// Gives the primary Buttons in the sheets of a Window that is shown again their
+    /// colour.
+    pub fn color_sheets(&self, window: NodeId) {
+        let sheets = self.sheets.borrow();
+        let found = sheets.iter().find(|sheets| sheets.window == window);
+        let up: Vec<NodeId> = found.map_or_else(Vec::new, |sheets| {
+            sheets.up.iter().map(|(node, _)| *node).collect()
+        });
+        drop(sheets);
+        up.into_iter().for_each(|node| self.color_buttons(node));
+    }
+
+    /// Whether a Window or Dialog is there for the user, also behind something else.
+    pub fn is_shown(&self, nodes: &HashMap<NodeId, Node>, root: NodeId) -> bool {
+        let is_shown = nodes.get(&root).is_some_and(Node::is_shown);
+        let sheets = self.sheets.borrow();
+        let is_in = |sheets: &&Sheets| sheets.up.iter().any(|(up, _)| *up == root);
+        let below = sheets.iter().find(is_in).map(|sheets| sheets.window);
+        is_shown && below.is_none_or(|below| nodes.get(&below).is_some_and(Node::is_wanted))
     }
 
     /// Whether a Dialog is in front of a window.

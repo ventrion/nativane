@@ -1,17 +1,21 @@
 //! Dialogs as sheets of AppKit: what is over what, what has the focus, and what a key
 //! does.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use nativane_appkit::attach;
 use nativane_appkit::objc2_app_kit::{
-    NSAccessibility, NSButton, NSEventModifierFlags, NSTextField, NSView, NSWindow,
+    NSAccessibility, NSButton, NSEventModifierFlags, NSNormalWindowLevel, NSTextField, NSView,
+    NSWindow,
 };
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Strings, WidgetKind};
 use objc2::rc::Retained;
 use objc2_foundation::NSString;
 
 use crate::support::{
-    ESCAPE, Key, RETURN, SPACE, Ui, handled, is_on_screen, key_events, main_thread, others_behind,
-    platform,
+    ESCAPE, Key, RETURN, SPACE, Ui, counter, handled, is_on_screen, key_events, main_thread,
+    others_behind, platform, press_in_menu,
 };
 
 crate::tests![
@@ -28,6 +32,12 @@ crate::tests![
     a_dialog_may_be_larger_than_its_window,
     a_minimized_window_comes_back_with_a_dialog,
     a_window_with_a_dialog_stays_behind_those_of_others,
+    quit_in_the_menu_asks_no_dialog,
+    quit_in_the_menu_leaves_a_window_with_a_sheet,
+    quit_in_the_menu_leaves_the_dialog_that_the_question_opens,
+    a_window_that_is_hidden_keeps_its_sheets,
+    a_dialog_goes_from_the_middle_and_comes_back,
+    the_application_quits_and_destroys_with_a_dialog_open,
 ];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
@@ -527,4 +537,175 @@ fn a_window_with_a_dialog_stays_behind_those_of_others() {
         assert_eq!(others_behind(number), 0);
     }
     assert!(!platform().isActive());
+    // Without a sheet the window is where it was, still behind.
+    ui.app.close(dialog).unwrap();
+    ui.settle();
+    let native = ui.native(scene.window);
+    assert_eq!(native.level(), NSNormalWindowLevel);
+    assert_eq!(others_behind(native.windowNumber()), 0);
+}
+
+/// Has a Window stay open when it is asked to close, and counts the questions.
+fn refuse(ui: &Ui, window: NodeId) -> Rc<Cell<u32>> {
+    let (asked, count) = counter();
+    let handler = move |_: &_| count();
+    handled(
+        ui.app
+            .set_handler(window, EventKind::CloseRequested, handler),
+    );
+    asked
+}
+
+/// A Dialog that nobody has opened, or that is hidden, is not what the user wants to
+/// end with the application.
+fn quit_in_the_menu_asks_no_dialog() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let asked = refuse(ui, scene.window);
+    let unopened = scene.unopened("later", &[scene.button("one", false)]);
+    let hidden = scene.dialog("hidden", &[scene.button("two", false)]);
+    ui.set(hidden, PropertyId::Visible, false);
+    ui.listen(unopened, EventKind::Closed);
+    ui.listen(hidden, EventKind::Closed);
+    ui.settle();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    ui.wait_for("the question", || asked.get() == 1);
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+    ui.app.open(unopened, scene.window).unwrap();
+    ui.set(hidden, PropertyId::Visible, true);
+    ui.settle();
+    scene.expect_sheets(&[hidden, unopened]);
+}
+
+fn quit_in_the_menu_leaves_a_window_with_a_sheet() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let asked = refuse(ui, scene.window);
+    let dialog = scene.dialog("in front", &[scene.button("ok", false)]);
+    ui.listen(dialog, EventKind::Closed);
+    ui.settle();
+    platform().terminate(None);
+    ui.pass();
+    ui.settle();
+    assert_eq!(asked.get(), 0);
+    assert_eq!(ui.take_events(), []);
+    scene.expect_sheets(&[dialog]);
+}
+
+/// "Save the changes?" is what the user is to see.
+fn quit_in_the_menu_leaves_the_dialog_that_the_question_opens() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let dialog = scene.unopened("Save?", &[scene.button("ok", false)]);
+    ui.listen(dialog, EventKind::Closed);
+    let window = scene.window;
+    let asked = Rc::new(Cell::new(0));
+    let count = Rc::clone(&asked);
+    let app = ui.app.clone();
+    let handler = move |_: &_| {
+        count.set(count.get() + 1);
+        handled(app.open(dialog, window));
+    };
+    handled(
+        ui.app
+            .set_handler(window, EventKind::CloseRequested, handler),
+    );
+    ui.settle();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    ui.wait_for("the question", || asked.get() == 1);
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+    scene.expect_sheets(&[dialog]);
+    // It holds the application.
+    handled(ui.app.remove_handler(window, EventKind::CloseRequested));
+}
+
+/// Each sheet that goes up or down takes a third of a second, in which nothing else
+/// happens, so those of a window that is hidden stay where they are.
+fn a_window_that_is_hidden_keeps_its_sheets() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let inputs = [(); 3].map(|()| ui.node(WidgetKind::TextInput, &[]));
+    let dialogs = [0, 1, 2].map(|i| scene.dialog("sheet", &[inputs[i]]));
+    ui.settle();
+    let natives = dialogs.map(|node| ui.native(node));
+    handled(ui.app.focus(inputs[2]));
+    ui.settle();
+    ui.set(scene.window, PropertyId::Visible, false);
+    ui.settle();
+    assert!(natives.iter().all(|native| !native.isVisible()));
+    assert!(natives.iter().all(|native| native.sheetParent().is_some()));
+    assert!(ui.app.observe(dialogs[0]).unwrap().is_none());
+    assert!(ui.app.observe(inputs[2]).unwrap().is_none());
+    // What happens to one meanwhile holds once the window is back.
+    ui.set(dialogs[1], PropertyId::Visible, false);
+    let later = scene.dialog("later", &[scene.button("ok", false)]);
+    ui.settle();
+    assert!(natives[1].sheetParent().is_none());
+    assert!(!ui.native(later).isVisible());
+    ui.set(scene.window, PropertyId::Visible, true);
+    ui.settle();
+    scene.expect_sheets(&[dialogs[0], dialogs[2], later]);
+    assert!(ui.app.observe(dialogs[0]).unwrap().is_some());
+}
+
+fn a_dialog_goes_from_the_middle_and_comes_back() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let inputs = [(); 3].map(|()| ui.node(WidgetKind::TextInput, &[]));
+    let dialogs = [0, 1, 2].map(|i| scene.dialog("sheet", &[inputs[i]]));
+    ui.settle();
+    for gone in 0..3 {
+        ui.set(dialogs[gone], PropertyId::Visible, false);
+        ui.settle();
+        let left: Vec<_> = dialogs
+            .into_iter()
+            .filter(|d| *d != dialogs[gone])
+            .collect();
+        scene.expect_sheets(&left);
+        assert!(!ui.native(dialogs[gone]).isVisible());
+        assert!(ui.native(dialogs[gone]).sheetParent().is_none());
+        ui.set(dialogs[gone], PropertyId::Visible, true);
+        ui.settle();
+        scene.expect_sheets(&dialogs);
+        assert!(ui.is_focused(inputs[2]));
+    }
+}
+
+fn the_application_quits_and_destroys_with_a_dialog_open() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let first = scene.dialog("first", &[scene.button("one", false)]);
+    let second = scene.dialog("second", &[scene.button("two", false)]);
+    for node in [scene.window, first, second] {
+        ui.listen(node, EventKind::Closed);
+    }
+    // Keeps the application going.
+    let (other, _) = ui.window(&[]);
+    ui.length(other, PropertyId::Height, 100.0);
+    ui.settle();
+    let natives = [scene.window, first, second].map(|node| ui.native(node));
+    handled(ui.app.destroy(scene.window));
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+    assert_eq!(ui.app.roots(), [other]);
+    assert!(!natives.iter().any(|native| native.isVisible()));
+    assert!(natives.iter().all(|native| native.sheetParent().is_none()));
+
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let first = scene.dialog("first", &[scene.button("one", false)]);
+    let second = scene.dialog("second", &[scene.button("two", false)]);
+    for node in [scene.window, first, second] {
+        ui.listen(node, EventKind::Closed);
+    }
+    ui.settle();
+    let natives = [scene.window, first, second].map(|node| ui.native(node));
+    ui.app.quit();
+    let closed = ui.events(3);
+    let closed: Vec<NodeId> = closed.iter().map(|(node, ..)| *node).collect();
+    assert_eq!(closed, [second, first, scene.window]);
+    ui.wait_for("the end", || ui.app.is_finished());
+    assert!(!natives.iter().any(|native| native.isVisible()));
 }

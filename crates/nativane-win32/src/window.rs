@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
-use crate::event_loop::{FLUSH, LOOK, TURN};
+use crate::event_loop::{COVER, FLUSH, LOOK, TURN};
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
 
@@ -114,6 +114,7 @@ impl Shared {
             }
             Message::Posted(FLUSH) => self.flush(),
             Message::Posted(LOOK) => self.tell_drawn(),
+            Message::Posted(COVER) => self.cover_again(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
             // What a text control tells the window that it was made in. An input
@@ -171,6 +172,13 @@ impl Shared {
                 let focus = sys::focus();
                 let is_inside = focus != handle && sys::contains(handle, focus);
                 self.save_focus(node, is_inside.then_some(focus));
+                return None;
+            }
+            // Not from within the change of the active window.
+            Message::Activated => {
+                if !self.opened.borrow().is_empty() {
+                    sys::post(self.hub, COVER);
+                }
                 return None;
             }
             Message::Focused => {

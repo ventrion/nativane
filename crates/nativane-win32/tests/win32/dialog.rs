@@ -1,13 +1,16 @@
 //! Dialogs as windows of Windows: what is in front and can be operated, what has the
 //! keyboard, and what a key does.
 
+use std::time::{Duration, Instant};
+
 use nativane_core::{EventKind, NodeId, PropertyId, Strings, Value, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetActiveWindow, IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_F4, VK_RETURN, VK_SHIFT, VK_SPACE,
-    VK_TAB, VK_UP,
+    GetActiveWindow, IsWindowEnabled, SetActiveWindow, VK_DOWN, VK_ESCAPE, VK_F4, VK_RETURN,
+    VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+use nativane_win32::windows::core::w;
 use nativane_win32::{attach, control};
 
 use crate::looks::{contrast, luminance};
@@ -565,6 +568,127 @@ fn dialogs_go_and_come_back_with_an_owner_that_is_minimized() {
     ui.app.close(alone).unwrap();
     ui.settle();
     assert!(scene.is_enabled(scene.window) && scene.is_active(scene.window));
+}
+
+/// The first Dialog is off the screen with its minimized owner while a later one is
+/// there. Enter is not to press a button that nobody sees once that one goes.
+#[test]
+fn no_dialog_that_is_off_the_screen_gets_the_keyboard() {
+    let scene = Scene::new(Ui::new());
+    let ui = &scene.ui;
+    let first = scene.dialog("first", &[scene.button("one", true)]);
+    ui.settle();
+    let below = ui.handle(scene.window);
+    show(below, wm::SW_SHOWMINNOACTIVE);
+    ui.wait_for("the first to go", || !scene.is_visible(first));
+    let alone = scene.dialog("alone", &[scene.button("two", false)]);
+    ui.settle();
+    assert!(scene.is_active(alone));
+    ui.app.close(alone).unwrap();
+    ui.settle();
+    // SAFETY: take nothing, and a handle that may be of no window.
+    let (active, is_seen) = unsafe {
+        let active = GetActiveWindow();
+        (active, wm::IsWindowVisible(active).as_bool())
+    };
+    assert!(is_seen || active.is_invalid(), "{}", scene.is_active(first));
+    // Once it is back, it has it.
+    show(below, wm::SW_RESTORE);
+    ui.wait_for("the first", || {
+        scene.is_visible(first) && scene.is_active(first)
+    });
+    assert!(!scene.is_enabled(scene.window));
+}
+
+/// A message box of the application disables its owner, and enables it again when it
+/// ends, whatever has come up over that meanwhile.
+#[test]
+fn a_dialog_that_comes_up_under_a_message_box_covers_its_window() {
+    let scene = Scene::new(Ui::new());
+    let ui = &scene.ui;
+    let dialog = scene.unopened("meanwhile", &[scene.button("ok", false)]);
+    ui.settle();
+    let (window, over) = (ui.handle(scene.window), ui.handle(dialog));
+    let shown = over.0 as isize;
+    ui.app.open(dialog, scene.window).unwrap();
+    // The box runs a loop of its own, in which the turn shows the Dialog.
+    let answers = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            // SAFETY: takes a name, and a handle that may be of no window.
+            let (question, is_up) = unsafe {
+                let question = wm::FindWindowW(None, w!("a question of the application"));
+                let is_up = wm::IsWindowVisible(HWND(shown as *mut _)).as_bool();
+                (question, is_up)
+            };
+            if let Ok(question) = question
+                && (is_up || Instant::now() > deadline)
+            {
+                // As its button in the title bar does. That of a box with one button
+                // does not have the number that says "OK".
+                // SAFETY: the message has no pointers.
+                unsafe { wm::PostMessageW(Some(question), wm::WM_CLOSE, WPARAM(0), LPARAM(0)) }
+                    .unwrap();
+                return is_up;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    let title = w!("a question of the application");
+    // SAFETY: the texts are there for the whole call.
+    unsafe { wm::MessageBoxW(Some(window), w!("?"), title, wm::MB_OK) };
+    assert!(answers.join().unwrap(), "the Dialog did not come up");
+    ui.settle();
+    assert!(scene.is_visible(dialog));
+    // SAFETY: takes a handle.
+    let _ = unsafe { SetActiveWindow(window) };
+    ui.wait_for("the window is covered", || {
+        !scene.is_enabled(scene.window) && scene.is_active(dialog)
+    });
+    ui.app.close(dialog).unwrap();
+    ui.settle();
+    assert!(scene.is_enabled(scene.window));
+}
+
+#[test]
+fn the_application_destroys_and_quits_with_a_dialog_open() {
+    let exists = |window: &HWND| {
+        // SAFETY: takes a handle, valid or not.
+        unsafe { wm::IsWindow(Some(*window)) }.as_bool()
+    };
+    let scene = Scene::new(Ui::new());
+    let ui = &scene.ui;
+    let first = scene.dialog("first", &[scene.button("one", false)]);
+    let second = scene.dialog("second", &[scene.button("two", false)]);
+    // Keeps the application going.
+    let (other, _) = ui.window(&[]);
+    ui.length(other, PropertyId::Height, 100.0);
+    for node in [scene.window, first, second] {
+        ui.listen(node, EventKind::Closed);
+    }
+    ui.settle();
+    let handles = [scene.window, first, second].map(|node| ui.handle(node));
+    handled(ui.app.destroy(scene.window));
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+    assert_eq!(ui.app.roots(), [other]);
+    assert!(!handles.iter().any(exists));
+    drop(scene);
+
+    let scene = Scene::new(Ui::new());
+    let ui = &scene.ui;
+    let first = scene.dialog("first", &[scene.button("one", false)]);
+    let second = scene.dialog("second", &[scene.button("two", false)]);
+    for node in [scene.window, first, second] {
+        ui.listen(node, EventKind::Closed);
+    }
+    ui.settle();
+    let handles = [scene.window, first, second].map(|node| ui.handle(node));
+    ui.app.quit();
+    let closed = ui.events(3);
+    let closed: Vec<NodeId> = closed.iter().map(|(node, ..)| *node).collect();
+    assert_eq!(closed, [second, first, scene.window]);
+    ui.wait_for("the windows are gone", || !handles.iter().any(exists));
 }
 
 #[test]

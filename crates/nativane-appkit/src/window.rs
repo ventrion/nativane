@@ -276,6 +276,7 @@ impl Shared {
         }
         presence::show(self.main, &native, is_very_first);
         self.color_buttons(node);
+        self.color_sheets(node);
         // AppKit lets no window open larger than the screen.
         self.sized(node);
     }

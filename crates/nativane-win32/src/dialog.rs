@@ -148,7 +148,11 @@ impl Shared {
                 .node_of(window)
                 .filter(|_| !destroyed.contains(&window));
             let group = groups.iter().find(|group| Some(group.window) == node);
-            let next = group.map(front).or(node);
+            // One that is off the screen with its minimized owner must not get the
+            // keyboard: Enter would press a button that nobody sees.
+            let next = group.map(front);
+            let next = next.filter(|next| self.window(*next).is_some_and(sys::is_visible));
+            let next = next.or(node);
             if let Some(next) = next.and_then(|next| self.window(next)) {
                 sys::activate(next);
             }
@@ -159,6 +163,29 @@ impl Shared {
                 if let Some(handle) = self.window(*node) {
                     self.close_lists_in(*node);
                     sys::show(handle, false, false);
+                }
+            }
+        }
+    }
+
+    /// A window has got the keyboard. If a Dialog is in front of it, it is covered,
+    /// and that one gets the keyboard: something else has enabled it meanwhile, as a
+    /// message box does with its owner, or it is back with its minimized owner.
+    pub fn cover_again(&self) {
+        for group in self.groups() {
+            let Some(&(front, true)) = group.shown.last() else {
+                continue;
+            };
+            let front_window = self.window(front);
+            let Some(front_window) = front_window.filter(|window| sys::is_visible(*window)) else {
+                continue;
+            };
+            let shown = group.shown.iter().map(|(node, _)| *node);
+            let behind = shown.chain([group.window]).filter(|node| *node != front);
+            for node in behind {
+                self.cover(node, true);
+                if self.window(node) == Some(sys::active_window()) {
+                    sys::activate(front_window);
                 }
             }
         }

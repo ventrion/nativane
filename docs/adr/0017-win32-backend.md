@@ -36,9 +36,9 @@ Enter and Escape are not: `IsDialogMessage` would press the default button of Wi
 
 - It disables all windows behind the front one with `EnableWindow`. A click on one leads to the Dialog, which Windows does itself.
 - Before a Dialog goes, the next window is enabled and gets the keyboard. Windows gives that to no disabled window, but to one of another application.
-- It disables no window that is disabled already, and so does not enable it either: a message box of the application over the same window has done that.
+- It disables no window that is disabled already, and so does not enable it either: a message box of the application over the same window has done that. The box enables the window again when it ends, also if a Dialog has come up over it meanwhile. So each time a window behind a Dialog gets the keyboard, it is disabled and the one in front gets it, from a message that is posted, not from within the change of the active window.
 - One that is shown again behind another gets no keyboard, and is put directly behind that one.
-- While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does.
+- While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does. When that goes, the keyboard goes to the minimized Window and not to a Dialog that is hidden with it, where Enter would press a button that nobody sees.
 
 **Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
 
