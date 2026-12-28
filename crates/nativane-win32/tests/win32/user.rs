@@ -102,6 +102,36 @@ pub fn click(control: HWND, times: usize) {
     panic!("no click arrives");
 }
 
+/// Presses the mouse at the first of these places of the screen, moves it through
+/// the others and releases it at the last, running the loop for each.
+#[track_caller]
+pub fn drag(ui: &Ui, places: &[(i32, i32)]) {
+    let button = |flags| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    for (index, &(x, y)) in places.iter().enumerate() {
+        // SAFETY: takes numbers.
+        unsafe { wm::SetCursorPos(x, y) }.unwrap();
+        if index == 0 {
+            inject(&[button(MOUSEEVENTF_LEFTDOWN)]);
+        }
+        ui.wait_for("the mouse", || {
+            // SAFETY: takes a constant.
+            let waiting = unsafe { wm::GetQueueStatus(wm::QS_MOUSE) } >> 16;
+            waiting == 0
+        });
+        ui.settle();
+    }
+    inject(&[button(MOUSEEVENTF_LEFTUP)]);
+    ui.settle();
+}
+
 /// A button below the pointer looks different.
 pub fn move_the_pointer_away() {
     // SAFETY: takes numbers.

@@ -16,6 +16,7 @@ mod host;
 mod looks;
 mod names;
 mod picture;
+mod range;
 mod switch;
 mod text;
 
@@ -52,6 +53,10 @@ pub(crate) use looks::{
 };
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
+pub(crate) use range::{
+    PROGRESS_STEPS, position, run_progress, set_position, set_positions, set_progress,
+    set_thumb_length,
+};
 pub(crate) use switch::{draw_separator, draw_toggle, toggle_size};
 pub(crate) use text::{
     Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, zero_width,

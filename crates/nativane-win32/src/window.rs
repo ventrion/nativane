@@ -163,6 +163,12 @@ impl Shared {
                     sys::set_focus(focus);
                 }
             }
+            Message::Scrolled(control) => {
+                if !self.scrolled(control) {
+                    return None;
+                }
+            }
+            Message::Step(way) => self.step(handle, way),
             Message::Notified(control, what) => {
                 if !self.notified(control, what) {
                     return None;

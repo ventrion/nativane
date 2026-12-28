@@ -1,7 +1,9 @@
 //! The control of each kind: how it is made, how its properties are written, what
 //! the user has changed in it and what it measures.
 
-use nativane_core::{BackendError, MeasureRequest, Size, Value, WidgetKind};
+use nativane_core::{
+    BackendError, MeasureRequest, Scale as Steps, Size, Value, WidgetKind, progress_shown,
+};
 use windows::Win32::Foundation::HWND;
 
 use crate::scale::Scale;
@@ -16,8 +18,65 @@ pub(crate) struct Look {
     /// Of a Separator: its container puts it upright.
     pub is_upright: bool,
     pub is_enabled: bool,
+    /// Of a Slider or a ProgressBar.
+    pub range: Range,
     pub label: String,
     pub description: String,
+}
+
+/// The numbers of a Slider or a ProgressBar.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Range {
+    pub number: f64,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub step: f64,
+    pub indeterminate: bool,
+}
+
+/// The positions of the trackbar of a Slider whose steps cannot be counted.
+const FINE_POSITIONS: u32 = 10_000;
+
+impl Range {
+    pub fn steps(&self) -> Steps {
+        Steps::new(self.minimum, self.maximum, self.step)
+    }
+
+    /// What a Slider shows.
+    pub fn shown(&self) -> f64 {
+        self.steps().shown(self.number)
+    }
+
+    /// The positions of the trackbar of a Slider above its first: one for each
+    /// step where the steps can be counted.
+    pub fn positions(&self) -> u32 {
+        self.steps().count().unwrap_or(FINE_POSITIONS)
+    }
+
+    /// Where the trackbar is for a value.
+    pub fn position(&self, value: f64) -> u32 {
+        (self.steps().fraction(value) * f64::from(self.positions())).round() as u32
+    }
+
+    /// The value at a position that the user has moved the trackbar to.
+    pub fn at(&self, position: u32) -> f64 {
+        let fraction = f64::from(position) / f64::from(self.positions().max(1));
+        self.steps().at(fraction)
+    }
+
+    /// What an arrow and a page move the trackbar by, for the mouse.
+    fn strides(&self) -> (u32, u32) {
+        let positions = self.positions();
+        let line = match self.steps().count() {
+            Some(_) => 1,
+            None => {
+                let range = self.steps().limits().1 / 2.0 - self.minimum / 2.0;
+                let part = self.steps().arrow() / 2.0 / range;
+                (part * f64::from(positions)).round().max(1.0) as u32
+            }
+        };
+        (line, (positions / 10).max(line))
+    }
 }
 
 /// A control as it is.
@@ -30,6 +89,8 @@ pub(crate) struct Control {
     pub dpi: u32,
     pub place: Area,
     pub is_visible: bool,
+    /// Of a ProgressBar that runs: its timer is going.
+    pub runs: bool,
     pub look: Look,
 }
 
@@ -54,6 +115,48 @@ const INPUT_WIDTH: f64 = 160.0;
 /// What a TextInput has above and below its line in all, in logical pixels, so
 /// that it is as high as a Button.
 const INPUT_SPACE: f64 = 4.0;
+
+/// The natural height of a Slider, in logical pixels, and the length of its
+/// thumb.
+const SLIDER_HEIGHT: f64 = 23.0;
+const THUMB_LENGTH: f64 = 20.0;
+
+/// The natural height of a ProgressBar, in logical pixels, from the guidelines
+/// for the layout of dialogs.
+const PROGRESS_HEIGHT: f64 = 15.0;
+
+/// The height that the control of a Slider or a ProgressBar has at most, in
+/// logical pixels. In a higher frame it is in the middle.
+pub(crate) fn centered_height(kind: WidgetKind) -> Option<f64> {
+    match kind {
+        WidgetKind::Slider => Some(SLIDER_HEIGHT),
+        WidgetKind::ProgressBar => Some(PROGRESS_HEIGHT),
+        _ => None,
+    }
+}
+
+/// Writes the numbers of a Slider into its trackbar.
+fn show_slider(handle: HWND, range: &Range, names: &Names) {
+    let (line, page) = range.strides();
+    sys::set_positions(handle, range.positions(), line, page);
+    show_position(handle, range, names);
+}
+
+/// Puts the thumb of a Slider where its value is, and has that read out.
+pub(crate) fn show_position(handle: HWND, range: &Range, names: &Names) {
+    let shown = range.shown();
+    sys::set_position(handle, range.position(shown));
+    names.set_value(handle, &shown.to_string());
+}
+
+/// Writes the numbers of a ProgressBar into its control.
+fn show_progress(handle: HWND, range: &Range) {
+    let position = (!range.indeterminate).then(|| {
+        let part = progress_shown(range.number, range.maximum);
+        (part * f64::from(sys::PROGRESS_STEPS)).round() as u32
+    });
+    sys::set_progress(handle, position);
+}
 
 /// The font of a scale.
 pub(crate) struct FontSet {
@@ -81,6 +184,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Checkbox => Some(Sort::Checkbox),
         WidgetKind::Toggle => Some(Sort::Toggle),
         WidgetKind::Separator => Some(Sort::Separator),
+        WidgetKind::Slider => Some(Sort::Slider),
+        WidgetKind::ProgressBar => Some(Sort::ProgressBar),
         WidgetKind::TextInput => Some(Sort::TextInput),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
@@ -194,6 +299,11 @@ pub(crate) fn create(
         sys::allow_long_texts(handle);
         sys::set_placeholder(handle, &look.placeholder);
     }
+    match kind {
+        WidgetKind::Slider => show_slider(handle, &look.range, common.names),
+        WidgetKind::ProgressBar => show_progress(handle, &look.range),
+        _ => {}
+    }
     if !look.text.is_empty() {
         sys::set_text(handle, &window_text(kind, &look.text));
     }
@@ -211,8 +321,10 @@ pub(crate) fn create(
 /// Gives a control the font of a scale, and what else depends on it.
 pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
     font.give_to(handle);
-    if kind == WidgetKind::Button {
-        sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN));
+    match kind {
+        WidgetKind::Button => sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN)),
+        WidgetKind::Slider => sys::set_thumb_length(handle, Scale::of(dpi).up(THUMB_LENGTH)),
+        _ => {}
     }
 }
 
@@ -226,6 +338,13 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
             sys::show_lines(handle, has_lines(kind, new));
         }
         sys::set_text(handle, &window_text(kind, &new.text));
+    }
+    if old.range != new.range {
+        match kind {
+            WidgetKind::Slider => show_slider(handle, &new.range, names),
+            WidgetKind::ProgressBar => show_progress(handle, &new.range),
+            _ => {}
+        }
     }
     if old.placeholder != new.placeholder {
         sys::set_placeholder(handle, &new.placeholder);
@@ -288,6 +407,8 @@ pub(crate) fn measure(
         (WidgetKind::Checkbox, _) => checkbox_size(control, fonts),
         (WidgetKind::Toggle, _) => toggle_size(control, fonts),
         (WidgetKind::Separator, _) => (LINE, LINE),
+        (WidgetKind::Slider, _) => (scale.up(INPUT_WIDTH), scale.up(SLIDER_HEIGHT)),
+        (WidgetKind::ProgressBar, _) => (scale.up(INPUT_WIDTH), scale.up(PROGRESS_HEIGHT)),
         (WidgetKind::TextInput, _) => {
             let space = scale.up(INPUT_SPACE);
             let height = input_height(control, fonts) + space;
@@ -345,6 +466,14 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         WidgetKind::TextInput => (control.place.width, input_height(control, fonts)),
         WidgetKind::Checkbox => checkbox_size(control, fonts),
         WidgetKind::Toggle => toggle_size(control, fonts),
+        WidgetKind::Slider => (
+            control.place.width,
+            Scale::of(control.dpi).up(SLIDER_HEIGHT),
+        ),
+        WidgetKind::ProgressBar => (
+            control.place.width,
+            Scale::of(control.dpi).up(PROGRESS_HEIGHT),
+        ),
         // Nothing of a line is cut off.
         WidgetKind::Separator => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),

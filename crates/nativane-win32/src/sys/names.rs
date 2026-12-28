@@ -5,11 +5,14 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
 };
+use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
-    PROPID_ACC_NAME,
+    PROPID_ACC_NAME, PROPID_ACC_VALUE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{CHILDID_SELF, OBJID_CLIENT, OBJID_WINDOW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
+};
 use windows::core::{GUID, PCWSTR};
 
 use super::wide;
@@ -55,6 +58,21 @@ impl Names {
         self.set_one(window, &[PROPID_ACC_NAME], name);
         let description_properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_one(window, &description_properties, description);
+    }
+
+    /// Sets the value that is read out, which of a trackbar is its position,
+    /// and says that it has changed.
+    pub fn set_value(&self, window: HWND, value: &str) {
+        self.set_one(window, &[PROPID_ACC_VALUE], value);
+        // SAFETY: takes a handle, valid or not, and numbers.
+        unsafe {
+            NotifyWinEvent(
+                EVENT_OBJECT_VALUECHANGE,
+                window,
+                OBJID_CLIENT.0,
+                CHILDID_SELF as i32,
+            );
+        }
     }
 
     fn set_one(&self, window: HWND, properties: &[GUID], text: &str) {

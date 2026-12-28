@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
+use nativane_core::SliderMove;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::{
@@ -13,7 +14,8 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
-    CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+    CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, PROGRESS_CLASSW, TBS_BOTH,
+    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TBS_TRANSPARENTBKGND, TRACKBAR_CLASSW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN};
@@ -23,7 +25,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, CheckState, Styles, edit, is_themed, wide};
+use super::{Area, CheckState, Styles, edit, is_themed, range, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -78,6 +80,10 @@ pub(crate) enum Message<'a> {
     Focused,
     /// A control tells something.
     Notified(HWND, u32),
+    /// The user has moved the thumb of a trackbar.
+    Scrolled(HWND),
+    /// A key of a Slider was pressed, which is the backend's to carry out.
+    Step(SliderMove),
     /// The background is to be drawn.
     Erase(HDC),
     /// A control asks for the colours of its text and background.
@@ -425,6 +431,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_ACTIVATE if low == wm::WA_INACTIVE => Message::Deactivating,
             wm::WM_SETFOCUS => Message::Focused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
+            wm::WM_HSCROLL if lparam.0 != 0 => Message::Scrolled(HWND(lparam.0 as *mut _)),
             wm::WM_ERASEBKGND => Message::Erase(context),
             wm::WM_CTLCOLORSTATIC | wm::WM_CTLCOLORBTN | wm::WM_CTLCOLOREDIT => {
                 Message::Colors(context, HWND(lparam.0 as *mut _))
@@ -555,6 +562,9 @@ pub(crate) enum Sort {
     Toggle,
     TextInput,
     Separator,
+    /// A trackbar.
+    Slider,
+    ProgressBar,
     /// The window around the content of a NativeHost.
     Host,
 }
@@ -573,6 +583,14 @@ impl Sort {
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
             }
             Sort::Separator => (w!("Static"), 0, none),
+            // With ticks on both sides the thumb is in the middle, and there
+            // are none.
+            Sort::Slider => {
+                let style =
+                    TBS_HORZ | TBS_NOTICKS | TBS_BOTH | TBS_FIXEDLENGTH | TBS_TRANSPARENTBKGND;
+                (TRACKBAR_CLASSW, style | wm::WS_TABSTOP.0, none)
+            }
+            Sort::ProgressBar => (PROGRESS_CLASSW, 0, none),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
         }
@@ -585,6 +603,8 @@ impl Sort {
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::Toggle => Some(toggle_procedure),
             Sort::Separator => Some(separator_procedure),
+            Sort::Slider => Some(range::slider_procedure),
+            Sort::ProgressBar => None,
             Sort::TextInput => Some(edit_procedure),
         }
     }
@@ -602,6 +622,9 @@ pub(crate) fn create_control(
     let disabled = if is_enabled { 0 } else { wm::WS_DISABLED.0 };
     let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled;
     let _active = styles.activate();
+    if matches!(sort, Sort::Slider | Sort::ProgressBar) {
+        range::register();
+    }
     // SAFETY: the class is registered, and its name and the text are static.
     let control = unsafe {
         wm::CreateWindowExW(

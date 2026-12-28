@@ -18,14 +18,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
     Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    PropertyId, Rect, Size, SliderMove, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, EN_CHANGE, EN_SETFOCUS,
 };
 
-use crate::controls::{self, Control, FontSet, Look};
+use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
 use crate::scale::{MAX_SIZE, Scale};
@@ -72,6 +72,8 @@ pub(crate) struct Node {
     label: String,
     description: String,
     padding: [f64; 4],
+    /// Of a Slider or a ProgressBar.
+    range: Range,
     /// What the user can edit, as the core knows it.
     value: Option<Value>,
     /// Of a TextInput: whether its text was written since it had the focus last, so
@@ -453,7 +455,14 @@ impl Shared {
             let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
                 continue;
             };
-            let area = area(scale, (left, top), entry.frame);
+            let mut area = area(scale, (left, top), entry.frame);
+            if let Some(height) = controls::centered_height(entry.kind) {
+                let height = scale.up(height);
+                if area.height > height {
+                    area.y += (area.height - height) / 2;
+                    area.height = height;
+                }
+            }
             let parent = entry.parent.and_then(|parent| nodes.get(&parent));
             all.push(Wanted {
                 node,
@@ -466,6 +475,7 @@ impl Shared {
                     wraps: entry.wraps,
                     is_upright: parent.is_some_and(|parent| parent.kind == WidgetKind::Row),
                     is_enabled,
+                    range: entry.range,
                     label: entry.label.clone(),
                     description: entry.description.clone(),
                 },
@@ -554,13 +564,35 @@ impl Shared {
                     dpi,
                     place,
                     is_visible,
+                    runs: had.is_some_and(|had| had.runs),
                     look,
                 });
             }
         }
         sys::place(&moves);
         hosts.into_iter().for_each(|host| self.settle(host));
+        self.animate();
         Ok(())
+    }
+
+    /// Has each ProgressBar that runs move while it can be seen, and stops the
+    /// timer of each other one.
+    pub fn animate(&self) {
+        let changed: Vec<_> = {
+            let mut nodes = self.nodes.borrow_mut();
+            let bars = nodes.values_mut();
+            let bars = bars.filter(|entry| entry.kind == WidgetKind::ProgressBar);
+            bars.filter_map(|entry| {
+                let control = entry.control.as_mut()?;
+                let runs = control.look.range.indeterminate && sys::is_visible(control.handle);
+                let is_new = runs != std::mem::replace(&mut control.runs, runs);
+                is_new.then_some((control.handle, runs))
+            })
+            .collect()
+        };
+        for (bar, runs) in changed {
+            sys::run_progress(bar, runs);
+        }
     }
 
     /// Puts the controls of a window into the order of the tree, which is that of
@@ -727,6 +759,7 @@ impl Shared {
             label: String::new(),
             description: String::new(),
             padding: [0.0; 4],
+            range: Range::default(),
             value: controls::first_content(kind),
             is_caret_loose: true,
             composition: Composition::None,
@@ -755,6 +788,11 @@ impl Shared {
                     return;
                 }
                 (PropertyId::Wrap, _) => entry.wraps = is_on,
+                (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
+                (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,
+                (PropertyId::Maximum, Value::F64(number)) => entry.range.maximum = *number,
+                (PropertyId::Step, Value::F64(number)) => entry.range.step = *number,
+                (PropertyId::Indeterminate, _) => entry.range.indeterminate = is_on,
                 (PropertyId::AccessibleLabel, _) => entry.label = text(value),
                 (PropertyId::AccessibleDescription, _) => entry.description = text(value),
                 (PropertyId::Padding, Value::Insets(p)) => {
@@ -834,6 +872,8 @@ impl Shared {
         for (node, is_first) in batch.sized {
             self.size_window(node, is_first);
         }
+        // With the windows as they are shown by now.
+        self.animate();
         // Not while the core is being told a size: whoever does that sees to it.
         if self.resizing.get() == 0 {
             self.keep_minimum_sizes();
@@ -1019,6 +1059,59 @@ impl Shared {
         true
     }
 
+    /// The user has moved the thumb of a trackbar.
+    pub fn scrolled(&self, control: HWND) -> bool {
+        let Some((node, range)) = self.slider(control) else {
+            return false;
+        };
+        let position = sys::position(control);
+        // It tells of a move that ends where it began, too.
+        if position != range.position(range.shown()) {
+            self.choose(node, control, range.at(position));
+        }
+        true
+    }
+
+    /// A key of a Slider was pressed.
+    pub fn step(&self, control: HWND, way: SliderMove) {
+        if let Some((node, range)) = self.slider(control) {
+            self.choose(node, control, range.steps().moved(range.shown(), way));
+        }
+    }
+
+    fn slider(&self, control: HWND) -> Option<(NodeId, Range)> {
+        let node = self.node_of(control)?;
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node)?;
+        (entry.kind == WidgetKind::Slider).then_some((node, entry.range))
+    }
+
+    /// Has a Slider show `value`, one that is allowed, and reports it if it
+    /// showed another.
+    fn choose(&self, node: NodeId, control: HWND, value: f64) {
+        let (range, is_new) = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            #[allow(clippy::float_cmp)]
+            let is_new = value != entry.range.shown();
+            // Else the value stays, which may be outside the limits.
+            if is_new {
+                entry.range.number = value;
+                if let Some(control) = &mut entry.control {
+                    control.look.range.number = value;
+                }
+            }
+            (entry.range, is_new)
+        };
+        // Also where nothing changes: the thumb may be between two steps.
+        controls::show_position(control, &range, &self.names);
+        if is_new {
+            self.signal(node, Signal::Change);
+        }
+    }
+
     /// The user has done something.
     pub fn signal(&self, node: NodeId, signal: Signal) {
         if signal == Signal::Change && self.writing.get() == Some(node) {
@@ -1062,6 +1155,14 @@ impl Shared {
             Signal::Click => InputEvent::Click { node },
             Signal::Submit => InputEvent::Submit { node },
             Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Change if kind == WidgetKind::Slider => {
+                let range = self.nodes.borrow().get(&node).map(|entry| entry.range);
+                let Some(range) = range else {
+                    return;
+                };
+                let value = Value::F64(range.shown());
+                InputEvent::Edit { node, value }
+            }
             Signal::Change => {
                 // What the control has by now.
                 let value = control.and_then(|control| controls::content(kind, control));
@@ -1133,14 +1234,15 @@ impl Shared {
             y: scale.edge(y),
             ..Area::default()
         };
-        // A control is where Windows has it.
+        // A control is where Windows has it, unless it is only in the middle of
+        // its frame.
         let area = match &entry.control {
-            Some(control) => {
+            Some(control) if controls::centered_height(entry.kind).is_none() => {
                 let (inside, handle) = (control.inside, control.handle);
                 drop(nodes);
                 sys::place_in(inside, handle)
             }
-            None => area(scale, (x + entry.frame.x, y + entry.frame.y), entry.frame),
+            _ => area(scale, (x + entry.frame.x, y + entry.frame.y), entry.frame),
         };
         Some((area, parent))
     }
@@ -1239,6 +1341,19 @@ impl Shared {
                     sys::move_caret(input, caret);
                 }
             }
+            (Action::SetValue(value), WidgetKind::Slider, Some(slider)) => {
+                if !sys::is_enabled(slider) {
+                    return Err(disabled());
+                }
+                let failed = |reason: String| ActionError::Failed(reason);
+                let allowed = PropertyId::Number.check(value);
+                allowed.map_err(|error| failed(error.to_string()))?;
+                if let (Value::F64(number), Some((_, range))) = (value, self.slider(slider)) {
+                    let chosen = range.steps().chosen(*number);
+                    let chosen = chosen.map_err(|error| failed(error.to_string()))?;
+                    self.choose(node, slider, chosen);
+                }
+            }
             (Action::Submit, WidgetKind::TextInput, Some(input)) => {
                 // Enter would end the composition, and do no more.
                 if self.composition(node) != Composition::None {
@@ -1252,7 +1367,8 @@ impl Shared {
                 WidgetKind::Button
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
-                | WidgetKind::TextInput,
+                | WidgetKind::TextInput
+                | WidgetKind::Slider,
                 Some(control),
             ) => self.give_focus(node, control)?,
             (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
