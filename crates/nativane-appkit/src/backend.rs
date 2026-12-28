@@ -407,6 +407,10 @@ impl Shared {
                     look: Look {
                         text: entry.text.clone(),
                         wraps: entry.wraps,
+                        is_upright: entry
+                            .parent
+                            .and_then(|parent| nodes.get(&parent))
+                            .is_some_and(|parent| parent.kind == WidgetKind::Row),
                         placeholder: entry.placeholder.clone(),
                         is_enabled,
                         label: entry.label.clone(),
@@ -447,14 +451,17 @@ impl Shared {
                 }
                 control
             });
-            let is_same_text = control.look.text == look.text && control.look.wraps == look.wraps;
+            // What the place of the control depends on, apart from the frame.
+            let is_same_shape = control.look.text == look.text
+                && control.look.wraps == look.wraps
+                && control.look.is_upright == look.is_upright;
             control.update(look);
             if control.inside != inside {
                 control.native.view().removeFromSuperview();
                 sys::chain(control.native.keyed(), None);
                 control.inside.clone_from(&inside);
             }
-            if is_new || control.place != wanted.place || !is_same_text {
+            if is_new || control.place != wanted.place || !is_same_shape {
                 control.place(wanted.place, &self.rulers);
             }
             if control.is_visible != wanted.is_visible {

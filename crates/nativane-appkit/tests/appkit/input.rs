@@ -516,7 +516,7 @@ fn voice_over_has_the_names() {
 
 /// What a screen reader finds in an object, with what is in that: the name of a group or
 /// the title of a control.
-fn outline(object: &AnyObject) -> String {
+pub(crate) fn outline(object: &AnyObject) -> String {
     // SAFETY: every object of AppKit that is told of takes part in the accessibility.
     let (label, title, children) = unsafe {
         let label: Option<Retained<NSString>> = msg_send![object, accessibilityLabel];

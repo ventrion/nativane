@@ -48,8 +48,8 @@ A logical pixel is a point. The edges of a frame are rounded to the pixels of th
 screen, not its size, so neighbours neither overlap nor drift apart. No window and
 no control is wider or higher than 10,000 points.
 
-Tab reaches every TextInput, but a Button or Checkbox only with the setting "Keyboard
-navigation" of macOS, and Space presses the one that has the focus. [`focus`](nativane_core::Application::focus)
+Tab reaches every TextInput, but a Button, Checkbox or Toggle only with the setting
+"Keyboard navigation" of macOS, and Space presses the one that has the focus. [`focus`](nativane_core::Application::focus)
 works with and without the setting.
 
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those

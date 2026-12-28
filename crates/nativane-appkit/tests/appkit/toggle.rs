@@ -8,12 +8,16 @@ use nativane_core::{Action, EventKind, NodeId, PropertyId, WidgetKind};
 use objc2::rc::Retained;
 use objc2_foundation::NSPoint;
 
+use crate::input::outline;
 use crate::support::{SPACE, Seen, Ui, handled, is_ink};
 
 crate::tests![
     a_click_on_the_text_or_the_switch_and_the_space_bar_switch_it,
     the_text_is_at_the_left_and_the_switch_at_the_right_end,
+    a_narrow_toggle_keeps_its_switch_at_the_right_end,
+    a_toggle_in_a_column_with_a_name_keeps_its_own,
     a_separator_is_a_line_across_its_container,
+    a_thick_separator_is_a_thin_line_in_the_middle_of_its_frame,
 ];
 
 fn change(node: NodeId, is_on: bool) -> Seen {
@@ -55,12 +59,6 @@ fn a_click_on_the_text_or_the_switch_and_the_space_bar_switch_it() {
     handled(ui.app.focus(toggle));
     ui.settle();
     assert!(ui.is_focused(toggle));
-    let first = ui.native(window).firstResponder();
-    println!("first {first:?}");
-    println!(
-        "next {:?}",
-        first.and_then(|f| unsafe { f.nextResponder() })
-    );
     ui.press(window, NSEventModifierFlags::empty(), SPACE);
     assert_eq!(ui.events(1), [change(toggle, false)]);
     for action in [Action::Toggle, Action::Click] {
@@ -97,7 +95,6 @@ fn the_text_is_at_the_left_and_the_switch_at_the_right_end() {
     let (label, switch) = parts(&ui, wide);
     let area = |view: &NSView| view.alignmentRectForFrame(view.frame());
     let (text, mark) = (area(&label), area(&switch));
-    println!("text {text:?}, switch {mark:?}");
     assert_eq!(text.origin.x, 0.0);
     assert_eq!(mark.origin.x + mark.size.width, 240.0);
     assert!(text.size.width < mark.origin.x);
@@ -120,6 +117,90 @@ fn the_text_is_at_the_left_and_the_switch_at_the_right_end() {
         rows.any(|row| row[columns.clone()].iter().any(|p| is_ink(*p, background)))
     };
     assert!(has_ink(0..width / 5) && has_ink(width - width / 8..width));
+}
+
+fn a_narrow_toggle_keeps_its_switch_at_the_right_end() {
+    let ui = Ui::new();
+    let toggle = ui.text(
+        WidgetKind::Toggle,
+        "A setting with a name that has no room here",
+    );
+    ui.length(toggle, PropertyId::Width, 150.0);
+    let (_, column) = ui.window(&[toggle]);
+    ui.set(column, PropertyId::Align, nativane_core::Align::Start);
+    ui.settle();
+    assert_eq!(ui.observe(toggle).frame.width, 150.0);
+    let (label, switch) = parts(&ui, toggle);
+    let area = |view: &NSView| view.alignmentRectForFrame(view.frame());
+    let (text, mark) = (area(&label), area(&switch));
+    assert_eq!(text.origin.x, 0.0);
+    assert_eq!(mark.origin.x + mark.size.width, 150.0);
+    // It is cut off before the switch.
+    assert!(text.size.width <= mark.origin.x - 8.0, "{text:?}, {mark:?}");
+}
+
+fn a_toggle_in_a_column_with_a_name_keeps_its_own() {
+    let ui = Ui::new();
+    let toggle = ui.text(WidgetKind::Toggle, "Wi-Fi");
+    let (window, column) = ui.window(&[toggle]);
+    ui.set(column, PropertyId::AccessibleLabel, "Network");
+    ui.settle();
+    let content = ui.native(window).contentView().unwrap();
+    assert_eq!(outline(&content), "(Network(Wi-Fi))");
+    ui.set(toggle, PropertyId::AccessibleLabel, "Wireless");
+    ui.settle();
+    assert_eq!(outline(&content), "(Network(Wireless))");
+    ui.set(toggle, PropertyId::AccessibleLabel, "");
+    ui.settle();
+    assert_eq!(outline(&content), "(Network(Wi-Fi))");
+}
+
+fn a_thick_separator_is_a_thin_line_in_the_middle_of_its_frame() {
+    let ui = Ui::new();
+    let flat = ui.node(WidgetKind::Separator, &[]);
+    let upright = ui.node(WidgetKind::Separator, &[]);
+    ui.length(flat, PropertyId::Height, 21.0);
+    ui.length(upright, PropertyId::Width, 41.0);
+    let row = ui.app.create(WidgetKind::Row).unwrap();
+    ui.length(row, PropertyId::Height, 16.0);
+    ui.app.append(row, upright).unwrap();
+    // Below a Label, as a picture of the top of a window has the line under its
+    // title bar.
+    ui.window(&[ui.text(WidgetKind::Label, "Above"), flat, row]);
+    ui.settle();
+    assert_eq!(ui.observe(flat).frame.height, 21.0);
+    assert_eq!(ui.observe(upright).frame.width, 41.0);
+    // Each is one line of the natural thickness, in the middle of its frame.
+    let area = |node: NodeId| {
+        let view = ui.view(node);
+        view.alignmentRectForFrame(view.frame())
+    };
+    assert_eq!(area(upright).size.width, 1.0);
+    assert_eq!(area(upright).size.height, 16.0);
+    assert_eq!(area(flat).size.height, 1.0);
+    // And what is seen is there, not at an edge of the frame.
+    for (node, is_upright) in [(flat, false), (upright, true)] {
+        let picture = ui.picture(node);
+        let background = picture[0][0];
+        let (across, along) = match is_upright {
+            true => (picture[0].len(), picture.len()),
+            false => (picture.len(), picture[0].len()),
+        };
+        let pixel = |at: usize, on: usize| match is_upright {
+            true => picture[on][at],
+            false => picture[at][on],
+        };
+        let drawn: Vec<usize> = (0..across)
+            .filter(|&at| (0..along).any(|on| pixel(at, on) != background))
+            .collect();
+        let middle = across / 2;
+        // One point, which may be two pixels and soften those beside it.
+        let is_in_middle = |at: &usize| at.abs_diff(middle) <= 3;
+        assert!(
+            !drawn.is_empty() && drawn.iter().all(is_in_middle),
+            "{drawn:?} of {across}, upright: {is_upright}"
+        );
+    }
 }
 
 fn a_separator_is_a_line_across_its_container() {

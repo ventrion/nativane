@@ -34,6 +34,8 @@ const LINE: f64 = 1.0;
 pub(crate) struct Look {
     pub text: String,
     pub wraps: bool,
+    /// Of a Separator: its container puts it upright.
+    pub is_upright: bool,
     pub is_enabled: bool,
     pub placeholder: String,
     pub label: String,
@@ -298,6 +300,7 @@ impl Control {
             look: Look {
                 text: String::new(),
                 wraps: false,
+                is_upright: false,
                 is_enabled: true,
                 placeholder: String::new(),
                 label: String::new(),
@@ -412,6 +415,9 @@ impl Control {
                     .height
                     .max(self.label_height(place.size.width, rulers));
             }
+            // AppKit draws the line along the longer side of the box, so a box
+            // that is thicker than the line would have it lie the wrong way.
+            Native::Separator(_) => shown = line_in(place, self.look.is_upright),
             Native::Button(button) => {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
                 button.setBezelStyle(bezel(&self.look, is_high));
@@ -419,8 +425,14 @@ impl Control {
             _ => {}
         }
         let view = self.native.view();
-        let frame = view.frameForAlignmentRect(shown);
+        let mut frame = view.frameForAlignmentRect(shown);
         if view.frame() != frame {
+            view.setFrame(frame);
+        }
+        // The margins of a box depend on the way its line lies, which its frame has
+        // just decided, so they are asked for again.
+        if matches!(self.native, Native::Separator(_)) {
+            frame = view.frameForAlignmentRect(shown);
             view.setFrame(frame);
         }
         if let Native::Toggle(toggle) = &self.native {
@@ -578,6 +590,19 @@ fn arrange(toggle: &ToggleView, size: NSSize) {
         NSSize::new(width, text.height),
     );
     label.setFrame(label.frameForAlignmentRect(place));
+}
+
+/// The line in the middle of the frame of a Separator, which may be thicker.
+fn line_in(frame: NSRect, is_upright: bool) -> NSRect {
+    let mut line = frame;
+    let (start, extent) = match is_upright {
+        true => (&mut line.origin.x, &mut line.size.width),
+        false => (&mut line.origin.y, &mut line.size.height),
+    };
+    let thickness = extent.min(LINE);
+    *start += ((*extent - thickness) / 2.0).floor();
+    *extent = thickness;
+    line
 }
 
 fn name(text: &str) -> Option<Retained<NSString>> {
