@@ -218,8 +218,10 @@ fn space_chooses_the_option_with_the_focus_once() {
     assert_eq!(scene.ui.take_events(), []);
     // One that was held before the focus came does nothing.
     scene.ui.set(scene.group, PropertyId::Value, "");
+    scene.ui.settle();
     scene.at_the_button_before();
     scene.ui.listen(scene.before, EventKind::Click);
+    scene.ui.settle();
     hold(VK_SPACE, 1);
     scene.ui.app.perform(scene.group, &Action::Focus).unwrap();
     hold(VK_SPACE, 3);
@@ -251,6 +253,7 @@ fn enter_presses_the_primary_button() {
     let scene = Scene::new(&["One"], "");
     scene.ui.listen(scene.after, EventKind::Click);
     scene.ui.set(scene.after, PropertyId::Primary, true);
+    scene.ui.settle();
     scene.ui.app.perform(scene.group, &Action::Focus).unwrap();
     scene.ui.settle();
     scene.key(VK_RETURN);
@@ -425,20 +428,19 @@ fn two_groups_of_a_window_know_nothing_of_each_other() {
     bring_to_front(&ui, window);
     ui.app.perform(first, &Action::Focus).unwrap();
     ui.settle();
-    for _ in 0..3 {
+    for option in ["Two", "One", "Two"] {
         press(&[], VK_DOWN);
-        ui.settle();
+        assert_eq!(ui.events(1), [chosen(first, option)]);
     }
     assert_eq!(marked(&ui, first), ["Two"]);
     assert_eq!(focused(&ui, first).as_deref(), Some("Two"));
     assert!(marked(&ui, second).is_empty());
-    assert_eq!(ui.events(3).len(), 3);
     press(&[], VK_TAB);
     ui.wait_for("the other", || {
         focused(&ui, second).as_deref() == Some("One")
     });
     press(&[], VK_DOWN);
-    ui.settle();
+    assert_eq!(ui.events(1), [chosen(second, "Two")]);
     assert_eq!(marked(&ui, second), ["Two"]);
     assert_eq!(marked(&ui, first), ["Two"]);
 }

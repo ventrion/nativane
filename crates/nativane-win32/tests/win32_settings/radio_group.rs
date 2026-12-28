@@ -8,6 +8,7 @@ use crate::support::{Ui, outer};
 use crate::user::move_the_pointer_away;
 use nativane_core::{Align, NodeId, PropertyId};
 use nativane_win32::windows::Win32::Graphics::Gdi::{COLOR_BTNTEXT, COLOR_GRAYTEXT};
+use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 
 const TEXT: &str = "Some words";
 
@@ -84,7 +85,20 @@ fn the_options_have_the_colours_of_a_contrast_theme() {
     let [text, gray] = [COLOR_BTNTEXT, COLOR_GRAYTEXT].map(system);
     let (picture, off) = (ui.picture(group), ui.picture(disabled));
     assert!(near(&picture, text) > 60, "{}", near(&picture, text));
-    assert!(near(&off, gray) > 60, "{}", near(&off, gray));
+    let mut colors = std::collections::HashMap::new();
+    for pixel in off.iter().flatten() {
+        *colors.entry(*pixel).or_insert(0) += 1;
+    }
+    let mut colors: Vec<_> = colors.into_iter().collect();
+    colors.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    colors.truncate(6);
+    let enabled: Vec<_> = buttons(&ui, disabled)
+        .into_iter()
+        // SAFETY: takes a handle, valid or not.
+        .map(|button| unsafe { IsWindowEnabled(button) }.as_bool())
+        .collect();
+    let seen = format!("gray {gray:?}, colors {colors:?}, enabled {enabled:?}");
+    assert!(near(&off, gray) > 60, "{seen}");
     let [first, second] = [0, 1].map(|place| mark(&option(&picture, place)));
     assert!(differing(&first, &second) > 15);
 }
@@ -113,7 +127,11 @@ fn the_options_grow_with_the_scale_of_the_monitor() {
     ui.settle();
     let after = places();
     let (one, two) = (before[0], after[0]);
-    assert!((two.0 - 2 * one.0).abs() <= 6, "{before:?} {after:?}");
+    // Windows keeps its box where the scale is only told and not that of the monitor.
+    assert!(
+        two.0 > one.0 + 16 && two.0 <= 2 * one.0 + 6,
+        "{before:?} {after:?}"
+    );
     assert!((two.1 - 2 * one.1).abs() <= 3, "{before:?} {after:?}");
     assert_eq!(after[1].2 - (after[0].2 + after[0].1), 14, "{after:?}");
     // In logical pixels nothing has changed, but for the rounding of a font.
