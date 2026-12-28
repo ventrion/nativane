@@ -837,9 +837,8 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
         returns: CType::Node,
         body: Body::Create(kind),
     }];
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties and events that exist.
-    let properties = properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name));
+    let properties = spec.properties_of(kind);
     functions.extend(properties.flat_map(|property| {
         let set = Function {
             name: format!("{prefix}_set_{}", property.name),

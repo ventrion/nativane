@@ -20,7 +20,18 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// The names of all properties of `kind`: those of its groups, then its own.
+    /// The property of the entry `key`.
+    pub fn property(&self, key: &str) -> Option<&Property> {
+        self.properties.iter().find(|property| property.key == key)
+    }
+
+    /// All properties of `kind`: those of its groups, then its own.
+    pub fn properties_of<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
+        self.kind_properties(kind)
+            .filter_map(|key| self.property(key))
+    }
+
+    /// The keys of all properties of `kind`: those of its groups, then its own.
     pub fn kind_properties<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a str> {
         kind.groups
             .iter()
@@ -113,7 +124,11 @@ pub enum Default {
 /// A typed, named value on a node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Property {
-    /// Name in snake_case.
+    /// The `name` of the entry, in snake_case. Groups, kinds and events refer
+    /// to it, and it tells the properties apart.
+    pub key: String,
+    /// What the API calls the property, in snake_case: `spelled` of the entry,
+    /// or else its `name`. Two kinds may call different properties alike.
     pub name: String,
     /// One line of documentation.
     pub doc: String,
@@ -202,7 +217,7 @@ pub struct Payload {
     pub doc: String,
     /// The type of the value.
     pub ty: Type,
-    /// The property this value is the new content of, if the event reports a
-    /// user edit. Name, doc and type are then those of the property.
+    /// The key of the property this value is the new content of, if the event
+    /// reports a user edit. Name, doc and type are then those of the property.
     pub property: Option<String>,
 }

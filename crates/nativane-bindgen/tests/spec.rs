@@ -835,3 +835,55 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
         "window column row scroll_view label button text_input checkbox toggle separator native_host"
     );
 }
+
+#[test]
+fn a_property_may_be_spelled_differently_in_the_api() {
+    let spelled = "name = \"gap\"\nspelled = \"value\"";
+    let spec = Spec::parse(&SMALL.replacen("name = \"gap\"", spelled, 1)).unwrap();
+    let gap = spec.property("gap").expect("the entry keeps its name");
+    assert_eq!((gap.key.as_str(), gap.name.as_str()), ("gap", "value"));
+    let padding = spec.property("padding").unwrap();
+    assert_eq!(
+        (padding.key.as_str(), padding.name.as_str()),
+        ("padding", "padding")
+    );
+
+    let core = rust_core::generate(&spec).unwrap();
+    assert!(core.contains("PropertyId::Gap => \"value\""), "{core}");
+    let binding = rust_binding::generate(&spec).unwrap();
+    assert!(binding.contains("fn value("), "{binding}");
+    assert!(!binding.contains("fn gap("), "{binding}");
+}
+
+#[test]
+fn an_edit_event_carries_a_spelled_property_under_its_spelling() {
+    let spec = SMALL
+        .replacen("name = \"gap\"", "name = \"gap\"\nspelled = \"value\"", 1)
+        .replacen(
+            "name = \"click\" }",
+            "name = \"click\", property = \"gap\" }",
+            1,
+        );
+    let spec = Spec::parse(&spec).unwrap();
+    let payload = spec.kinds[0].events[0].payload.clone().unwrap();
+    assert_eq!(payload.name, "value");
+    assert_eq!(payload.property.as_deref(), Some("gap"));
+}
+
+#[test]
+fn a_kind_has_each_spelling_once() {
+    let message = error("name = \"gap\"", "name = \"gap\"\nspelled = \"padding\"");
+    assert_eq!(
+        message,
+        "kind \"Button\", property \"padding\": duplicate name"
+    );
+}
+
+#[test]
+fn a_spelling_is_checked_like_a_name() {
+    for spelled in ["Value", "type", "on_value"] {
+        let to = format!("name = \"gap\"\nspelled = \"{spelled}\"");
+        let message = error("name = \"gap\"", &to);
+        assert!(message.contains("property \"gap\""), "{spelled}: {message}");
+    }
+}

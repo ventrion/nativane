@@ -312,9 +312,8 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         kind.doc,
         name = class.name,
     );
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setter(out, &class, property);
     }
     for event in &kind.events {

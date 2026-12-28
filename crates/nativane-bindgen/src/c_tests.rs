@@ -44,9 +44,8 @@ pub fn generate(spec: &Spec) -> String {
         kinds,
     );
     let properties = spec.kinds.iter().flat_map(|kind| {
-        spec.kind_properties(kind).filter_map(|name| {
-            let property = spec.properties.iter().find(|p| p.name == name)?;
-            let of = format!("{}, {name}", snake(&kind.name));
+        spec.properties_of(kind).filter_map(|property| {
+            let of = format!("{}, {}", snake(&kind.name), property.name);
             let min = property
                 .min
                 .map_or("-INFINITY".to_owned(), |min| format!("{min:?}"));

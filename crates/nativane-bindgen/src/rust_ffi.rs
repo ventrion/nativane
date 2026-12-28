@@ -100,12 +100,12 @@ fn function(out: &mut String, function: &Function) {
             "node::{}(WidgetKind::{}, PropertyId::{}, {passed})",
             setter(&property.ty),
             kind.name,
-            pascal(&property.name),
+            pascal(&property.key),
         ),
         Body::Bind(kind, property) => format!(
             "node::bind(WidgetKind::{}, PropertyId::{}, {passed})",
             kind.name,
-            pascal(&property.name),
+            pascal(&property.key),
         ),
         Body::Gtk => format!(
             "crate::gtk::{}({passed})",

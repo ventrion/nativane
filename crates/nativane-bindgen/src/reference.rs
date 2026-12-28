@@ -252,7 +252,7 @@ impl Page<'_> {
         // `Spec::parse` only accepts names of properties that exist.
         let properties: Vec<_> = names
             .iter()
-            .filter_map(|name| self.spec.properties.iter().find(|p| p.name == *name))
+            .filter_map(|key| self.spec.property(key))
             .collect();
         if properties.is_empty() {
             return;

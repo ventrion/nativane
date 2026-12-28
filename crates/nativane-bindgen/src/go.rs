@@ -236,9 +236,8 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     let base = if is_item(kind) { "item" } else { "node" };
     let _ = writeln!(out, "type {ty} struct{{ {base} }}");
 
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setters(out, &methods, property);
     }
     for event in &kind.events {
