@@ -27,7 +27,7 @@ use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 use crate::select::{self, Select};
 use crate::slider::Slider;
-use crate::table::{Column, Table};
+use crate::table::{self, Column, Table};
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -745,6 +745,14 @@ impl Shared {
 
     pub fn fonts_changed(&self) {
         self.outdate_all();
+        table::forget_sizes();
+        let tables: Vec<Table> = {
+            let nodes = self.nodes.borrow();
+            let widgets = nodes.values().map(|entry| entry.widget.clone());
+            widgets.filter_map(|w| w.downcast().ok()).collect()
+        };
+        // How many rows GTK can count follows from their height.
+        self.busy(|| tables.iter().for_each(Table::sizes_changed));
         self.sink.invalidate_measurements();
     }
 
@@ -1058,7 +1066,7 @@ impl Shared {
                     entry.widget.clone().downcast::<Table>()
                 };
                 if let Ok(table) = table {
-                    table.show(rows);
+                    table.show(rows.clone());
                 }
             }
             Op::SetClickable { node, is_clickable } => {

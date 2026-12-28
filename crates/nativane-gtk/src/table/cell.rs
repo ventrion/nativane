@@ -64,7 +64,6 @@ mod imp {
     use std::rc::Rc;
 
     use gtk4::glib;
-    use gtk4::prelude::*;
     use gtk4::subclass::prelude::*;
 
     use super::{Lane, Texts};
@@ -109,15 +108,6 @@ mod imp {
         fn map(&self) {
             self.parent_map();
             self.obj().refresh();
-        }
-
-        fn root(&self) {
-            self.parent_root();
-            // The cell and the row that GTK has made around it.
-            let around = std::iter::successors(self.obj().parent(), WidgetExt::parent);
-            for widget in around.take(2) {
-                widget.set_direction(gtk4::TextDirection::Ltr);
-            }
         }
     }
 }

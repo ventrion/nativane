@@ -636,6 +636,40 @@ fn a_table_is_ten_rows_high_and_as_wide_as_its_columns_by_nature() {
 }
 
 #[test]
+fn another_font_makes_other_rows() {
+    gtk_test(|| {
+        struct Reset(gtk4::Settings, Option<gtk4::glib::GString>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                self.0.set_gtk_font_name(self.1.as_deref());
+            }
+        }
+        let scene = scene(1_000);
+        let ui = &scene.ui;
+        ui.set(scene.table, PropertyId::Height, nativane_core::Length::AUTO);
+        ui.set(scene.window, PropertyId::Height, px(700.0));
+        let sizes = || {
+            ui.settle();
+            let row = scene.rows()[0].height();
+            let page = scene.view().vadjustment().unwrap().page_size();
+            assert_eq!(page, f64::from(row) * 10.0);
+            (row, ui.place(scene.window, scene.table)[3])
+        };
+        let (row, height) = sizes();
+        let choice = Action::SetValue(strings(&["n1", "n3"]));
+        ui.app.perform(scene.table, &choice).unwrap();
+        let settings = gtk4::Settings::default().unwrap();
+        let reset = Reset(settings.clone(), settings.gtk_font_name());
+        settings.set_gtk_font_name(Some("DejaVu Sans 22"));
+        let (larger, higher) = sizes();
+        assert!(larger > row && higher > height);
+        assert_eq!(scene.selected(), [1, 3]);
+        drop(reset);
+        assert_eq!(sizes(), (row, height));
+    });
+}
+
+#[test]
 fn a_bar_that_takes_room_takes_it_from_the_columns() {
     gtk_test(|| {
         struct Reset(gtk4::Settings);
@@ -753,6 +787,33 @@ fn the_rows_stay_where_they_are_when_the_records_change() {
         assert_named(&scene.cell(1, 0), "b");
         assert_eq!(scene.position(), 0.0);
         assert_eq!(ui.take_events(), []);
+    });
+}
+
+#[test]
+fn a_table_that_moves_keeps_its_position_and_widths() {
+    gtk_test(|| {
+        let scene = scene(1_000);
+        let ui = &scene.ui;
+        let user = scene.user();
+        let gtk = ui.gtk_window(scene.window);
+        user.drag(&gtk, &scene.headers()[0], &[0.995, 0.8, 0.5], |_| {
+            ui.settle()
+        });
+        scene.view().vadjustment().unwrap().set_value(3_000.0);
+        ui.settle();
+        scene.click(&user, 3);
+        wait_until("a change", || !ui.take_events().is_empty());
+        ui.settle();
+        let (selected, widths) = (scene.selected(), scene.widths());
+        assert!(widths[0] < 200, "{widths:?}");
+        let name = scene.selection().remove(0);
+        let other = ui.add(scene.column, WidgetKind::Column, &[]);
+        ui.app.insert(other, scene.table, 0).unwrap();
+        ui.settle();
+        assert_eq!(scene.position(), 3_000.0);
+        assert_eq!((scene.selected(), scene.widths()), (selected, widths));
+        assert_named(&scene.cell(3, 0), &name);
     });
 }
 

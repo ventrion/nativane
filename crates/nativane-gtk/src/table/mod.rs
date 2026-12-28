@@ -10,6 +10,7 @@ mod cell;
 mod column;
 mod rows;
 
+use std::cell::RefCell;
 use std::ops::Range;
 
 use gtk4::prelude::*;
@@ -37,6 +38,19 @@ pub enum Heard {
     Scroll,
     /// These rows are in view.
     View(Range<usize>),
+}
+
+thread_local! {
+    /// A Table with one row, in a window that is never shown: GTK makes no cells without
+    /// one, and a Table that is empty or not shown yet has none.
+    static MODEL: RefCell<Option<(gtk4::Window, Table)>> = const { RefCell::new(None) };
+}
+
+/// The font or the theme is another one. GTK does not tell a window that is not shown.
+pub(crate) fn forget_sizes() {
+    if let Some((window, _)) = MODEL.take() {
+        window.destroy();
+    }
 }
 
 mod imp {
@@ -217,18 +231,31 @@ impl Table {
     // --------------------------------------------------------------- rows -----
 
     /// Shows what the core has sent. A row that stays keeps its widget.
-    pub(crate) fn show(&self, rows: &TableRows) {
+    pub(crate) fn show(&self, rows: TableRows) {
         let imp = self.imp();
+        let selected = rows.selected.clone();
+        // First, as GTK binds the new rows at once.
+        imp.texts.replace(rows);
+        self.show_rows(&selected);
+    }
+
+    /// The rows may be higher or lower than before.
+    pub(crate) fn sizes_changed(&self) {
+        // Not what the core has sent last, as it does not send back what the user does.
+        self.show_rows(&self.selected());
+    }
+
+    fn show_rows(&self, selected: &Ranges) {
+        let imp = self.imp();
+        let count = imp.texts.rows.borrow().count;
         // GTK counts the pixels of all rows in 32 bits.
         let most = i32::MAX / self.sizes().1.max(1) - 1;
-        let count = to_u32(rows.count).min(most.unsigned_abs());
-        // First, as GTK binds the new rows at once.
-        imp.texts.replace(rows.clone());
+        let count = to_u32(count).min(most.unsigned_abs());
         if count != imp.rows.n_items() {
             // Whether there is a bar.
             self.queue_allocate();
         }
-        imp.rows.show(count, &rows.selected);
+        imp.rows.show(count, selected);
     }
 
     pub(crate) fn set_multiple(&self, is_multiple: bool) {
@@ -522,19 +549,15 @@ impl Table {
 
     /// The height of the header and of a row by nature.
     fn sizes(&self) -> (i32, i32) {
-        thread_local! {
-            /// A Table with one row, in a window that is never shown: GTK makes no cells
-            /// without one, and a Table that is empty or not shown yet has none.
-            static MODEL: (gtk4::Window, Table) = {
+        MODEL.with_borrow_mut(|model| {
+            let (_, model) = model.get_or_insert_with(|| {
                 let table = Table::new(|_| {});
                 table.insert(0, &Column::new(|| {}));
                 table.imp().rows.show(1, &Ranges::default());
                 let window = gtk4::Window::new();
                 window.set_child(Some(&table));
                 (window, table)
-            };
-        }
-        MODEL.with(|(_, model)| {
+            });
             let rows = model.view().last_child();
             let row = rows.map_or(0, |rows| rows.measure(gtk4::Orientation::Vertical, -1).1);
             (model.header_height(), row)

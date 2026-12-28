@@ -508,7 +508,7 @@ A key is a text, not empty, and must be unique; two equal ones are an error. `up
 
 So no application code runs while the platform draws or while `apply` runs, and rule 2 of section 3 stays as it is.
 
-- **The margin** is as many rows as are in view, above and below, and at least 20 in a Table. So the wheel and Page Down reach rows that are there, and each turn asks only for a few new ones. A Table with 40 rows in view holds the texts of 120. The first 40 rows come with the records, so that a window opens filled.
+- **The margin** is as many rows as are in view, above and below, and at least 20 in a Table. In the direction in which the user scrolls it is three times that. So the wheel and Page Down reach rows that are there, and each turn asks only for a few new ones. A Table with 40 rows in view holds the texts of 120, or of 200 while it is scrolled. The first 40 rows come with the records, so that a window opens filled.
 - **Dragging the bar from top to bottom:** with 100,000 rows on 400 pixels, each pixel is 250 rows. So the rows are empty while the bar moves, with the header and the lines of the platform, and have their texts one picture after it rests.
 - **The texts are kept** while their row is in view or in the margin. Whoever scrolls back asks again.
 - **When the records have changed,** the core asks again for the whole range, once in a turn. A range that was reported before counts by position: the core cuts it to the number that there is now, and asks for what is there now. So the function never gets an old index. The new number and the texts are in one batch; if the view moves by it, the backend reports again.
@@ -517,7 +517,7 @@ So no application code runs while the platform draws or while `apply` runs, and 
 
 **The alternative is the direct call:** the platform asks the function when it draws a row, and no row is ever empty. Against it: GTK makes rows [while it is told of a change](https://github.com/GNOME/gtk/blob/4.18.0/gtk/gtklistitemmanager.c#L1582), so inside `apply`. Between a change of the records and the turn, the platform asks with old indexes. And in Python each cell would need the global interpreter lock, for which it may wait a [switch interval](https://docs.python.org/3/library/sys.html#sys.setswitchinterval), 5 ms by default, if another thread is busy; a range needs it once.
 
-Slice 9 measures whether empty rows are seen when scrolling with the wheel. If so, the margin grows in the direction of the movement. If that is not enough, the direct call is decided anew, with the numbers. The API for the application is the same in both.
+Slice 9 has measured whether empty rows are seen when scrolling (section 11): not with the wheel or Page Down at the speed of a hand, once the margin was larger in the direction of the movement. So the texts come in this way, and the direct call is not needed.
 
 **A row of a List belongs to one record:** it is destroyed when it leaves the margin, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
 
@@ -893,6 +893,35 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 **To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting, also with everything selected. In Rust and in Python, as Python is the slowest, there also with a second thread that computes all the time. The target: open in less than half a second, no step longer than one picture (16 ms).
 
 **Measured in slice 9** in Rust without a screen, with [scripts/measure/records.rs](../../scripts/measure/records.rs) on an Ampere Neoverse-N1, while other work ran. So this is the share of the library, and what a platform takes to draw comes on top. The median of 15 runs with 100,000 records: opening 12 ms, one changed record 0.004 ms, a new one at the front 0.8 ms, scrolling to another place 0.05 ms, selecting all 6 to 11 ms from run to run, selecting one after all 4 ms. Sorting by a number takes 17 ms and by a text 40 to 46 ms, with all selected 33 and about 50 ms. So every sort of all records is above the target. A record costs about 200 bytes with its content, and as much once more while all are replaced.
+
+**Measured with GTK4** and the real control, a Table of three columns in a window of 800 by 600 pixels, with [scripts/measure/table.rs](../../scripts/measure/table.rs) (`scripts/measure/run.sh table`) on the same machine. The times are those that the processor works for the UI thread until nothing is left to do, with the turns and all pictures, which the processor draws too; the median and the longest of 15 runs, and the longest single picture.
+
+| With 100,000 records | Median | Longest | A picture |
+|---|---|---|---|
+| a step of the wheel | 4 ms | 5 ms | 4 ms |
+| the bar to another place | 7 ms | 11 ms | 5 ms |
+| one changed record | 1.3 ms | 1.7 ms | 1.6 ms |
+| a new record at the front | 5 ms | 8 ms | 5 ms |
+| Ctrl+A | 22 ms | 26 ms | 13 ms |
+| one selected after all | 18 ms | 18 ms | 13 ms |
+| sorting by a number | 21 ms | 25 ms | 6 ms |
+| sorting by a text | 46 ms | 52 ms | 7 ms |
+| sorting by a number, all selected | 37 ms | 41 ms | 6 ms |
+
+The window is open 0.1 s after the records were given, and 0.18 s after the start of the program. Scrolling and changes are far below the target of 16 ms. Ctrl+A is above it, divided between a turn, which makes the 100,000 keys for `change`, and a picture. Sorting is above it, nearly all of it in the library.
+
+**Empty rows.** Of all pictures drawn while something scrolls without a rest, these had a row in view without its texts:
+
+| | Pictures | With empty rows |
+|---|---|---|
+| the wheel, 100 steps a second | 180 | 0 |
+| the wheel, 300 steps a second | 168 | 0 |
+| the wheel, 1000 steps a second | 140 | 1, with one row |
+| Page Down held, 25 a second | 130 | 0 |
+| the bar from top to bottom in 1.6 s, 1000 rows a step | 95 | 10 to 22, all rows |
+| the bar, a page a step, 60 a second | 95 | 0 |
+
+With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one.
 
 ## 12. Left out
 
