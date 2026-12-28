@@ -618,17 +618,14 @@ fn a_drag_ends_when_the_columns_are_others() {
         let changes: [Change; 3] = [
             |scene| scene.ui.app.destroy(scene.columns[0]).unwrap(),
             |scene| {
-                let column = scene
-                    .ui
-                    .app
-                    .create(WidgetKind::TableColumn);
-                scene.ui.app.insert(scene.table, column.unwrap(), 0).unwrap();
-            },
-            |scene| {
+                let column = scene.ui.app.create(WidgetKind::TableColumn);
                 scene
                     .ui
-                    .set(scene.columns[0], PropertyId::Visible, false)
+                    .app
+                    .insert(scene.table, column.unwrap(), 0)
+                    .unwrap();
             },
+            |scene| scene.ui.set(scene.columns[0], PropertyId::Visible, false),
         ];
         for (n, change) in changes.into_iter().enumerate() {
             let scene = scene(100);
