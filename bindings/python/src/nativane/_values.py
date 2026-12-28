@@ -77,17 +77,21 @@ def shown(value: object) -> str:
     return text if len(text) <= 60 else f"{text[:57]}..."
 
 
-def _text(value: object) -> tuple[object, ...]:
+def utf8(value: object) -> bytes:
     if not isinstance(value, str):
         raise Refused("a str")
     try:
-        data = value.encode()
+        return value.encode()
     except UnicodeEncodeError as error:
         # Such a str comes from a file name or from JSON, for example.
         half = value[error.start]
         raise Refused(
             f"a str without halves of surrogate pairs such as {half!r} at {error.start}"
         ) from None
+
+
+def _text(value: object) -> tuple[object, ...]:
+    data = utf8(value)
     return data, len(data)
 
 
@@ -101,13 +105,18 @@ def _texts(value: object) -> tuple[object, ...]:
             texts.append(str.encode(text))
         except (TypeError, UnicodeEncodeError):
             try:
-                _text(text)
+                utf8(text)
             except Refused as refused:
                 number = f"number {len(texts)}, counted from 0,"
                 raise Refused(
                     f"a list, each {refused}, which {number} is not"
                 ) from None
             raise
+    return text_list(texts)
+
+
+def text_list(texts: list[bytes]) -> tuple[object, ...]:
+    """The arguments of a function that takes several texts."""
     count = len(texts)
     lengths = (ctypes.c_size_t * count)(*map(len, texts))
     return (ctypes.c_char_p * count)(*texts), lengths, count

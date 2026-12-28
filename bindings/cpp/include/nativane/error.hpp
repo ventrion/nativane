@@ -155,6 +155,7 @@ struct error_handler_of final : error_handler {
 };
 
 class reporter;
+struct computing;
 
 /// What the library and the binding tell each other on one thread.
 struct thread_state {
@@ -170,6 +171,8 @@ struct thread_state {
     reporter* reporters = nullptr;
     /// How many callbacks of the binding are running, one inside the other.
     int callbacks = 0;
+    /// Those of the binding that only compute and are running, the innermost first.
+    computing* computations = nullptr;
 };
 
 inline constinit thread_local thread_state this_thread{};
@@ -264,6 +267,35 @@ inline void complain(nva_app app, const call& from, const char* message)
     else
         print(error(from, message).what());
 }
+
+/// Lives as long as functions of an application run that only compute and of which the
+/// library does not know that: those that make a key or an order of records.
+struct computing {
+    explicit computing(nva_app in) noexcept
+        : app(in), outer(std::exchange(this_thread.computations, this))
+    {
+    }
+    computing(const computing&) = delete;
+    computing& operator=(const computing&) = delete;
+    ~computing() { this_thread.computations = outer; }
+
+    /// Whether a change is not possible for that reason, which is reported then, in the
+    /// words of the library.
+    static bool refuses(nva_app app, const call& from)
+    {
+        const computing* one = this_thread.computations;
+        while (one != nullptr && one->app != app)
+            one = one->outer;
+        if (one == nullptr)
+            return false;
+        complain(app, from,
+            "nothing can be changed while a signal, a text of a row or an order is computed");
+        return true;
+    }
+
+    const nva_app app;
+    computing* const outer;
+};
 
 /// The handler for errors that the library gets.
 inline void on_error(void* user_data, nva_status status, nva_bool is_returned) noexcept

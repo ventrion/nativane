@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::cpp::{HEADER, name};
-use crate::samples::{OWNER, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
 use crate::{Spec, Type};
 
 /// Generates `every.hpp` of the program.
@@ -39,6 +39,18 @@ fn call_chain(node: &SampleNode) -> String {
     for event in &node.events {
         out.push_str(&handler(&node.id, event));
     }
+    for part in &node.parts {
+        let _ = write!(out, "\n        .child({})", call_chain(part));
+    }
+    if let Some(columns) = node.columns_of_records() {
+        let keys = crate::samples::list(&RECORD_KEYS.map(String::from), text);
+        let _ = write!(
+            out,
+            "\n        .records(\n            ui.records(std::vector<std::string>{{{keys}}}, \
+             [](const std::string& key) {{ return key; }}),\n            \
+             [](const std::string& key) {{ return std::vector<std::string>({columns}, key); }})"
+        );
+    }
     out
 }
 
@@ -59,6 +71,9 @@ fn handler(id: &str, event: &SampleEvent) -> String {
                 "\n        .on_{of}([=](double value) {{ log.event(\"{id}\", \"{of}\", value); }})"
             )
         }
+        Some(Type::Strings) => format!(
+            "\n        .on_{of}([=](const std::vector<std::string>& value) {{ log.event(\"{id}\", \"{of}\", value); }})"
+        ),
         // The compiler asks for a way to write it, when there is one.
         Some(ty) => format!("\n#error no way to log a payload of {ty:?}\n"),
     }

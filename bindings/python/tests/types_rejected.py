@@ -2,7 +2,19 @@
 this. Each wrong line says which error it gives; both checkers fail if it gives
 another one or none."""
 
-from nativane import Align, App, Child, Insets, Justify, Length, Signal, State, Ui
+from nativane import (
+    Align,
+    App,
+    Child,
+    Insets,
+    Justify,
+    Length,
+    Records,
+    Signal,
+    State,
+    Texts,
+    Ui,
+)
 
 
 def names(ui: Ui) -> None:
@@ -70,6 +82,24 @@ def signals(ui: Ui) -> None:
         pass
 
 
+def records(ui: Ui) -> None:
+    words = ui.records(["a", "b"], str)
+    ui.records([1], lambda n: n)  # type: ignore[arg-type, return-value] # pyright: ignore[reportArgumentType]
+    ui.records(5, str)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    words.put(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    words.get(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    words.get("a").upper()  # type: ignore[union-attr] # pyright: ignore[reportOptionalMemberAccess]
+    words.update("a", len)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    words.sort(str.lower)  # type: ignore[call-arg] # pyright: ignore[reportCallIssue]
+    words.sort(key=lambda word: object())  # type: ignore[arg-type, return-value] # pyright: ignore[reportArgumentType]
+    words.map(lambda words: words.append("c"))  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    ui.table().records(["a"], str)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.table().records(words, str)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.table().records(words, lambda word: [len(word)])  # type: ignore[list-item] # pyright: ignore[reportArgumentType]
+    ui.column().records(words, lambda word: [word])  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    ui.table().scroll_to(0)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+
+
 def start() -> None:
     App(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     App("dev.nativane.Test").run(lambda: None)  # type: ignore[arg-type, misc] # pyright: ignore[reportArgumentType]
@@ -88,3 +118,11 @@ def accepted(ui: Ui, title: str | Signal[str], part: Child) -> None:
     ui.row().align(count.map(lambda n: Align.END if n else Align.START))
     ui.post(count.set, 5)
     ui.button().on_click(part.destroy).on_click(lambda: count.set(1)).focus()
+
+    words: Records[str] = ui.records([], key=lambda word: word)
+    chosen: State[Texts] = ui.state([])
+    words.sort(key=lambda word: (len(word), word), reverse=True)
+    ui.label().text(words.map(lambda words: f"{len(words)}, first {words[0]}"))
+    ui.table().records(words, lambda word: [word, word.upper()]).scroll_to("a")
+    ui.table().records(words, lambda word: (word,)).selection(chosen)
+    ui.table().on_change(chosen.set)

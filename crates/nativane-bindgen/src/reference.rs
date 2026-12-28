@@ -97,14 +97,12 @@ pub fn generate(
 ) -> Result<Vec<(&'static str, String)>, ReferenceError> {
     let languages: [Option<&dyn Spelling>; 5] =
         [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
-    let short = spec.without_records();
     FILES
         .into_iter()
         .zip(languages)
         .map(|((template, path), language)| {
-            let is_short = language.is_some_and(|language| !language.has_records());
             let page = Page {
-                spec: if is_short { &short } else { spec },
+                spec,
                 read,
                 template,
                 language,
@@ -566,12 +564,6 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
 /// How a binding spells what the spec defines. The names and signatures come
 /// from the generator of the binding.
 trait Spelling {
-    /// Whether it has records. Without them a Table shows nothing, so the reference of
-    /// the language says nothing about it.
-    fn has_records(&self) -> bool {
-        false
-    }
-
     fn constructor(&self, kind: &Kind) -> String;
     fn handle(&self, kind: &Kind) -> String;
     /// The methods of a property.
@@ -590,10 +582,6 @@ struct Python;
 struct Go;
 
 impl Spelling for Rust {
-    fn has_records(&self) -> bool {
-        true
-    }
-
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", snake(&kind.name))
     }
@@ -686,6 +674,8 @@ impl Spelling for Cpp {
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
+            "records" => "records(records, function)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -732,6 +722,8 @@ impl Spelling for Python {
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
+            "records" => "records(records, function)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -784,6 +776,8 @@ impl Spelling for Go {
             "focus" => "Focus()",
             "scroll_into_view" => "ScrollIntoView()",
             "open" => "Open(window)",
+            "records" => "nativane.TableRecords(table, records, function)",
+            "scroll_to" => "ScrollTo(key)",
             "close" => "Close()",
             "detach" => "Detach()",
             "destroy" => "Destroy()",

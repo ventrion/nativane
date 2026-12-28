@@ -7,6 +7,7 @@
 
 #include <sstream>
 #include <string>
+#include <vector>
 
 class event_log {
 public:
@@ -40,6 +41,15 @@ public:
     void event(const std::string& id, const std::string& event, bool value) const
     {
         write(id + "." + event + ": " + (value ? "true" : "false"));
+    }
+
+    void event(const std::string& id, const std::string& event,
+        const std::vector<std::string>& value) const
+    {
+        std::string all;
+        for (const std::string& one : value)
+            all += (all.empty() ? "" : " ") + one;
+        write(id + "." + event + ": " + all);
     }
 
     /// Without it, a text in quotes would become a bool.

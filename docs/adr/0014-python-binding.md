@@ -56,6 +56,8 @@ An interface is built once and then changes a little, so this is enough. An exte
 
 **What counts as a change.** Values are equal if they also have the same type, as `1 == True == 1.0` and each is shown differently. The same list or object, set again, counts as changed, because `notes.get().append(note)` has changed it in place and nobody can tell. So does what cannot be compared, such as an array.
 
+**Records are two lists and a dictionary:** the objects, their keys in UTF-8 as the library takes them, and the place of each key. A record that comes in at the front moves all others, and to number the dictionary anew for each would make many of them slow. So the places from the change on count as unknown and are set when somebody looks for a key there. A function for the texts runs for a whole range within one callback, so the lock is taken once for it. `update` returns the new record from its function, unlike in Rust, since objects of Python are not copied: a change in place could not be undone when it is refused. What the Table has holds the lists and the function, and they know it by a weak reference, so no cycle goes through the library.
+
 **`bool(signal)` raises.** `if accepted:` would always be true. pyright finds it too.
 
 **Types are in the code, not in stubs**, generated with the methods. DearPyGui generates [stubs](https://github.com/hoffstadt/DearPyGui/blob/master/dearpygui/_dearpygui.pyi) from its C++, in which every number has the default `''`. mypy and pyright check the package and the examples, and `tests/types_rejected.py` says what both have to refuse. `Signal` is covariant, so a property for `float` takes a `Signal[int]`. Only `gap(True)` passes, because `bool` is an `int` for a type checker; it is an error at run time.

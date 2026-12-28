@@ -185,6 +185,52 @@ func every(ui nativane.UI) error {
 		Options("value of Select é🙂", "options of Select é🙂", "last of Select é🙂").
 		Value("value of Select é🙂").
 		OnChange(func(value string) { log.eventWith("select", "change", value) }))
+	table := ui.Table().ID("table").
+		AccessibleLabel("accessible_label of Table é🙂").
+		AccessibleDescription("accessible_description of Table é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		Selection("value of Table é🙂", "selection of Table é🙂", "last of Table é🙂").
+		Multiple(true).
+		OnChange(func(value []string) { log.eventWith("table", "change", value) }).
+		OnSubmit(func() { log.event("table", "submit") }).
+		Child(ui.TableColumn().ID("table_column").
+			AccessibleLabel("accessible_label of TableColumn é🙂").
+			AccessibleDescription("accessible_description of TableColumn é🙂").
+			Text("text of TableColumn é🙂").
+			Width(105).
+			Grow(13).
+			TextAlign(nativane.TextAlignCenter).
+			Sort(nativane.SortOrderAscending).
+			OnClick(func() { log.event("table_column", "click") })).
+		Child(ui.TableColumn().ID("table_column_visible").
+			Visible(false)).
+		Child(ui.TableColumn().ID("text_align_start").
+			TextAlign(nativane.TextAlignCenter).
+			TextAlign(nativane.TextAlignStart)).
+		Child(ui.TableColumn().ID("text_align_center").
+			TextAlign(nativane.TextAlignCenter)).
+		Child(ui.TableColumn().ID("text_align_end").
+			TextAlign(nativane.TextAlignEnd)).
+		Child(ui.TableColumn().ID("sort_none").
+			Sort(nativane.SortOrderAscending).
+			Sort(nativane.SortOrderNone)).
+		Child(ui.TableColumn().ID("sort_ascending").
+			Sort(nativane.SortOrderAscending)).
+		Child(ui.TableColumn().ID("sort_descending").
+			Sort(nativane.SortOrderDescending))
+	records := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.TableRecords(table, records, func(key string) []string {
+		return []string{key, key, key, key, key, key, key, key}
+	})
+	all.Child(table)
 	all.Child(ui.Separator().ID("separator").
 		AccessibleLabel("accessible_label of Separator é🙂").
 		AccessibleDescription("accessible_description of Separator é🙂").
@@ -256,6 +302,10 @@ func every(ui nativane.UI) error {
 	all.Child(ui.Select().ID("select_visible").
 		Visible(false))
 	all.Child(ui.Select().ID("select_enabled").
+		Enabled(false))
+	all.Child(ui.Table().ID("table_visible").
+		Visible(false))
+	all.Child(ui.Table().ID("table_enabled").
 		Enabled(false))
 	all.Child(ui.Separator().ID("separator_visible").
 		Visible(false))
