@@ -1163,6 +1163,17 @@ impl Shared {
         true
     }
 
+    /// A tool has selected an option of a Select, which is as if the user had taken
+    /// it: that is the choice, and an open list closes.
+    pub fn take_selected(&self, node: NodeId, control: HWND) {
+        if sys::is_enabled(control) {
+            self.choose_option(node, control);
+            sys::close_list(control);
+        } else {
+            self.write_value(node);
+        }
+    }
+
     /// Closes the lists of the Selects in a window. Windows would take what the arrow
     /// keys have reached for the choice of the user.
     pub fn close_lists_in(&self, window: NodeId) {

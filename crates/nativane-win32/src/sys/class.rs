@@ -89,6 +89,8 @@ pub(crate) enum Message<'a> {
     Asked(WPARAM, LPARAM),
     /// A tool wants a Slider to have another value.
     Chosen,
+    /// A tool has selected an option in the list of a Select.
+    Selected,
     /// A trackbar asks whether its thumb, or else its channel, is to be drawn, and
     /// where.
     DrawPart(HWND, HDC, Area, SliderPart, CheckState),

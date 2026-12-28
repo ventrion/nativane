@@ -2,6 +2,7 @@
 //! (`CBS_DROPDOWNLIST`). Its list is a window of its own, above all others.
 
 use std::cell::Cell;
+use std::thread::LocalKey;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -135,7 +136,8 @@ pub(crate) fn set_select_height(combo: HWND, height: i32) {
     unsafe {
         let _ = SetWindowSubclass(combo, Some(select_procedure), 1, height as usize);
         if let Some(info) = info(combo) {
-            let _ = SetWindowSubclass(info.hwndList, Some(list_procedure), 1, 0);
+            let combo = combo.0 as usize;
+            let _ = SetWindowSubclass(info.hwndList, Some(list_procedure), 1, combo);
         }
     }
     keep_height(combo, height);
@@ -191,6 +193,7 @@ pub(crate) fn draw_option(combo: HWND, context: HDC, text: &str, font: &Font) {
 
 thread_local! {
     static IS_INTERRUPTED: Cell<bool> = const { Cell::new(false) };
+    static IS_IN_COMBO: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether Windows takes the mouse from a list, as when its window is minimized. It
@@ -199,37 +202,49 @@ pub(crate) fn is_interrupted() -> bool {
     IS_INTERRUPTED.get()
 }
 
-struct Interruption {
+/// Sets a flag of this thread, while it lives.
+struct Raised {
+    flag: &'static LocalKey<Cell<bool>>,
     before: bool,
 }
 
-impl Interruption {
-    fn new() -> Interruption {
-        Interruption {
-            before: IS_INTERRUPTED.replace(true),
+impl Raised {
+    fn new(flag: &'static LocalKey<Cell<bool>>) -> Raised {
+        Raised {
+            flag,
+            before: flag.replace(true),
         }
     }
 }
 
-impl Drop for Interruption {
+impl Drop for Raised {
     fn drop(&mut self) {
-        IS_INTERRUPTED.set(self.before);
+        self.flag.set(self.before);
     }
 }
 
-/// Notes in the list of a Select when that is [interrupted](is_interrupted).
+/// Notes in the list of a Select when that is [interrupted](is_interrupted), and
+/// when a tool selects an option of it. Its combo box is `combo`.
 unsafe extern "system" fn list_procedure(
     list: HWND,
     message: u32,
     wparam: WPARAM,
     lparam: LPARAM,
     id: usize,
-    _: usize,
+    combo: usize,
 ) -> LRESULT {
     let interrupts = matches!(message, wm::WM_CANCELMODE | wm::WM_CAPTURECHANGED);
-    let _interruption = interrupts.then(Interruption::new);
+    let _interruption = interrupts.then(|| Raised::new(&IS_INTERRUPTED));
     // SAFETY: the calls get what this function was called with.
     unsafe {
+        // From another thread and not by way of the combo box, only a tool sends
+        // this, as a screen reader does to select an item. Windows tells nobody of it,
+        // so the control would show what the application does not know.
+        if message == wm::LB_SETCURSEL && wm::InSendMessage().as_bool() && !IS_IN_COMBO.get() {
+            let answer = DefSubclassProc(list, message, wparam, lparam);
+            tell(HWND(combo as *mut _), Message::Selected);
+            return answer;
+        }
         if message == wm::WM_NCDESTROY {
             let _ = RemoveWindowSubclass(list, Some(list_procedure), id);
         }
@@ -248,6 +263,7 @@ pub(super) unsafe extern "system" fn select_procedure(
     id: usize,
     height: usize,
 ) -> LRESULT {
+    let _within = Raised::new(&IS_IN_COMBO);
     // SAFETY: the calls get what this function was called with, and what a message
     // points to is there until this returns.
     unsafe {
@@ -280,7 +296,7 @@ pub(super) unsafe extern "system" fn select_procedure(
                 return LRESULT(1);
             }
             wm::WM_CANCELMODE | wm::WM_CAPTURECHANGED => {
-                let _interruption = Interruption::new();
+                let _interruption = Raised::new(&IS_INTERRUPTED);
                 return DefSubclassProc(combo, message, wparam, lparam);
             }
             // The text of one that is disabled may need another colour.

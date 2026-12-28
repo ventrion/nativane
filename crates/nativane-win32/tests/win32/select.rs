@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::mpsc::{self, TryRecvError};
+use std::thread;
 
 use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Strings, Value, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -12,7 +14,9 @@ use nativane_win32::windows::Win32::Graphics::Gdi::{
     IntersectClipRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC,
     SRCCOPY, SelectObject,
 };
-use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use nativane_win32::windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
 use nativane_win32::windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationExpandCollapsePattern,
     IUIAutomationSelectionItemPattern, IUIAutomationValuePattern, TreeScope_Descendants,
@@ -793,56 +797,71 @@ fn ui_automation_has_the_name_and_the_value_of_a_select() {
 fn ui_automation_selects_an_option_with_the_list_open_and_closed() {
     let ui = Ui::new();
     let (node, _) = shown_select(&ui, &["One", "Two", "Three"], "Two");
-    // SAFETY: the class is that of the interface, and the calls are those of one that
-    // is there.
-    unsafe {
-        let automation: IUIAutomation =
-            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
-        let element = automation.ElementFromHandle(ui.handle(node)).unwrap();
-        let expand: IUIAutomationExpandCollapsePattern = element
-            .GetCurrentPatternAs(UIA_ExpandCollapsePatternId)
-            .unwrap();
-        let everything = automation.CreateTrueCondition().unwrap();
-        let item = |name: &str| -> Option<IUIAutomationSelectionItemPattern> {
-            let all = element.FindAll(TreeScope_Descendants, &everything).unwrap();
-            let mut all = (0..all.Length().unwrap()).map(|at| all.GetElement(at).unwrap());
-            let found = all.find(|element| {
-                element.CurrentControlType().unwrap() == UIA_ListItemControlTypeId
-                    && String::from_utf16_lossy(&element.CurrentName().unwrap()) == name
-            });
-            found.map(|found| {
+    let combo = ui.handle(node).0 as isize;
+    // A tool is another program, so it asks from a thread of its own, while this one
+    // answers.
+    let (done, is_done) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel::<()>();
+    let tool = thread::spawn(move || {
+        // SAFETY: the class is that of the interface, and the calls are those of one
+        // that is there.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+            let automation: IUIAutomation =
+                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
+            let combo = HWND(combo as *mut _);
+            let element = automation.ElementFromHandle(combo).unwrap();
+            let expand: IUIAutomationExpandCollapsePattern = element
+                .GetCurrentPatternAs(UIA_ExpandCollapsePatternId)
+                .unwrap();
+            // Windows has the items of an open list only.
+            let item = |name: &str| -> IUIAutomationSelectionItemPattern {
+                expand.Expand().unwrap();
+                let everything = automation.CreateTrueCondition().unwrap();
+                let all = element.FindAll(TreeScope_Descendants, &everything).unwrap();
+                let mut all = (0..all.Length().unwrap()).map(|at| all.GetElement(at).unwrap());
+                let found = all.find(|element| {
+                    element.CurrentControlType().unwrap() == UIA_ListItemControlTypeId
+                        && String::from_utf16_lossy(&element.CurrentName().unwrap()) == name
+                });
                 found
+                    .unwrap()
                     .GetCurrentPatternAs(UIA_SelectionItemPatternId)
                     .unwrap()
-            })
+            };
+            item("Three").Select().unwrap();
+            done.send(()).unwrap();
+            may_go_on.recv().unwrap();
+            let one = item("One");
+            expand.Collapse().unwrap();
+            done.send(()).unwrap();
+            may_go_on.recv().unwrap();
+            // One that the tool still has of a list that has closed.
+            one.Select().unwrap();
+            done.send(()).unwrap();
+        }
+    });
+    let steps: [(&str, &str, isize, bool); 3] = [
+        ("selected in the open list", "Three", 2, true),
+        ("opened and closed", "Three", 2, false),
+        ("selected in the closed list", "One", 0, true),
+    ];
+    for (what, value, place, is_change) in steps {
+        ui.wait_for(what, || is_done.try_recv() != Err(TryRecvError::Empty));
+        ui.settle();
+        assert!(!is_open(&ui, node), "{what}");
+        assert_eq!(shown(&ui, node), (value.into(), place), "{what}");
+        assert_eq!(ui.value(node, PropertyId::Value), value.into(), "{what}");
+        let events = if is_change {
+            vec![chosen(node, value)]
+        } else {
+            vec![]
         };
-        let state = |what: &str| {
-            ui.settle();
-            format!(
-                "{what}: open {}, shows {:?}, value {:?}, events {:?}",
-                is_open(&ui, node),
-                shown(&ui, node).0,
-                ui.value(node, PropertyId::Value),
-                ui.take_events().len(),
-            )
-        };
-        let mut seen = vec![format!("closed: has items {}", item("Three").is_some())];
-        expand.Expand().unwrap();
-        ui.wait_for("the list is open", || is_open(&ui, node));
-        let three = item("Three").expect("an open list has its items");
-        three.Select().unwrap();
-        seen.push(state("selected in the open list"));
-        expand.Collapse().unwrap();
-        seen.push(state("collapsed"));
-        expand.Expand().unwrap();
-        ui.wait_for("the list is open", || is_open(&ui, node));
-        let one = item("One").expect("an open list has its items");
-        expand.Collapse().unwrap();
-        seen.push(state("collapsed again"));
-        let result = one.Select().map_err(|error| error.code());
-        seen.push(state(&format!("selected in the closed list, {result:?}")));
-        assert_eq!(seen, Vec::<String>::new());
+        assert_eq!(ui.take_events(), events, "{what}");
+        // Nobody waits after the last step.
+        let _ = go_on.send(());
     }
+    tool.join().unwrap();
 }
 
 #[test]

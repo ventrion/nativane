@@ -178,6 +178,7 @@ impl Shared {
             Message::Step(way) => self.step(handle, way),
             Message::Asked(wparam, lparam) => return self.names.answer(handle, wparam, lparam),
             Message::Chosen => return Some(self.choose_wanted(node, handle).into()),
+            Message::Selected => self.take_selected(node, handle),
             Message::Notified(control, what) => {
                 if !self.notified(control, what) {
                     return None;
