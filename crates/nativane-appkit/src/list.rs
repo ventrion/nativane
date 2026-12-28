@@ -28,8 +28,9 @@ pub(crate) struct List {
     pub rows: ListRows,
     /// The rows in view that the core was told of last.
     reported: Option<Range<usize>>,
-    /// The height of all rows, and what the view showed as it was told of it.
-    settled: Option<(f64, NSSize)>,
+    /// The height of all rows, and the size of the view and of what it showed of them as
+    /// it was told of it. A bar that comes or goes changes only the latter.
+    settled: Option<(f64, NSSize, NSSize)>,
 }
 
 /// The view around a row.
@@ -155,7 +156,7 @@ impl Shared {
                 continue;
             };
             let end = scale.edge(count as f64 * height);
-            let now = Some((end, view.frame().size));
+            let now = Some((end, view.frame().size, view.page()));
             // Not each time, as the user may have pulled the rows beyond their end.
             if self.with_node(list, |entry| {
                 std::mem::replace(&mut entry.list.settled, now)

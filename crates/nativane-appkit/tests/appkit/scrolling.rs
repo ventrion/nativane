@@ -230,6 +230,8 @@ impl Bars {
                 Imp,
             >(own))
         };
+        // Whatever a test before has left.
+        STYLE.set(NSScrollerStyle::Overlay);
         Bars { before }
     }
 

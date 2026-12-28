@@ -34,6 +34,7 @@ crate::tests![
     tab_leaves_a_list_whose_controls_are_higher_than_its_rows,
     a_row_is_cut_off_and_its_view_moves_with_it,
     a_bar_that_takes_room_makes_the_rows_narrower,
+    a_view_of_the_application_leaves_the_window_with_its_row,
     a_drag_or_an_open_menu_ends_with_its_row,
     a_pressed_button_in_a_row_that_moves_is_clicked_and_in_one_that_goes_is_not,
     a_composition_goes_on_in_a_row_that_moves_and_ends_with_one_that_goes,
@@ -528,24 +529,71 @@ fn a_row_is_cut_off_and_its_view_moves_with_it() {
 
 fn a_bar_that_takes_room_makes_the_rows_narrower() {
     let bars = Bars::new();
+    // The List opens with a bar that takes room.
+    bars.choose(NSScrollerStyle::Legacy);
     let scene = Scene::new(1_000, 40.0, WidgetKind::Button, Align::Center);
     let ui = &scene.ui;
+    // To the right edge of its row.
+    ui.set(scene.row(0).other, PropertyId::Grow, 1.0);
+    ui.settle();
     let widths = || {
         let row = scene.row(0);
         let item = parent(&ui.view(row.check)).unwrap();
-        (ui.observe(row.row).frame.width, item.frame().size.width)
+        let rows = native(ui, scene.list).documentView().unwrap();
+        [
+            ui.observe(row.row).frame.width,
+            item.frame().size.width,
+            // AppKit takes no click outside of it.
+            rows.frame().size.width,
+        ]
     };
-    assert_eq!(widths(), (300.0, 300.0));
+    let is_clickable_at_the_edge = |width: f64| {
+        let item = parent(&ui.view(scene.row(0).check)).unwrap();
+        let content = ui.native(scene.window).contentView().unwrap();
+        let outside = parent(&content).unwrap();
+        let edge = NSPoint::new(width - 2.0, 20.0);
+        let hit = content.hitTest(item.convertPoint_toView(edge, Some(&outside)));
+        hit.is_some_and(|hit| hit.isDescendantOf(&ui.view(scene.row(0).other)))
+    };
+    let clip = || native(ui, scene.list).contentView().frame().size.width;
+    let narrow = clip();
+    assert!((280.0..=290.0).contains(&narrow), "{narrow}");
+    assert_eq!(widths(), [narrow; 3]);
+    assert!(is_clickable_at_the_edge(narrow));
+    bars.choose(NSScrollerStyle::Overlay);
+    ui.settle();
+    assert_eq!((clip(), widths()), (300.0, [300.0; 3]));
+    assert!(is_clickable_at_the_edge(300.0));
     bars.choose(NSScrollerStyle::Legacy);
     ui.settle();
-    let clip = native(ui, scene.list).contentView().frame().size.width;
-    assert!((280.0..=290.0).contains(&clip), "{clip}");
-    assert_eq!(widths(), (clip, clip));
+    assert_eq!((clip(), widths()), (narrow, [narrow; 3]));
+    assert!(is_clickable_at_the_edge(narrow));
+    // Also at the end of the rows.
     scene.scroll_to(999);
     assert_eq!(scene.at(), 39_800.0);
     bars.choose(NSScrollerStyle::Overlay);
     ui.settle();
     assert_eq!(ui.observe(scene.row(999).row).frame.width, 300.0);
+}
+
+/// It learns at once that it is in no window, and is free for the next row.
+fn a_view_of_the_application_leaves_the_window_with_its_row() {
+    let scene = Scene::new(1_000, 40.0, WidgetKind::NativeHost, Align::Stretch);
+    let ui = &scene.ui;
+    let host = scene.row(1).other;
+    let (view, _fields) = two_fields();
+    nativane_appkit::attach(&ui.app, host, &view).unwrap();
+    ui.settle();
+    assert!(view.window().is_some());
+    scene.scroll_to(500);
+    assert!(ui.app.kind(host).is_err(), "the row is there");
+    assert!(view.window().is_none());
+    assert!(parent(&view).is_none());
+    let next = scene.row(500).other;
+    nativane_appkit::attach(&ui.app, next, &view).unwrap();
+    ui.settle();
+    assert!(view.window().is_some());
+    assert!(!view.isHiddenOrHasHiddenAncestor());
 }
 
 /// Nothing comes of them afterwards.
