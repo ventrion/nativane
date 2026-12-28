@@ -60,3 +60,63 @@ test('a Separator is a line across its container', async ({ page }) => {
   expect(await size('upright')).toEqual([240, 1]);
   await expect(page.getByRole('separator').first()).not.toHaveAttribute('aria-orientation');
 });
+
+// Which pixels of an element's picture differ from its first one.
+async function ink(page, locator) {
+  const picture = (await locator.screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    const at = (x, y) => pixels.slice(4 * (y * image.width + x), 4 * (y * image.width + x) + 3).join();
+    const columns = new Set();
+    const rows = new Set();
+    let count = 0;
+    for (let y = 0; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        if (at(x, y) !== at(0, 0)) {
+          columns.add(x);
+          rows.add(y);
+          count += 1;
+        }
+      }
+    }
+    return { columns: [...columns], rows: [...rows], count };
+  }, picture);
+}
+
+test('a thick Separator is a thin line in the middle of its frame', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { width: 240, align: 'stretch' },
+    ['Separator', { name: 'high', height: 21 }],
+    ['Row', { height: 16 }, ['Separator', { name: 'thick', width: 41 }]],
+  ]]);
+  const [flat, upright] = [page.getByRole('separator').first(), page.getByRole('separator').last()];
+  expect((await observe(page, 'high')).frame.slice(2)).toEqual([240, 21]);
+  expect((await observe(page, 'thick')).frame.slice(2)).toEqual([41, 16]);
+  expect(await ink(page, flat)).toMatchObject({ rows: [10], count: 240 });
+  expect(await ink(page, upright)).toMatchObject({ columns: [20], count: 16 });
+});
+
+test('a narrow Toggle keeps its switch at the right end', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { width: 150, align: 'stretch' },
+    ['Toggle', { name: 'narrow', text: 'A setting with a name that has no room here' }],
+  ]]);
+  const at = (selector) => page.locator(selector).boundingBox();
+  const [toggle, text, control] = await Promise.all(
+    ['.nv-toggle', '.nv-toggle > span', '.nv-toggle > input'].map(at),
+  );
+  expect(toggle.width).toBe(150);
+  expect(text.x).toBe(toggle.x);
+  expect(control.x + control.width).toBe(toggle.x + toggle.width);
+  expect(text.x + text.width).toBeLessThanOrEqual(control.x);
+  // It is cut off, not drawn across the switch, and the inspection knows.
+  await expect(page.locator('.nv-toggle > span')).toHaveCSS('overflow', 'hidden');
+  expect((await observe(page, 'narrow')).content[0]).toBeGreaterThan(150);
+});

@@ -26,6 +26,8 @@ fn build(ui: Ui) {
             .align(nativane::Align::Center)
             .child(ui.label().text("Above"))
             .child(line("flat"))
+            // Thicker than a line: the frame has that size, with the line in it.
+            .child(line("high").height(20))
             .child(
                 ui.row()
                     .id("row")
@@ -33,6 +35,7 @@ fn build(ui: Ui) {
                     .align(nativane::Align::Center)
                     .child(ui.label().text("Left"))
                     .child(line("upright"))
+                    .child(line("thick").width(40))
                     .child(ui.label().text("Right")),
             ),
     );
@@ -49,6 +52,10 @@ fn check(ui: &mut Driver) {
         );
         at.at_least("the line has a thickness", at.height("flat"), 1.0);
         at.at_least("and it is a line", THICKEST, at.height("flat"));
+        at.equal("a height that is asked for", at.height("high"), 20.0);
+        at.equal("its length", at.width("high"), at.width("column"));
+        at.equal("a width that is asked for", at.width("thick"), 40.0);
+        at.equal("its length", at.height("thick"), at.height("row"));
     });
     ui.expect_refused("flat", ActionKind::Click, Refusal::Unsupported);
     ui.expect_refused("flat", ActionKind::Focus, Refusal::Unsupported);

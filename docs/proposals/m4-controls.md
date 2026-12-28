@@ -111,7 +111,7 @@ All have the groups `common`, `control` and `item`, and no children.
 **Toggle**
 
 - **The name is Toggle, not Switch.** `switch` is a keyword in C++, and in C# and JavaScript, which come later. The spec refuses such a kind today.
-- **It has a `text`.** The text is at the left, the switch at the right end of the frame, as settings look everywhere. `GtkSwitch` and `NSSwitch` have no text, so the backend puts a label next to them. Without this, every setting would be a Row, a Label and a Toggle with the same text again as its `accessible_label`.
+- **It has a `text`.** The text is at the left, the switch at the right end of the frame, as settings look everywhere. In a frame that is too narrow, the text is cut off before the switch, on GTK with an ellipsis, which is how it shortens a label. `GtkSwitch` and `NSSwitch` have no text, so the backend puts a label next to them. Without this, every setting would be a Row, a Label and a Toggle with the same text again as its `accessible_label`.
 - **Windows:** the [list of its controls](https://learn.microsoft.com/en-us/windows/win32/controls/individual-control-info) has no switch (question 5). Drawing goes the way of the Checkbox in dark mode, which we draw already, but in every look. Keyboard and screen reader see a check box.
 - **macOS:** `NSSwitch` leaves the space bar alone, unlike a check box, so the backend handles it.
 
@@ -128,7 +128,7 @@ All have the groups `common`, `control` and `item`, and no children.
 - **From 0 to `maximum`, 100 by default.** With 0 to 1, as in GTK, each program divides, and dividing by zero is an invalid number. `maximum(total).value(done)` needs no division.
 - **Unknown progress** is `indeterminate(true)`. GTK moves its bar only when [told to](https://docs.gtk.org/gtk4/method.ProgressBar.pulse.html), so the backend has a timer while the bar is shown.
 
-**Separator:** a line across its container, so vertical in a Row and horizontal elsewhere. `align_self` `auto` means `stretch` here, or the line would have no length. It has no property for its direction. In a Menu, it separates items.
+**Separator:** a line across its container, so vertical in a Row and horizontal elsewhere. `align_self` `auto` means `stretch` here, or the line would have no length. It has no property for its direction. In a frame that is thicker than the line, the line is in the middle. In a Menu, it separates items.
 
 **TextArea**
 

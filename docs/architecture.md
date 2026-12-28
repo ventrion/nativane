@@ -62,9 +62,9 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | Separator | none | | |
 | NativeHost | none (hosts one platform widget) | | |
 
-A Toggle is a switch that is on or off, for a setting that holds at once. Its text is at the left and the switch at the right end of its frame, as settings look everywhere, whatever the platform does; `natural` is what both need next to each other. The two are one node, with one frame, one focus and one name for a screen reader, and a click on the text switches too.
+A Toggle is a switch that is on or off, for a setting that holds at once. Its text is at the left and the switch at the right end of its frame, as settings look everywhere, whatever the platform does; `natural` is what both need next to each other. The two are one node, with one frame, one focus and one name for a screen reader, and a click on the text switches too. In a frame that is too narrow for both, the switch keeps its place and the text is cut off before it, the way the platform cuts one: with an ellipsis on GTK4, at the edge elsewhere. The inspection then reports `text_clipped`.
 
-A Separator is a line across its container, between what comes before it and after it: upright in a Row and lying elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform, and so is its natural size in both directions; `align_self` `auto` means `stretch` for it (section 5), or the line would have no length.
+A Separator is a line across its container, between what comes before it and after it: upright in a Row and lying elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform, and so is its natural size in both directions; `align_self` `auto` means `stretch` for it (section 5), or the line would have no length. A frame that is thicker than the line, such as that of one with a `width` in a Row, has one line of that thickness in its middle, which runs as its container says.
 
 Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
 

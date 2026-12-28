@@ -41,7 +41,7 @@ button { white-space: pre; }
 .nv-checkbox > input { flex: none; }
 .nv-toggle { display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
     gap: 12px; white-space: pre; }
-.nv-toggle > span { margin-right: auto; }
+.nv-toggle > span { margin-right: auto; min-width: 0; overflow: hidden; }
 .nv-toggle > span:has(+ input:disabled) { color: GrayText; }
 .nv-toggle > input { flex: none; appearance: none; width: 36px; height: 20px; border-radius: 10px;
     border: 1px solid light-dark(#767676, #8f8f8f); background:
@@ -65,10 +65,14 @@ button { white-space: pre; }
     .nv-toggle > input:checked:disabled {
         background-position: right; }
 }
-.nv-separator { background: light-dark(#0003, #fff3); }
-.nv-separator::before { content: ''; display: block; width: 1px; height: 1px; }
+.nv-separator { display: flex; flex-direction: column; justify-content: center; }
+.nv-separator::before { content: ''; flex: none; min-width: 1px; height: 1px;
+    background: light-dark(#0003, #fff3); }
+.nv-separator[aria-orientation=vertical] { flex-direction: row; }
+.nv-separator[aria-orientation=vertical]::before { min-width: 0; min-height: 1px; width: 1px;
+    height: auto; }
 @media (forced-colors: active) {
-    .nv-separator { forced-color-adjust: none; background: CanvasText; }
+    .nv-separator::before { forced-color-adjust: none; background: CanvasText; }
 }
 .nv-native-host { display: flex; flex-direction: row; position: relative; }
 .nv-native-host > slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }

@@ -569,8 +569,14 @@ impl Page {
                 f64::from((scroll - client).max(0))
             }
         };
+        // The text of a Toggle is cut off before its switch, which the element
+        // around both does not see.
+        let cut_off = match (&node.text, node.kind) {
+            (Some(text), WidgetKind::Toggle) => overflow(text.scroll_width(), text.client_width()),
+            _ => 0.0,
+        };
         let content_size = Size {
-            width: own.width + overflow(seen.scroll_width(), seen.client_width()),
+            width: own.width + cut_off + overflow(seen.scroll_width(), seen.client_width()),
             height: own.height + overflow(seen.scroll_height(), seen.client_height()),
         };
         Some(Observed {

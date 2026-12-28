@@ -13,6 +13,8 @@ pub const TOGGLE: Scenario = Scenario {
     check,
 };
 
+const LONG: &str = "A setting with a name that has no room here";
+
 fn build(ui: Ui) {
     let log = Log::new(ui);
     let is_dark = ui.state(false);
@@ -35,7 +37,13 @@ fn build(ui: Ui) {
                     .checked(is_dark)
                     .on_change(move |is_on| log.event_with("fixed", "change", is_on)),
             )
-            .child(log.label()),
+            .child(log.label())
+            .child(
+                ui.column()
+                    .width(150)
+                    .align(nativane::Align::Stretch)
+                    .child(ui.toggle().id("narrow").text(LONG)),
+            ),
     );
 }
 
@@ -56,4 +64,8 @@ fn check(ui: &mut Driver) {
     ui.expect("fixed", PropertyId::Checked, false);
     ui.focus("dark", &[]);
     ui.expect_focused("dark", true);
+    // One that is narrower than its text and switch keeps its frame, and the
+    // inspection says that not all of it is shown.
+    ui.expect_layout(|at| at.equal("a narrow one", at.width("narrow"), 150.0));
+    ui.expect_issues(&["narrow: text_clipped"]);
 }
