@@ -503,7 +503,7 @@ impl Application {
     ///
     /// A node that is wholly out of view in a ScrollView is scrolled into view
     /// first, as the user would have to do, and for the focus also one that is
-    /// partly out of view.
+    /// partly out of view. An action that its kind does not have moves nothing.
     pub fn perform(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         if let Action::Resize { width, height } = *action {
             let is_length = |length: f64| length.is_finite() && length > 0.0;
@@ -527,6 +527,8 @@ impl Application {
                 }
                 _ => {}
             }
+            let kind = self.kind(node);
+            action.check(kind.map_err(|_| ActionError::StaleNode(node))?)?;
         }
         let views = self.inner.tree.borrow().views_around(node);
         let is_in_none = views.is_ok_and(|views| views.is_empty());

@@ -74,12 +74,17 @@ impl Inner {
     }
 
     /// The last steps of a turn that has settled: `focus` was called, or
-    /// `scroll_into_view`.
+    /// `scroll_into_view`. What the change of focus causes comes before the
+    /// scrolling: an edit of the control that had it, or another call of `focus`,
+    /// may change where the node is. The turn then gets here again, or the next one.
     fn give_focus(&self, app: &Application) {
         if let Some(node) = self.focus.take() {
             // Fails if the user could not focus it, or if the platform refuses.
             // Both are documented.
             let _ = app.perform(node, &Action::Focus);
+            if self.has_work() || self.focus.get().is_some() {
+                return;
+            }
         }
         self.scroll_into_view(app);
     }

@@ -37,6 +37,8 @@ pub struct Platform {
     pub during_call: RefCell<Option<Box<dyn FnOnce()>>>,
     pub is_backend_dropped: Cell<bool>,
     pub focus: Cell<Option<NodeId>>,
+    /// The nodes that were scrolled into view.
+    pub shown: RefCell<Vec<NodeId>>,
     /// What it says when it is asked whether it has drawn.
     pub is_current: Cell<bool>,
     /// The roots that somebody has asked it to draw.
@@ -165,6 +167,7 @@ impl Platform {
             during_call: RefCell::default(),
             is_backend_dropped: Cell::new(false),
             focus: Cell::new(None),
+            shown: RefCell::default(),
             is_current: Cell::new(true),
             wanted: RefCell::default(),
         }
@@ -412,6 +415,7 @@ impl Backend for RecordingBackend {
             Action::Click => self.0.click(node),
             Action::SetValue(value) => self.0.edit(node, value.clone()),
             Action::Focus => self.0.focus.set(Some(node)),
+            Action::ScrollTo => self.0.shown.borrow_mut().push(node),
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())

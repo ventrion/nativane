@@ -411,6 +411,29 @@ pub enum Action {
     },
 }
 
+impl Action {
+    /// Whether a control of this kind can do it at all. Whether this one can now is
+    /// for the backend to say.
+    pub(crate) fn check(&self, kind: WidgetKind) -> Result<(), ActionError> {
+        let is_there = match self {
+            Action::Click => matches!(kind, WidgetKind::Button | WidgetKind::Checkbox),
+            Action::Toggle => kind == WidgetKind::Checkbox,
+            Action::SetValue(_) | Action::Submit => kind == WidgetKind::TextInput,
+            Action::Focus => kind.is_focusable(),
+            Action::ScrollTo => kind.is_item(),
+            Action::Close | Action::Resize { .. } => kind == WidgetKind::Window,
+        };
+        if !is_there {
+            return Err(ActionError::Unsupported);
+        }
+        if let Action::SetValue(value) = self {
+            let checked = PropertyId::Value.check(value);
+            checked.map_err(|error| ActionError::Failed(error.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
 /// Why an action was not performed.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ActionError {
@@ -428,7 +451,7 @@ pub enum ActionError {
     /// The node or an ancestor is disabled.
     #[error("the node is disabled")]
     Disabled,
-    /// The control has no such operation. For the backend to return.
+    /// The control has no such operation.
     #[error("the control does not support this action")]
     Unsupported,
     /// Anything else. For the backend to return.

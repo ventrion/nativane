@@ -400,6 +400,59 @@ fn an_edit_that_the_change_of_focus_causes_is_handled_in_the_turn() {
     assert_eq!(*events.borrow(), [Some("committed".into())]);
 }
 
+/// What the change of focus causes comes before the scrolling, which shows the
+/// node where it is then, and does not get lost.
+#[test]
+fn a_node_is_scrolled_into_view_when_the_focus_has_settled() {
+    let harness = Harness::new();
+    let app = &harness.app;
+    let window = harness.create(WidgetKind::Window);
+    let column = harness.child(window, WidgetKind::Column);
+    let [input, other] = [(); 2].map(|()| harness.child(column, WidgetKind::TextInput));
+    let view = harness.child(column, WidgetKind::ScrollView);
+    let label = harness.child(view, WidgetKind::Label);
+    harness.turn();
+    let platform = &harness.platform;
+    let ask = |during_focus: Box<dyn FnOnce()>| {
+        *platform.during_call.borrow_mut() = Some(during_focus);
+        app.focus(input).unwrap();
+        app.scroll_into_view(label).unwrap();
+        app.run_turn().unwrap();
+    };
+
+    // A handler of the platform for the focus changes something at once.
+    let text = Text::new(app, "");
+    text.bind(app, label, PropertyId::Text);
+    harness.turn();
+    let changed = text.clone();
+    let in_handler = app.clone();
+    ask(Box::new(move || changed.set(&in_handler, "focused")));
+    assert_eq!(platform.shown.take(), [label]);
+    assert_eq!(harness.value(label, PropertyId::Text), "focused".into());
+
+    // The control that loses the focus reports an edit.
+    let seen = Rc::new(Cell::new(false));
+    let (watched, is_first) = (Rc::clone(platform), Rc::clone(&seen));
+    harness.on(other, EventKind::Change, move |_| {
+        is_first.set(watched.shown.borrow().is_empty());
+    });
+    let edited = Rc::clone(platform);
+    ask(Box::new(move || {
+        let value = "committed".into();
+        edited.sink.push(InputEvent::Edit { node: other, value });
+    }));
+    assert!(seen.get());
+    assert_eq!(platform.shown.take(), [label]);
+
+    // A handler that passes the focus on.
+    let in_handler = app.clone();
+    ask(Box::new(move || in_handler.focus(other).unwrap()));
+    assert_eq!(platform.shown.take(), []);
+    app.run_turn().unwrap();
+    assert_eq!(platform.focus.take(), Some(other));
+    assert_eq!(platform.shown.take(), [label]);
+}
+
 /// A turn that fails before its end leaves the focus to the next one.
 #[test]
 fn a_failed_turn_does_not_lose_the_focus() {
