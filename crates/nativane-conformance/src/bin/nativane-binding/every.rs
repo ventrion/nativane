@@ -4,7 +4,7 @@
 //! The scenario `every`: a node of each kind with each property and event, and
 //! one for each value of an enum.
 
-use nativane::{Align, AlignSelf, Insets, Justify, Length, Ui};
+use nativane::{Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui};
 use nativane_conformance::Log;
 
 pub(crate) fn every(ui: Ui) {
@@ -56,6 +56,22 @@ pub(crate) fn every(ui: Ui) {
             .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
             .align(Align::Center)
             .justify(Justify::Center),
+    );
+    all.child(
+        ui.scroll_view()
+            .id("scroll_view")
+            .accessible_label("accessible_label of ScrollView é🙂")
+            .accessible_description("accessible_description of ScrollView é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .axis(ScrollAxis::Horizontal),
     );
     all.child(
         ui.label()
@@ -184,6 +200,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.column().id("column_enabled").enabled(false));
     all.child(ui.row().id("row_visible").visible(false));
     all.child(ui.row().id("row_enabled").enabled(false));
+    all.child(ui.scroll_view().id("scroll_view_visible").visible(false));
+    all.child(ui.scroll_view().id("scroll_view_enabled").enabled(false));
     all.child(ui.label().id("label_visible").visible(false));
     all.child(ui.label().id("label_enabled").enabled(false));
     all.child(ui.button().id("button_visible").visible(false));
@@ -241,6 +259,17 @@ pub(crate) fn every(ui: Ui) {
         ui.column()
             .id("justify_space_between")
             .justify(Justify::SpaceBetween),
+    );
+    all.child(
+        ui.scroll_view()
+            .id("axis_vertical")
+            .axis(ScrollAxis::Horizontal)
+            .axis(ScrollAxis::Vertical),
+    );
+    all.child(
+        ui.scroll_view()
+            .id("axis_horizontal")
+            .axis(ScrollAxis::Horizontal),
     );
     all.child(
         ui.column()

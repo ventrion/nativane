@@ -6,5 +6,6 @@ mod frames;
 mod native_host;
 mod properties;
 mod refusals;
+mod scrolling;
 mod support;
 mod turns;

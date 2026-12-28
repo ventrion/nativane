@@ -154,6 +154,11 @@ impl Node {
     }
 
     #[track_caller]
+    pub(crate) fn scroll_into_view(&self) {
+        self.change("scroll_into_view", |app, id, _| app.scroll_into_view(id));
+    }
+
+    #[track_caller]
     pub(crate) fn close(&self) {
         self.change("close", |app, id, _| app.close(id));
     }

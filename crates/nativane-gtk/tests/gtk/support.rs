@@ -11,8 +11,8 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Event,
-    EventKind, Image, Length, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
-    WidgetKind,
+    EventKind, Image, Insets, Length, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size,
+    Value, WidgetKind,
 };
 use nativane_gtk::{Gtk, GtkBackend};
 
@@ -129,6 +129,10 @@ impl Backend for Tapped {
 
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
         self.backend.measure(node, request)
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        self.backend.insets(node)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

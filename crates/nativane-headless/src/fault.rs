@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, EnumValue,
-    Image, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, UsageError, Value,
-    WidgetKind,
+    Image, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, UsageError,
+    Value, WidgetKind,
 };
 
 use crate::{Headless, HeadlessBackend};
@@ -174,6 +174,10 @@ impl Backend for FaultyBackend {
 
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
         self.controls.measure(node, request)
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        self.controls.insets(node)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

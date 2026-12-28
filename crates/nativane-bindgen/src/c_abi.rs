@@ -700,6 +700,15 @@ fn by_hand() -> Vec<Section<'static>> {
                      enabled by then.",
                 ),
                 function(
+                    "node_scroll_into_view",
+                    Status,
+                    vec![node()],
+                    "Scrolls every ScrollView that a node is in, as far as needed to show the node, \
+                     when all changes made so far are shown. In each ScrollView the last call before \
+                     that counts. Without effect if the node is not shown by then. A Window is in \
+                     none and has no such function: NVA_ERROR_KIND.",
+                ),
+                function(
                     "node_close",
                     Status,
                     vec![node()],

@@ -171,6 +171,13 @@ typedef int32_t nva_justify;
 /* The free space is spread evenly between the children. */
 #define NVA_JUSTIFY_SPACE_BETWEEN 304
 
+/* The direction in which the content of a ScrollView scrolls. */
+typedef int32_t nva_scroll_axis;
+/* Up and down. */
+#define NVA_SCROLL_AXIS_VERTICAL 401
+/* To the left and to the right. */
+#define NVA_SCROLL_AXIS_HORIZONTAL 402
+
 /* Releases the user data of a callback, which is not called again. */
 typedef void (*nva_release_fn)(void *user_data);
 
@@ -321,6 +328,12 @@ nva_status nva_node_clear(nva_node node);
    last call before that counts. Without effect if it is not shown or not
    enabled by then. */
 nva_status nva_node_focus(nva_node node);
+
+/* Scrolls every ScrollView that a node is in, as far as needed to show the
+   node, when all changes made so far are shown. In each ScrollView the last
+   call before that counts. Without effect if the node is not shown by then. A
+   Window is in none and has no such function: NVA_ERROR_KIND. */
+nva_status nva_node_scroll_into_view(nva_node node);
 
 /* Closes a Window: its handler for `closed` runs, and then it is destroyed with
    all that is in it. */
@@ -843,6 +856,159 @@ nva_status nva_row_set_justify(nva_node node, nva_justify value);
 /* Has `justify` follow signals, through nva_value_set_enum, until it is set or
    bound again. */
 nva_status nva_row_bind_justify(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* ---- ScrollView ----------------------------------------------------------- */
+
+/* Shows one child, which may be larger than the view, and lets the user scroll
+   it. */
+
+/* Makes a ScrollView. Returns 0 if it fails. */
+nva_node nva_scroll_view_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_scroll_view_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_scroll_view_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_visible(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_scroll_view_set_accessible_label(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_scroll_view_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_scroll_view_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_scroll_view_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_scroll_view_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_enabled(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Width in logical pixels; for a Window, the initial content width. Default:
+   NVA_AUTO. */
+nva_status nva_scroll_view_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window, the initial content height. Default:
+   NVA_AUTO. */
+nva_status nva_scroll_view_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_scroll_view_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_scroll_view_bind_min_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_scroll_view_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_scroll_view_bind_min_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_scroll_view_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_scroll_view_bind_max_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_scroll_view_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_scroll_view_bind_max_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_scroll_view_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_scroll_view_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_scroll_view_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_scroll_view_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Direction in which the content scrolls; in the other one it fills the view.
+   Default: NVA_SCROLL_AXIS_VERTICAL. */
+nva_status nva_scroll_view_set_axis(nva_node node, nva_scroll_axis value);
+
+/* Has `axis` follow signals, through nva_value_set_enum, until it is set or
+   bound again. */
+nva_status nva_scroll_view_bind_axis(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 

@@ -177,6 +177,10 @@ pub(crate) fn node_focus(node: u64) -> Outcome<()> {
     with_node(node, |app, node| Ok(app.core.focus(node)?))
 }
 
+pub(crate) fn node_scroll_into_view(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| Ok(app.core.scroll_into_view(node)?))
+}
+
 pub(crate) fn node_close(node: u64) -> Outcome<()> {
     with_node(node, |app, node| Ok(app.core.close(node)?))
 }

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
-    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value, WidgetKind,
+    Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 
@@ -114,6 +114,10 @@ impl Backend for Tapped {
             Some((of, size)) if of == node => size,
             _ => self.backend.measure(node, request),
         }
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        self.backend.insets(node)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

@@ -30,6 +30,7 @@
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
 //! | Separator | 1 x 1, the thickness of its line |
+//! | ScrollView | keeps 12 for its bar, at the right, or at the bottom if it scrolls horizontally |
 //! | NativeHost | that of the [`StandIn`] it was given with [`Headless::attach`]; empty 0 x 0 |
 //!
 //! A Label with `wrap` breaks its text after spaces so that no line is wider
@@ -44,7 +45,8 @@
 //! control and reports what happened as input, the way a user's action would.
 //! A control also fires its change signal when `apply` changes it, which the
 //! backend filters; see [`Headless::send_echoes`]. Visibility and enabled state
-//! are inherited. The focus moves only through the action `focus`, and is lost
+//! are inherited. A ScrollView is scrolled by the action `scroll_to` and by
+//! [`Headless::scroll`], never past its content. The focus moves only through the action `focus`, and is lost
 //! when its control is destroyed or can no longer be operated. A window cannot
 //! be made smaller than the minimum size of its content.
 //!
@@ -76,9 +78,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, Thread};
 
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, Image, InputEvent, InputSink, LayoutMode, MAX_LENGTH, MeasureRequest, NodeId,
-    Observed, Op, PropertyId, Rect, Size, TurnError, UsageError, Value, WidgetKind,
+    Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
+    CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
+    MAX_LENGTH, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size,
+    TurnError, UsageError, Value, View, WidgetKind, positions_to_show,
 };
 
 use drawing::Drawing;
@@ -141,6 +144,8 @@ struct Control {
     /// Whether a `SetFrame` has arrived.
     has_frame: bool,
     min_size: Size,
+    /// How far a ScrollView is scrolled.
+    scrolled: f64,
 }
 
 /// Takes the place of a platform widget in a NativeHost, as this backend has
@@ -178,6 +183,8 @@ pub struct ControlState {
     pub enabled: bool,
     /// Whether it has the keyboard focus.
     pub focused: bool,
+    /// How far it is scrolled, if it is a ScrollView.
+    pub scrolled: f64,
     properties: Properties,
 }
 
@@ -290,6 +297,63 @@ impl Headless {
         self.0.sink.resize(root, size)
     }
 
+    /// The user scrolls a ScrollView to this position, as far as it goes. Does
+    /// nothing for any other node.
+    pub fn scroll(&self, view: NodeId, position: f64) {
+        self.outdate(view);
+        let mut controls = self.0.controls.borrow_mut();
+        let end = end_of_scrolling(&controls, view);
+        if let Some(control) = controls.get_mut(&view) {
+            control.scrolled = position.min(end).max(0.0);
+        }
+    }
+
+    /// No ScrollView stays scrolled past its content, which may have become
+    /// smaller.
+    fn limit_scrolling(&self) {
+        let views: Vec<(NodeId, f64)> = {
+            let controls = self.0.controls.borrow();
+            let views = controls.iter().filter(|(_, c)| c.scrolled > 0.0);
+            views.map(|(node, c)| (*node, c.scrolled)).collect()
+        };
+        for (view, position) in views {
+            // Without a frame nothing is known of it.
+            if is_shown(&self.0.controls.borrow(), view) {
+                self.scroll(view, position);
+            }
+        }
+    }
+
+    /// Scrolls the ScrollViews around a node until it is in view.
+    fn scroll_to(&self, node: NodeId) {
+        let mut views = Vec::new();
+        let positions = {
+            let controls = self.0.controls.borrow();
+            let Some(control) = controls.get(&node) else {
+                return;
+            };
+            let parent = |node: &NodeId| controls.get(node).and_then(|control| control.parent);
+            let above = std::iter::successors(control.parent, parent);
+            let around = above.filter_map(|node| {
+                let control = controls.get(&node)?;
+                let view = (control.kind == WidgetKind::ScrollView).then(|| {
+                    views.push(node);
+                    View {
+                        axis: axis(control),
+                        position: control.scrolled,
+                        insets: insets(control),
+                    }
+                });
+                let frame = control.frame;
+                Some(Around { frame, view })
+            });
+            positions_to_show(control.frame, around)
+        };
+        for (view, position) in views.into_iter().zip(positions) {
+            self.scroll(view, position);
+        }
+    }
+
     /// Puts a stand-in into a NativeHost, in place of the one it has. The
     /// layout follows in the next turn. It stays until
     /// [`detach`](Self::detach) or until the node is destroyed. An error if the
@@ -327,6 +391,7 @@ impl Headless {
             visible: !inherits_off(&controls, node, PropertyId::Visible),
             enabled: !inherits_off(&controls, node, PropertyId::Enabled),
             focused: self.0.focus.get() == Some(node),
+            scrolled: control.scrolled,
             properties: control.properties.clone(),
         })
     }
@@ -407,6 +472,7 @@ impl Headless {
                     frame: Rect::default(),
                     has_frame: false,
                     min_size: Size::default(),
+                    scrolled: 0.0,
                 };
                 controls.insert(node, control);
             }
@@ -558,9 +624,15 @@ impl Headless {
         let mut window_frame = frame;
         // The root is the origin, so its own position does not count.
         let above = path_to_top(&controls, node).skip(1);
-        for ancestor in above.filter(|ancestor| ancestor.parent.is_some()) {
-            window_frame.x += ancestor.frame.x;
-            window_frame.y += ancestor.frame.y;
+        for ancestor in above {
+            match axis(ancestor) {
+                ScrollAxis::Vertical => window_frame.y -= ancestor.scrolled,
+                ScrollAxis::Horizontal => window_frame.x -= ancestor.scrolled,
+            }
+            if ancestor.parent.is_some() {
+                window_frame.x += ancestor.frame.x;
+                window_frame.y += ancestor.frame.y;
+            }
         }
         let content = self.0.contents.borrow().get(&node).map(|c| c.natural);
         Some(Observed {
@@ -630,6 +702,46 @@ fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
             .is_some_and(|top| top.kind == WidgetKind::Window || top.has_frame)
 }
 
+/// The direction in which a ScrollView scrolls; any other control is never
+/// scrolled.
+fn axis(control: &Control) -> ScrollAxis {
+    match control.properties.get(&PropertyId::Axis) {
+        Some(Value::Enum(EnumValue::ScrollAxis(axis))) => *axis,
+        _ => ScrollAxis::Vertical,
+    }
+}
+
+/// The room for the bar of a ScrollView.
+fn insets(control: &Control) -> Insets {
+    let bar = match control.kind {
+        WidgetKind::ScrollView => metrics::SCROLL_BAR,
+        _ => 0.0,
+    };
+    let insets = match axis(control) {
+        ScrollAxis::Vertical => Insets::new(0.0, bar, 0.0, 0.0),
+        ScrollAxis::Horizontal => Insets::new(0.0, 0.0, bar, 0.0),
+    };
+    insets.unwrap_or_default()
+}
+
+/// The furthest position of a ScrollView, 0 if its content fits.
+fn end_of_scrolling(controls: &HashMap<NodeId, Control>, view: NodeId) -> f64 {
+    let Some(control) = controls.get(&view) else {
+        return 0.0;
+    };
+    let shown = Rect {
+        width: control.frame.width - insets(control).right(),
+        height: control.frame.height - insets(control).bottom(),
+        ..control.frame
+    };
+    let children = control.children.iter().filter_map(|c| controls.get(c));
+    let beyond = children.map(|child| match axis(control) {
+        ScrollAxis::Vertical => child.frame.y + child.frame.height - shown.height,
+        ScrollAxis::Horizontal => child.frame.x + child.frame.width - shown.width,
+    });
+    beyond.fold(0.0, f64::max)
+}
+
 /// The size that shows all of a control's content at its current width.
 fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size {
     let frame = control.frame;
@@ -659,7 +771,23 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
             }
             size
         }
-        // Scrolls its content.
+        // Scrolls its content, a ScrollView on its axis.
+        WidgetKind::ScrollView => {
+            let insets = insets(control);
+            let children = control.children.iter().filter_map(|c| controls.get(c));
+            let children = children
+                .filter(|c| c.properties.get(&PropertyId::Visible) != Some(&Value::Bool(false)));
+            let (mut width, mut height) = (0.0, 0.0);
+            for child in children {
+                width = child.frame.x + child.frame.width + insets.right();
+                height = child.frame.y + child.frame.height + insets.bottom();
+            }
+            match axis(control) {
+                ScrollAxis::Vertical => height = frame.height,
+                ScrollAxis::Horizontal => width = frame.width,
+            }
+            Size { width, height }
+        }
         WidgetKind::TextInput => Size {
             width: frame.width,
             height: frame.height,
@@ -703,6 +831,7 @@ impl Backend for HeadlessBackend {
         contents.retain(|host, _| headless.0.sink.check_host(*host).is_ok());
         drop(contents);
         headless.check_focus();
+        headless.limit_scrolling();
         headless.keep_minimum_sizes()
     }
 
@@ -714,6 +843,11 @@ impl Backend for HeadlessBackend {
         controls.get(&node).map_or_else(Size::default, |control| {
             metrics::measure(control.kind, &control.properties, request)
         })
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        let controls = self.0.0.controls.borrow();
+        controls.get(&node).map(insets).unwrap_or_default()
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
@@ -746,7 +880,8 @@ impl Backend for HeadlessBackend {
             if !is_shown(&controls, node) {
                 return Err(ActionError::Hidden);
             }
-            if inherits_off(&controls, node, PropertyId::Enabled) {
+            let is_enabled = !inherits_off(&controls, node, PropertyId::Enabled);
+            if !is_enabled && *action != Action::ScrollTo {
                 return Err(ActionError::Disabled);
             }
             let checked = control.properties.get(&PropertyId::Checked);
@@ -790,6 +925,7 @@ impl Backend for HeadlessBackend {
                 };
                 return Err(ActionError::Failed(reason.into()));
             }
+            (Action::ScrollTo, _) => headless.scroll_to(node),
             (Action::Close, WidgetKind::Window) => push(InputEvent::CloseRequested { node }),
             (&Action::Resize { width, height }, WidgetKind::Window) => {
                 let wanted = |length: Option<f64>, current| {

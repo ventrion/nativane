@@ -340,7 +340,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -400,7 +400,7 @@ Lays out its children from top to bottom.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let column = ui
@@ -430,7 +430,7 @@ Lays out its children from left to right.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let row = ui
@@ -439,6 +439,33 @@ let row = ui
     .align(Align::Center)
     .child(ui.text_input().accessible_label("Search").grow(1))
     .child(ui.button().text("Find"));
+```
+
+### ScrollView
+
+Shows one child, which may be larger than the view, and lets the user scroll it.
+
+`ui.scroll_view()` makes one, a `ScrollView`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `axis(axis: impl IntoProperty<ScrollAxis>)` | `ScrollAxis::Vertical` | Direction in which the content scrolls; in the other one it fills the view. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```rust
+let lines = ui.column();
+// Lower than its content, it scrolls. With `grow` it takes the room there is.
+let log = ui.scroll_view().id("log").height(200).child(lines);
+let add = ui.button().text("Add a line").on_click(move || {
+    let line = ui.label().text("One more");
+    lines.child(line);
+    // Shows the new line, also if the user has scrolled up.
+    line.scroll_into_view();
+});
+let column = ui.column().align(Align::Stretch).child(log).child(add);
 ```
 
 ### Label
@@ -454,7 +481,7 @@ A piece of read-only text.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let files = ui.state(3);
@@ -480,7 +507,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_click(handler)` | `FnMut() + 'static` | The user activated the button. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let saved = ui.state(0);
@@ -510,7 +537,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
 | `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let name = ui.state(String::new());
@@ -544,7 +571,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(bool) + 'static` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let is_accepted = ui.state(false);
@@ -573,7 +600,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `FnMut(bool) + 'static` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let is_dark = ui.state(false);
@@ -593,7 +620,7 @@ A line across its container, between what comes before and after it.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
 
 ```rust
 let line = ui.separator().id("line");
@@ -607,7 +634,7 @@ Hosts one platform widget supplied by the application.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -670,11 +697,12 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Column, Row | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window takes one only. |
+| `child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
 | `children(nodes_of_one_kind)` | Column, Row | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
@@ -716,3 +744,12 @@ How a container distributes its children on the main axis.
 | `Justify::Center` | Packed in the middle of the main axis. |
 | `Justify::End` | Packed at the end of the main axis. |
 | `Justify::SpaceBetween` | The free space is spread evenly between the children. |
+
+### ScrollAxis
+
+The direction in which the content of a ScrollView scrolls.
+
+| Value | What it means |
+|---|---|
+| `ScrollAxis::Vertical` | Up and down. |
+| `ScrollAxis::Horizontal` | To the left and to the right. |

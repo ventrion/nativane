@@ -55,6 +55,14 @@ enum class justify : std::int32_t {
     space_between = NVA_JUSTIFY_SPACE_BETWEEN,
 };
 
+/// The direction in which the content of a ScrollView scrolls.
+enum class scroll_axis : std::int32_t {
+    /// Up and down.
+    vertical = NVA_SCROLL_AXIS_VERTICAL,
+    /// To the left and to the right.
+    horizontal = NVA_SCROLL_AXIS_HORIZONTAL,
+};
+
 /// A top-level window of the application.
 ///
 /// Made by `ui::window`. This is a handle: copies refer to the same node, and every
@@ -432,6 +440,15 @@ public:
         return *this;
     }
 
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::column scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"column", "scroll_into_view", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -700,6 +717,15 @@ public:
         return *this;
     }
 
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::row scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"row", "scroll_into_view", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -719,6 +745,216 @@ public:
 private:
     friend class ui;
     explicit row(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows one child, which may be larger than the view, and lets the user scroll it.
+///
+/// Made by `ui::scroll_view`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class scroll_view : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::scroll_view id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_scroll_view_set_id, &nva_scroll_view_bind_id,
+            {"scroll_view", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::scroll_view visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_scroll_view_set_visible, &nva_scroll_view_bind_visible,
+            {"scroll_view", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::scroll_view accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_scroll_view_set_accessible_label, &nva_scroll_view_bind_accessible_label,
+            {"scroll_view", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::scroll_view accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_scroll_view_set_accessible_description, &nva_scroll_view_bind_accessible_description,
+            {"scroll_view", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::scroll_view enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_scroll_view_set_enabled, &nva_scroll_view_bind_enabled,
+            {"scroll_view", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_scroll_view_set_width, &nva_scroll_view_bind_width,
+            {"scroll_view", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_scroll_view_set_height, &nva_scroll_view_bind_height,
+            {"scroll_view", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_scroll_view_set_min_width, &nva_scroll_view_bind_min_width,
+            {"scroll_view", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_scroll_view_set_min_height, &nva_scroll_view_bind_min_height,
+            {"scroll_view", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_scroll_view_set_max_width, &nva_scroll_view_bind_max_width,
+            {"scroll_view", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_scroll_view_set_max_height, &nva_scroll_view_bind_max_height,
+            {"scroll_view", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::scroll_view grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_scroll_view_set_grow, &nva_scroll_view_bind_grow,
+            {"scroll_view", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::scroll_view shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_scroll_view_set_shrink, &nva_scroll_view_bind_shrink,
+            {"scroll_view", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::scroll_view align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_scroll_view_set_align_self, &nva_scroll_view_bind_align_self,
+            {"scroll_view", "align_self", where});
+        return *this;
+    }
+
+    /// Direction in which the content scrolls; in the other one it fills the view.
+    ///
+    /// Default: `scroll_axis::vertical`.
+    nativane::scroll_view axis(const property<nativane::scroll_axis>& axis,
+        std::source_location where = std::source_location::current()) const
+    {
+        axis.apply(handle(), &nva_scroll_view_set_axis, &nva_scroll_view_bind_axis,
+            {"scroll_view", "axis", where});
+        return *this;
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    nativane::scroll_view child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"scroll_view", "child", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::scroll_view scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"scroll_view", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"scroll_view", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"scroll_view", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit scroll_view(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// A piece of read-only text.
@@ -900,6 +1136,15 @@ public:
     {
         wrap.apply(handle(), &nva_label_set_wrap, &nva_label_bind_wrap,
             {"label", "wrap", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::label scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"label", "scroll_into_view", where});
         return *this;
     }
 
@@ -1114,6 +1359,15 @@ public:
     nativane::button focus(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_focus, {"button", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::button scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"button", "scroll_into_view", where});
         return *this;
     }
 
@@ -1356,6 +1610,15 @@ public:
         return *this;
     }
 
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::text_input scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"text_input", "scroll_into_view", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -1579,6 +1842,15 @@ public:
     nativane::checkbox focus(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_focus, {"checkbox", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::checkbox scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"checkbox", "scroll_into_view", where});
         return *this;
     }
 
@@ -1808,6 +2080,15 @@ public:
         return *this;
     }
 
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::toggle scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"toggle", "scroll_into_view", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -1986,6 +2267,15 @@ public:
     {
         align_self.apply(handle(), &nva_separator_set_align_self, &nva_separator_bind_align_self,
             {"separator", "align_self", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::separator scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"separator", "scroll_into_view", where});
         return *this;
     }
 
@@ -2179,6 +2469,15 @@ public:
         return *this;
     }
 
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::native_host scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"native_host", "scroll_into_view", where});
+        return *this;
+    }
+
     /// Shows a widget of the platform in it, in place of the one it has: with GTK a
     /// `GtkWidget *`, on Windows an `HWND`, on macOS an `NSView *`. This needs the
     /// header of the platform, <nativane/gtk.hpp>, <nativane/win32.hpp> or
@@ -2258,6 +2557,15 @@ public:
     nativane::row row(std::source_location where = std::source_location::current()) const
     {
         return nativane::row(make(&nva_row_new, {"ui", "row", where}));
+    }
+
+    /// Makes a `scroll_view`. Shows one child, which may be larger than the view, and lets the user scroll it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::scroll_view scroll_view(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::scroll_view(make(&nva_scroll_view_new, {"ui", "scroll_view", where}));
     }
 
     /// Makes a `label`. A piece of read-only text.

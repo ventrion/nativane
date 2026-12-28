@@ -187,6 +187,28 @@ pub struct Size {
     pub height: f64,
 }
 
+impl Rect {
+    /// The part of it in another one. Its size is negative if it lies beside it.
+    pub(crate) fn within(&self, other: &Rect) -> Rect {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Rect {
+            x,
+            y,
+            width: (self.x + self.width).min(other.x + other.width) - x,
+            height: (self.y + self.height).min(other.y + other.height) - y,
+        }
+    }
+
+    pub(crate) fn without(&self, insets: Insets) -> Rect {
+        Rect {
+            x: self.x + insets.left,
+            y: self.y + insets.top,
+            width: self.width - insets.left - insets.right,
+            height: self.height - insets.top - insets.bottom,
+        }
+    }
+}
+
 /// A rectangle in logical pixels, such as the frame of a node.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {

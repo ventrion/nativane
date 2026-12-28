@@ -3,7 +3,7 @@
 
 //! The widget kinds of the API spec as types.
 
-pub use nativane_core::{Align, AlignSelf, Justify};
+pub use nativane_core::{Align, AlignSelf, Justify, ScrollAxis};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
 use crate::node::{Child, Node};
@@ -11,7 +11,7 @@ use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
 use crate::{Insets, Length};
 
-enum_values!(Align, AlignSelf, Justify);
+enum_values!(Align, AlignSelf, Justify, ScrollAxis);
 
 /// One method for each widget kind.
 impl Ui {
@@ -39,6 +39,15 @@ impl Ui {
     #[track_caller]
     pub fn row(&self) -> Row {
         Row(self.create(WidgetKind::Row, "row"))
+    }
+
+    /// Makes a [`ScrollView`]. Shows one child, which may be larger than the view, and lets the user scroll it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn scroll_view(&self) -> ScrollView {
+        ScrollView(self.create(WidgetKind::ScrollView, "scroll_view"))
     }
 
     /// Makes a [`Label`]. A piece of read-only text.
@@ -440,6 +449,15 @@ impl Column {
         *self
     }
 
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Column {
+        self.0.scroll_into_view();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -680,6 +698,15 @@ impl Row {
         *self
     }
 
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Row {
+        self.0.scroll_into_view();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -704,6 +731,207 @@ impl Row {
 }
 
 impl Child for Row {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows one child, which may be larger than the view, and lets the user scroll it.
+///
+/// Made by [`Ui::scroll_view`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollView(Node);
+
+impl ScrollView {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> ScrollView {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> ScrollView {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> ScrollView {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> ScrollView {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> ScrollView {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> ScrollView {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> ScrollView {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> ScrollView {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> ScrollView {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> ScrollView {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// Direction in which the content scrolls; in the other one it fills the view.
+    ///
+    /// Default: [`ScrollAxis::Vertical`].
+    #[track_caller]
+    pub fn axis(&self, axis: impl IntoProperty<ScrollAxis>) -> ScrollView {
+        self.0.set(PropertyId::Axis, axis.into_property());
+        *self
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> ScrollView {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> ScrollView {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for ScrollView {
     fn node(&self) -> &Node {
         &self.0
     }
@@ -870,6 +1098,15 @@ impl Label {
     #[track_caller]
     pub fn wrap(&self, wrap: impl IntoProperty<bool>) -> Label {
         self.0.set(PropertyId::Wrap, wrap.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Label {
+        self.0.scroll_into_view();
         *self
     }
 
@@ -1071,6 +1308,15 @@ impl Button {
     #[track_caller]
     pub fn focus(&self) -> Button {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Button {
+        self.0.scroll_into_view();
         *self
     }
 
@@ -1296,6 +1542,15 @@ impl TextInput {
         *self
     }
 
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> TextInput {
+        self.0.scroll_into_view();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -1505,6 +1760,15 @@ impl Checkbox {
     #[track_caller]
     pub fn focus(&self) -> Checkbox {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Checkbox {
+        self.0.scroll_into_view();
         *self
     }
 
@@ -1720,6 +1984,15 @@ impl Toggle {
         *self
     }
 
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Toggle {
+        self.0.scroll_into_view();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -1892,6 +2165,15 @@ impl Separator {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Separator {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Separator {
+        self.0.scroll_into_view();
         *self
     }
 
@@ -2075,6 +2357,15 @@ impl NativeHost {
     #[track_caller]
     pub fn focus(&self) -> NativeHost {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> NativeHost {
+        self.0.scroll_into_view();
         *self
     }
 

@@ -41,6 +41,12 @@ struct FlexBox {
     /// follow from the subtree and go with the cache.
     widths: [Option<f32>; 2],
     cache: taffy::Cache,
+    /// The same for the least height, see [`Solver::min_height_at`].
+    least_cache: Option<Box<taffy::Cache>>,
+    /// Whether it may get lower than its content needs.
+    gives_way: bool,
+    /// The axis on which it scrolls, if it does.
+    scrolls: Option<tf::FlexDirection>,
     /// The position in the parent, and the size.
     frame: [f32; 4],
 }
@@ -61,6 +67,9 @@ impl FlexBox {
             leaf,
             widths: [None; 2],
             cache: taffy::Cache::new(),
+            least_cache: None,
+            gives_way: false,
+            scrolls: None,
             frame: [0.0; 4],
         }
     }
@@ -158,6 +167,17 @@ impl Boxes {
         }
     }
 
+    /// Whether the box may get lower than its content needs, and the axis on
+    /// which it scrolls, if it does.
+    pub fn set_way(&mut self, node: NodeId, gives_way: bool, scrolls: Option<tf::FlexDirection>) {
+        if let Some(entry) = self.0.get_mut(&id(node))
+            && (entry.gives_way, entry.scrolls) != (gives_way, scrolls)
+        {
+            (entry.gives_way, entry.scrolls) = (gives_way, scrolls);
+            self.outdate(id(node));
+        }
+    }
+
     /// A leaf has to be measured again.
     pub fn content_changed(&mut self, node: NodeId) {
         if let Some(entry) = self.0.get_mut(&id(node))
@@ -194,6 +214,7 @@ impl Boxes {
         let mut next = Some(node);
         while let Some(entry) = next.and_then(|node| self.0.get_mut(&node)) {
             entry.cache.clear();
+            entry.least_cache = None;
             if entry.leaf.is_none() {
                 entry.widths = [None; 2];
             }
@@ -223,6 +244,7 @@ impl Boxes {
             boxes: self,
             measure,
             only_widths: false,
+            is_least: false,
         }
     }
 }
@@ -235,6 +257,8 @@ pub(super) struct Solver<'a> {
     /// Set while a content width is computed. No width depends on a height,
     /// so none is computed then, although Taffy asks for them.
     only_widths: bool,
+    /// Set while the least height is computed.
+    is_least: bool,
 }
 
 impl Solver<'_> {
@@ -251,6 +275,35 @@ impl Solver<'_> {
     /// The height the content needs in an area of this width.
     pub fn height_at(&mut self, width: f32) -> f32 {
         self.height(self.area, width)
+    }
+
+    /// The least height at which nothing sticks out of an area of this width:
+    /// what scrolls vertically needs none for its content, wherever it can give
+    /// way. CSS has no name for it.
+    pub fn min_height_at(&mut self, width: f32) -> f32 {
+        self.is_least = true;
+        let height = self.height(self.area, width);
+        self.is_least = false;
+        height
+    }
+
+    /// Whether a box in its place gets lower than its content if there is less
+    /// room. Then the size of its content does not count for the least height.
+    fn can_give_way(&self, node: tf::NodeId) -> bool {
+        let entry = self.entry(node);
+        // The content area has the height that is asked for.
+        let Some(parent) = entry.parent.filter(|_| node != self.area) else {
+            return true;
+        };
+        let above = &self.entry(parent).style;
+        let is_flexible = match above.flex_direction {
+            tf::FlexDirection::Row => {
+                let align = entry.style.align_self.unwrap_or(above.align_items);
+                align == tf::AlignItems::STRETCH
+            }
+            _ => entry.style.flex_shrink > 0.0,
+        };
+        entry.gives_way && entry.style.size.height.is_auto() && is_flexible
     }
 
     /// Lays the area out in this size.
@@ -295,7 +348,10 @@ impl Solver<'_> {
             return width;
         }
         let leaf = entry.leaf.as_ref().map(|leaf| leaf.node);
-        let width = if let Some(leaf) = leaf {
+        let width = if !is_max && entry.scrolls == Some(tf::FlexDirection::Row) {
+            // Of what scrolls horizontally any part can be shown.
+            style::padding(&entry.style)[0]
+        } else if let Some(leaf) = leaf {
             let request = if is_max {
                 MeasureRequest::MaxContent
             } else {
@@ -513,6 +569,12 @@ impl LayoutPartialTree for Solver<'_> {
             // nothing of it is measured.
             return LayoutOutput::HIDDEN;
         }
+        if self.is_least && !self.can_give_way(node) {
+            self.is_least = false;
+            let output = self.compute_child_layout(node, inputs);
+            self.is_least = true;
+            return output;
+        }
         let known = inputs.known_dimensions;
         let width = match known.width {
             Some(width) => width,
@@ -544,6 +606,11 @@ impl LayoutPartialTree for Solver<'_> {
             },
             ..inputs
         };
+        let is_view = entry.scrolls == Some(tf::FlexDirection::Column);
+        if self.is_least && is_view && known_height.is_none() {
+            let height = least_height;
+            return LayoutOutput::from_outer_size(tf::Size { width, height });
+        }
         taffy::compute_cached_layout(self, node, inputs, |solver, node, inputs| {
             if solver.entry(node).leaf.is_none() {
                 // First, as it asks for a content width, which depends on the
@@ -602,18 +669,27 @@ impl taffy::TraversePartialTree for Solver<'_> {
 
 impl CacheTree for Solver<'_> {
     fn cache_get(&self, node: tf::NodeId, inputs: &LayoutInput) -> Option<LayoutOutput> {
-        self.entry(node).cache.get(inputs)
+        let entry = self.entry(node);
+        if self.is_least {
+            return entry.least_cache.as_ref()?.get(inputs);
+        }
+        entry.cache.get(inputs)
     }
 
     fn cache_store(&mut self, node: tf::NodeId, inputs: &LayoutInput, output: LayoutOutput) {
         if let Some(entry) = self.boxes.0.get_mut(&node) {
-            entry.cache.store(inputs, output);
+            let cache = match self.is_least {
+                true => entry.least_cache.get_or_insert_with(Box::default),
+                false => &mut entry.cache,
+            };
+            cache.store(inputs, output);
         }
     }
 
     fn cache_clear(&mut self, node: tf::NodeId) {
         if let Some(entry) = self.boxes.0.get_mut(&node) {
             entry.cache.clear();
+            entry.least_cache = None;
         }
     }
 }

@@ -256,6 +256,16 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             &methods.change("Focus", "focus"),
         );
     }
+    if is_item(kind) {
+        methods.chained(
+            out,
+            "ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,\n\
+             when all changes made so far are shown. In each ScrollView the last call before that\n\
+             counts. Without effect if it is not shown by then.",
+            "ScrollIntoView()",
+            &methods.change("ScrollIntoView", "scroll_into_view"),
+        );
+    }
     if kind.events.iter().any(|event| event.name == CLOSED) {
         methods.plain(
             out,

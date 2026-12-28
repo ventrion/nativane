@@ -367,6 +367,14 @@ impl Tree {
         }
     }
 
+    /// The ScrollViews that a node is in, from the inner to the outer ones.
+    pub fn views_around(&self, id: NodeId) -> Result<Vec<NodeId>, UsageError> {
+        self.node(id)?;
+        let around = self.path_to_top(id).skip(1);
+        let views = around.filter(|(_, node)| node.kind == WidgetKind::ScrollView);
+        Ok(views.map(|(view, _)| view).collect())
+    }
+
     /// The node, its parent and so on.
     fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let entry = |id| Some((id, self.nodes.get(id)?));

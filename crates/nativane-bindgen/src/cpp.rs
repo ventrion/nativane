@@ -337,6 +337,20 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
             ),
         );
     }
+    if is_item(kind) {
+        class.method(
+            out,
+            "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
+             changes made so far are shown. In each ScrollView the last call before that\n\
+             counts. Without effect if it is not shown by then.",
+            "",
+            &format!("scroll_into_view({WHERE})"),
+            &format!(
+                "        change(&nva_node_scroll_into_view, {});\n",
+                class.call("scroll_into_view")
+            ),
+        );
+    }
     if kind.name == NATIVE_HOST {
         content(out, &class);
     }

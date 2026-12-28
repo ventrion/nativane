@@ -73,12 +73,34 @@ impl Inner {
         !self.shared.is_quitting() && !self.posted.borrow().is_empty()
     }
 
-    /// The last step of a turn that has settled: `focus` was called.
+    /// The last steps of a turn that has settled: `focus` was called, or
+    /// `scroll_into_view`.
     fn give_focus(&self, app: &Application) {
         if let Some(node) = self.focus.take() {
             // Fails if the user could not focus it, or if the platform refuses.
             // Both are documented.
             let _ = app.perform(node, &Action::Focus);
+        }
+        self.scroll_into_view(app);
+    }
+
+    /// For each ScrollView, only the last node counts that is directly in it.
+    fn scroll_into_view(&self, app: &Application) {
+        let asked = self.scroll.take();
+        let mut views = Vec::new();
+        let mut last = Vec::new();
+        for node in asked.into_iter().rev() {
+            let around = self.tree.borrow().views_around(node);
+            if let Some(&view) = around.unwrap_or_default().first()
+                && !views.contains(&view)
+            {
+                views.push(view);
+                last.push(node);
+            }
+        }
+        for node in last.into_iter().rev() {
+            // Fails if it is not shown, which is documented.
+            let _ = app.perform(node, &Action::ScrollTo);
         }
     }
 }
@@ -155,7 +177,8 @@ impl Application {
             result,
             Err(TurnError::Input(_) | TurnError::Apply(_) | TurnError::InvalidSize { .. })
         );
-        if failed && (inner.has_work() || inner.focus.get().is_some()) {
+        let has_last_step = inner.focus.get().is_some() || !inner.scroll.borrow().is_empty();
+        if failed && (inner.has_work() || has_last_step) {
             inner.shared.request_turn();
         }
         result

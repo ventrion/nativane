@@ -121,6 +121,34 @@ impl From<Justify> for Value {
     }
 }
 
+/// The direction in which the content of a ScrollView scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ScrollAxis {
+    /// Up and down.
+    Vertical,
+    /// To the left and to the right.
+    Horizontal,
+}
+
+impl ScrollAxis {
+    /// Every value, in the order of the spec.
+    pub const ALL: &'static [ScrollAxis] = &[ScrollAxis::Vertical, ScrollAxis::Horizontal];
+
+    /// The name in the API spec.
+    pub const fn name(self) -> &'static str {
+        match self {
+            ScrollAxis::Vertical => "vertical",
+            ScrollAxis::Horizontal => "horizontal",
+        }
+    }
+}
+
+impl From<ScrollAxis> for Value {
+    fn from(value: ScrollAxis) -> Self {
+        Value::Enum(EnumValue::ScrollAxis(value))
+    }
+}
+
 /// Identifies one of the enums of the spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnumId {
@@ -130,11 +158,18 @@ pub enum EnumId {
     AlignSelf,
     /// How a container distributes its children on the main axis.
     Justify,
+    /// The direction in which the content of a ScrollView scrolls.
+    ScrollAxis,
 }
 
 impl EnumId {
     /// Every value, in the order of the spec.
-    pub const ALL: &'static [EnumId] = &[EnumId::Align, EnumId::AlignSelf, EnumId::Justify];
+    pub const ALL: &'static [EnumId] = &[
+        EnumId::Align,
+        EnumId::AlignSelf,
+        EnumId::Justify,
+        EnumId::ScrollAxis,
+    ];
 
     /// The name in the API spec.
     pub const fn name(self) -> &'static str {
@@ -142,6 +177,7 @@ impl EnumId {
             EnumId::Align => "Align",
             EnumId::AlignSelf => "AlignSelf",
             EnumId::Justify => "Justify",
+            EnumId::ScrollAxis => "ScrollAxis",
         }
     }
 }
@@ -155,6 +191,8 @@ pub enum EnumValue {
     AlignSelf(AlignSelf),
     /// How a container distributes its children on the main axis.
     Justify(Justify),
+    /// The direction in which the content of a ScrollView scrolls.
+    ScrollAxis(ScrollAxis),
 }
 
 impl EnumValue {
@@ -164,6 +202,7 @@ impl EnumValue {
             EnumValue::Align(_) => EnumId::Align,
             EnumValue::AlignSelf(_) => EnumId::AlignSelf,
             EnumValue::Justify(_) => EnumId::Justify,
+            EnumValue::ScrollAxis(_) => EnumId::ScrollAxis,
         }
     }
 
@@ -173,6 +212,7 @@ impl EnumValue {
             EnumValue::Align(value) => value.name(),
             EnumValue::AlignSelf(value) => value.name(),
             EnumValue::Justify(value) => value.name(),
+            EnumValue::ScrollAxis(value) => value.name(),
         }
     }
 }
@@ -284,6 +324,8 @@ pub enum PropertyId {
     Align,
     /// Distribution of the children on the main axis.
     Justify,
+    /// Direction in which the content scrolls; in the other one it fills the view.
+    Axis,
     /// Text the node shows.
     Text,
     /// Whether the text breaks into several lines when it does not fit.
@@ -318,6 +360,7 @@ impl PropertyId {
         PropertyId::Padding,
         PropertyId::Align,
         PropertyId::Justify,
+        PropertyId::Axis,
         PropertyId::Text,
         PropertyId::Wrap,
         PropertyId::Value,
@@ -347,6 +390,7 @@ impl PropertyId {
             PropertyId::Padding => "padding",
             PropertyId::Align => "align",
             PropertyId::Justify => "justify",
+            PropertyId::Axis => "axis",
             PropertyId::Text => "text",
             PropertyId::Wrap => "wrap",
             PropertyId::Value => "value",
@@ -379,6 +423,7 @@ impl PropertyId {
             PropertyId::Padding => ValueType::Insets,
             PropertyId::Align => ValueType::Enum(EnumId::Align),
             PropertyId::Justify => ValueType::Enum(EnumId::Justify),
+            PropertyId::Axis => ValueType::Enum(EnumId::ScrollAxis),
             PropertyId::Text => ValueType::String,
             PropertyId::Wrap => ValueType::Bool,
             PropertyId::Value => ValueType::String,
@@ -409,6 +454,7 @@ impl PropertyId {
             PropertyId::Padding => Some(0.0),
             PropertyId::Align => None,
             PropertyId::Justify => None,
+            PropertyId::Axis => None,
             PropertyId::Text => None,
             PropertyId::Wrap => None,
             PropertyId::Value => None,
@@ -440,6 +486,7 @@ impl PropertyId {
             PropertyId::Padding => false,
             PropertyId::Align => false,
             PropertyId::Justify => false,
+            PropertyId::Axis => true,
             PropertyId::Text => true,
             PropertyId::Wrap => true,
             PropertyId::Value => false,
@@ -470,6 +517,7 @@ impl PropertyId {
             PropertyId::Padding => Value::Insets(Insets::from_spec(0.0, 0.0, 0.0, 0.0)),
             PropertyId::Align => Value::from(Align::Start),
             PropertyId::Justify => Value::from(Justify::Start),
+            PropertyId::Axis => Value::from(ScrollAxis::Vertical),
             PropertyId::Text => Value::String(String::new()),
             PropertyId::Wrap => Value::Bool(true),
             PropertyId::Value => Value::String(String::new()),
@@ -510,6 +558,8 @@ pub enum WidgetKind {
     Column,
     /// Lays out its children from left to right.
     Row,
+    /// Shows one child, which may be larger than the view, and lets the user scroll it.
+    ScrollView,
     /// A piece of read-only text.
     Label,
     /// A push button.
@@ -532,6 +582,7 @@ impl WidgetKind {
         WidgetKind::Window,
         WidgetKind::Column,
         WidgetKind::Row,
+        WidgetKind::ScrollView,
         WidgetKind::Label,
         WidgetKind::Button,
         WidgetKind::TextInput,
@@ -547,6 +598,7 @@ impl WidgetKind {
             WidgetKind::Window => "Window",
             WidgetKind::Column => "Column",
             WidgetKind::Row => "Row",
+            WidgetKind::ScrollView => "ScrollView",
             WidgetKind::Label => "Label",
             WidgetKind::Button => "Button",
             WidgetKind::TextInput => "TextInput",
@@ -565,6 +617,7 @@ impl WidgetKind {
             WidgetKind::Window => Children::One,
             WidgetKind::Column => Children::Any,
             WidgetKind::Row => Children::Any,
+            WidgetKind::ScrollView => Children::One,
             WidgetKind::Label => Children::None,
             WidgetKind::Button => Children::None,
             WidgetKind::TextInput => Children::None,
@@ -581,6 +634,7 @@ impl WidgetKind {
             WidgetKind::Window => false,
             WidgetKind::Column => false,
             WidgetKind::Row => false,
+            WidgetKind::ScrollView => false,
             WidgetKind::Label => false,
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
@@ -588,6 +642,42 @@ impl WidgetKind {
             WidgetKind::Toggle => true,
             WidgetKind::Separator => false,
             WidgetKind::NativeHost => true,
+        }
+    }
+
+    /// Whether it takes part in the layout of a container, as every kind does that
+    /// can be a child.
+    pub const fn is_item(self) -> bool {
+        match self {
+            WidgetKind::Window => false,
+            WidgetKind::Column => true,
+            WidgetKind::Row => true,
+            WidgetKind::ScrollView => true,
+            WidgetKind::Label => true,
+            WidgetKind::Button => true,
+            WidgetKind::TextInput => true,
+            WidgetKind::Checkbox => true,
+            WidgetKind::Toggle => true,
+            WidgetKind::Separator => true,
+            WidgetKind::NativeHost => true,
+        }
+    }
+
+    /// The names of the backends that do not have this kind yet, and show an empty
+    /// place for it. There are some only while a milestone is built.
+    pub const fn unfinished(self) -> &'static [&'static str] {
+        match self {
+            WidgetKind::Window => &[],
+            WidgetKind::Column => &[],
+            WidgetKind::Row => &[],
+            WidgetKind::ScrollView => &["win32", "appkit"],
+            WidgetKind::Label => &[],
+            WidgetKind::Button => &[],
+            WidgetKind::TextInput => &[],
+            WidgetKind::Checkbox => &[],
+            WidgetKind::Toggle => &[],
+            WidgetKind::Separator => &[],
+            WidgetKind::NativeHost => &[],
         }
     }
 
@@ -642,6 +732,23 @@ impl WidgetKind {
                 PropertyId::Padding,
                 PropertyId::Align,
                 PropertyId::Justify,
+            ],
+            WidgetKind::ScrollView => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Axis,
             ],
             WidgetKind::Label => &[
                 PropertyId::Id,
@@ -784,6 +891,7 @@ impl WidgetKind {
             ],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
+            WidgetKind::ScrollView => &[],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[EventSignature {
                 kind: EventKind::Click,

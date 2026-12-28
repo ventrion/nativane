@@ -54,6 +54,19 @@ inline void every(nativane::ui ui)
         .padding(nativane::insets{18, 19, 20, 21})
         .align(nativane::align::center)
         .justify(nativane::justify::center));
+    all.child(ui.scroll_view().id("scroll_view")
+        .accessible_label("accessible_label of ScrollView é🙂")
+        .accessible_description("accessible_description of ScrollView é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .axis(nativane::scroll_axis::horizontal));
     all.child(ui.label().id("label")
         .accessible_label("accessible_label of Label é🙂")
         .accessible_description("accessible_description of Label é🙂")
@@ -164,6 +177,10 @@ inline void every(nativane::ui ui)
         .visible(false));
     all.child(ui.row().id("row_enabled")
         .enabled(false));
+    all.child(ui.scroll_view().id("scroll_view_visible")
+        .visible(false));
+    all.child(ui.scroll_view().id("scroll_view_enabled")
+        .enabled(false));
     all.child(ui.label().id("label_visible")
         .visible(false));
     all.child(ui.label().id("label_enabled")
@@ -221,6 +238,11 @@ inline void every(nativane::ui ui)
         .justify(nativane::justify::end));
     all.child(ui.column().id("justify_space_between")
         .justify(nativane::justify::space_between));
+    all.child(ui.scroll_view().id("axis_vertical")
+        .axis(nativane::scroll_axis::horizontal)
+        .axis(nativane::scroll_axis::vertical));
+    all.child(ui.scroll_view().id("axis_horizontal")
+        .axis(nativane::scroll_axis::horizontal));
     all.child(ui.column().id("length_auto")
         .width(105)
         .width(nativane::length::auto_)

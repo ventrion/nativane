@@ -15,6 +15,7 @@
     KIND(window, Window, 1, 0) \
     KIND(column, Column, SIZE_MAX, 0) \
     KIND(row, Row, SIZE_MAX, 0) \
+    KIND(scroll_view, ScrollView, 1, 0) \
     KIND(label, Label, 0, 0) \
     KIND(button, Button, 0, 1) \
     KIND(text_input, TextInput, 0, 1) \
@@ -68,6 +69,21 @@
     INSETS(row, padding, 0.0) \
     ENUM(row, align, Align) \
     ENUM(row, justify, Justify) \
+    STRING(scroll_view, id) \
+    BOOL(scroll_view, visible) \
+    STRING(scroll_view, accessible_label) \
+    STRING(scroll_view, accessible_description) \
+    BOOL(scroll_view, enabled) \
+    LENGTH(scroll_view, width) \
+    LENGTH(scroll_view, height) \
+    LENGTH(scroll_view, min_width) \
+    LENGTH(scroll_view, min_height) \
+    LENGTH(scroll_view, max_width) \
+    LENGTH(scroll_view, max_height) \
+    F64(scroll_view, grow, 0.0) \
+    F64(scroll_view, shrink, 0.0) \
+    ENUM(scroll_view, align_self, AlignSelf) \
+    ENUM(scroll_view, axis, ScrollAxis) \
     STRING(label, id) \
     BOOL(label, visible) \
     STRING(label, accessible_label) \
@@ -203,7 +219,9 @@
     CODE(Justify, Start, NVA_JUSTIFY_START) \
     CODE(Justify, Center, NVA_JUSTIFY_CENTER) \
     CODE(Justify, End, NVA_JUSTIFY_END) \
-    CODE(Justify, SpaceBetween, NVA_JUSTIFY_SPACE_BETWEEN)
+    CODE(Justify, SpaceBetween, NVA_JUSTIFY_SPACE_BETWEEN) \
+    CODE(ScrollAxis, Vertical, NVA_SCROLL_AXIS_VERTICAL) \
+    CODE(ScrollAxis, Horizontal, NVA_SCROLL_AXIS_HORIZONTAL)
 
 /* FUNCTION(name) */
 #define EVERY_FUNCTION(FUNCTION) \
@@ -225,6 +243,7 @@
     FUNCTION(nva_node_destroy) \
     FUNCTION(nva_node_clear) \
     FUNCTION(nva_node_focus) \
+    FUNCTION(nva_node_scroll_into_view) \
     FUNCTION(nva_node_close) \
     FUNCTION(nva_source_new) \
     FUNCTION(nva_source_changed) \
@@ -330,6 +349,37 @@
     FUNCTION(nva_row_bind_align) \
     FUNCTION(nva_row_set_justify) \
     FUNCTION(nva_row_bind_justify) \
+    FUNCTION(nva_scroll_view_new) \
+    FUNCTION(nva_scroll_view_set_id) \
+    FUNCTION(nva_scroll_view_bind_id) \
+    FUNCTION(nva_scroll_view_set_visible) \
+    FUNCTION(nva_scroll_view_bind_visible) \
+    FUNCTION(nva_scroll_view_set_accessible_label) \
+    FUNCTION(nva_scroll_view_bind_accessible_label) \
+    FUNCTION(nva_scroll_view_set_accessible_description) \
+    FUNCTION(nva_scroll_view_bind_accessible_description) \
+    FUNCTION(nva_scroll_view_set_enabled) \
+    FUNCTION(nva_scroll_view_bind_enabled) \
+    FUNCTION(nva_scroll_view_set_width) \
+    FUNCTION(nva_scroll_view_bind_width) \
+    FUNCTION(nva_scroll_view_set_height) \
+    FUNCTION(nva_scroll_view_bind_height) \
+    FUNCTION(nva_scroll_view_set_min_width) \
+    FUNCTION(nva_scroll_view_bind_min_width) \
+    FUNCTION(nva_scroll_view_set_min_height) \
+    FUNCTION(nva_scroll_view_bind_min_height) \
+    FUNCTION(nva_scroll_view_set_max_width) \
+    FUNCTION(nva_scroll_view_bind_max_width) \
+    FUNCTION(nva_scroll_view_set_max_height) \
+    FUNCTION(nva_scroll_view_bind_max_height) \
+    FUNCTION(nva_scroll_view_set_grow) \
+    FUNCTION(nva_scroll_view_bind_grow) \
+    FUNCTION(nva_scroll_view_set_shrink) \
+    FUNCTION(nva_scroll_view_bind_shrink) \
+    FUNCTION(nva_scroll_view_set_align_self) \
+    FUNCTION(nva_scroll_view_bind_align_self) \
+    FUNCTION(nva_scroll_view_set_axis) \
+    FUNCTION(nva_scroll_view_bind_axis) \
     FUNCTION(nva_label_new) \
     FUNCTION(nva_label_set_id) \
     FUNCTION(nva_label_bind_id) \

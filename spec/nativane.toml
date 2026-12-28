@@ -6,9 +6,13 @@
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
 # `affects_size = true` marks a property whose value changes the natural size of
-# a leaf, so that the layout measures it again.
+# a leaf, or what a container keeps for itself at its edges, so that the layout
+# asks for it again.
 # An event that reports a user edit names the property it updates.
 # `focusable = true` marks a kind whose control can take the keyboard focus.
+# `unfinished = ["win32"]` names the backends that do not have a kind yet. They
+# show an empty place for it, and the suites leave it out there. Only while a
+# milestone is built: `cargo xtask finished` fails as long as there is one.
 #
 # `code` is the number of a capability or an enum value in the C ABI, unique
 # among all of them, so that a value of another enum is noticed. A code that was
@@ -64,6 +68,14 @@ values = [
   { name = "center", code = 302, doc = "Packed in the middle of the main axis." },
   { name = "end", code = 303, doc = "Packed at the end of the main axis." },
   { name = "space_between", code = 304, doc = "The free space is spread evenly between the children." },
+]
+
+[[enum]]
+name = "ScrollAxis"
+doc = "The direction in which the content of a ScrollView scrolls."
+values = [
+  { name = "vertical", code = 401, doc = "Up and down." },
+  { name = "horizontal", code = 402, doc = "To the left and to the right." },
 ]
 
 [[property]]
@@ -185,6 +197,13 @@ default = "start"
 doc = "Distribution of the children on the main axis."
 
 [[property]]
+name = "axis"
+type = "ScrollAxis"
+default = "vertical"
+affects_size = true
+doc = "Direction in which the content scrolls; in the other one it fills the view."
+
+[[property]]
 name = "text"
 type = "string"
 default = ""
@@ -292,6 +311,14 @@ doc = "Lays out its children from left to right."
 children = "any"
 groups = ["common", "control", "item"]
 properties = ["gap", "padding", "align", "justify"]
+
+[[kind]]
+name = "ScrollView"
+doc = "Shows one child, which may be larger than the view, and lets the user scroll it."
+children = "one"
+unfinished = ["win32", "appkit"]
+groups = ["common", "control", "item"]
+properties = ["axis"]
 
 [[kind]]
 name = "Label"

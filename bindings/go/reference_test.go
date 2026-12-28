@@ -61,6 +61,22 @@ func exampleRow(ui nativane.UI) nativane.Child {
 	return row
 }
 
+func exampleScrollView(ui nativane.UI) nativane.Child {
+	// snippet: ScrollView
+	lines := ui.Column()
+	// Lower than its content, it scrolls. With Grow it takes the room there is.
+	scrolling := ui.ScrollView().ID("log").Height(200).Child(lines)
+	add := ui.Button().Text("Add a line").OnClick(func() {
+		line := ui.Label().Text("One more")
+		lines.Child(line)
+		// Shows the new line, also if the user has scrolled up.
+		line.ScrollIntoView()
+	})
+	column := ui.Column().Align(nativane.AlignStretch).Children(scrolling, add)
+	// end: ScrollView
+	return column
+}
+
 func exampleLabel(ui nativane.UI) nativane.Child {
 	// snippet: Label
 	files := nativane.NewState(ui, 3)
@@ -186,9 +202,9 @@ func TestReferenceKinds(t *testing.T) {
 	told := run(t, func(ui nativane.UI) []func() {
 		settingsWindow(ui)
 		window(ui,
-			exampleColumn(ui), exampleRow(ui), exampleLabel(ui), exampleButton(ui),
-			exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui), exampleSeparator(ui),
-			exampleStates(ui), exampleChildren(ui),
+			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
+			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
+			exampleSeparator(ui), exampleStates(ui), exampleChildren(ui),
 		)
 		return nil
 	})

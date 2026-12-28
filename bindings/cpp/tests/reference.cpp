@@ -80,6 +80,23 @@ nativane::row row(nativane::ui ui)
     return row;
 }
 
+nativane::column scroll_view(nativane::ui ui)
+{
+    // snippet: ScrollView
+    auto lines = ui.column();
+    // Lower than its content, it scrolls. With `grow` it takes the room there is.
+    auto log = ui.scroll_view().id("log").height(200).child(lines);
+    auto add = ui.button().text("Add a line").on_click([=] {
+        auto line = ui.label().text("One more");
+        lines.child(line);
+        // Shows the new line, also if the user has scrolled up.
+        line.scroll_into_view();
+    });
+    auto column = ui.column().align(nativane::align::stretch).child(log).child(add);
+    // end: ScrollView
+    return column;
+}
+
 nativane::label label(nativane::ui ui)
 {
     // snippet: Label
@@ -221,8 +238,9 @@ void every_kind_of_node_runs()
     });
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
-        ui.window().child(ui.column().children({column(ui), row(ui), label(ui), button(ui),
-            text_input(ui), checkbox(ui), toggle(ui), separator(ui), states(ui), children(ui)}));
+        ui.window().child(ui.column().children({column(ui), row(ui), scroll_view(ui), label(ui),
+            button(ui), text_input(ui), checkbox(ui), toggle(ui), separator(ui), states(ui),
+            children(ui)}));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

@@ -10,7 +10,8 @@ use std::sync::mpsc::{Receiver, channel};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, TurnError, Value, WidgetKind,
+    Image, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, TurnError, Value,
+    WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 use nativane_inspect::protocol::{Error, MethodResult, Outcome, Request, Response};
@@ -48,6 +49,10 @@ impl Backend for Tampered {
 
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size {
         self.0.measure(node, request)
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        self.0.insets(node)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

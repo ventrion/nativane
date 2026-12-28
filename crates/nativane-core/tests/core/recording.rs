@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, Event, EventKind, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId,
-    Observed, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    Children, Event, EventKind, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
+    NodeId, Observed, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind,
 };
 
 /// An application on a recording backend.
@@ -390,6 +390,10 @@ impl Backend for RecordingBackend {
 
     fn measure(&mut self, _: NodeId, _: MeasureRequest) -> Size {
         Size::default()
+    }
+
+    fn insets(&self, _: NodeId) -> Insets {
+        Insets::default()
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

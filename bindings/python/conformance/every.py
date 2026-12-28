@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, Insets, Justify, Length, Ui
+from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui
 
 
 def every(ui: Ui) -> None:
@@ -59,6 +59,22 @@ def every(ui: Ui) -> None:
         .padding(Insets(18, 19, 20, 21))
         .align(Align.CENTER)
         .justify(Justify.CENTER)
+    )
+    everything.child(
+        ui.scroll_view()
+        .id("scroll_view")
+        .accessible_label("accessible_label of ScrollView é🙂")
+        .accessible_description("accessible_description of ScrollView é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(AlignSelf.START)
+        .axis(ScrollAxis.HORIZONTAL)
     )
     everything.child(
         ui.label()
@@ -216,6 +232,16 @@ def every(ui: Ui) -> None:
         .enabled(False)
     )
     everything.child(
+        ui.scroll_view()
+        .id("scroll_view_visible")
+        .visible(False)
+    )
+    everything.child(
+        ui.scroll_view()
+        .id("scroll_view_enabled")
+        .enabled(False)
+    )
+    everything.child(
         ui.label()
         .id("label_visible")
         .visible(False)
@@ -352,6 +378,17 @@ def every(ui: Ui) -> None:
         ui.column()
         .id("justify_space_between")
         .justify(Justify.SPACE_BETWEEN)
+    )
+    everything.child(
+        ui.scroll_view()
+        .id("axis_vertical")
+        .axis(ScrollAxis.HORIZONTAL)
+        .axis(ScrollAxis.VERTICAL)
+    )
+    everything.child(
+        ui.scroll_view()
+        .id("axis_horizontal")
+        .axis(ScrollAxis.HORIZONTAL)
     )
     everything.child(
         ui.column()

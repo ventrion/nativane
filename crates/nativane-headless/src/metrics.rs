@@ -11,6 +11,8 @@ const TEXT_INPUT: Size = Size {
     width: 160.0,
     height: 24.0,
 };
+/// The room that a scroll bar takes beside the content.
+pub(crate) const SCROLL_BAR: f64 = 12.0;
 const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
 const SWITCH_WIDTH: f64 = 32.0;
@@ -88,9 +90,11 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             height: LINE,
         },
         WidgetKind::Separator => SEPARATOR,
-        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost => {
-            Size::default()
-        }
+        WidgetKind::Window
+        | WidgetKind::Column
+        | WidgetKind::Row
+        | WidgetKind::ScrollView
+        | WidgetKind::NativeHost => Size::default(),
     }
 }
 

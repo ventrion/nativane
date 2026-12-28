@@ -4,7 +4,9 @@
 use taffy::prelude as tf;
 use taffy::{MaybeResolve, ResolveOrZero};
 
-use crate::{Align, AlignSelf, EnumValue, Justify, Length, PropertyId, Value, WidgetKind};
+use crate::{
+    Align, AlignSelf, EnumValue, Insets, Justify, Length, PropertyId, ScrollAxis, Value, WidgetKind,
+};
 
 /// The largest length in logical pixels, a larger one counts as this. No sum of
 /// lengths then leaves the range of `f32`. Browsers have such a limit too, of
@@ -42,6 +44,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         WidgetKind::Row => tf::FlexDirection::Row,
         WidgetKind::Window
         | WidgetKind::Column
+        | WidgetKind::ScrollView
         | WidgetKind::Label
         | WidgetKind::Button
         | WidgetKind::TextInput
@@ -74,7 +77,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         flex_grow: 0.0,
         flex_shrink: 1.0,
         align_items: match kind {
-            WidgetKind::Window => tf::AlignItems::STRETCH,
+            WidgetKind::Window | WidgetKind::ScrollView => tf::AlignItems::STRETCH,
             _ => tf::AlignItems::FLEX_START,
         },
         align_self: auto_align(kind),
@@ -93,6 +96,16 @@ fn auto_align(kind: WidgetKind) -> Option<tf::AlignSelf> {
 pub(super) fn padding(style: &tf::Style) -> [f32; 2] {
     let padding = style.padding.resolve_or_zero(None, |_, _| 0.0);
     [padding.left + padding.right, padding.top + padding.bottom]
+}
+
+pub(super) fn set_padding(style: &mut tf::Style, insets: Insets) {
+    let side = |px: f64| tf::LengthPercentage::length(pixels(px.max(0.0)));
+    style.padding = tf::Rect {
+        left: side(insets.left()),
+        right: side(insets.right()),
+        top: side(insets.top()),
+        bottom: side(insets.bottom()),
+    };
 }
 
 /// The pixels of a `min_*` or `max_*`, `None` for `auto`.
@@ -180,6 +193,15 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
                 };
             }
         }
+        // The content lies on the main axis, on which it may be larger.
+        PropertyId::Axis => {
+            if let Value::Enum(EnumValue::ScrollAxis(axis)) = value {
+                style.flex_direction = match axis {
+                    ScrollAxis::Vertical => tf::FlexDirection::Column,
+                    ScrollAxis::Horizontal => tf::FlexDirection::Row,
+                };
+            }
+        }
         PropertyId::Gap => {
             if let Value::F64(gap) = value {
                 let gap = tf::LengthPercentage::length(pixels(*gap));
@@ -191,13 +213,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         }
         PropertyId::Padding => {
             if let Value::Insets(insets) = value {
-                let side = |px: f64| tf::LengthPercentage::length(pixels(px));
-                style.padding = tf::Rect {
-                    left: side(insets.left()),
-                    right: side(insets.right()),
-                    top: side(insets.top()),
-                    bottom: side(insets.bottom()),
-                };
+                set_padding(style, *insets);
             }
         }
         // Without influence on the style. Those that change the natural size

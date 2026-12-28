@@ -7,8 +7,8 @@ use toml::Value;
 
 use crate::rust_binding::{self, NOT_USED};
 use crate::{
-    AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
-    Payload, Property, Spec, SpecError, Type,
+    AbiVersion, BACKENDS, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind,
+    KindEvent, Payload, Property, Spec, SpecError, Type,
 };
 use crate::{cpp, go, python};
 
@@ -147,6 +147,8 @@ struct RawKind {
     children: Children,
     #[serde(default)]
     focusable: bool,
+    #[serde(default)]
+    unfinished: Vec<String>,
     #[serde(default)]
     groups: Vec<String>,
     #[serde(default)]
@@ -338,6 +340,8 @@ fn kind(
     references(entry, "group", &raw.groups, &group_names)?;
     let property_names = properties.iter().map(|p| p.name.as_str()).collect();
     references(entry, "property", &raw.properties, &property_names)?;
+    let backends = BACKENDS.iter().copied().collect();
+    references(entry, "backend", &raw.unfinished, &backends)?;
 
     let mut own = HashSet::new();
     let of_groups = raw
@@ -399,6 +403,7 @@ fn kind(
         doc: raw.doc,
         children: raw.children,
         focusable: raw.focusable,
+        unfinished: raw.unfinished,
         groups: raw.groups,
         properties: raw.properties,
         events: kind_events,

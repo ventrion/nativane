@@ -34,6 +34,8 @@ __all__ = [
     "Label",
     "NativeHost",
     "Row",
+    "ScrollAxis",
+    "ScrollView",
     "Separator",
     "TextInput",
     "Toggle",
@@ -89,9 +91,21 @@ class Justify(enum.Enum):
     """The free space is spread evenly between the children."""
 
 
+class ScrollAxis(enum.Enum):
+    """The direction in which the content of a ScrollView scrolls."""
+
+    __module__ = "nativane"
+
+    VERTICAL = 401
+    """Up and down."""
+    HORIZONTAL = 402
+    """To the left and to the right."""
+
+
 _ALIGN = enum_type(Align)
 _ALIGN_SELF = enum_type(AlignSelf)
 _JUSTIFY = enum_type(Justify)
+_SCROLL_AXIS = enum_type(ScrollAxis)
 
 
 class Window(TakesChild, Closable):
@@ -775,6 +789,242 @@ class Row(TakesChildren, Child):
             library.nva_row_set_justify,
             library.nva_row_bind_justify,
             justify,
+        )
+        return self
+
+
+class ScrollView(TakesChild, Child):
+    """Shows one child, which may be larger than the view, and lets the user scroll it.
+
+    Made by ``Ui.scroll_view``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> ScrollView:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_scroll_view_set_id,
+            library.nva_scroll_view_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> ScrollView:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_scroll_view_set_visible,
+            library.nva_scroll_view_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> ScrollView:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_scroll_view_set_accessible_label,
+            library.nva_scroll_view_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> ScrollView:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_scroll_view_set_accessible_description,
+            library.nva_scroll_view_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> ScrollView:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_scroll_view_set_enabled,
+            library.nva_scroll_view_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> ScrollView:
+        """Width in logical pixels; for a Window, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_scroll_view_set_width,
+            library.nva_scroll_view_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> ScrollView:
+        """Height in logical pixels; for a Window, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_scroll_view_set_height,
+            library.nva_scroll_view_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> ScrollView:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_scroll_view_set_min_width,
+            library.nva_scroll_view_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> ScrollView:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_scroll_view_set_min_height,
+            library.nva_scroll_view_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> ScrollView:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_scroll_view_set_max_width,
+            library.nva_scroll_view_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> ScrollView:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_scroll_view_set_max_height,
+            library.nva_scroll_view_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> ScrollView:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_scroll_view_set_grow,
+            library.nva_scroll_view_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> ScrollView:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_scroll_view_set_shrink,
+            library.nva_scroll_view_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> ScrollView:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_scroll_view_set_align_self,
+            library.nva_scroll_view_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def axis(self, axis: ScrollAxis | Signal[ScrollAxis]) -> ScrollView:
+        """Direction in which the content scrolls; in the other one it fills the view.
+
+        Default: ``ScrollAxis.VERTICAL``.
+        """
+        set_property(
+            self,
+            "axis",
+            _SCROLL_AXIS,
+            library.nva_scroll_view_set_axis,
+            library.nva_scroll_view_bind_axis,
+            axis,
         )
         return self
 
@@ -2543,6 +2793,15 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Row(self, create(self, "row", library.nva_row_new))
+
+    def scroll_view(self) -> ScrollView:
+        """Makes a ``ScrollView``. Shows one child, which may be larger than the view,
+        and lets the user scroll it.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return ScrollView(self, create(self, "scroll_view", library.nva_scroll_view_new))
 
     def label(self) -> Label:
         """Makes a ``Label``. A piece of read-only text.

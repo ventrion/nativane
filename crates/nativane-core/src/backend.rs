@@ -1,6 +1,6 @@
 //! The interface between the core and one platform.
 
-use crate::{Capability, NodeId, PropertyId, Rect, Size, Value, WidgetKind};
+use crate::{Capability, Insets, NodeId, PropertyId, Rect, Size, Value, WidgetKind};
 
 /// Mirrors the core's tree onto one platform's controls.
 ///
@@ -126,6 +126,26 @@ pub trait Backend {
     /// so on.
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
 
+    /// What the control of a container keeps for itself at each of its edges, in
+    /// logical pixels: the scroll bar of a ScrollView, if it takes room beside
+    /// the content instead of lying over it. The children get what is left. A
+    /// frame stays relative to the outer edge of the parent, so the first child
+    /// begins at the left and top inset.
+    ///
+    /// It does not depend on the size or the content of the control: the room
+    /// for a bar is kept also while there is nothing to scroll. Otherwise the
+    /// bar would change the width, the width the height, and the height whether
+    /// there is a bar.
+    ///
+    /// Asked for a ScrollView that is shown, and with [`LayoutMode::Core`] kept
+    /// like the answers of [`measure`](Self::measure): until its `axis` changes,
+    /// or until
+    /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements)
+    /// or
+    /// [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
+    /// The inspection asks too, to tell what is in view. Zero for any other kind.
+    fn insets(&self, node: NodeId) -> Insets;
+
     /// What the platform really shows for a node, or `None` if it does not
     /// show it, for example because it is invisible or has no root.
     ///
@@ -178,15 +198,19 @@ pub trait Backend {
     /// The core has already checked that the node and its ancestors are
     /// visible and enabled, and that `apply` has received every change.
     ///
-    /// The core also calls this itself, with [`Action::Focus`] at the end of a
-    /// turn, when the application has asked for the focus.
+    /// The core also calls this itself: at the end of a turn with
+    /// [`Action::Focus`] and [`Action::ScrollTo`], when the application has asked
+    /// for that, and with [`Action::ScrollTo`] before another action, so that the
+    /// user could reach the node.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
 
     /// A picture of a node with its subtree, as the platform has drawn it last;
     /// see [`is_current`](Self::is_current). It does not wait for the next one:
     /// if there is none yet, that is [`CaptureError::NotReady`]. For a Window
     /// it is the content area, for another node the part of that at its frame,
-    /// with what is behind the node. Returns [`CaptureError::Unsupported`] without
+    /// with what is behind the node. Of a node that is partly out of view in a
+    /// ScrollView it is the part in view; one that is wholly out of view is
+    /// refused before. Returns [`CaptureError::Unsupported`] without
     /// the capability `screenshot`.
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
 }
@@ -332,9 +356,12 @@ pub enum MeasureRequest {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Observed {
     /// The rectangle relative to the parent. For a root it is the content
-    /// area, at the origin.
+    /// area, at the origin. In a ScrollView it is the one that it has while
+    /// nothing is scrolled, so that it does not change by scrolling.
     pub frame: Rect,
-    /// The rectangle relative to the content area of the root.
+    /// The rectangle relative to the content area of the root, where the node
+    /// really is. In a ScrollView it may lie outside of the view and even of the
+    /// window.
     pub window_frame: Rect,
     /// The size the content needs in order to be shown completely, at the
     /// current width if it wraps. Larger than the frame means clipped.
@@ -356,6 +383,16 @@ pub enum Action {
     Submit,
     /// Give it the keyboard focus.
     Focus,
+    /// Scroll every ScrollView around it, from the inner to the outer ones, no
+    /// further than needed to show it whole: what is above or left of the view goes
+    /// to its start, what is below or right of it to its end. Of a node that is
+    /// larger than the view, the view then shows as much as fits, from the edge
+    /// that is nearest. Nothing moves if the node is in view, or fills it.
+    ///
+    /// At once, without an animation, and by the frames that the core has sent:
+    /// the platform may not have laid them out yet. Only for a node in a
+    /// ScrollView. It causes no input, and a disabled node can be shown too.
+    ScrollTo,
     /// Ask to close the window, like its close button.
     Close,
     /// Change the size of the content area of a window, like dragging its

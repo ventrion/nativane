@@ -52,6 +52,16 @@ const (
 	JustifySpaceBetween Justify = C.NVA_JUSTIFY_SPACE_BETWEEN
 )
 
+// ScrollAxis is an enum: the direction in which the content of a ScrollView scrolls.
+type ScrollAxis int32
+
+const (
+	// Up and down.
+	ScrollAxisVertical ScrollAxis = C.NVA_SCROLL_AXIS_VERTICAL
+	// To the left and to the right.
+	ScrollAxisHorizontal ScrollAxis = C.NVA_SCROLL_AXIS_HORIZONTAL
+)
+
 // Window makes a node of the kind [Window]: a top-level window of the application.
 //
 // It is shown when the function that makes it has returned.
@@ -517,6 +527,14 @@ func (n Column) Clear() Column {
 	return n
 }
 
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Column) ScrollIntoView() Column {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Column", "ScrollIntoView")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Column.Destroy]
@@ -849,6 +867,14 @@ func (n Row) Clear() Row {
 	return n
 }
 
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Row) ScrollIntoView() Row {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Row", "ScrollIntoView")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Row.Destroy]
@@ -861,6 +887,274 @@ func (n Row) Detach() {
 // again is an error.
 func (n Row) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Row", "Destroy")
+}
+
+// ScrollView makes a node of the kind [ScrollView]: shows one child, which may be larger than the view, and lets the user scroll it.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) ScrollView() ScrollView {
+	return ScrollView{item{ui.make(C.nativane_go_make_fn(C.nva_scroll_view_new), "ScrollView")}}
+}
+
+// ScrollView is a handle of a node: shows one child, which may be larger than the view, and lets the user scroll it.
+//
+// [UI.ScrollView] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type ScrollView struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n ScrollView) ID(value string) ScrollView {
+	n.setString(C.nativane_go_string_fn(C.nva_scroll_view_set_id), "ScrollView", "ID", value)
+	return n
+}
+
+// BindID has the property of [ScrollView.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindID(value Signal[string]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_id), "ScrollView", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n ScrollView) Visible(value bool) ScrollView {
+	n.setBool(C.nativane_go_bool_fn(C.nva_scroll_view_set_visible), "ScrollView", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [ScrollView.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindVisible(value Signal[bool]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_visible), "ScrollView", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n ScrollView) AccessibleLabel(value string) ScrollView {
+	n.setString(C.nativane_go_string_fn(C.nva_scroll_view_set_accessible_label), "ScrollView", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [ScrollView.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindAccessibleLabel(value Signal[string]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_accessible_label), "ScrollView", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n ScrollView) AccessibleDescription(value string) ScrollView {
+	n.setString(C.nativane_go_string_fn(C.nva_scroll_view_set_accessible_description), "ScrollView", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [ScrollView.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindAccessibleDescription(value Signal[string]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_accessible_description), "ScrollView", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n ScrollView) Enabled(value bool) ScrollView {
+	n.setBool(C.nativane_go_bool_fn(C.nva_scroll_view_set_enabled), "ScrollView", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [ScrollView.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindEnabled(value Signal[bool]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_enabled), "ScrollView", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window, the initial content width.
+//
+// Default: [Auto].
+func (n ScrollView) Width(value Length) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_width), "ScrollView", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [ScrollView.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindWidth(value Signal[Length]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_width), "ScrollView", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window, the initial content height.
+//
+// Default: [Auto].
+func (n ScrollView) Height(value Length) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_height), "ScrollView", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [ScrollView.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindHeight(value Signal[Length]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_height), "ScrollView", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n ScrollView) MinWidth(value Length) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_min_width), "ScrollView", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [ScrollView.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindMinWidth(value Signal[Length]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_min_width), "ScrollView", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n ScrollView) MinHeight(value Length) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_min_height), "ScrollView", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [ScrollView.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindMinHeight(value Signal[Length]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_min_height), "ScrollView", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n ScrollView) MaxWidth(value Length) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_max_width), "ScrollView", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [ScrollView.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindMaxWidth(value Signal[Length]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_max_width), "ScrollView", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n ScrollView) MaxHeight(value Length) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_max_height), "ScrollView", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [ScrollView.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindMaxHeight(value Signal[Length]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_max_height), "ScrollView", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes.
+//
+// Default: 0. Smallest: 0.
+func (n ScrollView) Grow(value float64) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_grow), "ScrollView", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [ScrollView.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindGrow(value Signal[float64]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_grow), "ScrollView", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n ScrollView) Shrink(value float64) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_shrink), "ScrollView", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [ScrollView.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindShrink(value Signal[float64]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_shrink), "ScrollView", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n ScrollView) AlignSelf(value AlignSelf) ScrollView {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_scroll_view_set_align_self), "ScrollView", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [ScrollView.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindAlignSelf(value Signal[AlignSelf]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_align_self), "ScrollView", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// Axis sets a property: direction in which the content scrolls; in the other one it fills the view.
+//
+// Default: [ScrollAxisVertical].
+func (n ScrollView) Axis(value ScrollAxis) ScrollView {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_scroll_view_set_axis), "ScrollView", "Axis", int32(value))
+	return n
+}
+
+// BindAxis has the property of [ScrollView.Axis] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindAxis(value Signal[ScrollAxis]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_axis), "ScrollView", "BindAxis", value, passEnum)
+	return n
+}
+
+// Child puts a node into it. It takes only one, so take the present one out first with
+// its method Destroy or Detach.
+func (n ScrollView) Child(child Child) ScrollView {
+	n.append("ScrollView", "Child", child)
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n ScrollView) ScrollIntoView() ScrollView {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "ScrollView", "ScrollIntoView")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [ScrollView.Destroy]
+// if it is not needed again.
+func (n ScrollView) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "ScrollView", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n ScrollView) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "ScrollView", "Destroy")
 }
 
 // Label makes a node of the kind [Label]: a piece of read-only text.
@@ -1114,6 +1408,14 @@ func (n Label) Wrap(value bool) Label {
 // another signal is bound.
 func (n Label) BindWrap(value Signal[bool]) Label {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_wrap), "Label", "BindWrap", value, passBool)
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Label) ScrollIntoView() Label {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Label", "ScrollIntoView")
 	return n
 }
 
@@ -1382,6 +1684,14 @@ func (n Button) OnClick(handler func()) Button {
 // call before that counts. Without effect if it is not shown or not enabled by then.
 func (n Button) Focus() Button {
 	n.change(C.nativane_go_node_fn(C.nva_node_focus), "Button", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Button) ScrollIntoView() Button {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Button", "ScrollIntoView")
 	return n
 }
 
@@ -1676,6 +1986,14 @@ func (n TextInput) Focus() TextInput {
 	return n
 }
 
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n TextInput) ScrollIntoView() TextInput {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "TextInput", "ScrollIntoView")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [TextInput.Destroy]
@@ -1956,6 +2274,14 @@ func (n Checkbox) OnChange(handler func(checked bool)) Checkbox {
 // call before that counts. Without effect if it is not shown or not enabled by then.
 func (n Checkbox) Focus() Checkbox {
 	n.change(C.nativane_go_node_fn(C.nva_node_focus), "Checkbox", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Checkbox) ScrollIntoView() Checkbox {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Checkbox", "ScrollIntoView")
 	return n
 }
 
@@ -2242,6 +2568,14 @@ func (n Toggle) Focus() Toggle {
 	return n
 }
 
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Toggle) ScrollIntoView() Toggle {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Toggle", "ScrollIntoView")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Toggle.Destroy]
@@ -2477,6 +2811,14 @@ func (n Separator) AlignSelf(value AlignSelf) Separator {
 // another signal is bound.
 func (n Separator) BindAlignSelf(value Signal[AlignSelf]) Separator {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_align_self), "Separator", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Separator) ScrollIntoView() Separator {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Separator", "ScrollIntoView")
 	return n
 }
 
@@ -2722,6 +3064,14 @@ func (n NativeHost) BindAlignSelf(value Signal[AlignSelf]) NativeHost {
 // call before that counts. Without effect if it is not shown or not enabled by then.
 func (n NativeHost) Focus() NativeHost {
 	n.change(C.nativane_go_node_fn(C.nva_node_focus), "NativeHost", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n NativeHost) ScrollIntoView() NativeHost {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "NativeHost", "ScrollIntoView")
 	return n
 }
 

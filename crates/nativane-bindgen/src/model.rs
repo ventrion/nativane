@@ -147,6 +147,9 @@ pub struct Event {
     pub doc: String,
 }
 
+/// The names of the backends, as each says its own.
+pub const BACKENDS: &[&str] = &["headless", "gtk4", "web", "win32", "appkit"];
+
 /// How many children a widget kind takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,6 +173,9 @@ pub struct Kind {
     pub children: Children,
     /// Whether its control can take the keyboard focus.
     pub focusable: bool,
+    /// The backends that do not have it yet, each one of [`BACKENDS`]. Empty for
+    /// every kind once a milestone is done.
+    pub unfinished: Vec<String>,
     /// Names of the property groups it has.
     pub groups: Vec<String>,
     /// Names of its properties outside those groups.

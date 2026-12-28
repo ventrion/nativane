@@ -65,6 +65,8 @@ pub(crate) struct Inner {
     in_backend: Cell<Option<Caller>>,
     /// The node that gets the keyboard focus at the end of the turn.
     pub focus: Cell<Option<NodeId>>,
+    /// The nodes that are scrolled into view after that, in the order of the calls.
+    pub scroll: RefCell<Vec<NodeId>>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
     /// Whether [`Application::quit`] has closed the windows, so that nothing may
@@ -123,6 +125,7 @@ impl Application {
             recomputing: Cell::new(0),
             in_backend: Cell::new(None),
             focus: Cell::new(None),
+            scroll: RefCell::default(),
             refused: Cell::new(false),
             has_quit: Cell::new(false),
             watchers: RefCell::default(),
@@ -270,6 +273,28 @@ impl Application {
         Ok(())
     }
 
+    /// Scrolls every ScrollView that a node is in, no further than needed to show
+    /// it, at the end of the current or next turn, when its control shows all
+    /// changes. So the last line of a log can be shown as soon as it is added. In
+    /// each ScrollView the last call before that counts. It comes after a
+    /// [`focus`](Self::focus) in the same turn, which shows its node too.
+    ///
+    /// Without effect if the node is gone, not shown or in no ScrollView by then.
+    /// The position is not kept: what changes later may move the node out of view.
+    pub fn scroll_into_view(&self, node: NodeId) -> Result<(), UsageError> {
+        let kind = self.kind(node)?;
+        if !kind.is_item() {
+            return Err(UsageError::AlwaysRoot(kind));
+        }
+        let mut waiting = self.inner.scroll.borrow_mut();
+        if waiting.last() != Some(&node) {
+            waiting.push(node);
+        }
+        drop(waiting);
+        self.inner.request_turn();
+        Ok(())
+    }
+
     /// Sets the handler for an event of a node, in place of the previous one.
     /// A node has at most one handler per event.
     ///
@@ -377,6 +402,32 @@ impl Application {
         Ok(observed.flatten())
     }
 
+    /// Whether the user has to scroll to see anything of a node: it is shown, but
+    /// nothing of it lies in the view of the ScrollViews that it is in.
+    pub fn is_out_of_view(&self, node: NodeId) -> Result<bool, UsageError> {
+        let views = self.inner.tree.borrow().views_around(node)?;
+        if views.is_empty() {
+            return Ok(false);
+        }
+        let Some(observed) = self.observe(node)? else {
+            return Ok(false);
+        };
+        let all = observed.window_frame;
+        let mut seen = all;
+        for view in views {
+            let Some(observed) = self.observe(view)? else {
+                return Ok(false);
+            };
+            let insets = self.inner.call_backend(|backend| backend.insets(view));
+            let frame = observed.window_frame;
+            seen = seen.within(&frame.without(insets.unwrap_or_default()));
+        }
+        // Less than half a pixel is nothing to see. A node without a size is in
+        // view if its place is.
+        let is_gone = |seen: f64, all: f64| seen < all.min(0.5);
+        Ok(is_gone(seen.width, all.width) || is_gone(seen.height, all.height))
+    }
+
     /// Whether the platform shows a root as the last turn has sent it, see
     /// [`Backend::is_current`]. Until then [`observe`](Self::observe) may tell
     /// of what it showed before.
@@ -449,6 +500,10 @@ impl Application {
     /// arrives as input, so it is complete after the next turn. An action the
     /// user could not perform is an error, and so is any action while changes
     /// wait for a turn, because the control does not show them yet.
+    ///
+    /// A node that is wholly out of view in a ScrollView is scrolled into view
+    /// first, as the user would have to do, and for the focus also one that is
+    /// partly out of view.
     pub fn perform(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         if let Action::Resize { width, height } = *action {
             let is_length = |length: f64| length.is_finite() && length > 0.0;
@@ -463,24 +518,52 @@ impl Application {
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
             match tree.obstacle(node) {
                 Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
-                Some(Obstacle::Disabled) => return Err(ActionError::Disabled),
+                // The user can look at it.
+                Some(Obstacle::Disabled) if *action != Action::ScrollTo => {
+                    return Err(ActionError::Disabled);
+                }
                 None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
                     return Err(ActionError::NotReady);
                 }
-                None => {}
+                _ => {}
             }
+        }
+        let views = self.inner.tree.borrow().views_around(node);
+        let is_in_none = views.is_ok_and(|views| views.is_empty());
+        match action {
+            Action::ScrollTo if is_in_none => return Err(ActionError::Unsupported),
+            Action::ScrollTo => {}
+            _ if is_in_none => {}
+            Action::Focus => self.scroll_to(node),
+            // It may be so new that the platform has not laid it out.
+            _ if self.is_out_of_view(node) != Ok(false) || self.observe(node) == Ok(None) => {
+                self.scroll_to(node);
+            }
+            _ => {}
         }
         self.inner
             .with_backend(Caller::User, |backend| backend.perform(node, action))
             .unwrap_or(Err(ActionError::NotReady))
     }
 
-    /// A picture of a node, see [`Backend::capture`].
+    /// Before another action, which is refused itself if the node cannot be shown.
+    fn scroll_to(&self, node: NodeId) {
+        let _ = self.inner.with_backend(Caller::User, |backend| {
+            backend.perform(node, &Action::ScrollTo)
+        });
+    }
+
+    /// A picture of a node, see [`Backend::capture`]. An error if nothing of it is
+    /// [in view](Self::is_out_of_view).
     pub fn capture(&self, node: NodeId) -> Result<Image, CaptureError> {
         match self.inner.tree.borrow().node(node) {
             Err(_) => return Err(CaptureError::StaleNode(node)),
             Ok(state) if !state.sent.created => return Err(CaptureError::NotReady),
             Ok(_) => {}
+        }
+        if self.is_out_of_view(node) == Ok(true) {
+            let reason = "the node is out of view, scroll to it first";
+            return Err(CaptureError::Failed(reason.into()));
         }
         self.inner
             .with_backend(Caller::Core, |backend| backend.capture(node))

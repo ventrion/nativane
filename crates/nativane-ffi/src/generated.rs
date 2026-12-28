@@ -5,7 +5,7 @@
 
 use std::ffi::{c_char, c_void};
 
-use nativane_core::{Align, AlignSelf, Justify};
+use nativane_core::{Align, AlignSelf, Justify, ScrollAxis};
 use nativane_core::{Capability, EventKind, PropertyId, Value, WidgetKind};
 
 use crate::callback::{self, Callback, Origin};
@@ -63,6 +63,8 @@ pub(crate) fn enum_value(code: i32) -> Option<Value> {
         302 => Justify::Center.into(),
         303 => Justify::End.into(),
         304 => Justify::SpaceBetween.into(),
+        401 => ScrollAxis::Vertical.into(),
+        402 => ScrollAxis::Horizontal.into(),
         _ => return None,
     };
     Some(value)
@@ -206,6 +208,13 @@ extern "C" fn nva_node_clear(node: u64) -> i32 {
 #[unsafe(no_mangle)]
 extern "C" fn nva_node_focus(node: u64) -> i32 {
     export(c"nva_node_focus", node, move || by_hand::node_focus(node))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_node_scroll_into_view(node: u64) -> i32 {
+    export(c"nva_node_scroll_into_view", node, move || {
+        by_hand::node_scroll_into_view(node)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -2098,6 +2107,658 @@ unsafe extern "C" fn nva_row_bind_justify(
     };
     export(c"nva_row_bind_justify", node, move || {
         node::bind(WidgetKind::Row, PropertyId::Justify, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_new(app: u64) -> u64 {
+    export(c"nva_scroll_view_new", app, move || {
+        node::create(app, WidgetKind::ScrollView)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_set_id(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_scroll_view_set_id", node, move || {
+        node::set_string(WidgetKind::ScrollView, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_id", node, move || {
+        node::bind(WidgetKind::ScrollView, PropertyId::Id, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_scroll_view_set_visible", node, move || {
+        node::set_bool(WidgetKind::ScrollView, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_visible", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Visible,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_scroll_view_set_accessible_label", node, move || {
+        node::set_string(
+            WidgetKind::ScrollView,
+            PropertyId::AccessibleLabel,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(
+        c"nva_scroll_view_set_accessible_description",
+        node,
+        move || {
+            node::set_string(
+                WidgetKind::ScrollView,
+                PropertyId::AccessibleDescription,
+                node,
+                value,
+            )
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(
+        c"nva_scroll_view_bind_accessible_description",
+        node,
+        move || {
+            node::bind(
+                WidgetKind::ScrollView,
+                PropertyId::AccessibleDescription,
+                node,
+                signals,
+                value,
+            )
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_enabled(node: u64, value: i32) -> i32 {
+    export(c"nva_scroll_view_set_enabled", node, move || {
+        node::set_bool(WidgetKind::ScrollView, PropertyId::Enabled, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_enabled(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_enabled",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_enabled", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Enabled,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_width(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_width", node, move || {
+        node::set_length(WidgetKind::ScrollView, PropertyId::Width, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_width", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Width,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_height(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_height", node, move || {
+        node::set_length(WidgetKind::ScrollView, PropertyId::Height, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_height", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Height,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_min_width(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_min_width", node, move || {
+        node::set_length(WidgetKind::ScrollView, PropertyId::MinWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_min_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_min_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_min_width", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::MinWidth,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_min_height(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_min_height", node, move || {
+        node::set_length(WidgetKind::ScrollView, PropertyId::MinHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_min_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_min_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_min_height", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::MinHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_max_width(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_max_width", node, move || {
+        node::set_length(WidgetKind::ScrollView, PropertyId::MaxWidth, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_max_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_max_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_max_width", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::MaxWidth,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_max_height(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_max_height", node, move || {
+        node::set_length(WidgetKind::ScrollView, PropertyId::MaxHeight, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_max_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_max_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_max_height", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::MaxHeight,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_grow(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_grow", node, move || {
+        node::set_f64(WidgetKind::ScrollView, PropertyId::Grow, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_grow(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_grow",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_grow", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Grow,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_shrink(node: u64, value: f64) -> i32 {
+    export(c"nva_scroll_view_set_shrink", node, move || {
+        node::set_f64(WidgetKind::ScrollView, PropertyId::Shrink, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_shrink(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_shrink",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_shrink", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Shrink,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_align_self(node: u64, value: i32) -> i32 {
+    export(c"nva_scroll_view_set_align_self", node, move || {
+        node::set_enum(WidgetKind::ScrollView, PropertyId::AlignSelf, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_align_self(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_align_self",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_align_self", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::AlignSelf,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_scroll_view_set_axis(node: u64, value: i32) -> i32 {
+    export(c"nva_scroll_view_set_axis", node, move || {
+        node::set_enum(WidgetKind::ScrollView, PropertyId::Axis, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_scroll_view_bind_axis(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_scroll_view_bind_axis",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_scroll_view_bind_axis", node, move || {
+        node::bind(
+            WidgetKind::ScrollView,
+            PropertyId::Axis,
+            node,
+            signals,
+            value,
+        )
     })
 }
 

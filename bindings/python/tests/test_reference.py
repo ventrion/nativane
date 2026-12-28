@@ -89,6 +89,24 @@ def row(ui: Ui) -> Row:
     return row
 
 
+def scroll_view(ui: Ui) -> Column:
+    # snippet: ScrollView
+    lines = ui.column()
+    # Lower than its content, it scrolls. With `grow` it takes the room there is.
+    log = ui.scroll_view().id("log").height(200).child(lines)
+
+    def add_line() -> None:
+        line = ui.label().text("One more")
+        lines.child(line)
+        # Shows the new line, also if the user has scrolled up.
+        line.scroll_into_view()
+
+    add = ui.button().text("Add a line").on_click(add_line)
+    column = ui.column().align(Align.STRETCH).child(log).child(add)
+    # end: ScrollView
+    return column
+
+
 def label(ui: Ui) -> Label:
     # snippet: Label
     files = ui.state(3)
@@ -222,6 +240,7 @@ class Reference(unittest.TestCase):
     def test_every_kind_of_node_runs(self) -> None:
         examples: list[Callable[[Ui], Child]] = [
             column,
+            scroll_view,
             row,
             label,
             button,

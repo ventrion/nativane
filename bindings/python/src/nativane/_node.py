@@ -76,6 +76,13 @@ class Child(Node):
     __module__ = "nativane"
     __slots__ = ()
 
+    def scroll_into_view(self) -> Self:
+        """Scrolls every ``ScrollView`` that it is in, as far as needed to show it,
+        when all changes made so far are shown. In each ``ScrollView`` the last call
+        before that counts. Without effect if it is not shown by then."""
+        self._change("scroll_into_view", library.nva_node_scroll_into_view)
+        return self
+
     def detach(self) -> None:
         """Takes it out of its parent. It keeps its state and can be a child again.
 

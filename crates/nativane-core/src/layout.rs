@@ -14,7 +14,7 @@ use std::mem;
 use taffy::prelude as tf;
 
 use crate::application::Inner;
-use crate::{LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
+use crate::{Insets, LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
 use boxes::Boxes;
 pub use style::MAX_LENGTH;
 
@@ -37,6 +37,10 @@ struct Engine {
     /// The roots of the last computation.
     roots: Vec<NodeId>,
     is_stale: bool,
+    /// How many nodes there are whose kind [`has_insets`].
+    with_insets: usize,
+    /// Whether the last layout had a node that gives way.
+    has_way: bool,
     /// The first impossible measurement since the last computation.
     broken: Option<(NodeId, Size)>,
 }
@@ -44,6 +48,12 @@ struct Engine {
 struct Node {
     kind: WidgetKind,
     parent: Option<NodeId>,
+    /// What the control keeps for itself at its edges, once the backend was
+    /// asked. Only for a kind that [`has_insets`].
+    insets: Option<Insets>,
+    /// Whether it can get lower than its content, because a ScrollView that
+    /// scrolls vertically is in it, or it is one.
+    gives_way: bool,
     /// The style from the properties alone, see [`Engine::restyle`].
     style: tf::Style,
     /// The frame the backend has.
@@ -117,6 +127,10 @@ impl Inner {
             for node in self.layout.changed.take() {
                 engine.content_changed(node);
             }
+            engine.settle_containers(&mut |node| {
+                let insets = self.call_backend(|backend| backend.insets(node));
+                insets.unwrap_or_default()
+            });
             let ops = engine.compute(&mut |node, request| {
                 let size = self.call_backend(|backend| backend.measure(node, request));
                 size.unwrap_or_default()
@@ -175,6 +189,8 @@ impl Default for Engine {
             nodes: HashMap::new(),
             roots: Vec::new(),
             is_stale: false,
+            with_insets: 0,
+            has_way: false,
             broken: None,
         }
     }
@@ -204,6 +220,12 @@ impl Engine {
                         self.content_changed(node);
                     }
                     self.restyle(node);
+                    if property == PropertyId::Axis {
+                        // On which axis the content fills the view.
+                        for child in self.boxes.children(node).collect::<Vec<_>>() {
+                            self.restyle(child);
+                        }
+                    }
                 }
                 Op::Insert {
                     parent,
@@ -219,7 +241,9 @@ impl Engine {
                 }
                 Op::Destroy { node } => {
                     self.boxes.destroy(node);
-                    self.nodes.remove(&node);
+                    if let Some(entry) = self.nodes.remove(&node) {
+                        self.with_insets -= usize::from(has_insets(entry.kind));
+                    }
                 }
                 // The engine's own output.
                 Op::SetFrame { .. } | Op::SetMinSize { .. } => {}
@@ -235,9 +259,12 @@ impl Engine {
         // Only containers have no content of their own.
         let is_leaf = kind.children() == crate::Children::None;
         self.boxes.create(node, style.clone(), is_leaf);
+        self.with_insets += usize::from(has_insets(kind));
         let entry = Node {
             kind,
             parent: None,
+            insets: None,
+            gives_way: false,
             style,
             frame: None,
             root: Root::default(),
@@ -256,16 +283,19 @@ impl Engine {
 
     /// Gives a box its style. The content of a root, which is the child of a
     /// Window or a root of another kind, fills the content area: its `grow`,
-    /// `shrink` and `align_self` have no effect.
+    /// `shrink` and `align_self` have no effect. That of a ScrollView does so
+    /// too, but does not shrink.
     fn restyle(&mut self, node: NodeId) {
         let Some(entry) = self.nodes.get(&node) else {
             return;
         };
         let mut style = entry.style.clone();
-        let is_content = entry.parent.is_none_or(|parent| {
-            let parent = self.nodes.get(&parent);
-            parent.is_some_and(|parent| parent.kind == WidgetKind::Window)
-        });
+        let parent = entry.parent.map(|parent| self.nodes.get(&parent));
+        let is_content = parent
+            .is_none_or(|parent| parent.is_some_and(|parent| parent.kind == WidgetKind::Window));
+        let view = parent
+            .flatten()
+            .filter(|parent| parent.kind == WidgetKind::ScrollView);
         if entry.kind == WidgetKind::Window {
             // Requests for a size, which `compute_root` handles.
             style.size = tf::Size::auto();
@@ -279,17 +309,43 @@ impl Engine {
             style.flex_grow = fills;
             style.flex_shrink = fills;
             style.align_self = None;
+        } else if let Some(view) = view {
+            let is_auto = match view.style.flex_direction {
+                tf::FlexDirection::Row => style.size.width.is_auto(),
+                _ => style.size.height.is_auto(),
+            };
+            style.flex_grow = if is_auto { 1.0 } else { 0.0 };
+            style.flex_shrink = 0.0;
+            style.align_self = None;
         }
+        if let Some(insets) = entry.insets {
+            style::set_padding(&mut style, insets);
+        }
+        // As the minimum size `auto` of a container that scrolls is in CSS.
+        let is_horizontal = scrolls(entry) == Some(tf::FlexDirection::Row);
+        if entry.gives_way && style.min_size.height.is_auto() {
+            style.min_size.height = tf::LengthPercentageAuto::length(0.0);
+        } else if is_horizontal && style.min_size.width.is_auto() {
+            style.min_size.width = tf::LengthPercentageAuto::length(0.0);
+        }
+        self.boxes.set_way(node, entry.gives_way, scrolls(entry));
         style::floor_at_padding(&mut style);
         self.boxes.set_style(node, style);
     }
 
     fn content_changed(&mut self, node: NodeId) {
         self.boxes.content_changed(node);
+        if let Some(entry) = self.nodes.get_mut(&node) {
+            entry.insets = None;
+        }
         self.is_stale = true;
     }
 
     fn remeasure(&mut self) {
+        for entry in self.nodes.values_mut() {
+            entry.insets = None;
+        }
+        self.is_stale = true;
         for node in self.boxes.leaves() {
             self.content_changed(node);
         }
@@ -339,6 +395,45 @@ impl Engine {
                 entry.root.close();
             }
         }
+    }
+
+    /// Asks for the insets of the containers that are shown, and finds those
+    /// that give way because something in them scrolls.
+    fn settle_containers(&mut self, ask: &mut dyn FnMut(NodeId) -> Insets) {
+        if !self.is_stale || self.with_insets == 0 && !self.has_way {
+            return;
+        }
+        self.has_way = false;
+        for root in self.roots.clone() {
+            self.settle_container(root, ask);
+        }
+    }
+
+    /// Returns whether the node gives way. The tree is not deep.
+    fn settle_container(&mut self, node: NodeId, ask: &mut dyn FnMut(NodeId) -> Insets) -> bool {
+        let Some(entry) = self.nodes.get_mut(&node) else {
+            return false;
+        };
+        if entry.style.display == tf::Display::None {
+            return false;
+        }
+        let mut has_changed = false;
+        if has_insets(entry.kind) && entry.insets.is_none() {
+            entry.insets = Some(ask(node));
+            has_changed = true;
+        }
+        let mut gives_way = scrolls(entry) == Some(tf::FlexDirection::Column);
+        for child in self.boxes.children(node).collect::<Vec<_>>() {
+            gives_way |= self.settle_container(child, ask);
+        }
+        if let Some(entry) = self.nodes.get_mut(&node) {
+            has_changed |= mem::replace(&mut entry.gives_way, gives_way) != gives_way;
+        }
+        if has_changed {
+            self.restyle(node);
+        }
+        self.has_way |= gives_way;
+        gives_way
     }
 
     /// The `SetMinSize` and `SetFrame` ops that bring the backend up to date.
@@ -399,7 +494,7 @@ impl Engine {
         let min_width = solver.min_width();
         let min = Size {
             width: f64::from(min_width),
-            height: f64::from(solver.height_at(width.max(min_width))),
+            height: f64::from(solver.min_height_at(width.max(min_width))),
         };
         solver.place([width, height]);
 
@@ -445,6 +540,17 @@ impl Engine {
             waiting.extend(self.boxes.children(node).rev());
         }
     }
+}
+
+/// Whether the control of a container may keep something for itself at its
+/// edges, see [`Backend::insets`](crate::Backend::insets).
+fn has_insets(kind: WidgetKind) -> bool {
+    kind == WidgetKind::ScrollView
+}
+
+/// The axis on which a ScrollView scrolls.
+fn scrolls(entry: &Node) -> Option<tf::FlexDirection> {
+    (entry.kind == WidgetKind::ScrollView).then_some(entry.style.flex_direction)
 }
 
 impl Root {

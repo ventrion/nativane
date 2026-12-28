@@ -229,6 +229,28 @@ fn kinds(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "WidgetKind::{} => {},", pascal(&k.name), k.focusable);
     }
     out.push_str(
+        "} }\n\n/// Whether it takes part in the layout of a container, as every kind does that\n\
+         /// can be a child.\n\
+         pub const fn is_item(self) -> bool { match self {\n",
+    );
+    for k in &spec.kinds {
+        let is_item = k.groups.iter().any(|group| group == "item");
+        let _ = writeln!(out, "WidgetKind::{} => {is_item},", pascal(&k.name));
+    }
+    out.push_str(
+        "} }\n\n/// The names of the backends that do not have this kind yet, and show an empty\n\
+         /// place for it. There are some only while a milestone is built.\n\
+         pub const fn unfinished(self) -> &'static [&'static str] { match self {\n",
+    );
+    for k in &spec.kinds {
+        let _ = writeln!(
+            out,
+            "WidgetKind::{} => &{:?},",
+            pascal(&k.name),
+            k.unfinished
+        );
+    }
+    out.push_str(
         "} }\n\n/// The properties a node of this kind has.\n\
          pub const fn properties(self) -> &'static [PropertyId] { match self {\n",
     );

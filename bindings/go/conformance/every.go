@@ -50,6 +50,19 @@ func every(ui nativane.UI) error {
 		PaddingInsets(nativane.Insets{Top: 18, Right: 19, Bottom: 20, Left: 21}).
 		Align(nativane.AlignCenter).
 		Justify(nativane.JustifyCenter))
+	all.Child(ui.ScrollView().ID("scroll_view").
+		AccessibleLabel("accessible_label of ScrollView é🙂").
+		AccessibleDescription("accessible_description of ScrollView é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		Axis(nativane.ScrollAxisHorizontal))
 	all.Child(ui.Label().ID("label").
 		AccessibleLabel("accessible_label of Label é🙂").
 		AccessibleDescription("accessible_description of Label é🙂").
@@ -160,6 +173,10 @@ func every(ui nativane.UI) error {
 		Visible(false))
 	all.Child(ui.Row().ID("row_enabled").
 		Enabled(false))
+	all.Child(ui.ScrollView().ID("scroll_view_visible").
+		Visible(false))
+	all.Child(ui.ScrollView().ID("scroll_view_enabled").
+		Enabled(false))
 	all.Child(ui.Label().ID("label_visible").
 		Visible(false))
 	all.Child(ui.Label().ID("label_enabled").
@@ -217,6 +234,11 @@ func every(ui nativane.UI) error {
 		Justify(nativane.JustifyEnd))
 	all.Child(ui.Column().ID("justify_space_between").
 		Justify(nativane.JustifySpaceBetween))
+	all.Child(ui.ScrollView().ID("axis_vertical").
+		Axis(nativane.ScrollAxisHorizontal).
+		Axis(nativane.ScrollAxisVertical))
+	all.Child(ui.ScrollView().ID("axis_horizontal").
+		Axis(nativane.ScrollAxisHorizontal))
 	all.Child(ui.Column().ID("length_auto").
 		Width(105).
 		Width(nativane.Auto).

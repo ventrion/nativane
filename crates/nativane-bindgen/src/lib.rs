@@ -25,6 +25,6 @@ pub mod samples;
 
 pub use error::SpecError;
 pub use model::{
-    AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
-    Payload, Property, Spec, Type,
+    AbiVersion, BACKENDS, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind,
+    KindEvent, Payload, Property, Spec, Type,
 };

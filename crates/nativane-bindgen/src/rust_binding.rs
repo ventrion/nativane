@@ -74,6 +74,7 @@ const HANDLE_METHODS: &[&str] = &[
     "focus",
     "insert",
     "node_id",
+    "scroll_into_view",
     // Of the extension traits for a NativeHost, written by hand.
     "content",
     "remove_content",
@@ -219,6 +220,14 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if is_item(kind) {
+        let _ = writeln!(
+            out,
+            "/// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all\n\
+             /// changes made so far are shown. In each ScrollView the last call before that\n\
+             /// counts. Without effect if it is not shown by then.\n\
+             #[track_caller]\n\
+             pub fn scroll_into_view(&self) -> {name} {{ self.0.scroll_into_view(); *self }}\n"
+        );
         out.push_str(
             "/// Takes it out of its parent. It keeps its state and can be a child again.\n///\n\
              /// Until then it is alive, with its handlers and what they hold: use\n\

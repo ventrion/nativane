@@ -343,7 +343,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -398,7 +398,7 @@ Lays out its children from top to bottom.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 column := ui.Column().
@@ -429,13 +429,40 @@ Lays out its children from left to right.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 row := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
 	ui.TextInput().AccessibleLabel("Search").Grow(1),
 	ui.Button().Text("Find"),
 )
+```
+
+### ScrollView
+
+Shows one child, which may be larger than the view, and lets the user scroll it.
+
+`ui.ScrollView()` makes one, a `nativane.ScrollView`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Axis(value ScrollAxis)`<br>`BindAxis(value Signal[ScrollAxis])` | `ScrollAxisVertical` | Direction in which the content scrolls; in the other one it fills the view. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `Child(node)`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
+
+```go
+lines := ui.Column()
+// Lower than its content, it scrolls. With Grow it takes the room there is.
+scrolling := ui.ScrollView().ID("log").Height(200).Child(lines)
+add := ui.Button().Text("Add a line").OnClick(func() {
+	line := ui.Label().Text("One more")
+	lines.Child(line)
+	// Shows the new line, also if the user has scrolled up.
+	line.ScrollIntoView()
+})
+column := ui.Column().Align(nativane.AlignStretch).Children(scrolling, add)
 ```
 
 ### Label
@@ -451,7 +478,7 @@ A piece of read-only text.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 files := nativane.NewState(ui, 3)
@@ -475,7 +502,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `OnClick(handler)` | `func()` | The user activated the button. |
 
-[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 saved := nativane.NewState(ui, 0)
@@ -505,7 +532,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `OnChange(handler)` | `func(value string)` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
 | `OnSubmit(handler)` | `func()` | The user confirmed the text input. |
 
-[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 name := nativane.NewState(ui, "")
@@ -538,7 +565,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
 
-[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 isAccepted := nativane.NewState(ui, false)
@@ -566,7 +593,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
 
-[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 isDark := nativane.NewState(ui, false)
@@ -585,7 +612,7 @@ A line across its container, between what comes before and after it.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Detach()`, `Destroy()`.
+[Other methods](#other-methods): `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
 ```go
 line := ui.Separator().ID("line")
@@ -599,7 +626,7 @@ Hosts one platform widget supplied by the application.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Focus()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`.
 
 ```go
 // showWidget puts a widget of GTK into the interface, with the package
@@ -653,11 +680,12 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `Child(node)` | Window, Column, Row | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window takes one only. |
+| `Child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
 | `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row | Destroys all children. |
 | `Focus()` | Button, TextInput, Checkbox, Toggle, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `ScrollIntoView()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `Destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
@@ -699,3 +727,12 @@ How a container distributes its children on the main axis.
 | `nativane.JustifyCenter` | Packed in the middle of the main axis. |
 | `nativane.JustifyEnd` | Packed at the end of the main axis. |
 | `nativane.JustifySpaceBetween` | The free space is spread evenly between the children. |
+
+### ScrollAxis
+
+The direction in which the content of a ScrollView scrolls.
+
+| Value | What it means |
+|---|---|
+| `nativane.ScrollAxisVertical` | Up and down. |
+| `nativane.ScrollAxisHorizontal` | To the left and to the right. |

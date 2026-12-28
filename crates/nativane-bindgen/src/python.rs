@@ -64,6 +64,7 @@ const HANDLE_METHODS: &[&str] = &[
     "insert",
     "node_id",
     "remove_content",
+    "scroll_into_view",
 ];
 
 /// The keywords in lower case. Those that are one only in some places can be the

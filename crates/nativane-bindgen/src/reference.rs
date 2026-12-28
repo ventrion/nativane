@@ -472,7 +472,7 @@ const METHODS: &[(&str, &str)] = &[
     (
         "child",
         "Adds a node after the other children. One that is a child already, here or elsewhere, \
-         is moved. A Window takes one only.",
+         is moved. A Window and a ScrollView take one only.",
     ),
     ("children", "Adds several nodes, as `child` does."),
     (
@@ -486,6 +486,13 @@ const METHODS: &[(&str, &str)] = &[
          at any time, also in the handler that empties the input and before the window is \
          shown; of several calls before the next picture, the last one counts. Without effect \
          if it is not shown or not enabled by then.",
+    ),
+    (
+        "scroll_into_view",
+        "Scrolls every ScrollView that it is in, as far as needed to show it, when all changes \
+         made so far are shown. It may be called at any time, like `focus` and together with it: \
+         the focus is given first. In each ScrollView the last call before the next picture \
+         counts.",
     ),
     (
         "close",
@@ -524,7 +531,7 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "children" | "insert" | "clear" => kind.children == Children::Any,
             "focus" => kind.focusable,
             "close" => is_closable,
-            "detach" | "destroy" => is_item,
+            "scroll_into_view" | "detach" | "destroy" => is_item,
             _ => is_host,
         })
         .collect()
@@ -587,6 +594,7 @@ impl Spelling for Rust {
             "insert" => "insert(index, node)",
             "clear" => "clear()",
             "focus" => "focus()",
+            "scroll_into_view" => "scroll_into_view()",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -637,6 +645,7 @@ impl Spelling for Cpp {
             "insert" => "insert(index, node)",
             "clear" => "clear()",
             "focus" => "focus()",
+            "scroll_into_view" => "scroll_into_view()",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -681,6 +690,7 @@ impl Spelling for Python {
             "insert" => "insert(index, node)",
             "clear" => "clear()",
             "focus" => "focus()",
+            "scroll_into_view" => "scroll_into_view()",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -731,6 +741,7 @@ impl Spelling for Go {
             "insert" => "Insert(index, node)",
             "clear" => "Clear()",
             "focus" => "Focus()",
+            "scroll_into_view" => "ScrollIntoView()",
             "close" => "Close()",
             "detach" => "Detach()",
             "destroy" => "Destroy()",

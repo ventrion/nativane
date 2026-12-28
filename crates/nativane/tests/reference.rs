@@ -83,6 +83,22 @@ fn row(ui: Ui) -> Row {
     row
 }
 
+fn scroll_view(ui: Ui) -> Column {
+    // snippet: ScrollView
+    let lines = ui.column();
+    // Lower than its content, it scrolls. With `grow` it takes the room there is.
+    let log = ui.scroll_view().id("log").height(200).child(lines);
+    let add = ui.button().text("Add a line").on_click(move || {
+        let line = ui.label().text("One more");
+        lines.child(line);
+        // Shows the new line, also if the user has scrolled up.
+        line.scroll_into_view();
+    });
+    let column = ui.column().align(Align::Stretch).child(log).child(add);
+    // end: ScrollView
+    column
+}
+
 fn label(ui: Ui) -> Label {
     // snippet: Label
     let files = ui.state(3);
@@ -226,6 +242,7 @@ fn every_kind_of_node_runs() {
     });
     show(column);
     show(row);
+    show(scroll_view);
     show(label);
     show(button);
     show(text_input);

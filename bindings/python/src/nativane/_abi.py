@@ -56,6 +56,7 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_destroy": "Status(Node)",
     "nva_node_clear": "Status(Node)",
     "nva_node_focus": "Status(Node)",
+    "nva_node_scroll_into_view": "Status(Node)",
     "nva_node_close": "Status(Node)",
     "nva_source_new": "Signal(App)",
     "nva_source_changed": "Status(Signal)",
@@ -251,6 +252,67 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_row_set_justify": "Status(Node, I32)",
     "nva_row_bind_justify": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_new": "Node(App)",
+    "nva_scroll_view_set_id": "Status(Node, Text, Size)",
+    "nva_scroll_view_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_visible": "Status(Node, Bool)",
+    "nva_scroll_view_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_scroll_view_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_scroll_view_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_enabled": "Status(Node, Bool)",
+    "nva_scroll_view_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_width": "Status(Node, F64)",
+    "nva_scroll_view_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_height": "Status(Node, F64)",
+    "nva_scroll_view_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_min_width": "Status(Node, F64)",
+    "nva_scroll_view_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_min_height": "Status(Node, F64)",
+    "nva_scroll_view_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_max_width": "Status(Node, F64)",
+    "nva_scroll_view_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_max_height": "Status(Node, F64)",
+    "nva_scroll_view_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_grow": "Status(Node, F64)",
+    "nva_scroll_view_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_shrink": "Status(Node, F64)",
+    "nva_scroll_view_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_align_self": "Status(Node, I32)",
+    "nva_scroll_view_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_axis": "Status(Node, I32)",
+    "nva_scroll_view_bind_axis": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_label_new": "Node(App)",
