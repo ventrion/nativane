@@ -822,7 +822,7 @@ impl Shared {
             // The others are the business of the core.
             _ => return,
         }
-        let Some(window) = &entry.window else {
+        let Some(window) = &mut entry.window else {
             if matches!(
                 property,
                 PropertyId::AccessibleLabel | PropertyId::AccessibleDescription
@@ -840,7 +840,7 @@ impl Shared {
                 window.set_title(&string);
                 batch.retitled.push(node);
             }
-            PropertyId::AccessibleLabel => window.native.setAccessibilityLabel(name),
+            PropertyId::AccessibleLabel => window.set_name(name),
             PropertyId::AccessibleDescription => window.native.setAccessibilityHelp(name),
             _ => batch.toggled.push(node),
         }

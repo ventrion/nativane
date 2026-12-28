@@ -300,15 +300,13 @@ fn a_key_that_is_held_down_presses_nothing_that_comes_up() {
     let dialog = scene.unopened("Delete", &[cancel, delete]);
     let column = ui.app.parent(scene.button).unwrap().unwrap();
     ui.app.append(column, ask).unwrap();
-    let (app, window) = (ui.app.clone(), scene.window);
-    handled(ui.app.set_handler(ask, EventKind::Click, move |_| {
-        handled(app.open(dialog, window));
-    }));
     ui.settle();
     bring_to_front(ui, scene.window);
     handled(ui.app.focus(ask));
     ui.settle();
     hold(VK_RETURN, 1);
+    scene.expect(ask, EventKind::Click);
+    ui.app.open(dialog, scene.window).unwrap();
     ui.wait_for("the dialog", || ui.is_focused(delete));
     // Those of a key that is still down, on the button with the focus and elsewhere.
     hold(VK_RETURN, 3);

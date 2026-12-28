@@ -5,10 +5,10 @@ use nativane_core::{CaptureError, Image, NodeId, Size, WidgetKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSBezierPath, NSColor, NSFont, NSGraphicsContext, NSLineBreakMode,
-    NSTextField, NSView, NSWindow, NSWindowStyleMask, NSWindowTabbingMode,
+    NSAccessibility, NSAppearanceCustomization, NSBezierPath, NSColor, NSFont, NSGraphicsContext,
+    NSLineBreakMode, NSTextField, NSView, NSWindow, NSWindowStyleMask, NSWindowTabbingMode,
 };
-use objc2_foundation::{NSIntersectionRect, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSCopying, NSIntersectionRect, NSPoint, NSRect, NSSize, NSString};
 
 use crate::backend::Shared;
 use crate::controls::logical;
@@ -54,6 +54,8 @@ pub(crate) struct Window {
     /// Whether a Column or Row in it has a name.
     pub has_groups: bool,
     around: Option<Around>,
+    /// What the application has given it for a screen reader.
+    name: Option<Retained<NSString>>,
     /// Of a Dialog: whether it is on the screen.
     pub is_up: bool,
 }
@@ -99,6 +101,7 @@ impl Window {
             number,
             was_shown: false,
             around,
+            name: None,
             is_up: false,
             min_size: Size::default(),
             may_be_small: false,
@@ -124,12 +127,23 @@ impl Window {
     }
 
     /// The title of the window, which a Dialog also shows above its content.
-    pub fn set_title(&self, title: &NSString) {
+    pub fn set_title(&mut self, title: &NSString) {
         self.native.setTitle(title);
         if let Some(around) = &self.around {
             around.heading.setStringValue(title);
             around.heading.setHidden(title.is_empty());
+            let name = self.name.take();
+            self.set_name(name.as_deref());
         }
+    }
+
+    /// The name for a screen reader. AppKit gives a sheet none of itself.
+    pub fn set_name(&mut self, name: Option<&NSString>) {
+        self.name = name.map(NSString::copy);
+        let title = self.native.title();
+        let title = (self.around.is_some() && !title.is_empty()).then_some(title);
+        let name = self.name.as_deref().or(title.as_deref());
+        self.native.setAccessibilityLabel(name);
     }
 
     /// How high the title in a Dialog is, with the space above it.

@@ -140,8 +140,14 @@ fn a_dialog_is_a_sheet_with_its_title() {
     scene.expect_sheets(&[dialog]);
     let native = ui.native(dialog);
     // For VoiceOver, which reads it as the name of the sheet.
-    let name = native.accessibilityTitle().map(|name| name.to_string());
-    assert_eq!(name.as_deref(), Some("New name"));
+    let name = || native.accessibilityLabel().unwrap().to_string();
+    assert_eq!(name(), "New name");
+    ui.set(dialog, PropertyId::AccessibleLabel, "Another one");
+    ui.settle();
+    assert_eq!(name(), "Another one");
+    ui.set(dialog, PropertyId::AccessibleLabel, "");
+    ui.settle();
+    assert_eq!(name(), "New name");
     let title = heading(ui, dialog);
     assert_eq!(title.stringValue().to_string(), "New name");
     // Above the content, whose size is that of the node.
@@ -365,14 +371,12 @@ fn a_key_that_is_held_down_counts_once() {
     let (cancel, delete) = (scene.button("Cancel", false), scene.button("Delete", true));
     let input = ui.node(WidgetKind::TextInput, &[]);
     let dialog = scene.unopened("Delete", &[cancel, delete, input]);
-    let (app, window) = (ui.app.clone(), scene.window);
-    let open = move |_: &_| handled(app.open(dialog, window));
-    handled(ui.app.set_handler(scene.button, EventKind::Click, open));
     ui.settle();
     handled(ui.app.focus(scene.button));
     ui.settle();
     ui.press(scene.window, NONE, RETURN);
-    ui.wait_for("the dialog", || ui.app.roots().len() == 2);
+    scene.expect(scene.button, EventKind::Click);
+    ui.app.open(dialog, scene.window).unwrap();
     ui.settle();
     ui.listen(input, EventKind::Submit);
     for node in [delete, cancel, input] {
