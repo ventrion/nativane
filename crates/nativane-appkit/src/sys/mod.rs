@@ -9,6 +9,7 @@ mod run_loop;
 mod screen;
 mod select;
 mod slider;
+mod table;
 mod text;
 mod toggle;
 mod view;
@@ -38,6 +39,7 @@ pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, 
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
 pub(crate) use slider::SliderView;
+pub(crate) use table::{Heading, TableFrame};
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 pub(crate) use toggle::{ToggleView, flip};
 pub(crate) use view::{ScrollingView, Way, bar_size};

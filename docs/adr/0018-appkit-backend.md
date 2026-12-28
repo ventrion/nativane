@@ -86,6 +86,18 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 - **A ring of the focus** at the edge of a view is cut off there, as in a browser.
 - **Groups:** a Column with a name in a ScrollView is in that for VoiceOver, and what is in the ScrollView in no group outside of it.
 
+## Table
+
+**A Table is an `NSTableView` with views for its cells,** in an `NSScrollView`. AppKit is only told the number of the rows. It makes views for those in view and a few beside them, about 30 in a window of 600 points, and uses them again. The older way, with one `NSCell` that draws all cells, needs no views, but is deprecated, puts the text at the top of the row, and VoiceOver finds less there. With views a step of the wheel takes far less than a picture has, also with 100,000 records.
+
+- **AppKit gets the texts from what the core has sent last.** When others come, the backend writes them into the views that there are, only for the rows that have changed, and does not have AppKit load anything again. So the selection, the focus and the position stay, and nothing flickers.
+- **The style is the plain one.** The usual one since macOS 11 has space beside the first and the last column, so that columns that share the width would not fill it. The space between two columns of 8 points belongs to their width here, and AppKit has it beside the width.
+- **The headers lie over the rows,** and so does a bar that takes room in some cases. The backend asks the clip view for its `contentInsets` to know what is in view. On the screen macOS blurs what is behind the headers; a picture that the views draw does not have that, so there the header fills its ground first.
+- **The backend follows the mouse on the headers itself.** AppKit does that in a loop of its own that remembers the place of a column, and a turn may take a column away meanwhile. So a drag of a width ends when columns come, go or change places, and a header that nobody listens to does not look pressed. `sort` is only an image in the header: AppKit gets no sort descriptors and sorts nothing.
+- **A drag over the rows is that of AppKit,** which goes on whatever happens to the table. When it is disabled, hidden or gone, the backend answers the question which rows may be selected with those that are (`selectionIndexesForProposedSelection`).
+- **A click in a window that is not in front** only brings it there, as macOS has it for every table.
+- **VoiceOver** finds the table with its name, the headers with theirs and the direction of `sort`, and the texts of the cells, and can press a header. AppKit does not pass on the `accessible_description` of a header.
+
 ## Views of the application
 
 **The application gives an `NSView`,** which everything in AppKit is. The contract is in section 6 of the architecture document.
@@ -135,6 +147,7 @@ The tests of the crate, the conformance suite and the examples were also run on 
 ## What was not tried
 
 - VoiceOver itself: only what the controls and groups tell of themselves.
+- Page Up and Down, Home and End in a Table: AppKit scrolls with an animation, which stands still while the screen is locked. Nor a click on a header in a window that is in front, which the tests hand to the header itself.
 - Scrolling with the wheel or the fingers on a real screen: an `NSScrollView` does not scroll while the screen is locked. The tests look at which view gets the events.
 - Input methods other than Pinyin, the Japanese one with Latin letters and the Korean one with two sets, and where the window with the words to choose from opens. `tests/composition` types with these three on the runner.
 - A view of SwiftUI (`NSHostingView`) in a NativeHost.

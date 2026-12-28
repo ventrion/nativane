@@ -25,13 +25,16 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSAccessibility, NSControl, NSResponder, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
-use crate::controls::{Control, Look, Native, Range, Rulers, area, has_control, whole_area};
+use crate::controls::{
+    Control, Look, Native, Range, Rulers, area, has_control, logical, whole_area,
+};
 use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
 use crate::host::{self, Content};
 use crate::scale::Scale;
 use crate::scroll::Kept;
 use crate::sys::{self, Group, Listener, Observer, TURNS};
+use crate::table::{Column, Table, inside};
 use crate::text;
 use crate::window::Window;
 
@@ -54,8 +57,8 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
-    /// The text of a TextInput, the mark of a Checkbox, the state of a Toggle or the
-    /// option of a Select is another one.
+    /// The text of a TextInput, the mark of a Checkbox, the state of a Toggle, the
+    /// option of a Select or what is selected in a Table is another one.
     Change,
     Submit,
     /// Return in a window, which no control has taken.
@@ -73,7 +76,7 @@ pub(crate) struct Node {
     pub visible: bool,
     enabled: bool,
     is_primary: bool,
-    text: String,
+    pub text: String,
     wraps: bool,
     placeholder: String,
     pub label: String,
@@ -93,6 +96,10 @@ pub(crate) struct Node {
     range: Range,
     /// Of a ScrollView.
     pub axis: ScrollAxis,
+    /// Of a Table.
+    pub table: Table,
+    /// Of a TableColumn.
+    pub column: Column,
     /// Of a kind that has one, if it is or was in a window. It is away while it
     /// follows the state, when AppKit may call code of the application.
     pub control: Option<Control>,
@@ -147,15 +154,15 @@ pub(crate) struct Shared {
     pub kept: RefCell<Option<Kept>>,
     /// How many times the core is being told a size.
     pub resizing: Cell<u32>,
-    /// The TextInput whose text the backend is writing.
-    writing: Cell<Option<NodeId>>,
+    /// The control whose value the backend is writing.
+    pub writing: Cell<Option<NodeId>>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// What the application has put into NativeHosts.
     pub contents: RefCell<HashMap<NodeId, Content>>,
     /// Whether the backend itself is moving that.
     pub is_placing: Cell<bool>,
-    /// NativeHosts whose content has changed during one of the methods.
+    /// NativeHosts and Tables to be measured again once no method is running.
     pub resized: RefCell<HashSet<NodeId>>,
     /// Controls and windows of nodes that are gone. AppKit may be in the middle of
     /// one of their methods, as when it follows the mouse on a button.
@@ -556,7 +563,7 @@ impl Shared {
             let look = wanted.look;
             let is_new = control.is_none();
             let mut control = control.unwrap_or_else(|| {
-                let control = Control::new(self.main, kind, look.clone(), &self.listener);
+                let control = Control::new(self.main, kind, node, look.clone(), &self.listener);
                 // The same view, but for a Toggle, whose switch tells of the user.
                 // And that with the content of a ScrollView.
                 for view in [control.native.view(), control.native.keyed()] {
@@ -580,6 +587,9 @@ impl Shared {
                 if !(wanted.is_visible && control.look.is_enabled) {
                     sys::close_menu(select);
                 }
+            }
+            if kind == WidgetKind::Table && !(wanted.is_visible && control.look.is_enabled) {
+                control.native.end_drag();
             }
             if control.inside != inside {
                 self.keep_focus(node, &control);
@@ -850,8 +860,12 @@ impl Shared {
                     window.set_min_size(size);
                 }
             }
-            // Of a kind that is not finished.
-            Op::SetRows { .. } | Op::SetClickable { .. } => {}
+            Op::SetRows { node, ref rows } => {
+                self.with_node(node, |entry| entry.table.next = Some(rows.clone()));
+            }
+            Op::SetClickable { node, is_clickable } => {
+                self.with_node(node, |entry| entry.column.is_clickable = is_clickable);
+            }
         }
         Ok(())
     }
@@ -891,6 +905,8 @@ impl Shared {
             padding: [0.0; 4],
             range: Range::default(),
             axis: ScrollAxis::Vertical,
+            table: Table::default(),
+            column: Column::default(),
             control: None,
             window,
         };
@@ -934,6 +950,11 @@ impl Shared {
                 entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
                 return;
             }
+            (PropertyId::Multiple, _) => entry.table.is_multiple = is_on,
+            (
+                PropertyId::Width | PropertyId::Grow | PropertyId::TextAlign | PropertyId::Sort,
+                _,
+            ) if entry.kind == WidgetKind::TableColumn => entry.column.set(property, value),
             (PropertyId::Title, _) => {}
             // The others are the business of the core.
             _ => return,
@@ -990,6 +1011,7 @@ impl Shared {
             changed.copied().collect()
         };
         topmost.into_iter().for_each(|node| self.sync(node));
+        self.settle_tables();
         self.settle_views();
         self.take_sheets_down();
         // Before a window is chained anew, which leaves out what is gone.
@@ -1218,6 +1240,14 @@ impl Shared {
                 let value = Value::F64(number);
                 InputEvent::Edit { node, value }
             }
+            Signal::Change if matches!(self.native(node), Some(Native::Table(_))) => {
+                let rows = self.table(node);
+                let rows = rows.and_then(|table| table.table().take_selected());
+                let Some(rows) = rows else {
+                    return;
+                };
+                InputEvent::SelectRows { node, rows }
+            }
             Signal::Change => {
                 // What the control has by now.
                 let value = self.native(node).and_then(|native| native.value());
@@ -1317,6 +1347,10 @@ impl Shared {
         if let Some(window) = &entry.window {
             return Some(NSRect::new(NSPoint::ZERO, window.size()));
         }
+        if let Some(table) = Self::table_around(nodes, node) {
+            let table = Self::place_in(nodes, entry.parent?).zip(table.heading(node));
+            return table.map(|(around, area)| inside(around, area));
+        }
         let around = Self::surroundings(nodes, node);
         // A control is where AppKit has it.
         let mut place = match &entry.control {
@@ -1360,6 +1394,11 @@ impl Shared {
                 self.size_with_content(&nodes, entry, control)
             }
             Some(control) => control.content_size(&self.rulers),
+            None if entry.kind == WidgetKind::TableColumn => {
+                let table = Self::table_around(&nodes, node);
+                let needed = table.and_then(|table| table.heading_size(node));
+                needed.map(logical).unwrap_or_default()
+            }
             None => {
                 let [top, right, bottom, left] = entry.padding;
                 let mut size = Size {
@@ -1447,6 +1486,15 @@ impl Shared {
                     }
                 }
             }
+            (Action::Click, WidgetKind::TableColumn, _) => self.click_heading(node)?,
+            (Action::SelectRows(rows), _, Some(Native::Table(table))) => {
+                if !table.table().isEnabled() {
+                    return Err(ActionError::Failed("AppKit has it disabled".into()));
+                }
+                table.table().choose(rows);
+            }
+            (&Action::ScrollToRow(row), _, Some(Native::Table(table))) => table.show_row(row),
+            (Action::Submit, _, Some(Native::Table(_))) => self.signal(node, Signal::Enter),
             (Action::Submit, _, Some(Native::TextInput(field))) => {
                 // Return would end the composition, and do no more.
                 if text::is_composing(&field) {
@@ -1457,6 +1505,7 @@ impl Shared {
             }
             (Action::Focus, WidgetKind::NativeHost, _) => self.focus_host(node)?,
             (Action::Focus, _, Some(native)) if native.takes_focus() => self.give_focus(node)?,
+            (Action::ScrollTo, WidgetKind::TableColumn, _) => self.show_heading(node),
             (Action::ScrollTo, ..) => self.show_part(node, None),
             (Action::Close, WidgetKind::Window, _) => {
                 if let Some(window) = self.window(node) {
@@ -1501,6 +1550,9 @@ impl Backend for AppKitBackend {
         shared.busy(|| {
             if matches!(shared.native(node), Some(Native::Host(_))) {
                 return shared.measure_host(node, request);
+            }
+            if let Some(table) = shared.table(node) {
+                return shared.table_size(node, &table, request);
             }
             let nodes = shared.nodes.borrow();
             let scale = Shared::surroundings(&nodes, node).scale;
