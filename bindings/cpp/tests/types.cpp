@@ -127,6 +127,8 @@ void test()
     POSSIBLE(u.ui().select().options({"A4", "Letter"}));
     POSSIBLE(u.ui().select().options({"A4"}));
     POSSIBLE(u.ui().select().options({}));
+    POSSIBLE(u.ui().select().options({std::string("A4"), static_cast<const char*>("Letter")}));
+    POSSIBLE(u.ui().select().options({std::vector<std::string>{"A4"}}));
     POSSIBLE(u.ui().select().options(std::vector<std::string>{"A4"}));
     POSSIBLE(u.ui().select().options(std::vector<const char*>{"A4"}));
     POSSIBLE(u.ui().select().options(std::array<std::string_view, 1>{"A4"}));
@@ -135,6 +137,7 @@ void test()
     IMPOSSIBLE(u.ui().select().options(std::string("A4")));
     IMPOSSIBLE(u.ui().select().options(std::vector<int>{1}));
     IMPOSSIBLE(u.ui().select().options({1, 2}));
+    IMPOSSIBLE(u.ui().select().options({nullptr}));
     IMPOSSIBLE(u.ui().select().options(u.ui().state("A4")));
     IMPOSSIBLE(u.ui().label().text({"A4", "Letter", "Legal"}));
 

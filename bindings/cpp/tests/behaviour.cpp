@@ -635,6 +635,11 @@ void lists_of_texts_arrive()
         const std::string made = "Letter";
         select.options({"A4", made, std::string("a\0b", 3)});
         shows(R"("A4", "Letter", "a\0b")");
+        // Two pointers in braces are two texts, not where one begins and ends.
+        const char* const first = "one";
+        const char* const second = "two";
+        select.options({{first, second}});
+        shows(R"("one", "two")");
         select.options({});
         shows("");
         select.options(std::vector<const char*>{"one"});
@@ -653,12 +658,15 @@ void lists_of_texts_arrive()
         ui.post([=] {
             select.options({"A4", "A4"});
             select.options(std::vector<const char*>{"A4", none});
+            select.options({"A4", none});
             shows(R"("a", "b")");
             ui.quit();
         });
     });
-    CHECK(told->size() == 2);
-    CHECK_EQUAL(told->at(1), "select.options: text number 1, counted from 0: the string is NULL");
+    CHECK(told->size() == 3);
+    const std::string null = "select.options: text number 1, counted from 0: the string is NULL";
+    CHECK_EQUAL(told->at(1), null);
+    CHECK_EQUAL(told->at(2), null);
 }
 
 /// A null pointer where text is to be is an error, as it is for `label.text`.

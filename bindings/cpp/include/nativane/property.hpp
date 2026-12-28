@@ -140,6 +140,19 @@ struct transfer<std::string> {
     }
 };
 
+/// A text in a list such as {"A4", "Letter"}: what stands for one text. A list of
+/// these, and not of `std::string_view`, lets the library refuse a null pointer,
+/// and makes two texts of two pointers in braces.
+struct listed_text {
+    template <class V>
+        requires transfer<std::string>::accepts<V>
+    listed_text(const V& value) : text(transfer<std::string>::from(value)) // NOLINT: stands for one
+    {
+    }
+
+    transfer<std::string>::raw text;
+};
+
 template <>
 struct transfer<length> {
     template <class V>
@@ -202,12 +215,21 @@ struct transfer<std::vector<std::string>> {
     static raw from(const V& texts)
     {
         raw list;
-        for (auto&& each : texts) {
-            const auto text = transfer<std::string>::from(each);
-            list.starts.push_back(text.start);
-            list.sizes.push_back(text.size);
-        }
+        for (auto&& each : texts)
+            add(list, transfer<std::string>::from(each));
         return list;
+    }
+    static raw from(std::initializer_list<listed_text> texts)
+    {
+        raw list;
+        for (const listed_text& each : texts)
+            add(list, each.text);
+        return list;
+    }
+    static void add(raw& list, transfer<std::string>::raw text)
+    {
+        list.starts.push_back(text.start);
+        list.sizes.push_back(text.size);
     }
     static nva_status set(set_fn to, nva_node node, const raw& list)
     {
@@ -277,7 +299,8 @@ inline void bound_value(void* user_data, nva_value out) noexcept
 /// | `length`      | `length`, or any number, in logical pixels                  |
 /// | `insets`      | `insets`, or any number, for all four sides                 |
 /// | `std::vector<std::string>` | a list such as {"A4", "Letter"}, or a range of  |
-/// |               | such texts that are there already, as in a `std::vector`    |
+/// |               | texts that are there already, as in a `std::vector`, and    |
+/// |               | that can be read while it is `const`, unlike a `filter`     |
 /// | an enum       | its values                                                  |
 ///
 /// It is made where a method is called, and is not to be kept.
@@ -293,7 +316,7 @@ public:
     }
 
     /// The texts of a list such as {"A4", "Letter"}.
-    property(std::initializer_list<std::string_view> texts) // NOLINT: stands for the property
+    property(std::initializer_list<detail::listed_text> texts) // NOLINT: stands for the property
         requires std::is_same_v<T, std::vector<std::string>>
         : value_(transfer::from(texts))
     {
