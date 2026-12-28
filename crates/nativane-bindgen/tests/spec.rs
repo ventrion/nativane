@@ -189,6 +189,8 @@ fn the_spec_holds_the_first_widget_set() {
         ("Button", &widget, "text", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
         ("Checkbox", &widget, "text checked", "change"),
+        ("Toggle", &widget, "text checked", "change"),
+        ("Separator", &widget, "", ""),
         ("NativeHost", &widget, "", ""),
     ];
     assert_eq!(spec.kinds.len(), expected.len());
@@ -775,7 +777,10 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
     let spec = Spec::parse(NATIVANE).unwrap();
     let marked = spec.kinds.iter().filter(|kind| kind.focusable);
     let marked: Vec<_> = marked.map(|kind| kind.name.as_str()).collect();
-    assert_eq!(marked, ["Button", "TextInput", "Checkbox", "NativeHost"]);
+    assert_eq!(
+        marked,
+        ["Button", "TextInput", "Checkbox", "Toggle", "NativeHost"]
+    );
 }
 
 /// The compiler checks the rest, and the tests of `nativane` what it does.
@@ -810,6 +815,6 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window column row label button text_input checkbox native_host"
+        "window column row label button text_input checkbox toggle separator native_host"
     );
 }
