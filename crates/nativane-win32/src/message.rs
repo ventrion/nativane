@@ -445,6 +445,18 @@ impl Shared {
         handle: HWND,
         message: &Message,
     ) -> Option<isize> {
+        // Without a copy of the texts for each move of the mouse.
+        let is_own = matches!(
+            message,
+            Message::Notified(..)
+                | Message::Rescaled(..)
+                | Message::Erase(_)
+                | Message::Colors(..)
+                | Message::DrawCheck(..)
+        );
+        if !is_own {
+            return None;
+        }
         let question = self.question(node)?;
         match *message {
             Message::Notified(button, what) => {
