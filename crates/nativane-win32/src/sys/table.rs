@@ -12,13 +12,13 @@ use nativane_core::{SortOrder, TextAlign};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{HDC, MapWindowPoints};
 use windows::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT,
-    CLR_NONE, HDF_SORTDOWN, HDF_SORTUP, HDHITTESTINFO, HDI_FORMAT, HDI_WIDTH, HDITEMW, HDLAYOUT,
-    HDM_GETITEM, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_HITTEST, HDM_LAYOUT, HDM_SETITEM,
-    HDN_ITEMCHANGEDA, HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HHT_ONHEADER, LIST_VIEW_ITEM_STATE_FLAGS,
-    LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW,
-    LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW,
-    LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
+    CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_NOTIFYITEMDRAW,
+    CDRF_NOTIFYPOSTPAINT, CLR_NONE, HDF_SORTDOWN, HDF_SORTUP, HDHITTESTINFO, HDI_FORMAT, HDI_WIDTH,
+    HDITEMW, HDLAYOUT, HDM_GETITEM, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_HITTEST, HDM_LAYOUT,
+    HDM_SETITEM, HDN_ITEMCHANGEDA, HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HHT_ONHEADER,
+    LIST_VIEW_ITEM_STATE_FLAGS, LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT,
+    LVCFMT_RIGHT, LVCOLUMNW, LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
+    LVITEMW, LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
     LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETNEXTITEM,
     LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_INSERTCOLUMN, LVM_REDRAWITEMS, LVM_SCROLL,
     LVM_SETBKCOLOR, LVM_SETCOLUMN, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
@@ -86,10 +86,28 @@ thread_local! {
 }
 
 impl RowColors<'_> {
-    /// Leaves what is behind the row as it is, and has its texts look disabled.
-    pub fn disable(self, theme: &Theme) {
-        self.0.clrText = theme.colors.table(false).1;
-        self.0.clrTextBk = COLORREF(CLR_NONE.cast_unsigned());
+    /// Has a row look as it should where it is dark. What Windows draws behind a row
+    /// that is selected, while the control has not the focus, can hardly be seen there.
+    pub fn darken(self, theme: &Theme) {
+        let draw = &mut self.0.nmcd;
+        let (list, row) = (draw.hdr.hwndFrom, draw.dwItemSpec);
+        let is_enabled = super::is_enabled(list);
+        if !is_enabled {
+            self.0.clrText = theme.colors.table(false).1;
+            self.0.clrTextBk = COLORREF(CLR_NONE.cast_unsigned());
+        }
+        let is_marked = is_selected(list, row) && super::focus() != list;
+        if let Some((top, height)) = row_area(list, row).filter(|_| is_marked) {
+            let area = RECT {
+                left: 0,
+                top,
+                right: client_size(list).0,
+                bottom: top + height,
+            };
+            theme.fill(draw.hdc, area, theme.colors.selected_row());
+            draw.uItemState.0 &= !CDIS_SELECTED.0;
+            self.0.clrTextBk = COLORREF(CLR_NONE.cast_unsigned());
+        }
     }
 }
 

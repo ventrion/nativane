@@ -434,13 +434,15 @@ fn edge(list: HWND) -> (i32, i32) {
 #[track_caller]
 fn wait_for_the_drag(ui: &Ui, step: usize) {
     ui.wait_for("the drag", || {
-        // SAFETY: take nothing, or a constant.
-        let (capture, waiting) = unsafe { (GetCapture(), wm::GetQueueStatus(wm::QS_MOUSEMOVE)) };
-        if step == 0 {
-            !capture.is_invalid()
-        } else {
-            (waiting >> 16) & wm::QS_MOUSEMOVE.0 == 0
-        }
+        let mut place = POINT::default();
+        // SAFETY: take nothing, or a place for the answer.
+        let (capture, seen) = unsafe {
+            wm::GetCursorPos(&mut place).unwrap();
+            (GetCapture(), wm::GetMessagePos())
+        };
+        // The timer of the test comes after the mouse, and also says where that is.
+        let is_seen = seen == (place.y as u32) << 16 | place.x as u32 & 0xffff;
+        is_seen && (step > 0 || !capture.is_invalid())
     });
 }
 

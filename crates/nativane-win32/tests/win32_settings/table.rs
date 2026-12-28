@@ -3,7 +3,8 @@
 use crate::common::looks::{contrast, luminance};
 use crate::common::scrolling::window_of;
 use crate::common::table::*;
-use crate::support::Ui;
+use crate::support::{Ui, handled};
+use crate::user::bring_to_front;
 use nativane_core::PropertyId;
 use nativane_win32::windows::Win32::Foundation::RECT;
 
@@ -24,7 +25,7 @@ fn a_table_can_be_read_in_dark_mode_and_in_a_contrast_theme() {
         };
         let files = files(&ui, 3);
         files.select(&ui, &["k1"]);
-        window_of(&ui, files.node);
+        let window = window_of(&ui, files.node);
         ui.settle();
         let list = ui.handle(files.node);
         let mut wrong = Vec::new();
@@ -38,6 +39,21 @@ fn a_table_can_be_read_in_dark_mode_and_in_a_contrast_theme() {
         check("a row", cell_area(list, 0, 0), 4.5);
         check("its second text", cell_area(list, 0, 1), 4.5);
         check("a selected row", cell_area(list, 1, 0), 4.5);
+        // It can be told from the others, with the focus and without it.
+        for has_focus in [false, true] {
+            if has_focus {
+                bring_to_front(&ui, window);
+                handled(ui.app.focus(files.node));
+                ui.settle();
+                assert!(ui.is_focused(files.node));
+            }
+            let of = |row| luminance(read(&ui, &files, cell_area(list, row, 0)).0) + 0.05;
+            let (selected, other) = (of(1), of(0));
+            assert!(
+                selected / other > 1.4,
+                "dark: {is_dark}, {selected} on {other}"
+            );
+        }
         ui.set(files.node, PropertyId::Enabled, false);
         ui.settle();
         check("a disabled row", cell_area(list, 0, 0), 3.0);

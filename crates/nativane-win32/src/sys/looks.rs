@@ -312,8 +312,7 @@ impl Colors {
             return (self.background, self.disabled);
         }
         if self.is_dark {
-            // That of the windows of folders. What Windows marks as selected is a little
-            // lighter, and could not be told from a lighter one.
+            // That of the windows of folders.
             return (rgb(0x19, 0x19, 0x19), self.text);
         }
         // SAFETY: takes a constant.
@@ -321,6 +320,11 @@ impl Colors {
             self.field,
             COLORREF(unsafe { GetSysColor(COLOR_WINDOWTEXT) }),
         )
+    }
+
+    /// What is behind a selected row where it is dark, without the focus.
+    pub(super) fn selected_row(&self) -> COLORREF {
+        rgb(0x3d, 0x3d, 0x3d)
     }
 
     /// What is behind a heading of a Table where it is dark, and the line after it.
