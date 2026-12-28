@@ -93,7 +93,7 @@ impl Input {
         Listener::capturing(document, "mousedown", move |event| {
             if clicks(&event) == 1 {
                 let path = event.composed_path();
-                let root = path.iter().find(|above| is_root(above));
+                let root = path.iter().find(is_root);
                 let root = root.and_then(|root| root.dyn_into::<Element>().ok());
                 input.first_click.replace(Some(root));
             }
