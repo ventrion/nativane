@@ -10,8 +10,8 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
-    RunError, Select, Separator, Slider, SortOrder, Table, TextAlign, TextInput, Toggle, Ui,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, MenuItem,
+    MenuRole, ProgressBar, Row, RunError, Select, Separator, Slider, SortOrder, State, Table, TextAlign, TextInput, Toggle, Ui,
     Window,
 };
 
@@ -258,6 +258,45 @@ fn message(ui: Ui, window: Window) {
     // end: Message
 }
 
+fn menus(ui: Ui, window: Window, is_changed: State<bool>) {
+    let save = move || is_changed.set(false);
+    // snippet: Menu
+    window
+        .child(
+            ui.menu()
+                .text("File")
+                .child(
+                    ui.menu_item()
+                        .text("Save")
+                        .shortcut("Ctrl+S")
+                        .enabled(is_changed)
+                        .on_click(save),
+                )
+                .child(ui.separator())
+                // Asks each window to close, as its button does.
+                .child(ui.menu_item().role(MenuRole::Quit)),
+        )
+        .child(
+            ui.menu()
+                .text("Edit")
+                .children([MenuRole::Undo, MenuRole::Redo].map(|role| ui.menu_item().role(role))),
+        );
+    // end: Menu
+}
+
+fn menu_item(ui: Ui) -> MenuItem {
+    // snippet: MenuItem
+    let wraps = ui.state(true);
+    let item = ui
+        .menu_item()
+        .text("Wrap lines")
+        .checked(wraps)
+        // `checked` shows a mark and nothing else: the handler changes it.
+        .on_click(move || wraps.update(|on| *on = !*on));
+    // end: MenuItem
+    item
+}
+
 fn select(ui: Ui) -> Select {
     // snippet: Select
     let paper = ui.state(String::from("A4"));
@@ -473,6 +512,8 @@ fn every_kind_of_node_runs() {
         let window = ui.window();
         window.child(dialog(ui, window));
         message(ui, window);
+        menus(ui, window, ui.state(true));
+        window.child(ui.menu().child(menu_item(ui)));
     });
     show(states);
     show(children);
@@ -493,6 +534,7 @@ fn the_window_of_the_example_closes_only_after_an_answer() {
         let window = ui.window();
         window.child(ui.label());
         message(ui, window);
+        menus(ui, window, ui.state(true));
         window
     });
     let window = window.node_id().unwrap();

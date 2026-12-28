@@ -58,6 +58,8 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Table
         | WidgetKind::TableColumn
         | WidgetKind::Separator
+        | WidgetKind::Menu
+        | WidgetKind::MenuItem
         | WidgetKind::NativeHost => tf::FlexDirection::Column,
     };
     let auto = tf::Size {
@@ -250,6 +252,8 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Selection
         | PropertyId::Multiple
         | PropertyId::TextAlign
-        | PropertyId::Sort => {}
+        | PropertyId::Sort
+        | PropertyId::Shortcut
+        | PropertyId::Role => {}
     }
 }

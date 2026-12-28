@@ -172,6 +172,13 @@ fn properties(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.distinct);
     }
     out.push_str(
+        "} }\n\n/// Whether the text is a [`Shortcut`](crate::Shortcut), or empty.\n\
+         pub const fn is_shortcut(self) -> bool { match self {\n",
+    );
+    for p in &spec.properties {
+        let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.is_shortcut);
+    }
+    out.push_str(
         "} }\n\n/// Whether the value changes the natural size of a leaf, so that the\n\
          /// layout has to measure it again.\n\
          pub const fn affects_size(self) -> bool { match self {\n",
@@ -255,14 +262,34 @@ fn kinds(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "WidgetKind::{} => {is_item},", pascal(&k.name));
     }
     out.push_str(
-        "} }\n\n/// The only kind that this one can be in, which then takes nothing else. `None` for\n\
-         /// one that any container takes, and for a Window.\n\
-         pub const fn only_in(self) -> Option<WidgetKind> { match self {\n",
+        "} }\n\n/// The only kinds that this one can be in, and it is never a root. Empty for one\n\
+         /// that any container takes, and for a Window.\n\
+         pub const fn only_in(self) -> &'static [WidgetKind] { match self {\n",
+    );
+    let list = |kinds: &[String]| {
+        let kinds = kinds.iter().map(|of| format!("WidgetKind::{of}"));
+        format!("&[{}]", kinds.collect::<Vec<_>>().join(", "))
+    };
+    for k in &spec.kinds {
+        let _ = writeln!(
+            out,
+            "WidgetKind::{} => {},",
+            pascal(&k.name),
+            list(&k.only_in)
+        );
+    }
+    out.push_str(
+        "} }\n\n/// The only kinds that this one takes as children. Empty if any can be one that\n\
+         /// may be here at all.\n\
+         pub const fn takes(self) -> &'static [WidgetKind] { match self {\n",
     );
     for k in &spec.kinds {
-        let only_in = k.only_in.as_ref();
-        let only_in = only_in.map_or("None".into(), |of| format!("Some(WidgetKind::{of})"));
-        let _ = writeln!(out, "WidgetKind::{} => {only_in},", pascal(&k.name));
+        let _ = writeln!(
+            out,
+            "WidgetKind::{} => {},",
+            pascal(&k.name),
+            list(&k.takes)
+        );
     }
     out.push_str(
         "} }\n\n/// The names of the backends that do not have this kind yet, and show an empty\n\

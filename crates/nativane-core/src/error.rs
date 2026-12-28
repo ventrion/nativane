@@ -61,6 +61,9 @@ pub enum UsageError {
     /// This kind has a window of its own, and so is never in another node.
     #[error("a {} has a window of its own and is in no other node", .0.name())]
     AlwaysRoot(WidgetKind),
+    /// This kind is shown only in certain others.
+    #[error("a {} cannot be a root", .0.name())]
+    NeverRoot(WidgetKind),
     /// This kind is shown by [`open`](crate::Application::open) alone.
     #[error("a {} is shown by opening it over a window", .0.name())]
     NeedsOwner(WidgetKind),

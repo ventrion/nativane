@@ -11,7 +11,8 @@ use crate::arena::Arena;
 use crate::event::Handler;
 use crate::rows::RowState;
 use crate::{
-    Answer, Children, EffectId, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind,
+    Answer, Children, EffectId, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Shortcut,
+    UsageError, Value, WidgetKind,
 };
 
 /// How many levels a tree may have, the topmost node included. Layout and
@@ -193,6 +194,9 @@ impl Tree {
         if node.kind.is_owned() {
             return Err(UsageError::NeedsOwner(node.kind));
         }
+        if !node.kind.only_in().is_empty() {
+            return Err(UsageError::NeverRoot(node.kind));
+        }
         if node.parent.is_some() {
             return Err(UsageError::HasParent);
         }
@@ -329,11 +333,9 @@ impl Tree {
     ) -> Result<(), UsageError> {
         let (parent_node, child_node) = (self.node(parent)?, self.node(child)?);
         let kind = parent_node.kind;
-        let takes_only = |other: &WidgetKind| other.only_in() == Some(kind);
-        let is_at_home = match child_node.kind.only_in() {
-            Some(only) => only == kind,
-            None => !WidgetKind::ALL.iter().any(takes_only),
-        };
+        let (homes, takes) = (child_node.kind.only_in(), kind.takes());
+        let is_at_home = (homes.is_empty() || homes.contains(&kind))
+            && (takes.is_empty() || takes.contains(&child_node.kind));
         if child_node.kind.has_own_window() || kind.children() == Children::None || !is_at_home {
             return Err(UsageError::InvalidParent {
                 parent: kind,
@@ -345,7 +347,12 @@ impl Tree {
         }
         let moves_within = child_node.parent == Some(parent);
         let len = parent_node.children.len() - usize::from(moves_within);
-        if kind.children() == Children::One && len > 0 {
+        // A Window takes its Menus besides.
+        let is_content = |id: &NodeId| *id != child && self.is_item(*id);
+        if kind.children() == Children::One
+            && child_node.kind.is_item()
+            && parent_node.children.iter().any(is_content)
+        {
             return Err(UsageError::SecondChild(kind));
         }
         let index = index.unwrap_or(len);
@@ -361,6 +368,43 @@ impl Tree {
         self.children_mut(parent)?.insert(index, child);
         self.node_mut(child)?.parent = Some(parent);
         Ok(())
+    }
+
+    fn is_item(&self, id: NodeId) -> bool {
+        self.nodes.get(id).is_some_and(|node| node.kind.is_item())
+    }
+
+    /// The items of the Menus of a window that the user can operate now and that have
+    /// a shortcut, in the order of the tree; of several with the same one, the first.
+    pub fn shortcuts(
+        &self,
+        root: NodeId,
+        of_role: impl Fn(MenuRole) -> Option<Shortcut>,
+    ) -> Vec<(NodeId, Shortcut)> {
+        let mut found: Vec<(NodeId, Shortcut)> = Vec::new();
+        // Of the Menus alone, not of the content.
+        let menus = self.nodes.get(root).map(|node| node.children.iter().rev());
+        let menus = menus.into_iter().flatten().copied();
+        let mut waiting: Vec<NodeId> = menus.filter(|child| !self.is_item(*child)).collect();
+        if waiting.is_empty() || self.obstacle(root).is_some() || self.is_closing(root) {
+            return found;
+        }
+        while let Some(id) = waiting.pop() {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            if node.is_off(PropertyId::Visible) || node.is_off(PropertyId::Enabled) {
+                continue;
+            }
+            if node.kind == WidgetKind::MenuItem
+                && let Some(shortcut) = node.shortcut().or_else(|| of_role(node.role()))
+                && !found.iter().any(|(_, other)| *other == shortcut)
+            {
+                found.push((id, shortcut));
+            }
+            waiting.extend(node.children.iter().rev());
+        }
+        found
     }
 
     pub fn detach(&mut self, id: NodeId) -> Result<(), UsageError> {
@@ -639,6 +683,22 @@ impl Node {
         properties
             .find(|(stored, _)| *stored == property)
             .map_or_else(|| property.default_value(), |(_, value)| value.clone())
+    }
+
+    /// Of a MenuItem.
+    pub(crate) fn role(&self) -> MenuRole {
+        match self.value(PropertyId::Role) {
+            Value::Enum(EnumValue::MenuRole(role)) => role,
+            _ => MenuRole::None,
+        }
+    }
+
+    /// The shortcut that the application has set for a MenuItem.
+    fn shortcut(&self) -> Option<Shortcut> {
+        match self.value(PropertyId::Shortcut) {
+            Value::String(text) => text.parse().ok(),
+            _ => None,
+        }
     }
 
     fn store(&mut self, property: PropertyId, value: Value) {

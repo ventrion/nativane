@@ -154,11 +154,11 @@ fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
     node(crate::rust::snake(&kind.name), kind, sets, events.collect())
 }
 
-/// Moves the nodes of each kind that can only be in one other into the main node of
-/// that one.
+/// Moves the nodes of each kind that can only be in certain others into the main node
+/// of the first of these. The last kinds go first, as they are in those before them.
 fn put_parts_in(spec: &Spec, nodes: &mut Vec<SampleNode>) {
-    for kind in &spec.kinds {
-        let Some(around) = &kind.only_in else {
+    for kind in spec.kinds.iter().rev() {
+        let Some(around) = kind.only_in.first() else {
             continue;
         };
         let id = crate::rust::snake(around);
@@ -297,6 +297,7 @@ fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
     match &property.ty {
         Type::Bool => Sample::Bool(property.default != Default::Bool(true)),
         Type::F64 | Type::Length => Sample::Number(number(spec, property)),
+        Type::String if property.is_shortcut => Sample::Text("Ctrl+Shift+S".into()),
         // With characters of two and four bytes.
         Type::String => Sample::Text(text(&property.name, kind)),
         Type::Insets => {

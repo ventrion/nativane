@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::{EnumId, EnumValue, PropertyId};
+use crate::{EnumId, EnumValue, PropertyId, Shortcut};
 
 /// A value that a value type or a property does not allow.
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
@@ -52,6 +52,14 @@ pub enum InvalidValue {
         /// Its place in the list.
         index: usize,
     },
+    /// A text that is no shortcut, or one that nobody can have.
+    #[error("property \"{property}\" takes shortcuts such as \"Ctrl+S\": {reason}")]
+    Shortcut {
+        /// Name of the property.
+        property: &'static str,
+        /// What is wrong with it.
+        reason: &'static str,
+    },
     /// Two texts of a list are equal, and the property does not allow it.
     #[error(
         "property \"{property}\" takes different texts, but number {second} is the same as \
@@ -84,6 +92,16 @@ impl PropertyId {
             Value::Length(length) => (length.as_px().into_iter().collect(), Some(0.0)),
             Value::Insets(i) => (vec![i.top, i.right, i.bottom, i.left], self.min()),
             Value::Strings(texts) if self.is_distinct() => return self.check_distinct(texts),
+            Value::String(text) if self.is_shortcut() && !text.is_empty() => {
+                let checked = text.parse::<Shortcut>();
+                return match checked {
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(InvalidValue::Shortcut {
+                        property,
+                        reason: error.reason(),
+                    }),
+                };
+            }
             Value::Bool(_) | Value::String(_) | Value::Strings(_) | Value::Enum(_) => {
                 return Ok(());
             }
@@ -136,7 +154,8 @@ impl PropertyId {
     /// The value as a node stores it, whoever sets it. A TextInput has one
     /// line, and so have an option and a button of a Message, so CR and LF go from
     /// them. A Message always has the button that confirms, so that it can be
-    /// answered: without a text of its own it is called as by default.
+    /// answered: without a text of its own it is called as by default. A shortcut is
+    /// written in one way.
     pub(crate) fn normalize(self, value: Value) -> Value {
         let is_break = |character: char| matches!(character, '\r' | '\n');
         match value {
@@ -152,6 +171,10 @@ impl PropertyId {
             {
                 let texts = texts.iter().map(|text| text.replace(is_break, ""));
                 Value::Strings(texts.collect())
+            }
+            Value::String(text) if self.is_shortcut() => {
+                let shortcut = text.parse::<Shortcut>();
+                Value::String(shortcut.map_or(text, |shortcut| shortcut.to_string()))
             }
             value => value,
         }

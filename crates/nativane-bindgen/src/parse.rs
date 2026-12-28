@@ -158,7 +158,10 @@ struct RawKind {
     name: String,
     doc: String,
     children: Children,
-    only_in: Option<String>,
+    #[serde(default)]
+    only_in: Vec<String>,
+    #[serde(default)]
+    takes: Vec<String>,
     #[serde(default)]
     focusable: bool,
     #[serde(default)]
@@ -243,6 +246,7 @@ impl Spec {
                     default,
                     min,
                     distinct: p.distinct,
+                    is_shortcut: p.ty == "shortcut",
                     affects_size: p.affects_size,
                 })
             })
@@ -378,13 +382,9 @@ fn kind(
     references(entry, "property", &raw.properties, &property_names)?;
     let backends = BACKENDS.iter().copied().collect();
     references(entry, "backend", &raw.unfinished, &backends)?;
-    let only_in = raw.only_in.as_slice();
-    references(
-        entry,
-        "kind",
-        only_in,
-        &kinds.iter().map(String::as_str).collect(),
-    )?;
+    let kind_names = kinds.iter().map(String::as_str).collect();
+    references(entry, "kind", &raw.only_in, &kind_names)?;
+    references(entry, "kind", &raw.takes, &kind_names)?;
 
     let mut own = HashSet::new();
     let of_groups = raw
@@ -450,6 +450,7 @@ fn kind(
         doc: raw.doc,
         children: raw.children,
         only_in: raw.only_in,
+        takes: raw.takes,
         focusable: raw.focusable,
         owned: raw.owned,
         unfinished: raw.unfinished,
@@ -513,7 +514,8 @@ fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError
     Ok(match name {
         "bool" => Type::Bool,
         "f64" => Type::F64,
-        "string" => Type::String,
+        // The core checks the text, for whoever sets it.
+        "string" | "shortcut" => Type::String,
         "length" => Type::Length,
         "insets" => Type::Insets,
         "strings" => Type::Strings,

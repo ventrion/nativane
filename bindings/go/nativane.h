@@ -136,6 +136,8 @@ typedef int32_t nva_capability;
 #define NVA_CAPABILITY_SCREENSHOT 2
 /* The backend can place a platform widget in a NativeHost. */
 #define NVA_CAPABILITY_NATIVE_HOST 3
+/* The backend shows the Menus of a Window, and their shortcuts work. */
+#define NVA_CAPABILITY_MENUS 4
 
 /* How a container places its children on the cross axis. */
 typedef int32_t nva_align;
@@ -197,6 +199,29 @@ typedef int32_t nva_sort_order;
 #define NVA_SORT_ORDER_ASCENDING 602
 /* The largest first. */
 #define NVA_SORT_ORDER_DESCENDING 603
+
+/* What a MenuItem is for, if every platform has such an item. */
+typedef int32_t nva_menu_role;
+/* Something of the application. */
+#define NVA_MENU_ROLE_NONE 701
+/* Tells about the application, which shows that in its handler. */
+#define NVA_MENU_ROLE_ABOUT 702
+/* Opens the settings of the application, which does that in its handler. */
+#define NVA_MENU_ROLE_SETTINGS 703
+/* Asks each Window to close. */
+#define NVA_MENU_ROLE_QUIT 704
+/* Takes back the last edit in the control with the focus. */
+#define NVA_MENU_ROLE_UNDO 705
+/* Repeats what was taken back. */
+#define NVA_MENU_ROLE_REDO 706
+/* Moves what is selected to the clipboard. */
+#define NVA_MENU_ROLE_CUT 707
+/* Copies what is selected to the clipboard. */
+#define NVA_MENU_ROLE_COPY 708
+/* Puts in what the clipboard has. */
+#define NVA_MENU_ROLE_PASTE 709
+/* Selects all in the control with the focus. */
+#define NVA_MENU_ROLE_SELECT_ALL 710
 
 /* Releases the user data of a callback, which is not called again. */
 typedef void (*nva_release_fn)(void *user_data);
@@ -1633,7 +1658,8 @@ nva_status nva_button_bind_primary(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user activated the button, or the header of a column. */
+/* The user activated the button, the header of a column or the item of a
+   menu. */
 nva_status nva_button_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -1964,7 +1990,7 @@ nva_status nva_checkbox_bind_text(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Whether the box is checked. Default: 0. */
+/* Whether the box, the switch or the item of a menu is checked. Default: 0. */
 nva_status nva_checkbox_set_checked(nva_node node, nva_bool value);
 
 /* Has `checked` follow signals, through nva_value_set_bool, until it is set or
@@ -1973,8 +1999,8 @@ nva_status nva_checkbox_bind_checked(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user changed the node's value. Gets `checked`: Whether the box is
-   checked. */
+/* The user changed the node's value. Gets `checked`: Whether the box, the
+   switch or the item of a menu is checked. */
 nva_status nva_checkbox_on_change(nva_node node, nva_bool_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -2130,7 +2156,7 @@ nva_status nva_toggle_bind_text(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Whether the box is checked. Default: 0. */
+/* Whether the box, the switch or the item of a menu is checked. Default: 0. */
 nva_status nva_toggle_set_checked(nva_node node, nva_bool value);
 
 /* Has `checked` follow signals, through nva_value_set_bool, until it is set or
@@ -2139,8 +2165,8 @@ nva_status nva_toggle_bind_checked(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user changed the node's value. Gets `checked`: Whether the box is
-   checked. */
+/* The user changed the node's value. Gets `checked`: Whether the box, the
+   switch or the item of a menu is checked. */
 nva_status nva_toggle_on_change(nva_node node, nva_bool_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -2942,7 +2968,8 @@ nva_status nva_table_column_bind_sort(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user activated the button, or the header of a column. */
+/* The user activated the button, the header of a column or the item of a
+   menu. */
 nva_status nva_table_column_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -3086,6 +3113,175 @@ nva_status nva_separator_set_align_self(nva_node node, nva_align_self value);
    or bound again. */
 nva_status nva_separator_bind_align_self(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* ---- Menu ----------------------------------------------------------------- */
+
+/* A list of commands that opens: in the menu bar of a Window, or beside an item
+   of another Menu. A Separator divides its items. */
+
+/* Makes a Menu. Returns 0 if it fails. */
+nva_node nva_menu_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_menu_set_id(nva_node node, const char *value, size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_menu_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_menu_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_menu_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_menu_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_menu_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_menu_set_accessible_description(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_menu_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_menu_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_menu_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Text the node shows. Default: "". */
+nva_status nva_menu_set_text(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `text` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_menu_bind_text(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* ---- MenuItem ------------------------------------------------------------- */
+
+/* A command in a Menu. */
+
+/* Makes a MenuItem. Returns 0 if it fails. */
+nva_node nva_menu_item_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_menu_item_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_menu_item_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_menu_item_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_menu_item_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_menu_item_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_menu_item_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_menu_item_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_menu_item_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_menu_item_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_menu_item_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Text the node shows. Default: "". */
+nva_status nva_menu_item_set_text(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `text` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_menu_item_bind_text(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the box, the switch or the item of a menu is checked. Default: 0. */
+nva_status nva_menu_item_set_checked(nva_node node, nva_bool value);
+
+/* Has `checked` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_menu_item_bind_checked(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl,
+   Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command
+   on macOS. Empty means none. Default: "". */
+nva_status nva_menu_item_set_shortcut(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `shortcut` follow signals, through nva_value_set_string, until it is set
+   or bound again. */
+nva_status nva_menu_item_bind_shortcut(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* What the item is for, if every platform has such an item. It then has the
+   text and the shortcut of the platform where the application sets none.
+   Default: NVA_MENU_ROLE_NONE. */
+nva_status nva_menu_item_set_role(nva_node node, nva_menu_role value);
+
+/* Has `role` follow signals, through nva_value_set_enum, until it is set or
+   bound again. */
+nva_status nva_menu_item_bind_role(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user activated the button, the header of a column or the item of a
+   menu. */
+nva_status nva_menu_item_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- NativeHost ----------------------------------------------------------- */

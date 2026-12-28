@@ -8,7 +8,7 @@ mod boxes;
 mod style;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use taffy::prelude as tf;
@@ -34,6 +34,8 @@ pub(crate) struct LayoutState {
 struct Engine {
     boxes: Boxes,
     nodes: HashMap<NodeId, Node>,
+    /// The Menus and their items, which have no box.
+    menus: HashSet<NodeId>,
     /// The TableColumns, which have no box, with the Table that each is in: they
     /// count for its natural width.
     columns: HashMap<NodeId, Option<NodeId>>,
@@ -196,6 +198,7 @@ impl Default for Engine {
             boxes: Boxes::new(style::base(WidgetKind::Window)),
             nodes: HashMap::new(),
             columns: HashMap::new(),
+            menus: HashSet::new(),
             roots: Vec::new(),
             is_stale: false,
             with_views: 0,
@@ -206,10 +209,30 @@ impl Default for Engine {
 }
 
 impl Engine {
+    /// Whether an op is about a Menu or a MenuItem, or puts something into a Menu.
+    /// These have no frame, and neither has a Separator there, whose box is in no other.
+    fn is_of_menus(&mut self, op: &Op) -> bool {
+        match *op {
+            Op::Create {
+                node,
+                kind: WidgetKind::Menu | WidgetKind::MenuItem,
+            } => self.menus.insert(node),
+            Op::Destroy { node } => self.menus.remove(&node),
+            Op::Set { node, .. } => self.menus.contains(&node),
+            Op::Insert { parent, child, .. } | Op::Remove { parent, child } => {
+                self.menus.contains(&parent) || self.menus.contains(&child)
+            }
+            _ => false,
+        }
+    }
+
     fn apply(&mut self, ops: &[Op]) {
         for op in ops {
             // Else the layout would be computed for each step of scrolling.
             self.is_stale |= !matches!(op, Op::SetRows { .. } | Op::SetClickable { .. });
+            if self.is_of_menus(op) {
+                continue;
+            }
             match *op {
                 Op::Create {
                     node,

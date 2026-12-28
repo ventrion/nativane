@@ -277,6 +277,12 @@ The selection of a Table is a list of keys, also without `multiple`, so it survi
 
 The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
+## Menus and shortcuts
+
+The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter or a digit needs `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+
 ## Other threads
 
 Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
@@ -347,7 +353,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -610,7 +616,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `Callable[[], object]` | The user activated the button, or the header of a column. |
+| `on_click(handler)` | `Callable[[], object]` | The user activated the button, the header of a column or the item of a menu. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -670,13 +676,13 @@ A box the user can check, with a label.
 | Property | Default | What it is |
 |---|---|---|
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
-| `checked(checked: bool \| Signal[bool])` | `False` | Whether the box is checked. |
+| `checked(checked: bool \| Signal[bool])` | `False` | Whether the box, the switch or the item of a menu is checked. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `Callable[[bool], object]` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+| `on_change(handler)` | `Callable[[bool], object]` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -700,13 +706,13 @@ A switch that is on or off, with a label.
 | Property | Default | What it is |
 |---|---|---|
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
-| `checked(checked: bool \| Signal[bool])` | `False` | Whether the box is checked. |
+| `checked(checked: bool \| Signal[bool])` | `False` | Whether the box, the switch or the item of a menu is checked. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `Callable[[bool], object]` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+| `on_change(handler)` | `Callable[[bool], object]` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -864,7 +870,7 @@ Shared properties: [common](#shared-common).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `Callable[[], object]` | The user activated the button, or the header of a column. |
+| `on_click(handler)` | `Callable[[], object]` | The user activated the button, the header of a column or the item of a menu. |
 
 [Other methods](#other-methods): `detach()`, `destroy()`.
 
@@ -901,6 +907,76 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 ```python
 line = ui.separator().id("line")
+```
+
+### Menu
+
+A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+
+`ui.menu()` makes one, a `Menu`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+[Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+
+```python
+(
+    window.child(
+        ui.menu()
+        .text("File")
+        .child(
+            ui.menu_item()
+            .text("Save")
+            .shortcut("Ctrl+S")
+            .enabled(is_changed)
+            .on_click(save)
+        )
+        .child(ui.separator())
+        # Asks each window to close, as its button does.
+        .child(ui.menu_item().role(MenuRole.QUIT))
+    ).child(
+        ui.menu()
+        .text("Edit")
+        .child(ui.menu_item().role(MenuRole.UNDO))
+        .child(ui.menu_item().role(MenuRole.REDO))
+    )
+)
+```
+
+### MenuItem
+
+A command in a Menu.
+
+`ui.menu_item()` makes one, a `MenuItem`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+| `checked(checked: bool \| Signal[bool])` | `False` | Whether the box, the switch or the item of a menu is checked. |
+| `shortcut(shortcut: str \| Signal[str])` | `""` | Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command on macOS. Empty means none. |
+| `role(role: MenuRole \| Signal[MenuRole])` | `MenuRole.NONE` | What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none. |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `Callable[[], object]` | The user activated the button, the header of a column or the item of a menu. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```python
+wraps = ui.state(True)
+item = (
+    ui.menu_item()
+    .text("Wrap lines")
+    .checked(wraps)
+    # `checked` shows a mark and nothing else: the handler changes it.
+    .on_click(lambda: wraps.update(lambda on: not on))
+)
 ```
 
 ### NativeHost
@@ -955,7 +1031,7 @@ Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has thes
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -973,18 +1049,18 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Dialog, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `children([first, second])` | Column, Row, Table | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row, Table | Destroys all children. |
+| `child(node)` | Window, Dialog, Column, Row, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children([first, second])` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Table, Menu | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
@@ -1052,3 +1128,20 @@ What the arrow in the header of a TableColumn says about the order of the rows.
 | `SortOrder.NONE` | No arrow: the rows are not sorted by this column. |
 | `SortOrder.ASCENDING` | The smallest first. |
 | `SortOrder.DESCENDING` | The largest first. |
+
+### MenuRole
+
+What a MenuItem is for, if every platform has such an item.
+
+| Value | What it means |
+|---|---|
+| `MenuRole.NONE` | Something of the application. |
+| `MenuRole.ABOUT` | Tells about the application, which shows that in its handler. |
+| `MenuRole.SETTINGS` | Opens the settings of the application, which does that in its handler. |
+| `MenuRole.QUIT` | Asks each Window to close. |
+| `MenuRole.UNDO` | Takes back the last edit in the control with the focus. |
+| `MenuRole.REDO` | Repeats what was taken back. |
+| `MenuRole.CUT` | Moves what is selected to the clipboard. |
+| `MenuRole.COPY` | Copies what is selected to the clipboard. |
+| `MenuRole.PASTE` | Puts in what the clipboard has. |
+| `MenuRole.SELECT_ALL` | Selects all in the control with the focus. |

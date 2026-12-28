@@ -523,6 +523,7 @@ impl Action {
                     | WidgetKind::Checkbox
                     | WidgetKind::Toggle
                     | WidgetKind::TableColumn
+                    | WidgetKind::MenuItem
             ),
             Action::Toggle => matches!(kind, WidgetKind::Checkbox | WidgetKind::Toggle),
             Action::SetValue(_) => matches!(

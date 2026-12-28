@@ -109,7 +109,8 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             height: LINE,
         },
         // Follows from its columns, which are other controls.
-        WidgetKind::Table => Size::default(),
+        // What is in a menu has no place in the window.
+        WidgetKind::Table | WidgetKind::Menu | WidgetKind::MenuItem => Size::default(),
         // Asked for only as the content of its header.
         WidgetKind::TableColumn => Size {
             width: line_width(text) + 2.0 * BUTTON_PADDING[0],

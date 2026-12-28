@@ -84,6 +84,7 @@ impl From<UsageError> for Failure {
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
             | UsageError::AlwaysRoot(_)
+            | UsageError::NeverRoot(_)
             | UsageError::NeedsOwner(_)
             | UsageError::OwnerNotOpen(_)
             | UsageError::AlreadyOpen(_)

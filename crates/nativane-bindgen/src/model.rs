@@ -144,6 +144,8 @@ pub struct Property {
     pub min: Option<f64>,
     /// Whether the texts of `strings` must all be different, and none empty.
     pub distinct: bool,
+    /// Whether the text is a shortcut, which the core checks.
+    pub is_shortcut: bool,
     /// Whether the value changes the natural size of a leaf.
     pub affects_size: bool,
 }
@@ -192,9 +194,11 @@ pub struct Kind {
     pub doc: String,
     /// How many children it takes.
     pub children: Children,
-    /// The only kind that it can be in, which takes no other children. `None` for
-    /// one that every container takes, and for a Window.
-    pub only_in: Option<String>,
+    /// The only kinds that it can be in. Empty for one that every container takes, and
+    /// for a Window.
+    pub only_in: Vec<String>,
+    /// The only kinds that it takes as children. Empty if there is no such limit.
+    pub takes: Vec<String>,
     /// Whether its control can take the keyboard focus.
     pub focusable: bool,
     /// Whether it is shown over another window, by opening it.
@@ -218,7 +222,7 @@ impl Kind {
 
     /// Whether it can be in another node.
     pub(crate) fn is_child(&self) -> bool {
-        self.is_item() || self.only_in.is_some()
+        self.is_item() || !self.only_in.is_empty()
     }
 
     /// Whether an application can close it, and may open others over it.
