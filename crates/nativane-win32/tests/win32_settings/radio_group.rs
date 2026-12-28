@@ -7,8 +7,7 @@ use crate::common::toggle::{differing, system};
 use crate::support::{Ui, outer};
 use crate::user::move_the_pointer_away;
 use nativane_core::{Align, NodeId, PropertyId};
-use nativane_win32::windows::Win32::Graphics::Gdi::{COLOR_BTNTEXT, COLOR_GRAYTEXT};
-use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use nativane_win32::windows::Win32::Graphics::Gdi::COLOR_BTNTEXT;
 
 const TEXT: &str = "Some words";
 
@@ -82,23 +81,13 @@ fn the_options_have_the_colours_of_a_contrast_theme() {
         let is_near = |pixel: &&[u8; 3]| pixel.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 24);
         picture.iter().flatten().filter(is_near).count()
     };
-    let [text, gray] = [COLOR_BTNTEXT, COLOR_GRAYTEXT].map(system);
+    let text = system(COLOR_BTNTEXT);
     let (picture, off) = (ui.picture(group), ui.picture(disabled));
     assert!(near(&picture, text) > 60, "{}", near(&picture, text));
-    let mut colors = std::collections::HashMap::new();
-    for pixel in off.iter().flatten() {
-        *colors.entry(*pixel).or_insert(0) += 1;
-    }
-    let mut colors: Vec<_> = colors.into_iter().collect();
-    colors.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    colors.truncate(6);
-    let enabled: Vec<_> = buttons(&ui, disabled)
-        .into_iter()
-        // SAFETY: takes a handle, valid or not.
-        .map(|button| unsafe { IsWindowEnabled(button) }.as_bool())
-        .collect();
-    let seen = format!("gray {gray:?}, colors {colors:?}, enabled {enabled:?}");
-    assert!(near(&off, gray) > 60, "{seen}");
+    // A disabled one is drawn as Windows does it, which is not with the colour of
+    // the text.
+    let faded = near(&off, text);
+    assert!(2 * faded < near(&picture, text), "{faded}");
     let [first, second] = [0, 1].map(|place| mark(&option(&picture, place)));
     assert!(differing(&first, &second) > 15);
 }

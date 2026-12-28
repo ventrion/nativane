@@ -223,6 +223,10 @@ fn space_chooses_the_option_with_the_focus_once() {
     scene.ui.listen(scene.before, EventKind::Click);
     scene.ui.settle();
     hold(VK_SPACE, 1);
+    let held = scene.ui.handle(scene.before);
+    scene.ui.wait_for("it is pressed", || {
+        send(held, wm::BM_GETSTATE, 0, 0) & 4 != 0
+    });
     scene.ui.app.perform(scene.group, &Action::Focus).unwrap();
     hold(VK_SPACE, 3);
     release(VK_SPACE);
