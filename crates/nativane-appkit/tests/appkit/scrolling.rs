@@ -210,7 +210,7 @@ extern "C-unwind" fn chosen_style(_: &AnyClass, _: Sel) -> isize {
 }
 
 /// Has this process see another setting of the user for the bars, while it lives.
-struct Bars {
+pub struct Bars {
     before: Imp,
 }
 
@@ -221,7 +221,7 @@ impl Bars {
         method.expect("a method of the class")
     }
 
-    fn new() -> Bars {
+    pub fn new() -> Bars {
         let own: extern "C-unwind" fn(&'static AnyClass, Sel) -> isize = chosen_style;
         // SAFETY: a function with the signature of the method, which keeps nothing.
         let before = unsafe {
@@ -233,7 +233,7 @@ impl Bars {
         Bars { before }
     }
 
-    fn choose(&self, style: NSScrollerStyle) {
+    pub fn choose(&self, style: NSScrollerStyle) {
         STYLE.set(style);
         // SAFETY: what AppKit posts when the user has changed it.
         unsafe {
