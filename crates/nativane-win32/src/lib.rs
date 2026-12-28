@@ -31,6 +31,7 @@ nativane_win32::run(|app| {
 | TextInput | `EDIT` with one line |
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
 | Toggle | the same, drawn here like the switch in the settings of Windows |
+| Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |

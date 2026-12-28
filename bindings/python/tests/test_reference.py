@@ -26,6 +26,7 @@ from nativane import (
     Label,
     ProgressBar,
     Row,
+    Select,
     Separator,
     Slider,
     TextInput,
@@ -199,6 +200,21 @@ def toggle(ui: Ui) -> Toggle:
     return dark
 
 
+def select(ui: Ui) -> Select:
+    # snippet: Select
+    paper = ui.state("A4")
+    format = (
+        ui.select()
+        .id("format")
+        .accessible_label("Paper")
+        .options(["A4", "Letter", "Legal"])
+        .value(paper)
+        .on_change(paper.set)
+    )
+    # end: Select
+    return format
+
+
 def separator(ui: Ui) -> Separator:
     # snippet: Separator
     line = ui.separator().id("line")
@@ -276,6 +292,7 @@ class Reference(unittest.TestCase):
             toggle,
             slider,
             progress_bar,
+            select,
             separator,
             states,
             children,

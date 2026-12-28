@@ -413,6 +413,10 @@ nva_status nva_value_set_length(nva_value out, double value);
 nva_status nva_value_set_insets(nva_value out, double top, double right,
         double bottom, double left);
 
+/* The value is a list of texts, which are copied. */
+nva_status nva_value_set_strings(nva_value out, const char *const *texts,
+        const size_t *lengths, size_t count);
+
 /* The value is one of the enum of the property, such as NVA_ALIGN_CENTER. */
 nva_status nva_value_set_enum(nva_value out, int32_t value);
 
@@ -1474,8 +1478,9 @@ nva_status nva_text_input_bind_align_self(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Content of the text input. It is one line: the core removes line breaks (CR
-   and LF). Default: "". */
+/* What the user edits: the content of a text input, or the chosen option, empty
+   for none. It is one line: the core removes line breaks (CR and LF). Default:
+   "". */
 nva_status nva_text_input_set_value(nva_node node, const char *value,
         size_t value_len);
 
@@ -1496,8 +1501,9 @@ nva_status nva_text_input_bind_placeholder(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* The user changed the node's value. Gets `value`: Content of the text input.
-   It is one line: the core removes line breaks (CR and LF). */
+/* The user changed the node's value. Gets `value`: What the user edits: the
+   content of a text input, or the chosen option, empty for none. It is one
+   line: the core removes line breaks (CR and LF). */
 nva_status nva_text_input_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -2193,6 +2199,177 @@ nva_status nva_progress_bar_set_indeterminate(nva_node node, nva_bool value);
    set or bound again. */
 nva_status nva_progress_bar_bind_indeterminate(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* ---- Select --------------------------------------------------------------- */
+
+/* Shows one of several options and lets the user choose another from a list. */
+
+/* Makes a Select. Returns 0 if it fails. */
+nva_node nva_select_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_select_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_select_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_select_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_select_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_select_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_select_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_select_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_select_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_select_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_select_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window, the initial content width. Default:
+   NVA_AUTO. */
+nva_status nva_select_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_select_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window, the initial content height. Default:
+   NVA_AUTO. */
+nva_status nva_select_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_select_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_select_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_select_bind_min_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_select_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_select_bind_min_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_select_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_select_bind_max_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_select_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_select_bind_max_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_select_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_select_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_select_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_select_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_select_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_select_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Texts to choose from, all different and none empty. Each is one line: the
+   core removes line breaks (CR and LF). Default: none. */
+nva_status nva_select_set_options(nva_node node, const char *const *texts,
+        const size_t *lengths, size_t count);
+
+/* Has `options` follow signals, through nva_value_set_strings, until it is set
+   or bound again. */
+nva_status nva_select_bind_options(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* What the user edits: the content of a text input, or the chosen option, empty
+   for none. It is one line: the core removes line breaks (CR and LF). Default:
+   "". */
+nva_status nva_select_set_value(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `value` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_select_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user changed the node's value. Gets `value`: What the user edits: the
+   content of a text input, or the chosen option, empty for none. It is one
+   line: the core removes line breaks (CR and LF). */
+nva_status nva_select_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- Separator ------------------------------------------------------------ */

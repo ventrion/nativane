@@ -18,7 +18,7 @@ pub fn generate(spec: &Spec) -> io::Result<String> {
 fn source(spec: &Spec) -> String {
     let mut out = format!(
         "{HEADER}\n//! Types generated from the API spec.\n\n\
-         use crate::{{Insets, Length, Value, ValueType}};\n\n"
+         use crate::{{Insets, Length, Strings, Value, ValueType}};\n\n"
     );
 
     for e in &spec.enums {
@@ -165,6 +165,13 @@ fn properties(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "PropertyId::{} => {min},", pascal(&p.key));
     }
     out.push_str(
+        "} }\n\n/// Whether the texts of a list must all be different, and none empty.\n\
+         pub const fn is_distinct(self) -> bool { match self {\n",
+    );
+    for p in &spec.properties {
+        let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.distinct);
+    }
+    out.push_str(
         "} }\n\n/// Whether the value changes the natural size of a leaf, so that the\n\
          /// layout has to measure it again.\n\
          pub const fn affects_size(self) -> bool { match self {\n",
@@ -303,6 +310,7 @@ fn type_expr(ty: &Type) -> String {
         Type::String => "ValueType::String".to_owned(),
         Type::Length => "ValueType::Length".to_owned(),
         Type::Insets => "ValueType::Insets".to_owned(),
+        Type::Strings => "ValueType::Strings".to_owned(),
         Type::Enum(name) => format!("ValueType::Enum(EnumId::{name})"),
     }
 }
@@ -320,6 +328,8 @@ fn default_expr(ty: &Type, default: &Default) -> String {
         Default::Insets([t, r, b, l]) => {
             format!("Value::Insets(Insets::from_spec({t:?}, {r:?}, {b:?}, {l:?}))")
         }
+        Default::Strings(v) if v.is_empty() => "Value::Strings(Strings::default())".to_owned(),
+        Default::Strings(v) => format!("Value::Strings(Strings::from({v:?}))"),
         Default::Enum(v) => {
             let name = match ty {
                 Type::Enum(name) => name.as_str(),

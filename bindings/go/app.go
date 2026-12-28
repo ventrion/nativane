@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -338,6 +339,15 @@ func stringData(text string) *C.char {
 		return nil
 	}
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
+}
+
+// listData are texts for the library, one after the other, and the length of each.
+func listData(texts []string) (string, []C.size_t) {
+	lengths := make([]C.size_t, len(texts))
+	for index, text := range texts {
+		lengths[index] = C.size_t(len(text))
+	}
+	return strings.Join(texts, ""), lengths
 }
 
 // post runs a function on the goroutine of the application. Every goroutine may

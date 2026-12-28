@@ -52,6 +52,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Select
         | WidgetKind::Separator
         | WidgetKind::NativeHost => tf::FlexDirection::Column,
     };
@@ -234,6 +235,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Step
         | PropertyId::Indeterminate
         | PropertyId::Placeholder
+        | PropertyId::Options
         | PropertyId::Checked => {}
     }
 }

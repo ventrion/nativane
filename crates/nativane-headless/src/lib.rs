@@ -28,6 +28,7 @@
 //! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
 //! | TextInput | 160 x 24, whatever its content and placeholder |
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
+//! | Select | its longest option on one line, 8 of padding at each side and 16 for the arrow, 4 above and below |
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
 //! | Slider | 160 x 16, whatever its numbers |
 //! | ProgressBar | 160 x 8, whatever its numbers |
@@ -429,6 +430,13 @@ impl Headless {
         if is_edit && (!self.0.applying.get() || self.0.sends_echoes.get()) {
             self.0.sink.push(InputEvent::Edit { node, value });
         }
+    }
+
+    /// Whether the user finds this text in the list of a Select.
+    fn has_option(&self, node: NodeId, value: &Value) -> bool {
+        let controls = self.0.controls.borrow();
+        let options = controls.get(&node).map(|c| metrics::options(&c.properties));
+        matches!(value, Value::String(text) if options.is_some_and(|o| o.contains(text)))
     }
 
     /// Moves a slider as a user would: to the allowed number nearest to
@@ -836,6 +844,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Select
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {
             metrics::natural(control.kind, &control.properties, Some(frame.width))
@@ -943,6 +952,13 @@ impl Backend for HeadlessBackend {
                 checked.map_err(|error| ActionError::Failed(error.to_string()))?;
                 headless.write(node, PropertyId::Value, value.clone());
             }
+            (Action::SetValue(value), WidgetKind::Select) => {
+                if !headless.has_option(node, value) {
+                    return Err(ActionError::Failed("the list has no such option".into()));
+                }
+                // Whoever chooses what is chosen already changes nothing.
+                headless.write(node, PropertyId::Value, value.clone());
+            }
             (Action::SetValue(value), WidgetKind::Slider) => headless.choose(node, value)?,
             (Action::Submit, WidgetKind::TextInput) => push(InputEvent::Submit { node }),
             (
@@ -951,7 +967,8 @@ impl Backend for HeadlessBackend {
                 | WidgetKind::TextInput
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
-                | WidgetKind::Slider,
+                | WidgetKind::Slider
+                | WidgetKind::Select,
             ) => headless.0.focus.set(Some(node)),
             (Action::Focus, WidgetKind::NativeHost) => {
                 let contents = headless.0.contents.borrow();

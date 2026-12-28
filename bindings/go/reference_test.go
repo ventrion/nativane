@@ -165,6 +165,19 @@ func exampleToggle(ui nativane.UI) nativane.Child {
 	return dark
 }
 
+func exampleSelect(ui nativane.UI) nativane.Child {
+	// snippet: Select
+	paper := nativane.NewState(ui, "A4")
+	format := ui.Select().
+		ID("format").
+		AccessibleLabel("Paper").
+		Options("A4", "Letter", "Legal").
+		BindValue(paper).
+		OnChange(paper.Set)
+	// end: Select
+	return format
+}
+
 func exampleSeparator(ui nativane.UI) nativane.Child {
 	// snippet: Separator
 	line := ui.Separator().ID("line")
@@ -229,7 +242,7 @@ func TestReferenceKinds(t *testing.T) {
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
-			exampleSlider(ui), exampleProgressBar(ui), exampleSeparator(ui),
+			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleSeparator(ui),
 			exampleStates(ui), exampleChildren(ui),
 		)
 		return nil

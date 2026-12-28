@@ -155,6 +155,38 @@ func TestZeroValuesAreErrors(t *testing.T) {
 		"State.Set State.Get State.Set UI.Post nativane.NewState nativane.Map")
 }
 
+func TestListsOfTexts(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		selection := ui.Select()
+		window(ui, selection)
+		few := func(texts string) string { return "Strings(Strings([" + texts + "]))" }
+		return []func(){func() {
+			selection.Options("A4", "a\x00ä\"")
+			expect(t, selection, "options", few(`"A4", "a\0ä\""`))
+			selection.Options()
+			expect(t, selection, "options", few(""))
+			many := make([]string, 5000)
+			for index := range many {
+				many[index] = fmt.Sprint("Option ", index)
+			}
+			selection.Options(many...)
+			many[0] = "changed"
+			selection.Options(many[:2]...)
+			expect(t, selection, "options", few(`"changed", "Option 1"`))
+			selection.Options("A4", "A4")
+			selection.Options("A4", "")
+			selection.Options("A4", "\xc3")
+			expect(t, selection, "options", few(`"changed", "Option 1"`))
+			selection.BindOptions(nativane.NewState(ui, []string{"a", "b"}))
+			expect(t, selection, "options", few(`"a", "b"`))
+			selection.BindOptions(nativane.NewState(ui, []string(nil)))
+			expect(t, selection, "options", few(""))
+		}}
+	})
+	equal(t, len(told), 3)
+	contains(t, messages(told), "Select.Options: ", "number 1 is the same", "empty text", "UTF-8")
+}
+
 func TestValuesArriveAsTheyAre(t *testing.T) {
 	told := run(t, func(ui nativane.UI) []func() {
 		label, column, input := ui.Label(), ui.Column(), ui.TextInput()

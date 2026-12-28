@@ -375,7 +375,9 @@ pub struct Observed {
 pub enum Action {
     /// Activate it, like a click with the pointer.
     Click,
-    /// Replace the content, as typing would.
+    /// Replace the content, as typing would, or choose an option, as from its list.
+    /// The core refuses a text that is none of the options, so it is always one of
+    /// those that the backend was sent last.
     SetValue(Value),
     /// Change a check mark to the other state.
     Toggle,
@@ -421,7 +423,10 @@ impl Action {
                 WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle
             ),
             Action::Toggle => matches!(kind, WidgetKind::Checkbox | WidgetKind::Toggle),
-            Action::SetValue(_) => matches!(kind, WidgetKind::TextInput | WidgetKind::Slider),
+            Action::SetValue(_) => matches!(
+                kind,
+                WidgetKind::TextInput | WidgetKind::Slider | WidgetKind::Select
+            ),
             Action::Submit => kind == WidgetKind::TextInput,
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),

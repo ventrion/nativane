@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import unittest
+from collections import UserList, deque
 from collections.abc import Iterator
 
 from support import described, run
@@ -137,6 +138,57 @@ class Signals(unittest.TestCase):
             [
                 'Label.text: property "text" takes a str without halves of surrogate '
                 "pairs such as '\\ud800' at 4, not 'bad \\ud800'"
+            ],
+        )
+
+    def test_a_list_of_texts_is_any_sequence_but_a_text(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            texts = ["A4", "a\0b é🙂"]
+            select = ui.select()
+            ui.window().child(select)
+            for value in (texts, tuple(texts), deque(texts), UserList(texts)):
+                select.options([])
+                self.assertNotIn("options", described(select))
+                select.options(value)
+                shown = described(select).replace("\\u{0}", "\\0")
+                self.assertIn('Strings(["A4", "a\\0b é🙂"])', shown)
+            changing = ui.state(texts)
+            select.options(changing)
+            yield
+            # The library has a copy, which a change in place does not touch.
+            texts.append("Letter")
+            self.assertNotIn("Letter", described(select))
+            changing.set(texts)
+            yield
+            self.assertIn("Letter", described(select))
+
+        run(interface)
+
+        def build(ui: Ui) -> None:
+            select = ui.select()
+            select.options("A4")  # type: ignore[arg-type]
+            select.options(ui.state("A4"))  # type: ignore[arg-type]
+            select.options({"A4"})  # type: ignore[arg-type]
+            select.options(["A4", 5])  # type: ignore[list-item]
+            select.options(["bad \ud800"])
+            select.options(["A4", "A4"])
+            select.options([""])
+
+        takes = 'Select.options: property "options" takes'
+        self.assertEqual(
+            refusal(build),
+            [
+                f"{takes} a list of str, not 'A4'",
+                f"{takes} a list of str, not 'A4'",
+                f"{takes} a list of str, not {{'A4'}}",
+                f"{takes} a list, each a str, which number 1, counted from 0, is not, "
+                "not ['A4', 5]",
+                f"{takes} a list, each a str without halves of surrogate pairs such as "
+                "'\\ud800' at 4, which number 0, counted from 0, is not, not "
+                "['bad \\ud800']",
+                f"{takes} different texts, but number 1 is the same as number 0, "
+                "counted from 0",
+                f"{takes} no empty text, as number 0 is, counted from 0",
             ],
         )
 

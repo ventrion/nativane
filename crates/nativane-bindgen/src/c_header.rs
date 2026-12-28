@@ -342,6 +342,8 @@ fn declaration(ty: &CType, name: &str) -> String {
         CType::Text | CType::UserData | CType::Signals | CType::GtkWidget | CType::NsView => {
             format!("{} *{name}", type_name(ty))
         }
+        CType::Texts => format!("const char *const *{name}"),
+        CType::Lengths => format!("const size_t *{name}"),
         CType::Code(code) => format!("nva_{code} {name}"),
         _ => format!("{} {name}", type_name(ty)),
     }
@@ -361,8 +363,8 @@ fn type_name(ty: &CType) -> &'static str {
         CType::F64 => "double",
         CType::I32 | CType::Code(_) => "int32_t",
         CType::U32 => "uint32_t",
-        CType::Size => "size_t",
-        CType::Text => "const char",
+        CType::Size | CType::Lengths => "size_t",
+        CType::Text | CType::Texts => "const char",
         CType::Signals => "const nva_signal",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "HWND",

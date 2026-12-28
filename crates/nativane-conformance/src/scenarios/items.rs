@@ -373,6 +373,21 @@ items!(
 );
 
 items!(
+    "select_items", build_select, check_select, SELECT,
+    is_host: false,
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    make: |ui| ui.select().accessible_label("x").options(["x"]),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.select()
+            .id("enabled")
+            .accessible_label("x")
+            .options(["refused", "x"])
+            .value("x")
+            .enabled(enabled(changed)),
+    ))
+);
+
+items!(
     "slider_items", build_slider, check_slider, SLIDER,
     is_host: false,
     traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },

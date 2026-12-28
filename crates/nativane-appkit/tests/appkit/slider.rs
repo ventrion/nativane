@@ -1,20 +1,18 @@
 //! The slider of a Slider and the bar of a ProgressBar.
 
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSEvent, NSEventModifierFlags, NSEventType, NSProgressIndicator, NSSlider,
     NSView,
 };
 use nativane_core::{Action, ActionError, EventKind, NodeId, PropertyId, Value, WidgetKind};
-use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Imp, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
 
-use crate::support::{Key, Seen, Ui, handled, is_tracking, main_thread};
+use crate::support::{Key, Seen, Ui, handled, is_tracking, main_thread, wheel};
 
 crate::tests![
     the_keys_move_a_slider_by_steps_by_tenths_and_to_its_limits,
@@ -303,43 +301,6 @@ fn a_value_can_be_corrected_during_a_drag() {
     assert_eq!(ui.value(node, PropertyId::Number), Value::F64(50.0));
 }
 
-/// An event of the Core Graphics framework.
-#[repr(C)]
-struct CGEvent([u8; 0]);
-
-// SAFETY: the name is that which the framework has for the structure.
-unsafe impl RefEncode for CGEvent {
-    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
-}
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventCreateScrollWheelEvent2(
-        source: *const c_void,
-        unit: u32,
-        wheels: u32,
-        first: i32,
-        second: i32,
-        third: i32,
-    ) -> *mut CGEvent;
-    fn CFRelease(object: *const c_void);
-}
-
-/// The units of the events of a trackpad, which are pixels, and of a wheel.
-const UNITS: [u32; 2] = [0, 1];
-
-/// One turn of the wheel towards the user, which is sent to nobody.
-fn wheel(unit: u32) -> Retained<NSEvent> {
-    // SAFETY: makes an event, for one wheel, which is released once.
-    unsafe {
-        let made = CGEventCreateScrollWheelEvent2(std::ptr::null(), unit, 1, -3, 0, 0);
-        let event: Option<Retained<NSEvent>> =
-            msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()];
-        CFRelease(made.cast());
-        event.unwrap()
-    }
-}
-
 define_class!(
     /// Counts the turns of the wheel that reach it, as a view that scrolls gets them.
     /// One of macOS would not scroll while the screen is locked.
@@ -371,8 +332,9 @@ fn the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in() {
     let content = ui.native(window).contentView().unwrap();
     content.addSubview(&around);
     around.addSubview(&control);
-    for unit in UNITS {
-        control.scrollWheel(&wheel(unit));
+    // In the pixels of a trackpad and in the lines of a wheel.
+    for unit in [0, 1] {
+        control.scrollWheel(&wheel(unit, -3));
     }
     ui.wait_for("the wheel", || around.ivars().get() == 2);
     ui.pass();

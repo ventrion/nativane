@@ -17,6 +17,7 @@ mod row;
 mod rows;
 mod screenshot;
 mod scrolling;
+mod select;
 mod separator;
 mod slider;
 mod text;
@@ -35,6 +36,7 @@ pub static SCENARIOS: &[Scenario] = &[
     checkbox::CHECKBOX,
     chosen::CHOSEN,
     toggle::TOGGLE,
+    select::SELECT,
     separator::SEPARATOR,
     slider::SLIDER,
     progress_bar::PROGRESS_BAR,
@@ -50,6 +52,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::TEXT_INPUT,
     items::CHECKBOX,
     items::TOGGLE,
+    items::SELECT,
     items::SEPARATOR,
     items::SLIDER,
     items::PROGRESS_BAR,

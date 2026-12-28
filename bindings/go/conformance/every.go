@@ -149,10 +149,10 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
-		Value(27).
-		Minimum(28).
-		Maximum(29).
-		Step(30).
+		Value(28).
+		Minimum(29).
+		Maximum(30).
+		Step(31).
 		OnChange(func(value float64) { log.eventWith("slider", "change", value) }))
 	all.Child(ui.ProgressBar().ID("progress_bar").
 		AccessibleLabel("accessible_label of ProgressBar é🙂").
@@ -166,9 +166,24 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
-		Value(27).
-		Maximum(29).
+		Value(28).
+		Maximum(30).
 		Indeterminate(true))
+	all.Child(ui.Select().ID("select").
+		AccessibleLabel("accessible_label of Select é🙂").
+		AccessibleDescription("accessible_description of Select é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		Options("value of Select é🙂", "options of Select é🙂", "last of Select é🙂").
+		Value("value of Select é🙂").
+		OnChange(func(value string) { log.eventWith("select", "change", value) }))
 	all.Child(ui.Separator().ID("separator").
 		AccessibleLabel("accessible_label of Separator é🙂").
 		AccessibleDescription("accessible_description of Separator é🙂").
@@ -236,6 +251,10 @@ func every(ui nativane.UI) error {
 	all.Child(ui.ProgressBar().ID("progress_bar_visible").
 		Visible(false))
 	all.Child(ui.ProgressBar().ID("progress_bar_enabled").
+		Enabled(false))
+	all.Child(ui.Select().ID("select_visible").
+		Visible(false))
+	all.Child(ui.Select().ID("select_enabled").
 		Enabled(false))
 	all.Child(ui.Separator().ID("separator_visible").
 		Visible(false))

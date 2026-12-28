@@ -70,6 +70,7 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => text(value),
+        Sample::Texts(texts) => crate::samples::list(texts, text),
         Sample::Auto => "nativane.Auto".into(),
         Sample::Insets([t, r, b, l]) => {
             format!("nativane.Insets{{Top: {t}, Right: {r}, Bottom: {b}, Left: {l}}}")

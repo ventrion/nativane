@@ -1,10 +1,11 @@
 # The API spec of Nativane: the one definition of widget kinds, properties, events,
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
-# Types: bool, f64, string, length, insets, or the name of an enum below.
+# Types: bool, f64, string, strings (a list of texts), length, insets, or the name of an enum below.
 # Defaults: a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
+# `distinct = true` marks strings that must all be different, and none empty.
 # `name` tells the properties apart. `spelled`, if given, is what the API calls
 # the property instead, so that two kinds can have a `value` of two types.
 # `affects_size = true` marks a property whose value changes the natural size of
@@ -223,13 +224,21 @@ doc = "Whether the text breaks into several lines when it does not fit."
 name = "value"
 type = "string"
 default = ""
-doc = "Content of the text input. It is one line: the core removes line breaks (CR and LF)."
+doc = "What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
 name = "placeholder"
 type = "string"
 default = ""
 doc = "Hint shown while the text input is empty. The core removes line breaks (CR and LF)."
+
+[[property]]
+name = "options"
+type = "strings"
+default = []
+distinct = true
+affects_size = true
+doc = "Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
 name = "checked"
@@ -423,6 +432,17 @@ doc = "A bar that shows how far some work is."
 children = "none"
 groups = ["common", "control", "item"]
 properties = ["number", "maximum", "indeterminate"]
+
+[[kind]]
+name = "Select"
+doc = "Shows one of several options and lets the user choose another from a list."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["options", "value"]
+events = [
+  { name = "change", property = "value" },
+]
 
 [[kind]]
 name = "Separator"

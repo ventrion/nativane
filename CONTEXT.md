@@ -14,6 +14,14 @@ _Avoid_: Element, component, view
 The type of a node (Button, Column, ...), defined in the API spec.
 _Avoid_: Class, control type
 
+**Select**:
+The widget kind that shows one of several options and lets the user choose another from a list.
+_Avoid_: Combo box, drop-down, pop-up button, picker
+
+**Option**:
+One text of a Select to choose from. The chosen one is the `value`, by its text and not by its place.
+_Avoid_: Item, entry, index
+
 **Toggle**:
 The widget kind of a switch that is on or off, with its text before it.
 _Avoid_: Switch (a keyword of several host languages), toggle button

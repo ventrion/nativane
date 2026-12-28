@@ -4,7 +4,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EXPANDTABS,
     DT_NOPREFIX, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, GetCharWidth32W, GetDC,
-    GetTextMetricsW, HDC, HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, TEXTMETRICW,
+    GetTextExtentPoint32W, GetTextMetricsW, HDC, HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject,
+    TEXTMETRICW,
 };
 use windows::Win32::UI::Controls::{BCM_GETIDEALSIZE, BCM_SETTEXTMARGIN};
 use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
@@ -165,6 +166,21 @@ pub(crate) fn text_size(font: &Font, text: &str, width: Option<i32>) -> (i32, i3
             };
         }
         (area.right, height)
+    })
+}
+
+/// The width of the widest of these texts, each in one line.
+pub(crate) fn widest<'a>(font: &Font, texts: impl Iterator<Item = &'a str>) -> i32 {
+    font.with_context(|context| {
+        let widths = texts.map(|text| {
+            let text: Vec<u16> = text.encode_utf16().collect();
+            let mut size = SIZE::default();
+            // SAFETY: the text is as long as the slice says, and `size` is there for
+            // the call to write into.
+            let _ = unsafe { GetTextExtentPoint32W(context, &text, &mut size) };
+            size.cx
+        });
+        widths.max().unwrap_or(0)
     })
 }
 

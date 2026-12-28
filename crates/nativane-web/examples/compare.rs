@@ -174,6 +174,11 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
         ValueType::F64 => Value::F64(value.as_f64()?),
         ValueType::String => Value::String(value.as_string()?),
         ValueType::Length => Value::Length(Length::px(value.as_f64()?).ok()?),
+        ValueType::Strings => {
+            let texts = js_sys::Array::from(value);
+            let texts = texts.iter().map(|text| text.as_string());
+            Value::Strings(texts.collect::<Option<Vec<_>>>()?.into())
+        }
         ValueType::Insets => {
             let sides = Array::from(value);
             let side = |index| sides.get(index).as_f64();

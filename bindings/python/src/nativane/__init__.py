@@ -49,7 +49,7 @@ from ._app import App
 from ._errors import Error, InterfaceError, RunError
 from ._node import Child, Node
 from ._signal import Signal, State
-from ._values import Insets, Length
+from ._values import Insets, Length, Texts
 from ._widgets import *  # noqa: F403
 
 __all__ = [
@@ -63,5 +63,6 @@ __all__ = [
     "RunError",
     "Signal",
     "State",
+    "Texts",
 ]
 __all__ += _widgets.__all__

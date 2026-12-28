@@ -1933,7 +1933,7 @@ func (n TextInput) BindAlignSelf(value Signal[AlignSelf]) TextInput {
 	return n
 }
 
-// Value sets a property: content of the text input. It is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n TextInput) Value(value string) TextInput {
@@ -1963,7 +1963,7 @@ func (n TextInput) BindPlaceholder(value Signal[string]) TextInput {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: content of the text input. It is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n TextInput) OnChange(handler func(value string)) TextInput {
@@ -3200,6 +3200,297 @@ func (n ProgressBar) Detach() {
 // again is an error.
 func (n ProgressBar) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "ProgressBar", "Destroy")
+}
+
+// Select makes a node of the kind [Select]: shows one of several options and lets the user choose another from a list.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Select() Select {
+	return Select{item{ui.make(C.nativane_go_make_fn(C.nva_select_new), "Select")}}
+}
+
+// Select is a handle of a node: shows one of several options and lets the user choose another from a list.
+//
+// [UI.Select] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Select struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Select) ID(value string) Select {
+	n.setString(C.nativane_go_string_fn(C.nva_select_set_id), "Select", "ID", value)
+	return n
+}
+
+// BindID has the property of [Select.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindID(value Signal[string]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_id), "Select", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Select) Visible(value bool) Select {
+	n.setBool(C.nativane_go_bool_fn(C.nva_select_set_visible), "Select", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Select.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindVisible(value Signal[bool]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_visible), "Select", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Select) AccessibleLabel(value string) Select {
+	n.setString(C.nativane_go_string_fn(C.nva_select_set_accessible_label), "Select", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Select.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindAccessibleLabel(value Signal[string]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_accessible_label), "Select", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Select) AccessibleDescription(value string) Select {
+	n.setString(C.nativane_go_string_fn(C.nva_select_set_accessible_description), "Select", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Select.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindAccessibleDescription(value Signal[string]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_accessible_description), "Select", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Select) Enabled(value bool) Select {
+	n.setBool(C.nativane_go_bool_fn(C.nva_select_set_enabled), "Select", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Select.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindEnabled(value Signal[bool]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_enabled), "Select", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window, the initial content width.
+//
+// Default: [Auto].
+func (n Select) Width(value Length) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_width), "Select", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Select.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindWidth(value Signal[Length]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_width), "Select", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window, the initial content height.
+//
+// Default: [Auto].
+func (n Select) Height(value Length) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_height), "Select", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Select.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindHeight(value Signal[Length]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_height), "Select", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Select) MinWidth(value Length) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_min_width), "Select", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Select.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindMinWidth(value Signal[Length]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_min_width), "Select", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Select) MinHeight(value Length) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_min_height), "Select", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Select.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindMinHeight(value Signal[Length]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_min_height), "Select", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Select) MaxWidth(value Length) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_max_width), "Select", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Select.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindMaxWidth(value Signal[Length]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_max_width), "Select", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Select) MaxHeight(value Length) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_max_height), "Select", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Select.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindMaxHeight(value Signal[Length]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_max_height), "Select", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes.
+//
+// Default: 0. Smallest: 0.
+func (n Select) Grow(value float64) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_grow), "Select", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Select.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindGrow(value Signal[float64]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_grow), "Select", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Select) Shrink(value float64) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_shrink), "Select", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Select.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindShrink(value Signal[float64]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_shrink), "Select", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Select) AlignSelf(value AlignSelf) Select {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_select_set_align_self), "Select", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Select.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindAlignSelf(value Signal[AlignSelf]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_align_self), "Select", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// Options sets a property: texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+//
+// Default: none.
+func (n Select) Options(texts ...string) Select {
+	n.setStrings(C.nativane_go_strings_fn(C.nva_select_set_options), "Select", "Options", texts)
+	return n
+}
+
+// BindOptions has the property of [Select.Options] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindOptions(value Signal[[]string]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_options), "Select", "BindOptions", value, passStrings)
+	return n
+}
+
+// Value sets a property: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+//
+// Default: "".
+func (n Select) Value(value string) Select {
+	n.setString(C.nativane_go_string_fn(C.nva_select_set_value), "Select", "Value", value)
+	return n
+}
+
+// BindValue has the property of [Select.Value] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindValue(value Signal[string]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_value), "Select", "BindValue", value, passString)
+	return n
+}
+
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+//
+// It replaces the handler set before.
+func (n Select) OnChange(handler func(value string)) Select {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_select_on_change), "Select", "OnChange", handler)
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n Select) Focus() Select {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "Select", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Select) ScrollIntoView() Select {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Select", "ScrollIntoView")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Select.Destroy]
+// if it is not needed again.
+func (n Select) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Select", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Select) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Select", "Destroy")
 }
 
 // Separator makes a node of the kind [Separator]: a line across its container, between what comes before and after it.

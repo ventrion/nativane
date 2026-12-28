@@ -188,6 +188,20 @@ nativane::toggle toggle(nativane::ui ui)
     return dark;
 }
 
+nativane::select select(nativane::ui ui)
+{
+    // snippet: Select
+    auto paper = ui.state(std::string("A4"));
+    auto format = ui.select()
+                      .id("format")
+                      .accessible_label("Paper")
+                      .options({"A4", "Letter", "Legal"})
+                      .value(paper)
+                      .on_change([=](const std::string& name) { paper.set(name); });
+    // end: Select
+    return format;
+}
+
 nativane::separator separator(nativane::ui ui)
 {
     // snippet: Separator
@@ -263,7 +277,7 @@ void every_kind_of_node_runs()
         settings_window(ui);
         ui.window().child(ui.column().children({column(ui), row(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
-            separator(ui), states(ui), children(ui)}));
+            select(ui), separator(ui), states(ui), children(ui)}));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

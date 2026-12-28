@@ -3,7 +3,7 @@
 
 //! Types generated from the API spec.
 
-use crate::{Insets, Length, Value, ValueType};
+use crate::{Insets, Length, Strings, Value, ValueType};
 
 /// How a container places its children on the cross axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -330,10 +330,12 @@ pub enum PropertyId {
     Text,
     /// Whether the text breaks into several lines when it does not fit.
     Wrap,
-    /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
     Value,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    Options,
     /// Whether the box is checked.
     Checked,
     /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
@@ -375,6 +377,7 @@ impl PropertyId {
         PropertyId::Wrap,
         PropertyId::Value,
         PropertyId::Placeholder,
+        PropertyId::Options,
         PropertyId::Checked,
         PropertyId::Number,
         PropertyId::Minimum,
@@ -410,6 +413,7 @@ impl PropertyId {
             PropertyId::Wrap => "wrap",
             PropertyId::Value => "value",
             PropertyId::Placeholder => "placeholder",
+            PropertyId::Options => "options",
             PropertyId::Checked => "checked",
             PropertyId::Number => "value",
             PropertyId::Minimum => "minimum",
@@ -448,6 +452,7 @@ impl PropertyId {
             PropertyId::Wrap => ValueType::Bool,
             PropertyId::Value => ValueType::String,
             PropertyId::Placeholder => ValueType::String,
+            PropertyId::Options => ValueType::Strings,
             PropertyId::Checked => ValueType::Bool,
             PropertyId::Number => ValueType::F64,
             PropertyId::Minimum => ValueType::F64,
@@ -484,12 +489,50 @@ impl PropertyId {
             PropertyId::Wrap => None,
             PropertyId::Value => None,
             PropertyId::Placeholder => None,
+            PropertyId::Options => None,
             PropertyId::Checked => None,
             PropertyId::Number => None,
             PropertyId::Minimum => None,
             PropertyId::Maximum => None,
             PropertyId::Step => Some(0.0),
             PropertyId::Indeterminate => None,
+        }
+    }
+
+    /// Whether the texts of a list must all be different, and none empty.
+    pub const fn is_distinct(self) -> bool {
+        match self {
+            PropertyId::Id => false,
+            PropertyId::Visible => false,
+            PropertyId::AccessibleLabel => false,
+            PropertyId::AccessibleDescription => false,
+            PropertyId::Enabled => false,
+            PropertyId::Width => false,
+            PropertyId::Height => false,
+            PropertyId::MinWidth => false,
+            PropertyId::MinHeight => false,
+            PropertyId::MaxWidth => false,
+            PropertyId::MaxHeight => false,
+            PropertyId::Grow => false,
+            PropertyId::Shrink => false,
+            PropertyId::AlignSelf => false,
+            PropertyId::Title => false,
+            PropertyId::Gap => false,
+            PropertyId::Padding => false,
+            PropertyId::Align => false,
+            PropertyId::Justify => false,
+            PropertyId::Axis => false,
+            PropertyId::Text => false,
+            PropertyId::Wrap => false,
+            PropertyId::Value => false,
+            PropertyId::Placeholder => false,
+            PropertyId::Options => true,
+            PropertyId::Checked => false,
+            PropertyId::Number => false,
+            PropertyId::Minimum => false,
+            PropertyId::Maximum => false,
+            PropertyId::Step => false,
+            PropertyId::Indeterminate => false,
         }
     }
 
@@ -521,6 +564,7 @@ impl PropertyId {
             PropertyId::Wrap => true,
             PropertyId::Value => false,
             PropertyId::Placeholder => false,
+            PropertyId::Options => true,
             PropertyId::Checked => false,
             PropertyId::Number => false,
             PropertyId::Minimum => false,
@@ -557,6 +601,7 @@ impl PropertyId {
             PropertyId::Wrap => Value::Bool(true),
             PropertyId::Value => Value::String(String::new()),
             PropertyId::Placeholder => Value::String(String::new()),
+            PropertyId::Options => Value::Strings(Strings::default()),
             PropertyId::Checked => Value::Bool(false),
             PropertyId::Number => Value::F64(0.0),
             PropertyId::Minimum => Value::F64(0.0),
@@ -614,6 +659,8 @@ pub enum WidgetKind {
     Slider,
     /// A bar that shows how far some work is.
     ProgressBar,
+    /// Shows one of several options and lets the user choose another from a list.
+    Select,
     /// A line across its container, between what comes before and after it.
     Separator,
     /// Hosts one platform widget supplied by the application.
@@ -634,6 +681,7 @@ impl WidgetKind {
         WidgetKind::Toggle,
         WidgetKind::Slider,
         WidgetKind::ProgressBar,
+        WidgetKind::Select,
         WidgetKind::Separator,
         WidgetKind::NativeHost,
     ];
@@ -652,6 +700,7 @@ impl WidgetKind {
             WidgetKind::Toggle => "Toggle",
             WidgetKind::Slider => "Slider",
             WidgetKind::ProgressBar => "ProgressBar",
+            WidgetKind::Select => "Select",
             WidgetKind::Separator => "Separator",
             WidgetKind::NativeHost => "NativeHost",
         }
@@ -673,6 +722,7 @@ impl WidgetKind {
             WidgetKind::Toggle => Children::None,
             WidgetKind::Slider => Children::None,
             WidgetKind::ProgressBar => Children::None,
+            WidgetKind::Select => Children::None,
             WidgetKind::Separator => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
@@ -692,6 +742,7 @@ impl WidgetKind {
             WidgetKind::Toggle => true,
             WidgetKind::Slider => true,
             WidgetKind::ProgressBar => false,
+            WidgetKind::Select => true,
             WidgetKind::Separator => false,
             WidgetKind::NativeHost => true,
         }
@@ -712,6 +763,7 @@ impl WidgetKind {
             WidgetKind::Toggle => true,
             WidgetKind::Slider => true,
             WidgetKind::ProgressBar => true,
+            WidgetKind::Select => true,
             WidgetKind::Separator => true,
             WidgetKind::NativeHost => true,
         }
@@ -732,6 +784,7 @@ impl WidgetKind {
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
+            WidgetKind::Select => &[],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }
@@ -934,6 +987,24 @@ impl WidgetKind {
                 PropertyId::Maximum,
                 PropertyId::Indeterminate,
             ],
+            WidgetKind::Select => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Options,
+                PropertyId::Value,
+            ],
             WidgetKind::Separator => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -1021,6 +1092,11 @@ impl WidgetKind {
                 property: Some(PropertyId::Number),
             }],
             WidgetKind::ProgressBar => &[],
+            WidgetKind::Select => &[EventSignature {
+                kind: EventKind::Change,
+                payload: Some(ValueType::String),
+                property: Some(PropertyId::Value),
+            }],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }

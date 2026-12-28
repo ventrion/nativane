@@ -1,8 +1,10 @@
 //! The control of each kind: how it is made, how its properties are written, what
 //! the user has changed in it and what it measures.
 
+use std::borrow::Cow;
+
 use nativane_core::{
-    BackendError, MeasureRequest, PropertyId, Scale as Steps, Size, Value, WidgetKind,
+    BackendError, MeasureRequest, PropertyId, Scale as Steps, Size, Strings, Value, WidgetKind,
     progress_shown,
 };
 use windows::Win32::Foundation::HWND;
@@ -23,6 +25,18 @@ pub(crate) struct Look {
     pub range: Range,
     pub label: String,
     pub description: String,
+    /// Of a Select.
+    pub options: Strings,
+}
+
+impl Look {
+    /// The place of this option of a Select, if it has it.
+    pub fn option(&self, value: &Value) -> Option<usize> {
+        match value {
+            Value::String(value) => self.options.iter().position(|option| option == value),
+            _ => None,
+        }
+    }
 }
 
 /// The numbers of a Slider or a ProgressBar.
@@ -219,6 +233,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Slider => Some(Sort::Slider),
         WidgetKind::ProgressBar => Some(Sort::ProgressBar),
         WidgetKind::TextInput => Some(Sort::TextInput),
+        WidgetKind::Select => Some(Sort::Select),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
         // Not finished.
@@ -229,7 +244,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
 /// What the user can edit in a new control.
 pub(crate) fn first_content(kind: WidgetKind) -> Option<Value> {
     match kind {
-        WidgetKind::TextInput => Some(Value::String(String::new())),
+        WidgetKind::TextInput | WidgetKind::Select => Some(Value::String(String::new())),
         WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
         _ => None,
     }
@@ -303,9 +318,13 @@ pub(crate) struct Common<'a> {
 
 /// Gives a control the dark look or the normal one, as the theme has it.
 pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
-    match kind {
-        WidgetKind::ProgressBar => sys::color_progress(handle, theme.colors.progress()),
-        _ => sys::add_styles(handle, kind == WidgetKind::TextInput, theme.is_dark),
+    if kind == WidgetKind::ProgressBar {
+        return sys::color_progress(handle, theme.colors.progress());
+    }
+    let has_field = matches!(kind, WidgetKind::TextInput | WidgetKind::Select);
+    sys::add_styles(handle, has_field, theme.is_dark);
+    if kind == WidgetKind::Select {
+        sys::style_list(handle, theme.is_dark);
     }
 }
 
@@ -347,7 +366,12 @@ pub(crate) fn create(
     if !look.text.is_empty() {
         sys::set_text(handle, &window_text(kind, &look.text));
     }
+    if kind == WidgetKind::Select {
+        show_options(handle, &look.options);
+        sys::choose(handle, value.and_then(|value| look.option(value)));
+    }
     match value {
+        _ if kind == WidgetKind::Select => {}
         Some(Value::String(text)) if !text.is_empty() => sys::set_text(handle, text),
         Some(Value::Bool(true)) => sys::set_checked(handle, true),
         _ => {}
@@ -356,6 +380,26 @@ pub(crate) fn create(
         common.names.set(handle, name(look), &look.description);
     }
     Ok(handle)
+}
+
+/// An option as Windows can hold it: without U+0000.
+pub(crate) fn shown(option: &str) -> Cow<'_, str> {
+    match option.contains('\0') {
+        true => option.replace('\0', "\u{fffd}").into(),
+        false => option.into(),
+    }
+}
+
+/// Gives a Select its options. None of them is chosen then.
+fn show_options(handle: HWND, options: &Strings) {
+    let options: Vec<_> = options.iter().map(|option| shown(option)).collect();
+    sys::fill_list(handle, options.iter().map(|option| &**option));
+}
+
+/// The width of the longest option of a Select.
+pub(crate) fn options_width(look: &Look, fonts: &FontSet) -> i32 {
+    let options: Vec<_> = look.options.iter().map(|option| shown(option)).collect();
+    sys::widest(&fonts.font, options.iter().map(|option| &**option))
 }
 
 /// Gives a control the font of a scale, and what else depends on it.
@@ -378,6 +422,11 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
             sys::show_lines(handle, has_lines(kind, new));
         }
         sys::set_text(handle, &window_text(kind, &new.text));
+    }
+    if old.options != new.options {
+        // Its rows would change under the pointer.
+        sys::close_list(handle);
+        show_options(handle, &new.options);
     }
     if old.range != new.range {
         match kind {
@@ -454,6 +503,12 @@ pub(crate) fn measure(
             let height = input_height(control, fonts) + space;
             (scale.up(INPUT_WIDTH), height.max(scale.up(BUTTON_SIZE.1)))
         }
+        (WidgetKind::Select, _) => {
+            // As high as a TextInput, so that both fit in a Row.
+            let height = input_height(control, fonts) + scale.up(INPUT_SPACE);
+            let width = select_width(control, fonts);
+            (width, height.max(scale.up(BUTTON_SIZE.1)))
+        }
         _ => {
             let (width, height) = ideal_size(control, fonts);
             let least = (scale.up(BUTTON_SIZE.0), scale.up(BUTTON_SIZE.1));
@@ -480,6 +535,11 @@ fn checkbox_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
     ideal_size(control, fonts)
 }
 
+/// What the longest option of a Select needs, with the arrow.
+fn select_width(control: &Control, fonts: &FontSet) -> i32 {
+    options_width(&control.look, fonts) + sys::select_width_around(control.dpi)
+}
+
 fn toggle_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
     sys::toggle_size(&fonts.font, &control.look.text, control.dpi)
 }
@@ -504,6 +564,7 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         }
         // It scrolls a text that is longer.
         WidgetKind::TextInput => (control.place.width, input_height(control, fonts)),
+        WidgetKind::Select => (select_width(control, fonts), input_height(control, fonts)),
         WidgetKind::Checkbox => checkbox_size(control, fonts),
         WidgetKind::Toggle => toggle_size(control, fonts),
         WidgetKind::Slider => (

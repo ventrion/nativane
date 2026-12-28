@@ -40,6 +40,13 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
         ("click", None) => ui.click(id, &[&line]),
         ("submit", None) => ui.submit(id, &[&line]),
         ("close_requested" | "closed", None) => ui.close(id, &[&line]),
+        // One of the options, and not the one that the program has set.
+        ("change", Some("String")) if node.kind == "Select" => {
+            let Some(PropertyValue::Strings(options)) = expected(node).remove("options") else {
+                panic!("{id} has no options");
+            };
+            ui.set_value(id, &options[1], &[&format!("{line}: {}", options[1])]);
+        }
         ("change", Some("String")) => {
             ui.set_value(id, "typed é", &[&format!("{line}: typed é")]);
         }
@@ -84,6 +91,7 @@ fn expected(node: &SampleNode) -> BTreeMap<String, PropertyValue> {
             Sample::Bool(value) => PropertyValue::Bool(*value),
             Sample::Number(value) => PropertyValue::Number(*value),
             Sample::Text(value) => PropertyValue::String(value.clone()),
+            Sample::Texts(texts) => PropertyValue::Strings(texts.clone()),
             Sample::Auto => PropertyValue::String("auto".into()),
             Sample::Insets([t, r, b, l]) => {
                 Value::Insets(Insets::new(*t, *r, *b, *l).expect("insets")).into()

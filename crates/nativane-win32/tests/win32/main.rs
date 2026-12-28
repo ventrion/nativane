@@ -10,6 +10,7 @@ mod lifecycle;
 mod looks;
 mod native_host;
 mod resize;
+mod select;
 mod slider;
 mod support;
 mod text_input;

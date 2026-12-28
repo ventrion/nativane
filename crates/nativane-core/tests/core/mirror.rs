@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nativane_core::{
-    Application, EventKind, InputEvent, Insets, Justify, Length, NodeId, PropertyId, Value,
-    ValueType, WidgetKind,
+    Application, EventKind, InputEvent, Insets, Justify, Length, NodeId, PropertyId, Strings,
+    Value, ValueType, WidgetKind,
 };
 use proptest::prelude::*;
 
@@ -82,6 +82,11 @@ fn value(property: PropertyId, choice: usize) -> Value {
         ValueType::String => ["", "a", "b", "c"][choice].into(),
         ValueType::Length => Length::px(number).unwrap_or(Length::AUTO).into(),
         ValueType::Insets => Insets::uniform(number).unwrap().into(),
+        // The last one is refused.
+        ValueType::Strings => {
+            let texts = [vec![], vec!["a"], vec!["b", "a"], vec!["a", "a"]];
+            Strings::from_iter(texts[choice].clone()).into()
+        }
         ValueType::Enum(_) => Justify::ALL[choice].into(),
     }
 }

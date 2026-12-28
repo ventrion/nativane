@@ -37,6 +37,10 @@ pub enum CType {
     Size,
     /// `const char *`, always followed by its length
     Text,
+    /// `const char *const *`, always followed by their lengths and their number
+    Texts,
+    /// `const size_t *`, for the lengths of texts
+    Lengths,
     /// `const nva_signal *`, always followed by their number
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
@@ -826,6 +830,15 @@ fn by_hand() -> Vec<Section<'static>> {
                     "The value is a distance for each side.",
                 ),
                 set_value(
+                    "strings",
+                    vec![
+                        parameter("texts", CType::Texts),
+                        parameter("lengths", CType::Lengths),
+                        parameter("count", Size),
+                    ],
+                    "The value is a list of texts, which are copied.",
+                ),
+                set_value(
                     "enum",
                     vec![parameter("value", I32)],
                     "The value is one of the enum of the property, such as NVA_ALIGN_CENTER.",
@@ -916,6 +929,11 @@ fn value(ty: &Type) -> Vec<Parameter> {
         Type::Insets => ["top", "right", "bottom", "left"]
             .map(|side| parameter(side, CType::F64))
             .to_vec(),
+        Type::Strings => vec![
+            parameter("texts", CType::Texts),
+            parameter("lengths", CType::Lengths),
+            parameter("count", CType::Size),
+        ],
         Type::Enum(name) => vec![parameter("value", CType::Code(snake(name)))],
     }
 }
@@ -928,6 +946,7 @@ fn value_setter(ty: &Type) -> &'static str {
         Type::String => "nva_value_set_string",
         Type::Length => "nva_value_set_length",
         Type::Insets => "nva_value_set_insets",
+        Type::Strings => "nva_value_set_strings",
         Type::Enum(_) => "nva_value_set_enum",
     }
 }
@@ -942,6 +961,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::F64) => F64_EVENT,
         Some(Type::Length) => "nva_length_event_fn",
         Some(Type::Insets) => "nva_insets_event_fn",
+        Some(Type::Strings) => "nva_strings_event_fn",
         Some(Type::Enum(_)) => "nva_code_event_fn",
     }
 }
@@ -955,6 +975,8 @@ fn property_doc(property: &Property) -> String {
         Default::Length(Some(value)) => value.to_string(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("{t} on all sides"),
         Default::Insets([t, r, b, l]) => format!("{t}, {r}, {b}, {l}"),
+        Default::Strings(texts) if texts.is_empty() => "none".to_owned(),
+        Default::Strings(texts) => format!("{texts:?}"),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => format!("NVA_{}_{value}", snake(name)).to_uppercase(),
             _ => value.clone(),
