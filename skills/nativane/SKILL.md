@@ -21,7 +21,7 @@ The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollVie
 
 Do not search for these, they do not exist yet:
 
-- No other controls: no radio button, tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
+- No other controls: no tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
 - No menus, messages, file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust. Applications in C++, Python and Go run on Linux, Windows and macOS.
