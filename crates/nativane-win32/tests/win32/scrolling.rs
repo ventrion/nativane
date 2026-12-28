@@ -13,7 +13,7 @@ use nativane_core::{
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
-use nativane_win32::windows::Win32::UI::Controls::{EM_CANUNDO, EM_UNDO};
+use nativane_win32::windows::Win32::UI::Controls::{EM_CANUNDO, EM_UNDO, SetScrollInfo};
 use nativane_win32::windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetFocus, IsWindowEnabled, SetFocus, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_NEXT,
@@ -1155,9 +1155,19 @@ fn the_keys_of_a_view_give_no_other_control_a_bar() {
     let (window, _) = ui.window(&controls);
     ui.settle();
     bring_to_front(&ui, window);
+    // The style, and what Windows knows of a vertical bar.
     let style = |node| {
-        // SAFETY: takes a handle.
-        unsafe { wm::GetWindowLongPtrW(ui.handle(node), wm::GWL_STYLE) }
+        let mut bar = wm::SCROLLINFO {
+            cbSize: size_of::<wm::SCROLLINFO>() as u32,
+            fMask: wm::SIF_RANGE | wm::SIF_PAGE,
+            ..Default::default()
+        };
+        // SAFETY: takes a handle, and `bar` says how large it is.
+        unsafe {
+            let found = wm::GetScrollInfo(ui.handle(node), wm::SB_VERT, &mut bar);
+            let style = wm::GetWindowLongPtrW(ui.handle(node), wm::GWL_STYLE);
+            (style, found.ok().map(|()| (bar.nMax, bar.nPage)))
+        }
     };
     for node in controls {
         handled(ui.app.focus(node));
@@ -1174,6 +1184,17 @@ fn the_keys_of_a_view_give_no_other_control_a_bar() {
         ui.settle();
         assert_eq!(style(node), before);
     }
+    // A bar that is set can be seen this way, so that the above says something.
+    let before = style(controls[0]);
+    let bar = wm::SCROLLINFO {
+        cbSize: size_of::<wm::SCROLLINFO>() as u32,
+        fMask: wm::SIF_RANGE | wm::SIF_PAGE | wm::SIF_DISABLENOSCROLL,
+        nPage: 20,
+        ..Default::default()
+    };
+    // SAFETY: takes a handle, and `bar` says how large it is.
+    unsafe { SetScrollInfo(ui.handle(controls[0]), wm::SB_VERT, &bar, true) };
+    assert_ne!(style(controls[0]), before);
 }
 
 #[test]
