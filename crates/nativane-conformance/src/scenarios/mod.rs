@@ -20,6 +20,7 @@ mod scrolling;
 mod select;
 mod separator;
 mod slider;
+mod table;
 mod text;
 mod text_input;
 mod toggle;
@@ -35,10 +36,17 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
     chosen::CHOSEN,
+    chosen::CHOSEN_ROWS,
     toggle::TOGGLE,
     select::SELECT,
     separator::SEPARATOR,
     slider::SLIDER,
+    table::TABLE,
+    table::TABLE_SELECTION,
+    table::TABLE_COLUMNS,
+    table::TABLE_LARGE,
+    table::TABLE_FAILING,
+    table::TABLE_REST,
     progress_bar::PROGRESS_BAR,
     closing::CLOSING,
     quit::QUIT,
@@ -53,6 +61,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::CHECKBOX,
     items::TOGGLE,
     items::SELECT,
+    table::TABLE_ITEMS,
     items::SEPARATOR,
     items::SLIDER,
     items::PROGRESS_BAR,

@@ -186,12 +186,20 @@ mod suite {
             Err(difference.into())
         }
 
-        /// The same for one value of an enum, which always has an effect.
+        /// The same for one value of an enum, which has an effect unless its
+        /// property has none.
         fn break_value(&self, value: &str) -> Result<(), Failed> {
             let fault = format!("without value {value}");
             let failure = self.first_to_fail(&fault, |covered| covered.has_value(value))?;
-            let unnoticed = || format!("no scenario that reads {value} fails {fault}").into();
-            failure.map(drop).ok_or_else(unnoticed)
+            let property = value.split('.').next().unwrap_or_default();
+            let difference = match (failure, no_effect(property)) {
+                (Some(_), None) | (None, Some(_)) => return Ok(()),
+                (None, None) => format!("no scenario that reads {value} fails {fault}"),
+                (Some(failure), Some(_)) => format!(
+                    "{value} has an effect, so take {property} off the list NO_EFFECT: {failure}"
+                ),
+            };
+            Err(difference.into())
         }
 
         /// What the first of the scenarios that `is_meant` chooses by what they

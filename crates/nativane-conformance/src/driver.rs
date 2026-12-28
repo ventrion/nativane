@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nativane::untyped::{Capability, PropertyId, ScrollAxis, Value, ValueType, WidgetKind};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Defect, Error, Frame, Issue, Issues,
-    Node, NodeParams, PropertyValue, Refusal, Screenshot, ScreenshotParams, Tree, codes,
+    Node, NodeParams, PropertyValue, Refusal, Row, Rows, Screenshot, ScreenshotParams, Tree, codes,
 };
 use serde_json::json;
 
@@ -147,6 +147,45 @@ impl Driver {
         self.act(target, ActionKind::SetValue, Some(value), events);
     }
 
+    /// Selects the records with these keys in a Table, and no others.
+    #[track_caller]
+    pub fn select(&mut self, target: &str, keys: &[&str], events: &[&str]) {
+        let value = keys_argument(keys);
+        self.act(target, ActionKind::SetValue, Some(value), events);
+    }
+
+    /// Expects that a Table refuses to select these keys, and selects as before.
+    #[track_caller]
+    pub fn refuse_keys(&mut self, target: &str, keys: &[&str]) {
+        let call = action_call(target, ActionKind::SetValue, Some(keys_argument(keys)));
+        self.expect_failed(&format!("set_value {keys:?} on {target}"), call);
+    }
+
+    /// Scrolls a Table to the record with this key, and expects that its row is in
+    /// view then.
+    #[track_caller]
+    pub fn scroll_to_key(&mut self, target: &str, key: &str) {
+        let value = Argument::String(key.into());
+        self.act(target, ActionKind::ScrollTo, Some(value), &[]);
+        let (_, view) = self.view(target);
+        let is_key = |line: &String| {
+            line.split('|')
+                .next()
+                .is_some_and(|k| k.trim_start_matches('*') == key)
+        };
+        if !view.iter().any(is_key) {
+            self.fail(format!("scroll_to {key} on {target}: in view are {view:?}"));
+        }
+    }
+
+    /// Expects that a Table refuses to scroll to a key that no record has.
+    #[track_caller]
+    pub fn refuse_scroll_to_key(&mut self, target: &str, key: &str) {
+        let value = Some(Argument::String(key.into()));
+        let call = action_call(target, ActionKind::ScrollTo, value);
+        self.expect_failed(&format!("scroll_to {key:?} on {target}"), call);
+    }
+
     /// Moves a slider to a number.
     #[track_caller]
     pub fn set_number(&mut self, target: &str, number: f64, events: &[&str]) {
@@ -159,13 +198,19 @@ impl Driver {
     pub fn refuse_number(&mut self, target: &str, number: f64) {
         let value = Some(Argument::Number(number));
         let call = action_call(target, ActionKind::SetValue, value);
+        self.expect_failed(&format!("set_value {number} on {target}"), call);
+    }
+
+    /// Expects that the control cannot do what a request asks.
+    #[track_caller]
+    fn expect_failed(&mut self, what: &str, call: Call) {
         let error = match self.request(call) {
-            Ok(_) => self.fail(format!("set_value {number} on {target}: it was performed")),
+            Ok(_) => self.fail(format!("{what}: it was performed")),
             Err(error) => error,
         };
         let reason = error.data.as_ref().and_then(|data| data.reason);
         if reason != Some(Refusal::Failed) {
-            self.fail(format!("set_value {number} on {target}: got {error}"));
+            self.fail(format!("{what}: got {error}"));
         }
         self.expect_events(&[]);
     }
@@ -428,6 +473,50 @@ impl Driver {
         self.record(&node);
     }
 
+    // ------------------------------------------------------------- rows -----
+
+    /// The place of the first row in view of a Table, and the rows in view, each as
+    /// `key|text|text`, with a `*` before the key of a selected one. How many there
+    /// are depends on the platform.
+    #[track_caller]
+    pub fn view(&mut self, target: &str) -> (usize, Vec<String>) {
+        let rows = self.rows(target, None);
+        (rows.first, rows.shown.iter().map(row_line).collect())
+    }
+
+    /// Expects that the rows in view of a Table begin with these, the first of them
+    /// at the place `first`.
+    #[track_caller]
+    pub fn expect_view(&mut self, target: &str, first: usize, rows: &[&str]) {
+        let (place, mut view) = self.view(target);
+        view.truncate(rows.len());
+        let found = (place, view);
+        let expected = (first, rows.iter().map(ToString::to_string).collect());
+        self.expect_equal(&format!("the view of {target}"), &found, &expected);
+    }
+
+    /// Expects how many rows a Table has, and these at the places from `first` on,
+    /// whether they are in view or not.
+    #[track_caller]
+    pub fn expect_rows(&mut self, target: &str, count: usize, first: usize, rows: &[&str]) {
+        let last = first + rows.len().max(1) - 1;
+        let found = self.rows(target, Some(format!("{first}-{last}")));
+        let shown = found.shown.iter().take(rows.len()).map(row_line);
+        let found = (found.count, shown.collect::<Vec<_>>());
+        let expected = (count, rows.iter().map(ToString::to_string).collect());
+        let what = format!("the rows of {target} from {first}");
+        self.expect_equal(&what, &found, &expected);
+    }
+
+    #[track_caller]
+    fn rows(&mut self, target: &str, range: Option<String>) -> Rows {
+        let node = self.node_with_rows(target, range);
+        match node.rows {
+            Some(rows) => rows,
+            None => self.fail(format!("{target} has no rows")),
+        }
+    }
+
     /// Expects the children of a node, by their ids, in this order.
     #[track_caller]
     pub fn expect_children(&mut self, target: &str, ids: &[&str]) {
@@ -647,9 +736,15 @@ impl Driver {
     /// A node with its subtree.
     #[track_caller]
     fn node(&mut self, target: &str) -> Node {
+        self.node_with_rows(target, None)
+    }
+
+    /// The same, with these rows of a Table instead of those in view.
+    #[track_caller]
+    fn node_with_rows(&mut self, target: &str, rows: Option<String>) -> Node {
         let params = NodeParams {
             target: target.into(),
-            rows: None,
+            rows,
         };
         let node = self.look(Call::Node(params), |node: &Node| node.outdated);
         self.learn(&node);
@@ -754,6 +849,21 @@ fn action_call(target: &str, action: ActionKind, value: Option<Argument>) -> Cal
         action,
         value,
     })
+}
+
+fn keys_argument(keys: &[&str]) -> Argument {
+    Argument::Strings(keys.iter().map(ToString::to_string).collect())
+}
+
+/// `key|text|text`, with a `*` before the key of a selected row.
+fn row_line(row: &Row) -> String {
+    let mark = if row.selected { "*" } else { "" };
+    let mut line = format!("{mark}{}", row.key);
+    for cell in &row.cells {
+        line.push('|');
+        line.push_str(cell);
+    }
+    line
 }
 
 /// The text of the [`Log`] in a subtree.

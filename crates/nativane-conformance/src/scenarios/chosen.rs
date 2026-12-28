@@ -2,8 +2,8 @@
 //! The core does not tell a backend what the user did there, so a control that
 //! is written anew must not fall back to what the application said last.
 
-use nativane::Ui;
-use nativane::untyped::PropertyId;
+use nativane::untyped::{PropertyId, Strings};
+use nativane::{SortOrder, Ui};
 
 use crate::{Driver, Log, Scenario};
 
@@ -149,4 +149,140 @@ fn check(ui: &mut Driver) {
         ui.set_value("input", "before", &["input.change: before"]);
     }
     ui.expect("slider", PropertyId::Maximum, 200.0);
+}
+
+/// The same for the rows of a Table. It is a scenario of its own, so that the other
+/// one runs on a platform that has no Table yet.
+pub const CHOSEN_ROWS: Scenario = Scenario {
+    name: "chosen_rows",
+    needs: &[],
+    build: build_rows,
+    check: check_rows,
+};
+
+/// The key and a text of each record.
+type Fruit = (usize, String);
+
+fn build_rows(ui: Ui) {
+    let log = Log::new(ui);
+    let names = ["Apple", "Pear", "Plum"].map(String::from);
+    let fruit = ui.records(names.into_iter().enumerate(), |(n, _): &Fruit| {
+        format!("k{n}")
+    });
+    let words = ui.state("Short".to_owned());
+    let is_on = ui.state(true);
+    let is_shown = ui.state(true);
+    let is_multiple = ui.state(true);
+    let width = ui.state(90);
+    let order = ui.state(SortOrder::None);
+    let cells = |(_, name): &Fruit| [name.clone()];
+    let table = ui.table().id("table").accessible_label(words);
+    let table = table
+        .height(150)
+        .width(300)
+        .enabled(is_on)
+        .visible(is_shown)
+        .multiple(is_multiple)
+        .child(
+            ui.table_column()
+                .text(words)
+                .width(width)
+                .sort(order)
+                .on_click(|| {}),
+        )
+        .records(fruit, cells)
+        .on_change(move |keys| log.event_with("table", "change", keys.join(" ")));
+    let button = move |id: &'static str, run: Box<dyn Fn()>| {
+        ui.button().id(id).text(id).on_click(move || {
+            log.event(id, "click");
+            run();
+        })
+    };
+    ui.window().id("main").child(
+        ui.column()
+            .child(table)
+            .child(
+                ui.row()
+                    .child(button(
+                        "words",
+                        Box::new(move || words.set("Many more words".into())),
+                    ))
+                    .child(button("enable", Box::new(move || is_on.set(!is_on.get()))))
+                    .child(button(
+                        "show",
+                        Box::new(move || is_shown.set(!is_shown.get())),
+                    ))
+                    .child(button(
+                        "multiple",
+                        Box::new(move || is_multiple.set(!is_multiple.get())),
+                    ))
+                    .child(button("width", Box::new(move || width.set(120))))
+                    .child(button(
+                        "order",
+                        Box::new(move || order.set(SortOrder::Ascending)),
+                    )),
+            )
+            .child(
+                ui.row()
+                    .child(button(
+                        "rename",
+                        Box::new(move || fruit.put((1, "Quince".into()))),
+                    ))
+                    .child(button(
+                        "add",
+                        Box::new(move || fruit.insert(0, (9, "Fig".into()))),
+                    ))
+                    .child(button("remove", Box::new(move || fruit.remove("k9"))))
+                    .child(button(
+                        "sort",
+                        Box::new(move || fruit.sort_by(|a, b| a.1.cmp(&b.1))),
+                    ))
+                    .child(button(
+                        "columns",
+                        Box::new(move || {
+                            table.child(ui.table_column().text("Other"));
+                        }),
+                    ))
+                    .child(button(
+                        "records",
+                        Box::new(move || {
+                            table.records(fruit, cells);
+                        }),
+                    )),
+            )
+            .child(log.label()),
+    );
+}
+
+fn check_rows(ui: &mut Driver) {
+    let changes: [&[&str]; 12] = [
+        &["words"],
+        &["enable", "enable"],
+        &["show", "show"],
+        &["multiple", "multiple"],
+        &["width"],
+        &["order"],
+        &["rename"],
+        &["add"],
+        &["sort"],
+        &["remove"],
+        &["columns"],
+        &["records"],
+    ];
+    for buttons in changes {
+        ui.select("table", &["k1"], &["table.change: k1"]);
+        for button in buttons {
+            ui.click(button, &[&format!("{button}.click")]);
+        }
+        let keys: Strings = ["k1"].into_iter().collect();
+        ui.expect("table", PropertyId::Selection, keys);
+        let (_, view) = ui.view("table");
+        let chosen: Vec<_> = view.iter().filter(|row| row.starts_with('*')).collect();
+        assert!(
+            chosen.len() == 1 && chosen[0].starts_with("*k1|"),
+            "{view:?}"
+        );
+        // A control that has lost the selection would tell of no change.
+        ui.select("table", &[], &["table.change: "]);
+    }
 }

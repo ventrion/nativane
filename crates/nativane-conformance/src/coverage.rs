@@ -66,6 +66,20 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection does not see where a text is in its cell",
     ),
     ("sort", "the inspection does not see the arrow in a header"),
+    (
+        "TableColumn.text",
+        "the inspection does not see the header, and no width depends on it",
+    ),
+    (
+        "Table.selection",
+        "the inspection tells of the rows that the core sends, with the selected \
+         ones, which the backend gets as places and not as this value",
+    ),
+    (
+        "Table.multiple",
+        "the core says what can be selected, and the inspection does not see how \
+         the control lets the user select",
+    ),
     ("placeholder", "it changes no size, and it is no name"),
     (
         "accessible_label",
