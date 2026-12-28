@@ -8,8 +8,8 @@ use nativane_core::{
     WidgetKind,
 };
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Error, Id, MethodResult, Outcome, PropertyValue,
-    Refusal, Request, Scalar, Version, codes,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Error, Id, MethodResult, Outcome,
+    PropertyValue, Refusal, Request, Version, codes,
 };
 
 use crate::support::{Answer, Ui, request};
@@ -119,7 +119,7 @@ fn an_impossible_action_says_why() {
     // Such a message does not parse, but a request can be built by hand.
     for (action, value) in [
         (ActionKind::SetValue, None),
-        (ActionKind::Click, Some(Scalar::Number(1.0))),
+        (ActionKind::Click, Some(Argument::Number(1.0))),
     ] {
         let params = ActionParams {
             target: "button".into(),
@@ -470,7 +470,8 @@ fn a_size_that_is_none_says_how_to_write_one() {
     assert_eq!(error.code, codes::INVALID_PARAMS);
     assert_eq!(
         error.message,
-        "\"set_value\" and \"resize\" need a \"value\", and no other action takes one"
+        "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table, \
+         and no other action takes one"
     );
 }
 

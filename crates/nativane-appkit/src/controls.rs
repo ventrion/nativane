@@ -4,7 +4,7 @@
 use std::cell::{Cell, OnceCell};
 
 use nativane_core::{
-    MeasureRequest, PropertyId, Rect, Scale as Steps, Size, Strings, Value, WidgetKind,
+    MeasureRequest, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, Value, WidgetKind,
     progress_shown,
 };
 use objc2::MainThreadMarker;
@@ -19,7 +19,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use crate::backend::is_unfinished;
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, HostView, Listener, SliderView, TextField, ToggleView};
+use crate::sys::{self, HostView, Listener, ScrollingView, SliderView, TextField, ToggleView};
 use crate::text;
 
 /// Higher than any text.
@@ -49,6 +49,8 @@ pub(crate) struct Look {
     pub is_enabled: bool,
     /// Of a Slider or a ProgressBar.
     pub range: Range,
+    /// Of a ScrollView.
+    pub axis: ScrollAxis,
     pub placeholder: String,
     pub label: String,
     pub description: String,
@@ -103,6 +105,8 @@ pub(crate) enum Native {
     Select(Retained<NSPopUpButton>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
+    /// The view of a ScrollView.
+    View(Retained<ScrollingView>),
 }
 
 impl Native {
@@ -122,6 +126,7 @@ impl Native {
     pub fn view(&self) -> &NSView {
         match self {
             Native::Host(host) => host,
+            Native::View(view) => view,
             Native::Label(label) => label,
             Native::Button(button) | Native::Checkbox(button) => button,
             Native::Toggle(toggle) => toggle,
@@ -134,17 +139,20 @@ impl Native {
     }
 
     /// The view that gets the keys and tells of the user: that of the control, but
-    /// of a Toggle the switch in it.
+    /// of a Toggle the switch in it, and of a ScrollView what it scrolls.
     pub fn keyed(&self) -> &NSView {
         match self {
             Native::Toggle(toggle) => toggle.switch(),
+            Native::View(view) => view.content(),
             _ => self.view(),
         }
     }
 
     pub fn control(&self) -> Option<&NSControl> {
         match self {
-            Native::Host(_) | Native::Separator(_) | Native::ProgressBar(_) => None,
+            Native::Host(_) | Native::View(_) | Native::Separator(_) | Native::ProgressBar(_) => {
+                None
+            }
             Native::Slider(slider) => Some(slider),
             Native::Label(label) => Some(label),
             Native::Button(button) | Native::Checkbox(button) => Some(button),
@@ -416,6 +424,7 @@ impl Control {
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
             WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
+            WidgetKind::ScrollView => Native::View(ScrollingView::new(main, listener)),
             _ => Native::Label(new_label(main)),
         };
         native.view().setHidden(true);
@@ -433,6 +442,7 @@ impl Control {
                 is_upright: false,
                 is_enabled: true,
                 range: Range::default(),
+                axis: ScrollAxis::Vertical,
                 placeholder: String::new(),
                 label: String::new(),
                 description: String::new(),
@@ -471,6 +481,7 @@ impl Control {
                 Native::TextInput(_)
                 | Native::Select(_)
                 | Native::Host(_)
+                | Native::View(_)
                 | Native::Separator(_)
                 | Native::Slider(_)
                 | Native::ProgressBar(_) => {}
@@ -495,6 +506,11 @@ impl Control {
             && old.wraps != new.wraps
         {
             wrap(label, new.wraps);
+        }
+        if let Native::View(view) = &self.native
+            && old.axis != new.axis
+        {
+            view.set_axis(new.axis);
         }
         if old.is_enabled != new.is_enabled {
             if let Some(control) = self.native.control() {
@@ -531,12 +547,13 @@ impl Control {
                 let help = name(&new.description);
                 toggle.switch().setAccessibilityHelp(help.as_deref());
             }
-        } else if let Native::ProgressBar(bar) = &self.native {
+        } else if let Native::ProgressBar(_) | Native::View(_) = &self.native {
+            let view = self.native.view();
             if old.label != new.label {
-                bar.setAccessibilityLabel(name(&new.label).as_deref());
+                view.setAccessibilityLabel(name(&new.label).as_deref());
             }
             if old.description != new.description {
-                bar.setAccessibilityHelp(name(&new.description).as_deref());
+                view.setAccessibilityHelp(name(&new.description).as_deref());
             }
         } else if let Some(cell) = self.native.control().and_then(NSControl::cell) {
             // What a screen reader gets to see of such a control is its cell.
@@ -666,7 +683,7 @@ impl Control {
                 width: self.place.size.width,
                 height: self.natural_size(rulers).height,
             },
-            Native::Host(_) | Native::Separator(_) => logical(self.place.size),
+            Native::Host(_) | Native::View(_) | Native::Separator(_) => logical(self.place.size),
             Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::Select(_) => {
                 logical(self.natural_size(rulers))
             }
@@ -732,7 +749,7 @@ impl Control {
                 Native::ProgressBar(_) => {
                     NSSize::new(BAR_WIDTH, rulers.progress.intrinsicContentSize().height)
                 }
-                Native::Label(_) | Native::Host(_) => NSSize::ZERO,
+                Native::Label(_) | Native::Host(_) | Native::View(_) => NSSize::ZERO,
             };
             NSSize::new(size.width.ceil(), size.height.ceil())
         })
@@ -830,11 +847,23 @@ fn bezel(look: &Look, is_high: bool) -> NSBezelStyle {
     }
 }
 
-/// A frame of the core as AppKit has them, on the pixels of the screen.
-pub(crate) fn area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> NSRect {
+/// The frame of a control whose node has this corner and this frame, on the pixels of
+/// the screen.
+pub(crate) fn area(scale: Scale, corner: (f64, f64), frame: Rect) -> NSRect {
+    let mut area = whole_area(scale, corner, frame);
+    area.size.width = area.size.width.min(MAX_SIZE);
+    area.size.height = area.size.height.min(MAX_SIZE);
+    area
+}
+
+/// A frame of the core that has this corner, on the pixels of the screen, however large
+/// it is.
+pub(crate) fn whole_area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> NSRect {
     let (x, y) = (scale.edge(left), scale.edge(top));
     let width = scale.edge(left + frame.width) - x;
     let height = scale.edge(top + frame.height) - y;
-    let size = NSSize::new(width.clamp(0.0, MAX_SIZE), height.clamp(0.0, MAX_SIZE));
-    NSRect::new(NSPoint::new(x, y), size)
+    NSRect::new(
+        NSPoint::new(x, y),
+        NSSize::new(width.max(0.0), height.max(0.0)),
+    )
 }

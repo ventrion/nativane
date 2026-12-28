@@ -146,10 +146,14 @@ fn handle(message: &sys::Taken) {
         }
         return;
     }
-    if is_key_handled(message, &backends) {
-        return;
+    let focus = message.key_target().map(|_| sys::focus());
+    if !is_key_handled(message, &backends) {
+        message.dispatch();
     }
-    message.dispatch();
+    if focus.is_some_and(|focus| focus != sys::focus()) {
+        // With Tab, in most cases.
+        backends.iter().for_each(|shared| shared.show_focus());
+    }
     backends.iter().for_each(|shared| shared.tell_drawn());
 }
 
@@ -162,5 +166,16 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
         return false;
     };
-    shared.is_key_handled(message, target, window) || message.is_for_dialog(window)
+    if shared.is_key_handled(message, target, window) {
+        return true;
+    }
+    if let Some(key) = message.scroll_key()
+        && shared.scroll_by_key(target, key)
+    {
+        return true;
+    }
+    if message.is_tab() {
+        shared.choose_tab_stops();
+    }
+    message.is_for_dialog(window)
 }

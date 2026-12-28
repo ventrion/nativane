@@ -3,7 +3,7 @@
 
 //! The widget kinds of the API spec as types.
 
-pub use nativane_core::{Align, AlignSelf, Justify, ScrollAxis};
+pub use nativane_core::{Align, AlignSelf, Justify, ScrollAxis, SortOrder, TextAlign};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
 use crate::node::{Child, Node, Owner};
@@ -11,7 +11,7 @@ use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
 use crate::{Insets, Length};
 
-enum_values!(Align, AlignSelf, Justify, ScrollAxis);
+enum_values!(Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder);
 
 /// One method for each widget kind.
 impl Ui {
@@ -129,6 +129,24 @@ impl Ui {
     #[track_caller]
     pub fn select(&self) -> Select {
         Select(self.create(WidgetKind::Select, "select"))
+    }
+
+    /// Makes a [`Table`]. Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn table(&self) -> Table {
+        Table(self.create(WidgetKind::Table, "table"))
+    }
+
+    /// Makes a [`TableColumn`]. A column of a Table, with its header.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn table_column(&self) -> TableColumn {
+        TableColumn(self.create(WidgetKind::TableColumn, "table_column"))
     }
 
     /// Makes a [`Separator`]. A line across its container, between what comes before and after it.
@@ -1483,7 +1501,7 @@ impl Button {
         *self
     }
 
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -1714,7 +1732,7 @@ impl TextInput {
         *self
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -2880,6 +2898,399 @@ impl Select {
 impl Child for Select {
     fn node(&self) -> &Node {
         &self.0
+    }
+}
+
+/// Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+///
+/// Made by [`Ui::table`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Table(Node);
+
+impl Table {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Table {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Table {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Table {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Table {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Table {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Table {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Table {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Table {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Table {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Table {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// Keys of the selected records. A key that no record has is kept and shows nothing.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn selection(&self, selection: impl IntoProperty<Vec<String>>) -> Table {
+        self.0.set(PropertyId::Selection, selection.into_property());
+        *self
+    }
+
+    /// Whether several rows can be selected. Without it, the first of several in `selection` is shown.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn multiple(&self, multiple: impl IntoProperty<bool>) -> Table {
+        self.0.set(PropertyId::Multiple, multiple.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(Vec<String>) + 'static) -> Table {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// The user confirmed the text input, or the selected rows.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_submit(&self, handler: impl FnMut() + 'static) -> Table {
+        self.0.on(EventKind::Submit, "on_submit", handler);
+        *self
+    }
+
+    /// Adds a [`TableColumn`] after the others. One that is in it already, or in another
+    /// one, is moved.
+    #[track_caller]
+    pub fn child(&self, child: TableColumn) -> Table {
+        self.0.insert("child", &child.0, None);
+        *self
+    }
+
+    /// Adds several, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children(&self, children: impl IntoIterator<Item = TableColumn>) -> Table {
+        for child in children {
+            self.0.insert("children", &child.0, None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but it is at `index` afterwards, counted
+    /// from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: TableColumn) -> Table {
+        self.0.insert("insert", &child.0, Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Table {
+        self.0.clear();
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Table {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Table {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Table {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A column of a Table, with its header.
+///
+/// Made by [`Ui::table_column`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableColumn(Node);
+
+impl TableColumn {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> TableColumn {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> TableColumn {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> TableColumn {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> TableColumn {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> TableColumn {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> TableColumn {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> TableColumn {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// Where the texts of the column and its header are.
+    ///
+    /// Default: [`TextAlign::Start`].
+    #[track_caller]
+    pub fn text_align(&self, text_align: impl IntoProperty<TextAlign>) -> TableColumn {
+        self.0
+            .set(PropertyId::TextAlign, text_align.into_property());
+        *self
+    }
+
+    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    ///
+    /// Default: [`SortOrder::None`].
+    #[track_caller]
+    pub fn sort(&self, sort: impl IntoProperty<SortOrder>) -> TableColumn {
+        self.0.set(PropertyId::Sort, sort.into_property());
+        *self
+    }
+
+    /// The user activated the button, or the header of a column.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click(&self, handler: impl FnMut() + 'static) -> TableColumn {
+        self.0.on(EventKind::Click, "on_click", handler);
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
     }
 }
 

@@ -119,7 +119,7 @@ class EveryMethod(unittest.TestCase):
                     # On Windows any number may be a window, which the library knows.
                     self.assertRegex(
                         errors[0].message,
-                        "takes|past the end|native_host|cannot be hosted",
+                        "takes|past the end|native_host|cannot be",
                     )
                     seen.add(f"{receiver}.{method}")
         # It has found those written by hand and those that are generated.

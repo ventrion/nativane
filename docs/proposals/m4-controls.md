@@ -405,7 +405,9 @@ ui.list().grow(1).records(tasks, move |task| {
     ui.checkbox()
         .text(task.map(|task| task.title.clone()))
         .checked(task.map(|task| task.is_done))
-        .on_change(move |on| tasks.update(&task.get().key, |task| task.is_done = on))
+        .on_change(move |on| {
+            tasks.update(&task.get().key, |task| task.is_done = on);
+        })
 });
 ```
 
@@ -474,18 +476,19 @@ I propose both, the Table first. **What stays impossible:** rows of nodes that c
 |---|---|
 | `get(key)` | the record, or nothing |
 | `put(record)` | replaces the one with the same key, or adds it at the end |
-| `insert(index, record)`, `update(key, change)`, `remove(key)` | |
+| `insert(index, record)` | |
+| `update(key, change)`, `remove(key)` | return whether there was a record with this key |
 | `sort_by(order)` | in Python `sort(key=...)`, in Go `SortFunc` |
 | `set(items)` | replaces all |
 
 **Why not a state with a list:** a state copies its value for `get` and `update` and compares old and new. With 100,000 records, this happens for one check mark. Records change in place, find a key without a search and need no comparison. There is one way to do it: Table and List take nothing else.
 
-A key is a text and must be unique; two equal ones are an error. In CONTEXT.md, **Record** and **Key** become terms.
+A key is a text, not empty, and must be unique; two equal ones are an error. `update` and `remove` return a bool in every language. An `update` whose record was replaced while the change was made, such as by another `update` of it in there, is an error, as its copy would take the other change away. In CONTEXT.md, **Record** and **Key** become terms.
 
 ### How it behaves
 
 - **Selection** is a list of keys, also without `multiple`, where it has one or none. Sorting keeps it. A record that is removed is no longer shown as selected, but its key stays in the value until the user selects again; `get` then returns nothing for it. No `change` is sent for it, as the user did nothing. After Ctrl+A, `change` carries the keys of all records; no texts are made for that.
-- **A click on a row** is `change`. A double click and Enter are `submit`, the event that TextInput has. Its handler reads the selection from the state.
+- **A click on a row** is `change`. A double click and Enter are `submit`, the event that TextInput has, which comes only while something is selected. Its handler reads the selection from the state.
 - **Sorting is done by the application,** because only it knows that 9 kB is less than 10 MB. The header gives `click`, and `sort` shows the arrow. A header without a handler does not react.
 - **The width of a column** is 120 pixels unless `width` or `grow` says otherwise. The user may drag it, and the application does not learn of that.
 - **The natural height of a Table** is ten rows.
@@ -499,7 +502,7 @@ A key is a text and must be unique; two equal ones are an error. In CONTEXT.md, 
 
 **In a turn, for the rows in view and a margin.** Table and List do it in the same way:
 
-1. The backend reports which rows are in view, as an input event, whenever that has changed. Windows [tells it](https://learn.microsoft.com/en-us/windows/win32/controls/lvn-odcachehint) by itself.
+1. The backend reports which rows are in view, whenever that has changed. This is a function of the sink and no input event: it may follow from `apply` or a new size, and only the last report counts. Windows [tells it](https://learn.microsoft.com/en-us/windows/win32/controls/lvn-odcachehint) by itself.
 2. In the turn, the core asks the application for those rows and the margin, as far as it does not have them. For a Table, one call gives the texts of all of them; for a List, the rows are built.
 3. The backend gets them with the batch, and the platform draws from that. A row that is not there yet is drawn empty and appears with the next picture.
 
@@ -510,7 +513,7 @@ So no application code runs while the platform draws or while `apply` runs, and 
 - **The texts are kept** while their row is in view or in the margin. Whoever scrolls back asks again.
 - **When the records have changed,** the core asks again for the whole range, once in a turn. A range that was reported before counts by position: the core cuts it to the number that there is now, and asks for what is there now. So the function never gets an old index. The new number and the texts are in one batch; if the view moves by it, the backend reports again.
 - **A click that waits** while the records change means the row that the user saw: the core has its key. Rows that it does not hold, as after Ctrl+A, count by position.
-- **The function only computes,** like that of `map`, and sees only the record. If it reads a state, such as a unit, a change of that does not run it again: the handler that sets the unit calls `table.records(...)` again, which keeps selection and position. If the function fails, its row stays empty, and the error goes to the error handler.
+- **The function only computes,** like that of `map`, and sees only the record. If it reads a state, such as a unit, a change of that does not run it again: the handler that sets the unit calls `table.records(...)` again, which keeps selection and position. If the function fails, the rows that were asked for with it stay empty, and the error goes to the error handler. In Rust such a function fails only with a panic; what it may not do, such as a change of the records, is an error for the handler, and the rows are shown all the same.
 
 **The alternative is the direct call:** the platform asks the function when it draws a row, and no row is ever empty. Against it: GTK makes rows [while it is told of a change](https://github.com/GNOME/gtk/blob/4.18.0/gtk/gtklistitemmanager.c#L1582), so inside `apply`. Between a change of the records and the turn, the platform asks with old indexes. And in Python each cell would need the global interpreter lock, for which it may wait a [switch interval](https://docs.python.org/3/library/sys.html#sys.setswitchinterval), 5 ms by default, if another thread is busy; a range needs it once.
 
@@ -626,7 +629,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 **While it is open,** the user cannot operate the window below, and everything else goes on: turns, posted work, other windows. A node that has been answered is destroyed after its handler, like a window that was closed. If the window below is destroyed, the question goes without an answer. Opening one that is open already is an error.
 
-**Decided while the Dialog was built** ([ADR 0022](../adr/0022-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button.
+**Decided while the Dialog was built** ([ADR 0024](../adr/0024-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button.
 
 **On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 
@@ -779,13 +782,13 @@ They belong to a milestone for packaging, which makes these three things.
 ```
 main Window "Files" 0,0 640x480
   main/menu[0] Menu "File" (5 items)
-  files Table selection=["src/main.rs"] 100000 rows, 0-13 in view 0,24 640x400
+  files Table selection=["src/main.rs"] 100000 rows, 0-13 shown 0,24 640x400
     files/table_column[0] TableColumn "Name" sort=ascending
     row "src/lib.rs": "lib.rs", "4 kB"
-    row "src/main.rs": "main.rs", "12 kB"
+    row "src/main.rs": "main.rs", "12 kB"  selected
 ```
 
-- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-600` reads others without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
+- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
 - **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused with the reason `covered`, and the message names what is in front of it; only `scroll_to` works there.
 
@@ -812,7 +815,7 @@ typedef void (*nva_keys_fn)(void *context, size_t first, size_t count, nva_value
 typedef void (*nva_find_fn)(void *context, const char *const *keys, const size_t *lengths,
                             size_t count, int64_t *places);
 nva_status nva_table_set_records(nva_node table, size_t count, nva_cells_fn cells, nva_keys_fn keys,
-                                 nva_find_fn find, void *context, nva_release_fn release);
+                                 nva_find_fn find, void *user_data, nva_release_fn release);
 /* Other records, or another order. */
 nva_status nva_node_reset_records(nva_node node, size_t count);
 /* Only the content of this record has changed. */
@@ -825,7 +828,8 @@ typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
 - **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
 - **The records stay in the program.** The library knows their number and asks in a turn, with one call for a range: for texts only in view and margin, for keys also where the user selects beyond that. So 100,000 records cost no more than 120 do. The type for records is written by hand in each binding, like signals.
 - **The selected keys** are looked up again only after `nva_node_reset_records`, in one call of `find`. This grows with the selection: after Ctrl+A, each sorting looks up 100,000 keys. `find` may be NULL; the library then asks for all keys and searches itself. This is for programs in C.
-- The three callbacks may do what `recompute` may. They return nothing, as ADR 0011 wants it: `find` writes into memory of the library, which is a new type of argument.
+- Another number of texts than asked for is an error, `NVA_ERROR_VALUE`.
+- The three callbacks share their user data and may do what `recompute` may. They return nothing, as ADR 0011 wants it: `find` writes into memory of the library, which is a new type of argument.
 
 ## 10. What changes in the contract
 
@@ -835,7 +839,7 @@ These parts of the architecture document change on purpose. Each needs a decisio
 |---|---|---|
 | 2 | types `strings`, `bytes`, `shortcut`; `spelled`; `payload` | 2, 3, 6, 15, 18 |
 | 3 | `value` with several lines in a TextArea | 5 |
-| 3 | input events for the rows in view and the rows selected; the first may also follow from `apply` or a new size, not only from the user; an op with the number of rows and their texts | 9 |
+| 3 | a report of the rows in view, which may also follow from `apply` or a new size, and an input event for the rows selected; an op with the number of rows and their texts | 9 |
 | 3 | roots with an owner; opening one after the turn | 14, 15 |
 | 3 | a Window with Menus besides its child | 18 |
 | 4 | records as a signal that changes in place, without a comparison; functions for rows, which only compute | 9 |
@@ -890,6 +894,8 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 
 **To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting, also with everything selected. In Rust and in Python, as Python is the slowest, there also with a second thread that computes all the time. The target: open in less than half a second, no step longer than one picture (16 ms).
 
+**Measured in slice 9** in Rust without a screen, with [scripts/measure/records.rs](../../scripts/measure/records.rs) on an Ampere Neoverse-N1, while other work ran. So this is the share of the library, and what a platform takes to draw comes on top. The median of 15 runs with 100,000 records: opening 12 ms, one changed record 0.004 ms, a new one at the front 0.8 ms, scrolling to another place 0.05 ms, selecting all 6 to 11 ms from run to run, selecting one after all 4 ms. Sorting by a number takes 17 ms and by a text 40 to 46 ms, with all selected 33 and about 50 ms. So every sort of all records is above the target. A record costs about 200 bytes with its content, and as much once more while all are replaced.
+
 ## 12. Left out
 
 | | Why |
@@ -909,7 +915,7 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal, except for the comparison of grids in section 3. Open are:
 
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
-- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether a TextInput keeps an input method while its ScrollView moves. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
+- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.

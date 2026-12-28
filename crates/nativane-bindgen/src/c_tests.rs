@@ -91,9 +91,9 @@ pub fn generate(spec: &Spec) -> String {
     // Only the types that the ABI has a handler for so far.
     list(
         &mut out,
-        "PLAIN(kind, event, \"\"), or with a payload STRING, BOOL or F64(kind, event, the \
-         property that the event has changed)",
-        "EVERY_EVENT(PLAIN, STRING, BOOL, F64)",
+        "PLAIN(kind, event, \"\"), or with a payload STRING, BOOL, F64 or STRINGS(kind, \
+         event, the property that the event has changed)",
+        "EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS)",
         events,
     );
     let codes = c_abi::codes(spec);

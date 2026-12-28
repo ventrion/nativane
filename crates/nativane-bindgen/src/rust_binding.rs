@@ -7,9 +7,6 @@ use std::io;
 use crate::rust::{HEADER, pascal, rustfmt, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
-/// The group whose kinds take part in a container's layout, so that they can
-/// be children.
-const ITEM: &str = "item";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
@@ -36,6 +33,7 @@ const TYPES: &[&str] = &[
     "None",
     "Option",
     "PropertyId",
+    "Records",
     "RunError",
     "Sender",
     "Signal",
@@ -57,6 +55,7 @@ const UI_METHODS: &[&str] = &[
     "finish",
     "new",
     "quit",
+    "records",
     "report",
     "sender",
     "state",
@@ -77,7 +76,9 @@ const HANDLE_METHODS: &[&str] = &[
     "node_id",
     "open",
     "scroll_into_view",
-    // Of the extension traits for a NativeHost, written by hand.
+    // Written by hand: of a Table, and of the extension traits for a NativeHost.
+    "records",
+    "scroll_to",
     "content",
     "remove_content",
 ];
@@ -153,7 +154,7 @@ fn source(spec: &Spec) -> String {
     out.push_str("/// One method for each widget kind.\nimpl Ui {\n");
     for kind in &spec.kinds {
         let name = &kind.name;
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
             _ if kind.owned => {
                 "It is not shown until its method `open`. One that never is stays, with its\n\
                  /// handlers, until it is closed or the application ends."
@@ -181,10 +182,6 @@ fn source(spec: &Spec) -> String {
     out
 }
 
-fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
-}
-
 fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
     let name = &kind.name;
     let _ = writeln!(
@@ -206,7 +203,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         let doc = spec.events.iter().find(|e| e.name == event.name);
         handler(out, name, event, doc.map_or("", |e| e.doc.as_str()));
     }
-    children(out, kind);
+    children(out, spec, kind);
     if kind.focusable {
         let _ = writeln!(
             out,
@@ -235,7 +232,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              pub fn open(&self, owner: impl Owner) { self.0.open(owner.window()); }\n\n",
         );
     }
-    if is_item(kind) {
+    if kind.is_item() {
         let _ = writeln!(
             out,
             "/// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all\n\
@@ -244,6 +241,8 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              #[track_caller]\n\
              pub fn scroll_into_view(&self) -> {name} {{ self.0.scroll_into_view(); *self }}\n"
         );
+    }
+    if kind.is_child() {
         out.push_str(
             "/// Takes it out of its parent. It keeps its state and can be a child again.\n///\n\
              /// Until then it is alive, with its handlers and what they hold: use\n\
@@ -262,7 +261,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
          /// could not be made, which is an error of its own.\n\
          pub fn node_id(&self) -> Option<NodeId> {{ self.0.id() }}\n}}\n"
     );
-    if is_item(kind) {
+    if kind.is_item() {
         let _ = writeln!(
             out,
             "impl Child for {name} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
@@ -349,8 +348,12 @@ fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
     );
 }
 
-fn children(out: &mut String, kind: &Kind) {
+fn children(out: &mut String, spec: &Spec, kind: &Kind) {
     let name = &kind.name;
+    let is_only_here = |other: &&Kind| other.only_in.as_ref() == Some(name);
+    if let Some(of) = spec.kinds.iter().find(is_only_here) {
+        return children_of(out, name, &of.name);
+    }
     let doc = match kind.children {
         Children::None => return,
         Children::One => {
@@ -384,6 +387,31 @@ fn children(out: &mut String, kind: &Kind) {
          #[track_caller]\n\
          pub fn insert(&self, index: usize, child: impl Child) -> {name} {{\n\
          self.0.insert(\"insert\", child.node(), Some(index)); *self }}\n\n\
+         /// Destroys all its children.\n\
+         #[track_caller]\n\
+         pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"
+    );
+}
+
+/// The methods of a kind that takes only children of the kind `of`.
+fn children_of(out: &mut String, name: &str, of: &str) {
+    let _ = writeln!(
+        out,
+        "/// Adds a [`{of}`] after the others. One that is in it already, or in another\n\
+         /// one, is moved.\n\
+         #[track_caller]\n\
+         pub fn child(&self, child: {of}) -> {name} {{\n\
+         self.0.insert(\"child\", &child.0, None); *self }}\n\n\
+         /// Adds several, as [`child`](Self::child) does.\n\
+         #[track_caller]\n\
+         pub fn children(&self, children: impl IntoIterator<Item = {of}>) -> {name} {{\n\
+         for child in children {{ self.0.insert(\"children\", &child.0, None); }}\n\
+         *self }}\n\n\
+         /// The same as [`child`](Self::child), but it is at `index` afterwards, counted\n\
+         /// from 0.\n\
+         #[track_caller]\n\
+         pub fn insert(&self, index: usize, child: {of}) -> {name} {{\n\
+         self.0.insert(\"insert\", &child.0, Some(index)); *self }}\n\n\
          /// Destroys all its children.\n\
          #[track_caller]\n\
          pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"

@@ -21,6 +21,7 @@ mod range;
 mod select;
 mod switch;
 mod text;
+mod view;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -71,6 +72,10 @@ pub(crate) use switch::{draw_primary, draw_separator, draw_slider_part, draw_tog
 pub(crate) use text::{
     Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, widest,
     zero_width,
+};
+pub(crate) use view::{
+    Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_tab_stop, release_mouse, set_axis,
+    set_bar, set_tab_stop, shows_focus, thumb, wheel_distance,
 };
 
 /// A rectangle in physical pixels.
@@ -380,13 +385,30 @@ pub(crate) fn is_enabled(control: HWND) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) struct Move {
     pub control: HWND,
+    pub inside: HWND,
     pub place: Area,
     pub is_resized: bool,
     pub is_visible: bool,
 }
 
-/// Moves controls of one window in one step, so that nothing in between is seen.
+/// Moves controls, those that are next to each other in one step, so that nothing in
+/// between is seen. Windows can do that only with controls of the same window.
 pub(crate) fn place(moves: &[Move]) {
+    let mut moves = moves.to_vec();
+    // Those of a ScrollView come after it, and stay so.
+    let mut windows: Vec<HWND> = Vec::new();
+    for one in &moves {
+        if !windows.contains(&one.inside) {
+            windows.push(one.inside);
+        }
+    }
+    moves.sort_by_key(|one| windows.iter().position(|window| *window == one.inside));
+    moves
+        .chunk_by(|one, next| one.inside == next.inside)
+        .for_each(place_together);
+}
+
+fn place_together(moves: &[Move]) {
     let flags_of = |one: &Move| {
         let mut flags = wm::SWP_NOZORDER | wm::SWP_NOACTIVATE;
         if one.is_resized {

@@ -69,13 +69,13 @@ fn field(text: &str) -> Retained<NSTextField> {
     NSTextField::textFieldWithString(&NSString::from_str(text), main_thread())
 }
 
-fn parent(view: &NSView) -> Option<Retained<NSView>> {
+pub fn parent(view: &NSView) -> Option<Retained<NSView>> {
     // SAFETY: the returned pointer holds the view.
     unsafe { view.superview() }
 }
 
 /// A view with two text fields in it that takes no focus itself.
-fn two_fields() -> (Retained<NSView>, [Retained<NSTextField>; 2]) {
+pub fn two_fields() -> (Retained<NSView>, [Retained<NSTextField>; 2]) {
     let around = plain(120.0, 60.0);
     let fields = [("one", 0.0), ("two", 30.0)].map(|(text, y)| {
         let field = field(text);

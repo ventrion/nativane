@@ -124,6 +124,14 @@ func (n node) onStringEvent(function C.nativane_go_string_event_fn, of, method s
 	}
 }
 
+func (n node) onStringsEvent(function C.nativane_go_strings_event_fn, of, method string,
+	run func([]string),
+) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_strings_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
 // A Child is a node that can be in another one, of whatever kind: every kind but
 // a [Window] and a [Dialog]. A function that makes a part of an interface can return it.
 type Child interface {

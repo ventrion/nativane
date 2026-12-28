@@ -67,7 +67,7 @@ fn focused(value: &str) -> (Ui, NodeId, NodeId) {
     (ui, window, input)
 }
 
-fn change(node: NodeId, value: &str) -> Seen {
+pub fn change(node: NodeId, value: &str) -> Seen {
     (node, EventKind::Change, Some(value.into()))
 }
 
@@ -77,13 +77,13 @@ fn field(ui: &Ui, input: NodeId) -> Retained<NSTextField> {
 
 /// The editor of a text input that has the focus.
 #[track_caller]
-fn editor(ui: &Ui, input: NodeId) -> Retained<NSTextView> {
+pub fn editor(ui: &Ui, input: NodeId) -> Retained<NSTextView> {
     let editor = field(ui, input).currentEditor().expect("the focus");
     editor.downcast().unwrap()
 }
 
 /// What the control shows, with what is composed.
-fn shown(ui: &Ui, input: NodeId) -> String {
+pub fn shown(ui: &Ui, input: NodeId) -> String {
     match field(ui, input).currentEditor() {
         Some(editor) => editor.string().to_string(),
         None => field(ui, input).stringValue().to_string(),
@@ -91,12 +91,12 @@ fn shown(ui: &Ui, input: NodeId) -> String {
 }
 
 /// Counted in UTF-16 units.
-fn selection(ui: &Ui, input: NodeId) -> Range<usize> {
+pub fn selection(ui: &Ui, input: NodeId) -> Range<usize> {
     let range = NSTextInputClient::selectedRange(&*editor(ui, input));
     range.location..range.location + range.length
 }
 
-fn select(ui: &Ui, input: NodeId, range: Range<usize>) {
+pub fn select(ui: &Ui, input: NodeId, range: Range<usize>) {
     editor(ui, input).setSelectedRange(NSRange::new(range.start, range.len()));
 }
 
@@ -106,7 +106,7 @@ const WHERE_IT_IS: NSRange = NSRange {
 };
 
 /// Does what an input method does with each key: shows what it has so far.
-fn compose(ui: &Ui, input: NodeId, text: &str) {
+pub fn compose(ui: &Ui, input: NodeId, text: &str) {
     let caret = NSRange::new(text.encode_utf16().count(), 0);
     let text = NSString::from_str(text);
     let editor = editor(ui, input);
@@ -122,7 +122,7 @@ fn compose(ui: &Ui, input: NodeId, text: &str) {
 }
 
 /// Does what an input method does when a word is chosen, and a key without one.
-fn insert(ui: &Ui, input: NodeId, text: &str) {
+pub fn insert(ui: &Ui, input: NodeId, text: &str) {
     let editor = editor(ui, input);
     // SAFETY: the text is a string.
     unsafe {
@@ -132,7 +132,7 @@ fn insert(ui: &Ui, input: NodeId, text: &str) {
 }
 
 /// What is composed, as a part of what is shown.
-fn composed(ui: &Ui, input: NodeId) -> Option<Range<usize>> {
+pub fn composed(ui: &Ui, input: NodeId) -> Option<Range<usize>> {
     let editor = editor(ui, input);
     let range = NSTextInputClient::markedRange(&*editor);
     NSTextInputClient::hasMarkedText(&*editor)
@@ -160,7 +160,7 @@ fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
 }
 
 /// Takes back what the user did last, as Command and Z do.
-fn undo(ui: &Ui, input: NodeId) {
+pub fn undo(ui: &Ui, input: NodeId) {
     // SAFETY: the action takes the sender.
     let is_done = unsafe { editor(ui, input).tryToPerform_with(sel!(undo:), None) };
     assert!(is_done);

@@ -45,8 +45,9 @@ const PROLOGUE: &str = r#"/*
  *     application. NULL as a handler takes the present one away; anywhere else
  *     it is an error.
  *     Callbacks run on the thread of the application and may call anything but
- *     nva_app_run and nva_app_destroy. The one that computes a derived signal
- *     may not call nva_source_changed either. They must return: an exception or
+ *     nva_app_run and nva_app_destroy. Those that only compute, a derived signal
+ *     or the texts, keys and places of records, may not change a source or
+ *     records either. They must return: an exception or
  *     a longjmp out of one ends the process or is undefined. One that has failed
  *     says so with nva_callback_fail.
  *
@@ -344,6 +345,7 @@ fn declaration(ty: &CType, name: &str) -> String {
         }
         CType::Texts => format!("const char *const *{name}"),
         CType::Lengths => format!("const size_t *{name}"),
+        CType::Places => format!("int64_t *{name}"),
         CType::Code(code) => format!("nva_{code} {name}"),
         _ => format!("{} {name}", type_name(ty)),
     }
@@ -364,6 +366,7 @@ fn type_name(ty: &CType) -> &'static str {
         CType::I32 | CType::Code(_) => "int32_t",
         CType::U32 => "uint32_t",
         CType::Size | CType::Lengths => "size_t",
+        CType::Places => "int64_t",
         CType::Text | CType::Texts => "const char",
         CType::Signals => "const nva_signal",
         CType::GtkWidget => "GtkWidget",

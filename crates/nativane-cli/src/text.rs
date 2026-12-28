@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue, Tree};
+use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue, Row, Tree};
 use regex_syntax::hir::{Class, ClassUnicode, Hir, HirKind};
 
 use crate::Front;
@@ -232,8 +232,26 @@ pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_prop
         out.extend(std::iter::repeat_n("  ", depth));
         out.push_str(&line(node, targets, all_properties));
         out.push('\n');
+        for row in node.rows.iter().flat_map(|rows| &rows.shown) {
+            out.extend(std::iter::repeat_n("  ", depth + 1));
+            out.push_str(&self::row(row));
+            out.push('\n');
+        }
         left.extend(node.children.iter().rev().map(|child| (child, depth + 1)));
     }
+}
+
+/// The key and the texts of a row, which is no node, so nothing stands for it as a target.
+fn row(row: &Row) -> String {
+    let texts: Vec<_> = row.cells.iter().map(|text| quoted(text)).collect();
+    let selected = if row.selected { "  selected" } else { "" };
+    // Without texts until they have come.
+    let colon = if texts.is_empty() { "" } else { ": " };
+    format!(
+        "row {}{colon}{}{selected}",
+        quoted(&row.key),
+        texts.join(", ")
+    )
 }
 
 /// Target, kind, content of a NativeHost, text or value, frame as `x,y widthxheight`, and states; with
@@ -256,14 +274,28 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     if let Some(content) = node.properties.get("value") {
         parts.push(format!("value={}", value(content)));
     }
+    let selection = node.properties.get("selection");
+    let selection = selection.filter(|keys| **keys != PropertyValue::Strings(Vec::new()));
+    for (name, set) in [
+        ("selection", selection),
+        ("sort", node.properties.get("sort")),
+    ] {
+        parts.extend(set.map(|set| format!("{name}={}", value(set))));
+    }
     if all_properties {
         // Those that are on the line already. `enabled` and `visible` are
         // not among them: the states `disabled` and `hidden` also come from a
         // parent, and these say that the node itself is off.
-        let shown = ["id", "value", "checked", text];
+        let shown = ["id", "value", "checked", "selection", "sort", text];
         let others = node.properties.iter();
         let others = others.filter(|(name, _)| !shown.contains(&name.as_str()));
         parts.extend(others.map(|(name, set)| format!("{}={}", visible(name), value(set))));
+    }
+    if let Some(rows) = &node.rows {
+        let last = (rows.first + rows.shown.len()).checked_sub(1);
+        let shown = last.filter(|_| !rows.shown.is_empty());
+        let shown = shown.map(|last| format!(", {}-{last} shown", rows.first));
+        parts.push(format!("{} rows{}", rows.count, shown.unwrap_or_default()));
     }
     if let Some(frame) = node.frame {
         let [x, y, width, height]: [Pixels; 4] = frame.into();

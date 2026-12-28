@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
-use nativane_core::SliderMove;
+use nativane_core::{ScrollAxis, SliderMove};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::{
@@ -26,7 +26,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
-use super::{Area, CheckState, Styles, edit, is_themed, range, select, wide};
+use super::{Area, CheckState, Styles, Way, edit, is_themed, range, select, view, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
@@ -99,6 +99,14 @@ pub(crate) enum Message<'a> {
     Notified(HWND, u32),
     /// The user has moved the thumb of a trackbar.
     Scrolled(HWND),
+    /// The user scrolls with the bar of a ScrollView.
+    Bar(ScrollAxis, Way),
+    /// The user turns the wheel over a ScrollView, or something in it that does
+    /// nothing with that: along which axis, and how many steps of the wheel
+    /// forwards, or back if it is negative.
+    Wheel(ScrollAxis, f64),
+    /// The focus goes from the window itself to another.
+    Unfocused,
     /// A key of a Slider was pressed, which is the backend's to carry out.
     Step(SliderMove),
     /// UI Automation asks a Slider for what answers it, with these two.
@@ -508,8 +516,17 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_ACTIVATE if low == wm::WA_INACTIVE => Message::Deactivating,
             wm::WM_ACTIVATE => Message::Activated,
             wm::WM_SETFOCUS => Message::Focused,
+            wm::WM_KILLFOCUS => Message::Unfocused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
             wm::WM_HSCROLL if lparam.0 != 0 => Message::Scrolled(HWND(lparam.0 as *mut _)),
+            wm::WM_HSCROLL => Message::Bar(ScrollAxis::Horizontal, Way::of_bar(low)?),
+            wm::WM_VSCROLL if lparam.0 == 0 => {
+                Message::Bar(ScrollAxis::Vertical, Way::of_bar(low)?)
+            }
+            wm::WM_MOUSEWHEEL | wm::WM_MOUSEHWHEEL => {
+                let (axis, steps) = view::wheel(message, low, high)?;
+                Message::Wheel(axis, steps)
+            }
             wm::WM_ERASEBKGND => Message::Erase(context),
             wm::WM_CTLCOLORSTATIC | wm::WM_CTLCOLORBTN | wm::WM_CTLCOLOREDIT => {
                 Message::Colors(context, HWND(lparam.0 as *mut _))
@@ -575,6 +592,7 @@ pub(super) fn module() -> HINSTANCE {
 
 const CLASS: PCWSTR = w!("Nativane.Window");
 pub(super) const HOST_CLASS: PCWSTR = w!("Nativane.Host");
+const VIEW_CLASS: PCWSTR = w!("Nativane.ScrollView");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
 /// Registers the classes of the windows, once per process.
@@ -592,6 +610,10 @@ pub(super) fn register() -> Result<()> {
                 lpszClassName: CLASS,
                 ..Default::default()
             };
+            if wm::RegisterClassExW(&class) == 0 {
+                return Err(Error::from_thread());
+            }
+            class.lpszClassName = VIEW_CLASS;
             if wm::RegisterClassExW(&class) == 0 {
                 return Err(Error::from_thread());
             }
@@ -664,6 +686,9 @@ pub(crate) enum Sort {
     ProgressBar,
     /// The window around the content of a NativeHost.
     Host,
+    /// The window around what a ScrollView scrolls. [`view::set_axis`] gives it its
+    /// bar.
+    View,
 }
 
 impl Sort {
@@ -697,13 +722,14 @@ impl Sort {
             Sort::ProgressBar => (PROGRESS_CLASSW, 0, none),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
+            Sort::View => (VIEW_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
         }
     }
 
     /// What it does differently than Windows has it.
     fn procedure(self) -> SUBCLASSPROC {
         match self {
-            Sort::Label { .. } | Sort::Host => None,
+            Sort::Label { .. } | Sort::Host | Sort::View => None,
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::Toggle => Some(toggle_procedure),
             Sort::Separator => Some(separator_procedure),
@@ -814,8 +840,8 @@ pub(crate) fn stop_timer(window: HWND) {
     let _ = unsafe { wm::KillTimer(Some(window), 1) };
 }
 
-/// A loop of Windows itself, in which the user moves or resizes a window or has a
-/// menu open.
+/// A loop of Windows itself, in which the user moves or resizes a window, has a
+/// menu open or drags a scroll bar.
 pub(crate) struct Modal(HWND);
 
 impl Modal {
@@ -831,7 +857,7 @@ impl Modal {
             let thread = windows::Win32::System::Threading::GetCurrentThreadId();
             wm::GetGUIThreadInfo(thread, &mut info).ok()?;
         }
-        let windows = [info.hwndMoveSize, info.hwndMenuOwner];
+        let windows = [info.hwndMoveSize, info.hwndMenuOwner, info.hwndCapture];
         windows.into_iter().find(|w| !w.is_invalid()).map(Modal)
     }
 

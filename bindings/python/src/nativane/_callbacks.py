@@ -26,7 +26,7 @@ import ctypes
 import itertools
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from threading import RLock
 from types import FrameType
 from typing import Any, Final, Protocol
@@ -235,6 +235,15 @@ def run_event(number: int, _node: int) -> None:
 def run_string_event(number: int, _node: int, start: int, length: int) -> None:
     # Always UTF-8.
     _held[number].run(ctypes.string_at(start, length).decode())
+
+
+@_callback("nva_strings_event_fn")
+def run_strings_event(
+    number: int, _node: int, starts: Sequence[int], lengths: Sequence[int], count: int
+) -> None:
+    # Always UTF-8.
+    texts = [ctypes.string_at(starts[i], lengths[i]).decode() for i in range(count)]
+    _held[number].run(texts)
 
 
 @_callback("nva_bool_event_fn")

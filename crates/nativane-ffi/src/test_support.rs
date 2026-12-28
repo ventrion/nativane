@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
 
-use nativane_core::{Action, Application, NodeId};
+use nativane_core::{Action, Application, NodeId, Strings, Value};
 
 use crate::application;
 use crate::error::{Failure, Outcome, export};
@@ -33,6 +33,11 @@ unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
             text => {
                 let number = text.strip_prefix("number ");
                 let number = number.and_then(|number| number.parse::<f64>().ok());
+                if let Some(keys) = text.strip_prefix("select ") {
+                    let keys: Vec<_> = keys.split(' ').map(str::to_owned).collect();
+                    let keys = Action::SetValue(Value::Strings(Strings::from(keys)));
+                    return perform(node, &keys);
+                }
                 match (text.strip_prefix("type "), number) {
                     (Some(text), _) => Action::SetValue(text.into()),
                     (None, Some(number)) => Action::SetValue(number.into()),
@@ -42,11 +47,33 @@ unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
                 }
             }
         };
-        with_node(node, |app, node| {
-            let result = app.core.perform(node, &action);
-            result.map_err(|error| Failure::new(status::STATE, error.to_string()))
-        })
+        perform(node, &action)
     })
+}
+
+fn perform(node: u64, action: &Action) -> Outcome<()> {
+    with_node(node, |app, node| {
+        let result = app.core.perform(node, action);
+        result.map_err(|error| Failure::new(status::STATE, error.to_string()))
+    })
+}
+
+/// The rows of a Table that have been sent to the platform, in the same way.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_rows(table: u64) -> *const c_char {
+    shown(with_node(table, |app, table| {
+        let (rows, view) = app.core.table_rows(table)?;
+        let mut out = format!("{} rows, {}-{} in view", rows.count, view.start, view.end);
+        for place in view {
+            let row = rows.get(place).filter(|row| !row.cells.is_empty());
+            let row = row.map_or("?".to_owned(), |row| {
+                format!("{}={}", row.key, row.cells.join("|"))
+            });
+            let mark = if rows.is_selected(place) { "*" } else { "" };
+            out.push_str(&format!(", {mark}{row}"));
+        }
+        Ok(out)
+    }))
 }
 
 /// The value of a property as Rust shows it, until the next call on this thread.

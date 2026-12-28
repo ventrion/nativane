@@ -25,6 +25,8 @@
     KIND(slider, Slider, 0, 1) \
     KIND(progress_bar, ProgressBar, 0, 0) \
     KIND(select, Select, 0, 1) \
+    KIND(table, Table, SIZE_MAX, 1) \
+    KIND(table_column, TableColumn, 0, 0) \
     KIND(separator, Separator, 0, 0) \
     KIND(native_host, NativeHost, 0, 1)
 
@@ -226,6 +228,31 @@
     ENUM(select, align_self, AlignSelf) \
     STRINGS(select, options) \
     STRING(select, value) \
+    STRING(table, id) \
+    BOOL(table, visible) \
+    STRING(table, accessible_label) \
+    STRING(table, accessible_description) \
+    BOOL(table, enabled) \
+    LENGTH(table, width) \
+    LENGTH(table, height) \
+    LENGTH(table, min_width) \
+    LENGTH(table, min_height) \
+    LENGTH(table, max_width) \
+    LENGTH(table, max_height) \
+    F64(table, grow, 0.0) \
+    F64(table, shrink, 0.0) \
+    ENUM(table, align_self, AlignSelf) \
+    STRINGS(table, selection) \
+    BOOL(table, multiple) \
+    STRING(table_column, id) \
+    BOOL(table_column, visible) \
+    STRING(table_column, accessible_label) \
+    STRING(table_column, accessible_description) \
+    STRING(table_column, text) \
+    LENGTH(table_column, width) \
+    F64(table_column, grow, 0.0) \
+    ENUM(table_column, text_align, TextAlign) \
+    ENUM(table_column, sort, SortOrder) \
     STRING(separator, id) \
     BOOL(separator, visible) \
     STRING(separator, accessible_label) \
@@ -255,8 +282,8 @@
     F64(native_host, shrink, 0.0) \
     ENUM(native_host, align_self, AlignSelf)
 
-/* PLAIN(kind, event, ""), or with a payload STRING, BOOL or F64(kind, event, the property that the event has changed) */
-#define EVERY_EVENT(PLAIN, STRING, BOOL, F64) \
+/* PLAIN(kind, event, ""), or with a payload STRING, BOOL, F64 or STRINGS(kind, event, the property that the event has changed) */
+#define EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS) \
     PLAIN(window, close_requested, "") \
     PLAIN(window, closed, "") \
     PLAIN(dialog, close_requested, "") \
@@ -267,7 +294,10 @@
     BOOL(checkbox, change, "checked") \
     BOOL(toggle, change, "checked") \
     F64(slider, change, "value") \
-    STRING(select, change, "value")
+    STRING(select, change, "value") \
+    STRINGS(table, change, "selection") \
+    PLAIN(table, submit, "") \
+    PLAIN(table_column, click, "")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
@@ -288,7 +318,13 @@
     CODE(Justify, End, NVA_JUSTIFY_END) \
     CODE(Justify, SpaceBetween, NVA_JUSTIFY_SPACE_BETWEEN) \
     CODE(ScrollAxis, Vertical, NVA_SCROLL_AXIS_VERTICAL) \
-    CODE(ScrollAxis, Horizontal, NVA_SCROLL_AXIS_HORIZONTAL)
+    CODE(ScrollAxis, Horizontal, NVA_SCROLL_AXIS_HORIZONTAL) \
+    CODE(TextAlign, Start, NVA_TEXT_ALIGN_START) \
+    CODE(TextAlign, Center, NVA_TEXT_ALIGN_CENTER) \
+    CODE(TextAlign, End, NVA_TEXT_ALIGN_END) \
+    CODE(SortOrder, None, NVA_SORT_ORDER_NONE) \
+    CODE(SortOrder, Ascending, NVA_SORT_ORDER_ASCENDING) \
+    CODE(SortOrder, Descending, NVA_SORT_ORDER_DESCENDING)
 
 /* FUNCTION(name) */
 #define EVERY_FUNCTION(FUNCTION) \
@@ -313,6 +349,10 @@
     FUNCTION(nva_node_scroll_into_view) \
     FUNCTION(nva_node_close) \
     FUNCTION(nva_node_open) \
+    FUNCTION(nva_table_set_records) \
+    FUNCTION(nva_node_reset_records) \
+    FUNCTION(nva_node_update_record) \
+    FUNCTION(nva_node_scroll_to) \
     FUNCTION(nva_source_new) \
     FUNCTION(nva_source_changed) \
     FUNCTION(nva_derived_new) \
@@ -743,6 +783,61 @@
     FUNCTION(nva_select_set_value) \
     FUNCTION(nva_select_bind_value) \
     FUNCTION(nva_select_on_change) \
+    FUNCTION(nva_table_new) \
+    FUNCTION(nva_table_set_id) \
+    FUNCTION(nva_table_bind_id) \
+    FUNCTION(nva_table_set_visible) \
+    FUNCTION(nva_table_bind_visible) \
+    FUNCTION(nva_table_set_accessible_label) \
+    FUNCTION(nva_table_bind_accessible_label) \
+    FUNCTION(nva_table_set_accessible_description) \
+    FUNCTION(nva_table_bind_accessible_description) \
+    FUNCTION(nva_table_set_enabled) \
+    FUNCTION(nva_table_bind_enabled) \
+    FUNCTION(nva_table_set_width) \
+    FUNCTION(nva_table_bind_width) \
+    FUNCTION(nva_table_set_height) \
+    FUNCTION(nva_table_bind_height) \
+    FUNCTION(nva_table_set_min_width) \
+    FUNCTION(nva_table_bind_min_width) \
+    FUNCTION(nva_table_set_min_height) \
+    FUNCTION(nva_table_bind_min_height) \
+    FUNCTION(nva_table_set_max_width) \
+    FUNCTION(nva_table_bind_max_width) \
+    FUNCTION(nva_table_set_max_height) \
+    FUNCTION(nva_table_bind_max_height) \
+    FUNCTION(nva_table_set_grow) \
+    FUNCTION(nva_table_bind_grow) \
+    FUNCTION(nva_table_set_shrink) \
+    FUNCTION(nva_table_bind_shrink) \
+    FUNCTION(nva_table_set_align_self) \
+    FUNCTION(nva_table_bind_align_self) \
+    FUNCTION(nva_table_set_selection) \
+    FUNCTION(nva_table_bind_selection) \
+    FUNCTION(nva_table_set_multiple) \
+    FUNCTION(nva_table_bind_multiple) \
+    FUNCTION(nva_table_on_change) \
+    FUNCTION(nva_table_on_submit) \
+    FUNCTION(nva_table_column_new) \
+    FUNCTION(nva_table_column_set_id) \
+    FUNCTION(nva_table_column_bind_id) \
+    FUNCTION(nva_table_column_set_visible) \
+    FUNCTION(nva_table_column_bind_visible) \
+    FUNCTION(nva_table_column_set_accessible_label) \
+    FUNCTION(nva_table_column_bind_accessible_label) \
+    FUNCTION(nva_table_column_set_accessible_description) \
+    FUNCTION(nva_table_column_bind_accessible_description) \
+    FUNCTION(nva_table_column_set_text) \
+    FUNCTION(nva_table_column_bind_text) \
+    FUNCTION(nva_table_column_set_width) \
+    FUNCTION(nva_table_column_bind_width) \
+    FUNCTION(nva_table_column_set_grow) \
+    FUNCTION(nva_table_column_bind_grow) \
+    FUNCTION(nva_table_column_set_text_align) \
+    FUNCTION(nva_table_column_bind_text_align) \
+    FUNCTION(nva_table_column_set_sort) \
+    FUNCTION(nva_table_column_bind_sort) \
+    FUNCTION(nva_table_column_on_click) \
     FUNCTION(nva_separator_new) \
     FUNCTION(nva_separator_set_id) \
     FUNCTION(nva_separator_bind_id) \

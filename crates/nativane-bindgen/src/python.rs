@@ -17,8 +17,6 @@ pub(crate) const HEADER: &str = "\
 /// The width of a line, as formatters of Python have it.
 const WIDTH: usize = 88;
 
-/// The group whose kinds can be the child of a node.
-const ITEM: &str = "item";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
@@ -177,6 +175,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Signals => "Signals",
         CType::Texts => "TextList",
         CType::Lengths => "Lengths",
+        CType::Places => "Places",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -261,10 +260,6 @@ fn converter(name: &str) -> String {
     format!("_{}", snake(name).to_uppercase())
 }
 
-fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
-}
-
 fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>]) {
     let name = &kind.name;
     let mut bases = Vec::new();
@@ -283,7 +278,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     if kind.events.iter().any(|event| event.name == CLOSED) {
         bases.push(if kind.owned { "Openable" } else { "Closable" });
     }
-    if is_item(kind) {
+    if kind.is_child() {
         bases.push("Child");
     }
     if bases.is_empty() {
@@ -346,7 +341,11 @@ pub(crate) fn setter_parameter(property: &Property) -> String {
 /// The parameter of the method that sets the handler of an event.
 pub(crate) fn handler_parameter(event: &KindEvent) -> String {
     let payload = event.payload.as_ref();
-    let argument = payload.map_or(String::new(), |payload| python_type(&payload.ty));
+    let argument = payload.map_or(String::new(), |payload| match payload.ty {
+        // A property takes any sequence, but this is a list.
+        Type::Strings => "list[str]".to_owned(),
+        _ => python_type(&payload.ty),
+    });
     format!("handler: Callable[[{argument}], object]")
 }
 
@@ -447,7 +446,7 @@ fn ui(out: &mut String, spec: &Spec) {
     for kind in &spec.kinds {
         let name = &kind.name;
         let method = method(name);
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
             _ if kind.owned => {
                 "It is not shown until its method ``open``. One that never is stays, with its \
                  handlers, until it is closed or the application ends."

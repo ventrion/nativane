@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -166,7 +166,7 @@ fn row(
 ## How it works
 
 - `App::new(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns when the last window has closed.
-- `ui` makes everything: a method for each kind of node, and `ui.state(value)`.
+- `ui` makes everything: a method for each kind of node, `ui.state(value)`, and `ui.records(items, key)` for a table.
 - A property takes a value, or a state or signal that it follows: that is `impl IntoProperty<T>` in the signatures.
 - A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
 - `Ui`, nodes and states are `Copy`. A `move` closure takes what it needs, and any number of handlers use the same node.
@@ -242,6 +242,45 @@ first.destroy();
 // Destroys all children.
 list.clear();
 ```
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records<T>`, made by `ui.records(items, key)`; `key` returns a text that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, in the order of the columns. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+```rust
+let files = ui.records(read_folder(), |file: &File| file.path.clone());
+let chosen = ui.state(Vec::new());
+
+let table = ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+        .on_click(move || files.sort_by(|a, b| a.name.cmp(&b.name))))
+    .child(ui.table_column().text("Size").width(90).text_align(TextAlign::End)
+        .on_click(move || files.sort_by(|a, b| a.size.cmp(&b.size))))
+    .records(files, |file| [file.name.clone(), format!("{} kB", file.size)])
+    .on_change(move |keys| chosen.set(keys))
+    .on_submit(move || open(chosen.get()));
+
+files.update("src/main.rs", |file| file.size = 12);
+```
+
+| Method | What it does |
+|---|---|
+| `get(key)` | A copy of the record, or `None`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
+| `set(records)` | Replaces all. |
+| `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
 ## Other threads
 
@@ -340,7 +379,7 @@ A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. 
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
+The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Signatures are without `&self`, and each method returns the handle.
 
 ### Window
 
@@ -563,7 +602,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `FnMut() + 'static` | The user activated the button. |
+| `on_click(handler)` | `FnMut() + 'static` | The user activated the button, or the header of a column. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -593,7 +632,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | Event | The handler | When |
 |---|---|---|
 | `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
-| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input. |
+| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input, or the selected rows. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -758,6 +797,89 @@ let format = ui
     .on_change(move |name| paper.set(name));
 ```
 
+### Table
+
+Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+`ui.table()` makes one, a `Table`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `selection(selection: impl IntoProperty<Vec<String>>)` | none | Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `multiple(multiple: impl IntoProperty<bool>)` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `FnMut(Vec<String>) + 'static` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input, or the selected rows. |
+
+[Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```rust
+// Each has a key, a text that no other one has.
+let files = ui.records(read_folder(), |file: &File| file.path.clone());
+// The keys of the selected records.
+let chosen = ui.state(Vec::new());
+let table = ui
+    .table()
+    .id("files")
+    .accessible_label("Files")
+    .multiple(true)
+    .child(ui.table_column().text("Name").grow(1))
+    .child(ui.table_column().text("Size").width(90))
+    .records(files, |file| {
+        [file.name.clone(), format!("{} kB", file.size)]
+    })
+    .on_change(move |keys| chosen.set(keys))
+    // Enter, or a double click.
+    .on_submit(move || open(chosen.get()));
+let count = files.map(|files| format!("{} files", files.len()));
+// Changes one row, and copies nothing else.
+files.update("src/main.rs", |file| file.size = 13);
+```
+
+### TableColumn
+
+A column of a Table, with its header.
+
+`ui.table_column()` makes one, a `TableColumn`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
+| `width(width: impl IntoProperty<Length>)` | `Length::AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `text_align(text_align: impl IntoProperty<TextAlign>)` | `TextAlign::Start` | Where the texts of the column and its header are. |
+| `sort(sort: impl IntoProperty<SortOrder>)` | `SortOrder::None` | The arrow in the header. The rows are as the records are: the application sorts these. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `FnMut() + 'static` | The user activated the button, or the header of a column. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```rust
+let files = ui.records(read_folder(), |file: &File| file.path.clone());
+let name = ui.table_column().id("name").text("Name").grow(1);
+let size = ui.table_column().id("size").text("Size").width(90);
+size.text_align(TextAlign::End);
+// The application sorts, and says where the arrow is.
+name.on_click(move || {
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    name.sort(SortOrder::Ascending);
+    size.sort(SortOrder::None);
+});
+size.on_click(move || {
+    files.sort_by(|a, b| b.size.cmp(&a.size));
+    size.sort(SortOrder::Descending);
+    name.sort(SortOrder::None);
+});
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -817,7 +939,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` has these.
+Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -825,7 +947,7 @@ Every kind except `Window` and `Dialog` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -843,16 +965,18 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Dialog, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `children(nodes_of_one_kind)` | Column, Row | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `child(node)` | Window, Dialog, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children(nodes_of_one_kind)` | Column, Row, Table | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Table | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
+| `records(records, \|record\| texts)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
+| `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
@@ -900,3 +1024,23 @@ The direction in which the content of a ScrollView scrolls.
 |---|---|
 | `ScrollAxis::Vertical` | Up and down. |
 | `ScrollAxis::Horizontal` | To the left and to the right. |
+
+### TextAlign
+
+Where the texts of a TableColumn are.
+
+| Value | What it means |
+|---|---|
+| `TextAlign::Start` | At the left. |
+| `TextAlign::Center` | In the middle. |
+| `TextAlign::End` | At the right, as numbers are. |
+
+### SortOrder
+
+What the arrow in the header of a TableColumn says about the order of the rows.
+
+| Value | What it means |
+|---|---|
+| `SortOrder::None` | No arrow: the rows are not sorted by this column. |
+| `SortOrder::Ascending` | The smallest first. |
+| `SortOrder::Descending` | The largest first. |

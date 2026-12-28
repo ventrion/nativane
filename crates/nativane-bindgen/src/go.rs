@@ -5,7 +5,6 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::codes;
-use crate::cpp::is_item;
 use crate::rust::{pascal, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
@@ -202,7 +201,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         of_c: snake(&kind.name),
     };
     let ty = &methods.ty;
-    let shown = match is_item(kind) {
+    let shown = match kind.is_child() {
         _ if kind.owned => {
             "It is not shown until its method Open. One that never is stays, with its handlers,\n\
              until it is closed or the application ends."
@@ -224,7 +223,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         "ui.make(C.nativane_go_make_fn(C.nva_{}_new), \"{ty}\")",
         methods.of_c
     );
-    let value = match is_item(kind) {
+    let value = match kind.is_child() {
         true => format!("{ty}{{item{{{made}}}}}"),
         false => format!("{ty}{{window{{{made}}}}}"),
     };
@@ -238,7 +237,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             lower_first(&kind.doc)
         ),
     );
-    let base = if is_item(kind) { "item" } else { "window" };
+    let base = if kind.is_child() { "item" } else { "window" };
     let _ = writeln!(out, "type {ty} struct{{ {base} }}");
 
     // `Spec::parse` only accepts names of properties that exist.
@@ -260,7 +259,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             &methods.change("Focus", "focus"),
         );
     }
-    if is_item(kind) {
+    if kind.is_item() {
         methods.chained(
             out,
             "ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,\n\
@@ -296,7 +295,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             "func (n {ty}) Open(owner Owner) {{ n.open(\"{ty}\", \"Open\", owner) }}"
         );
     }
-    if is_item(kind) {
+    if kind.is_child() {
         methods.plain(
             out,
             "Detach",
@@ -446,6 +445,7 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
         None => ("onEvent", "event"),
         Some(Type::Bool) => ("onBoolEvent", "bool_event"),
         Some(Type::F64) => ("onF64Event", "f64_event"),
+        Some(Type::Strings) => ("onStringsEvent", "strings_event"),
         Some(_) => ("onStringEvent", "string_event"),
     };
     methods.chained(

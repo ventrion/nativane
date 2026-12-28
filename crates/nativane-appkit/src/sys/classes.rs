@@ -11,9 +11,9 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSButton, NSControl,
     NSControlTextEditingDelegate, NSEvent, NSFontSetChangedNotification, NSMenu,
-    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSTextFieldDelegate,
-    NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
-    NSWindowDelegate,
+    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
+    NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate, NSTextInputClient,
+    NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow, NSWindowDelegate,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSSize, NSString,
@@ -21,6 +21,7 @@ use objc2_foundation::{
 };
 
 use super::text::TextField;
+use super::view::Way;
 use super::{Command, Key};
 use crate::backend::{Shared, Signal};
 use crate::{event_loop, presence};
@@ -108,14 +109,16 @@ define_class!(
         fn select_key_view_following(&self, view: &NSView) {
             self.order_tab();
             // SAFETY: with what this method was called with.
-            unsafe { msg_send![super(self), selectKeyViewFollowingView: view] }
+            let () = unsafe { msg_send![super(self), selectKeyViewFollowingView: view] };
+            self.show_focus();
         }
 
         #[unsafe(method(selectKeyViewPrecedingView:))]
         fn select_key_view_preceding(&self, view: &NSView) {
             self.order_tab();
             // SAFETY: with what this method was called with.
-            unsafe { msg_send![super(self), selectKeyViewPrecedingView: view] }
+            let () = unsafe { msg_send![super(self), selectKeyViewPrecedingView: view] };
+            self.show_focus();
         }
 
         #[unsafe(method(sendEvent:))]
@@ -172,6 +175,15 @@ impl TabWindow {
 
     fn asks(&self, work: impl FnOnce(&Shared) -> bool) -> bool {
         guard(|| self.ivars().upgrade().is_some_and(|shared| work(&shared)))
+    }
+
+    /// Tab has moved the focus.
+    fn show_focus(&self) {
+        guard(|| {
+            if let Some(shared) = self.ivars().upgrade() {
+                shared.show_focus(self);
+            }
+        });
     }
 
     /// The views of the application in NativeHosts come and go without the backend.
@@ -259,6 +271,14 @@ define_class!(
             }
         }
 
+        /// The user wants bars that take room, or none, as when a mouse is connected.
+        #[unsafe(method(barsChanged:))]
+        fn bars_changed(&self, _: &NSNotification) {
+            if MainThreadMarker::new().is_some() {
+                self.tell(Shared::follow_bars);
+            }
+        }
+
         /// A notification comes on the thread of whoever posts it.
         #[unsafe(method(fontsChanged:))]
         fn fonts_changed(&self, _: &NSNotification) {
@@ -302,12 +322,19 @@ define_class!(
             _: &NSTextView,
             command: Sel,
         ) -> bool {
+            // One line has no pages, so that is for what it is in.
+            let pages = [(sel!(scrollPageUp:), -1.0), (sel!(scrollPageDown:), 1.0)];
+            let page = pages.iter().find(|(name, _)| *name == command);
             let command = match command {
                 _ if command == sel!(insertNewline:) => Some(Command::Return),
                 _ if command == sel!(cancelOperation:) => Some(Command::Escape),
                 _ => None,
             };
             self.tell(|shared| {
+                if let Some((_, count)) = page {
+                    shared.scroll_around(control, Way::Page(*count));
+                    return true;
+                }
                 let found = shared.node_of(control).zip(command);
                 found.is_some_and(|(node, command)| shared.is_command_taken(node, command))
             })
@@ -360,6 +387,8 @@ impl Listener {
             center.addObserver_selector_name_object(&this, sel!(fontsChanged:), name, None);
             let name = Some(NSTextViewDidChangeSelectionNotification);
             center.addObserver_selector_name_object(&this, sel!(selectionChanged:), name, None);
+            let name = Some(NSPreferredScrollerStyleDidChangeNotification);
+            center.addObserver_selector_name_object(&this, sel!(barsChanged:), name, None);
             for name in [
                 NSUndoManagerDidUndoChangeNotification,
                 NSUndoManagerDidRedoChangeNotification,

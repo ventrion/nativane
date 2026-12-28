@@ -247,12 +247,22 @@ fn kinds(out: &mut String, spec: &Spec) {
     }
     out.push_str(
         "} }\n\n/// Whether it takes part in the layout of a container, as every kind does that\n\
-         /// can be a child.\n\
+         /// any container takes as a child.\n\
          pub const fn is_item(self) -> bool { match self {\n",
     );
     for k in &spec.kinds {
-        let is_item = k.groups.iter().any(|group| group == "item");
+        let is_item = k.is_item();
         let _ = writeln!(out, "WidgetKind::{} => {is_item},", pascal(&k.name));
+    }
+    out.push_str(
+        "} }\n\n/// The only kind that this one can be in, which then takes nothing else. `None` for\n\
+         /// one that any container takes, and for a Window.\n\
+         pub const fn only_in(self) -> Option<WidgetKind> { match self {\n",
+    );
+    for k in &spec.kinds {
+        let only_in = k.only_in.as_ref();
+        let only_in = only_in.map_or("None".into(), |of| format!("Some(WidgetKind::{of})"));
+        let _ = writeln!(out, "WidgetKind::{} => {only_in},", pascal(&k.name));
     }
     out.push_str(
         "} }\n\n/// The names of the backends that do not have this kind yet, and show an empty\n\

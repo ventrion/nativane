@@ -502,6 +502,19 @@ impl Page {
                 let element = around(document, &progress)?;
                 (element, progress, "nv-progress-bar", Vec::new())
             }
+            // Not finished: an empty place, in which the columns are not seen.
+            WidgetKind::Table => {
+                let element = create_element(document, "div")?;
+                let columns = create_element(document, "div")?;
+                columns.set_hidden(true);
+                element.append_child(&columns).map_err(failed)?;
+                content = Some(columns);
+                (element.clone(), element, "nv-table", Vec::new())
+            }
+            WidgetKind::TableColumn => {
+                let element = create_element(document, "div")?;
+                (element.clone(), element, "nv-table-column", Vec::new())
+            }
             WidgetKind::Separator => {
                 let element = create_element(document, "div")?;
                 set_attribute(&element, "role", "separator")?;
@@ -599,6 +612,8 @@ impl Page {
             }
             // Only with core layout.
             Op::SetFrame { .. } | Op::SetMinSize { .. } => {}
+            // Of a kind that is not finished.
+            Op::SetRows { .. } | Op::SetClickable { .. } => {}
         }
         Ok(())
     }
@@ -737,6 +752,11 @@ impl Page {
             | PropertyId::Padding
             | PropertyId::Justify
             | PropertyId::Wrap => restyle(nodes, node),
+            // Of a kind that is not finished.
+            PropertyId::Selection
+            | PropertyId::Multiple
+            | PropertyId::TextAlign
+            | PropertyId::Sort => {}
             PropertyId::Align => {
                 restyle(nodes, node);
                 // It says whether a ScrollView fills it.

@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -29,7 +29,7 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 ## How it works
 
 - `App::new(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns when the last window has closed.
-- `ui` makes everything: a method for each kind of node, and `ui.state(value)`.
+- `ui` makes everything: a method for each kind of node, `ui.state(value)`, and `ui.records(items, key)` for a table.
 - A property takes a value, or a state or signal that it follows: that is `impl IntoProperty<T>` in the signatures.
 - A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
 - `Ui`, nodes and states are `Copy`. A `move` closure takes what it needs, and any number of handlers use the same node.
@@ -54,6 +54,31 @@ A `State` is `Copy`. A `Signal` is not: give a property `&signal`, and `clone` i
 A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. A state is never freed, so **do not make a state for each row**: keep the data of all rows in one state, with an id for each, as `Tasks` above. What removes a row changes the state and destroys the row.
 
 {{snippet crates/nativane/tests/reference.rs children}}
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records<T>`, made by `ui.records(items, key)`; `key` returns a text that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, in the order of the columns. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+{{snippet crates/nativane/tests/reference.rs records}}
+
+| Method | What it does |
+|---|---|
+| `get(key)` | A copy of the record, or `None`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
+| `set(records)` | Replaces all. |
+| `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
 ## Other threads
 

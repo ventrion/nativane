@@ -198,6 +198,8 @@ fn the_schema_accepts_what_the_application_accepts() {
     case("node", None, false);
     case("node", Some(json!({})), false);
     case("node", Some(json!({ "target": "a" })), true);
+    case("node", Some(json!({ "target": "a", "rows": "0-9" })), true);
+    case("node", Some(json!({ "target": "a", "rows": 9 })), false);
     case("node", Some(json!({ "target": null })), false);
     case("node", Some(json!({ "target": "a", "x": 1 })), false);
     case("node", Some(json!(["a"])), false);
@@ -214,7 +216,13 @@ fn the_schema_accepts_what_the_application_accepts() {
         case("action", action(name.into(), Some(Json::Null)), true);
         case("action", action(name.into(), Some(json!("x"))), false);
     }
-    for value in [json!("x"), json!(1.5), json!(true)] {
+    for value in [
+        json!("x"),
+        json!(1.5),
+        json!(true),
+        json!(["x", "y"]),
+        json!([]),
+    ] {
         case("action", action("set_value".into(), Some(value)), true);
     }
     for value in [None, Some(Json::Null), Some(json!([1])), Some(json!({}))] {
@@ -225,6 +233,9 @@ fn the_schema_accepts_what_the_application_accepts() {
         action("resize".into(), Some(json!("400x300"))),
         true,
     );
+    for value in [None, Some(Json::Null), Some(json!("key"))] {
+        case("action", action("scroll_to".into(), value), true);
+    }
     for value in [None, Some(Json::Null)] {
         case("action", action("resize".into(), value), false);
     }
@@ -277,7 +288,7 @@ fn a_message_says_what_to_send() {
         (
             "node",
             r#"{"id":"a"}"#,
-            r#""node" has no parameter "id"; it takes "target""#,
+            r#""node" has no parameter "id"; it takes "target", "rows""#,
         ),
         (
             "node",
@@ -312,7 +323,7 @@ fn a_message_says_what_to_send() {
         (
             "action",
             r#"{"target":"a","action":"set_value","value":[1]}"#,
-            r#""value" must be a string, a number or a boolean (a TextInput takes a string), not an array"#,
+            r#""value" must be a string, a number, a boolean or a list of strings (a TextInput takes a string), not an array"#,
         ),
     ] {
         let request = request(method, params);

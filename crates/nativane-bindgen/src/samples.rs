@@ -84,8 +84,12 @@ pub struct SampleEvent {
 /// The nodes of the interface, in the order in which they are made. The first
 /// is the window [`WINDOW`]. Its child is a column without an id, whose
 /// children are the other nodes that are no windows, in their order, and after
-/// them the log. Those that are opened over [`OWNER`] come last.
+/// them the log. Those that are opened over [`OWNER`] come last. A Table and its
+/// columns are left out, with the enums that only they have: without records nothing
+/// in it can be operated, and each binding makes these in its own way.
 pub fn every(spec: &Spec) -> Vec<SampleNode> {
+    let spec = spec.without_records();
+    let spec = &spec;
     let mut nodes = Vec::new();
     for kind in &spec.kinds {
         nodes.push(main_node(spec, kind));
@@ -287,7 +291,8 @@ mod tests {
     fn every_property_and_event_of_every_kind_is_used() {
         let spec = spec();
         let nodes = every(&spec);
-        for kind in &spec.kinds {
+        let kinds = spec.without_records().kinds;
+        for kind in &kinds {
             let of_kind = || nodes.iter().filter(|n| n.kind == kind.name);
             for property in properties(&spec, kind).filter(|p| p.name != "id") {
                 let is_set = of_kind().any(|n| n.sets.iter().any(|s| s.0 == property.name));

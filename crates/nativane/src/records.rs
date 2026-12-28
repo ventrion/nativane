@@ -1,0 +1,571 @@
+//! Records: many items with keys, which change in place (ADR 0022).
+//!
+//! The functions of the application that read the items run in
+//! [`Application::compute`] or a recomputation, in which nothing can be changed. So
+//! the items are never borrowed twice.
+
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::{Rc, Weak};
+
+use indexmap::IndexSet;
+use nativane_core::{Application, MAX_RECORDS, NodeId, RecordSource, SignalId, UsageError};
+
+use crate::error::Call;
+use crate::generated::Table;
+use crate::node::Child as _;
+use crate::signal::{Signal, derive};
+use crate::ui::Ui;
+
+/// Many items of the application, each with a key, which a [`Table`] shows.
+/// [`Ui::records`] makes them.
+///
+/// They read like a [`State`](crate::State) with a list, and are `Copy` like it. But
+/// a change copies and compares nothing except the record that it is about, and
+/// finds it by its key without a search. So 100,000 records are no more trouble than
+/// ten.
+///
+/// ```
+/// # use nativane::Ui;
+/// #[derive(Clone)]
+/// struct File {
+///     path: String,
+///     size: u64,
+/// }
+///
+/// # fn read_folder() -> Vec<File> { Vec::new() }
+/// # fn build(ui: Ui) {
+/// let files = ui.records(read_folder(), |file: &File| file.path.clone());
+/// ui.label().text(files.map(|files| format!("{} files", files.len())));
+/// ui.table()
+///     .child(ui.table_column().text("Name"))
+///     .child(ui.table_column().text("Size"))
+///     .records(files, |file| [file.path.clone(), format!("{} kB", file.size)]);
+///
+/// files.update("src/main.rs", |file| file.size = 12);
+/// files.sort_by(|a, b| a.size.cmp(&b.size));
+/// # }
+/// ```
+///
+/// The key is a text that belongs to one record alone and stays the same, such as a
+/// path or the number in a database. Two records with the same key are an error, and
+/// so is an empty key.
+///
+/// The functions that make a key, the texts of a row or an order only compute: they
+/// change nothing, like the closure of a [`map`](Self::map). A change from there is
+/// an error.
+///
+/// # Many records at once
+///
+/// [`insert`](Self::insert) and [`remove`](Self::remove) move every record after the
+/// one they are about. So take many records out with one [`set`](Self::set) of those
+/// that stay, and put many in the same way: 2,000 removals at the front of 100,000
+/// records take most of a second.
+///
+/// # Memory
+///
+/// Like a state, this is never freed itself, so do not make it again and again. What
+/// is in it is: [`set`](Self::set) and [`remove`](Self::remove) drop the records that
+/// go. The last ones stay when the application ends or no Table shows them any more,
+/// unless `set` replaces them by none.
+pub struct Records<T: 'static>(&'static Shared<T>);
+
+impl<T> Clone for Records<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Records<T> {}
+
+struct Shared<T> {
+    ui: Ui,
+    /// `None` if it could not be made. That was reported, so whatever is done
+    /// with it is not.
+    id: Option<SignalId>,
+    key: Box<dyn Fn(&T) -> String>,
+    items: Rc<RefCell<Items<T>>>,
+    /// The Tables that show them. Each ends with what the core has of it.
+    tables: RefCell<Vec<Weak<NodeId>>>,
+    /// The keys whose records [`update`](Records::update) changes a copy of just
+    /// now, the innermost last, and whether that record was replaced meanwhile.
+    updating: RefCell<Updating>,
+}
+
+type Updating = Vec<(String, bool)>;
+
+/// One of them. It goes with its call, also if the change panics.
+struct Watch<'a> {
+    updating: &'a RefCell<Updating>,
+    depth: usize,
+}
+
+impl<'a> Watch<'a> {
+    fn new(updating: &'a RefCell<Updating>, key: &str) -> Watch<'a> {
+        let depth = updating.borrow().len();
+        updating.borrow_mut().push((key.to_owned(), false));
+        Watch { updating, depth }
+    }
+
+    fn is_replaced(&self) -> bool {
+        let updating = self.updating.borrow();
+        updating
+            .get(self.depth)
+            .is_some_and(|(_, replaced)| *replaced)
+    }
+}
+
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        self.updating.borrow_mut().truncate(self.depth);
+    }
+}
+
+/// Both have the same length and order.
+struct Items<T> {
+    all: Vec<T>,
+    keys: IndexSet<String>,
+}
+
+impl<T> Default for Items<T> {
+    fn default() -> Self {
+        Items {
+            all: Vec::new(),
+            keys: IndexSet::new(),
+        }
+    }
+}
+
+impl<T> Items<T> {
+    /// Fails if two have the same key.
+    fn new(all: Vec<T>, key: &dyn Fn(&T) -> String) -> Result<Items<T>, UsageError> {
+        check_number(all.len())?;
+        let mut keys = IndexSet::with_capacity(all.len());
+        for item in &all {
+            let (place, is_new) = keys.insert_full(named(key(item))?);
+            if !is_new {
+                let key = keys.get_index(place).cloned().unwrap_or_default();
+                return Err(UsageError::EqualKeys(key));
+            }
+        }
+        Ok(Items { all, keys })
+    }
+
+    /// Puts at each place the item that `order` names for it by its present place.
+    fn reorder(&mut self, mut order: Vec<usize>) {
+        for start in 0..order.len() {
+            // Follows the items that take each other's places in turn.
+            let mut place = start;
+            loop {
+                let from = std::mem::replace(&mut order[place], place);
+                if from == start {
+                    break;
+                }
+                self.all.swap(place, from);
+                self.keys.swap_indices(place, from);
+                place = from;
+            }
+        }
+    }
+}
+
+/// The key, if a record can have it: an empty one would name none.
+fn named(key: String) -> Result<String, UsageError> {
+    match key.is_empty() {
+        true => Err(UsageError::EmptyKey),
+        false => Ok(key),
+    }
+}
+
+fn check_number(count: usize) -> Result<(), UsageError> {
+    match count > MAX_RECORDS {
+        true => Err(UsageError::TooManyRecords(count)),
+        false => Ok(()),
+    }
+}
+
+/// What a Table has to know of a change.
+enum Change {
+    /// Other records, or another order.
+    All,
+    /// The content of the one at this place.
+    One(usize),
+}
+
+impl<T: 'static> Records<T> {
+    pub(crate) fn new(
+        ui: Ui,
+        call: Call,
+        all: Vec<T>,
+        key: impl Fn(&T) -> String + 'static,
+    ) -> Records<T> {
+        let app = ui.upgrade();
+        let items = match &app {
+            Ok(app) => app.compute(|| Items::new(all, &key)),
+            Err(_) => Items::new(all, &key),
+        };
+        let made = app.and_then(|app| app.create_source());
+        let id = made.map_err(|error| ui.report(call.error(error))).ok();
+        let items = items.unwrap_or_else(|error| {
+            ui.report(call.error(error));
+            Items::default()
+        });
+        // Leaked on purpose (ADR 0010).
+        Records(Box::leak(Box::new(Shared {
+            ui,
+            id,
+            key: Box::new(key),
+            items: Rc::new(RefCell::new(items)),
+            tables: RefCell::default(),
+            updating: RefCell::default(),
+        })))
+    }
+
+    /// A copy of the record with this key.
+    pub fn get(&self, key: &str) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.compute(|| {
+            let items = self.0.items.borrow();
+            items.all.get(items.keys.get_index_of(key)?).cloned()
+        })
+    }
+
+    /// A signal whose value is `f` of all records, in their order. It is computed
+    /// again after every change of one of them.
+    ///
+    /// ```
+    /// # struct Task { title: String, is_done: bool }
+    /// # fn build(ui: nativane::Ui, tasks: nativane::Records<Task>) {
+    /// let open = tasks.map(|tasks| tasks.iter().filter(|task| !task.is_done).count());
+    /// ui.label().text(open.map(|open| format!("{open} open")));
+    /// # }
+    /// ```
+    #[must_use = "a signal that nothing follows has no effect"]
+    #[track_caller]
+    pub fn map<U: PartialEq + 'static>(&self, mut f: impl FnMut(&[T]) -> U + 'static) -> Signal<U> {
+        let call = self.0.ui.call("Records", "map");
+        let items = Rc::clone(&self.0.items);
+        derive(&self.0.ui, call, &[self.0.id], move || {
+            Some(f(&items.borrow().all))
+        })
+    }
+
+    /// Puts a record in the place of the one with the same key, or after all others
+    /// if there is none.
+    #[track_caller]
+    pub fn put(&self, record: T) {
+        self.change("put", |app| {
+            let key = named(app.compute(|| (self.0.key)(&record)))?;
+            let (place, count) = self.place(&key);
+            if let Some(place) = place {
+                let old = self.commit(app, Change::One(place), |items| {
+                    std::mem::replace(&mut items.all[place], record)
+                })?;
+                self.replaced(Some(&key));
+                drop(old);
+                return Ok(());
+            }
+            check_number(count + 1)?;
+            self.commit(app, Change::All, |items| {
+                items.all.push(record);
+                items.keys.insert(key);
+            })
+        });
+    }
+
+    /// Puts another record in, so that it is at `index` afterwards, counted from 0.
+    ///
+    /// An error, which changes nothing, if there is one with the same key, or if
+    /// `index` is past the end.
+    #[track_caller]
+    pub fn insert(&self, index: usize, record: T) {
+        self.change("insert", |app| {
+            let key = named(app.compute(|| (self.0.key)(&record)))?;
+            let (place, count) = self.place(&key);
+            if place.is_some() {
+                return Err(UsageError::EqualKeys(key));
+            }
+            if index > count {
+                return Err(UsageError::NoSuchRecord { index, count });
+            }
+            check_number(count + 1)?;
+            self.commit(app, Change::All, |items| {
+                items.all.insert(index, record);
+                items.keys.shift_insert(index, key);
+            })
+        });
+    }
+
+    /// Changes the record with this key: `change` gets a copy, which then takes its
+    /// place. Returns whether there was one; `change` is not called if not. Does
+    /// nothing either if `change` itself removes it.
+    ///
+    /// The key has to stay the same. Another one is an error, which changes nothing.
+    /// So is a record that was replaced meanwhile, as by an `update` of the same one
+    /// within `change`: the copy would take that change away.
+    #[track_caller]
+    pub fn update(&self, key: &str, change: impl FnOnce(&mut T)) -> bool
+    where
+        T: Clone,
+    {
+        let was_there = self.place(key).0.is_some();
+        self.change("update", |app| {
+            let Some(mut record) = self.get(key) else {
+                return Ok(());
+            };
+            let watch = Watch::new(&self.0.updating, key);
+            change(&mut record);
+            let is_replaced = watch.is_replaced();
+            drop(watch);
+            let to = app.compute(|| (self.0.key)(&record));
+            if to != key {
+                let from = key.to_owned();
+                return Err(UsageError::ChangedKey { from, to });
+            }
+            let Some(place) = self.place(key).0 else {
+                return Ok(());
+            };
+            if is_replaced {
+                return Err(UsageError::ReplacedWhileUpdated(key.to_owned()));
+            }
+            let old = self.commit(app, Change::One(place), |items| {
+                std::mem::replace(&mut items.all[place], record)
+            })?;
+            self.replaced(Some(key));
+            drop(old);
+            Ok(())
+        });
+        was_there
+    }
+
+    /// Takes the record with this key out, and returns whether there was one.
+    #[track_caller]
+    pub fn remove(&self, key: &str) -> bool {
+        let was_there = self.place(key).0.is_some();
+        self.change("remove", |app| {
+            let Some(place) = self.place(key).0 else {
+                return Ok(());
+            };
+            let old = self.commit(app, Change::All, |items| {
+                items.keys.shift_remove_index(place);
+                items.all.remove(place)
+            })?;
+            self.replaced(Some(key));
+            drop(old);
+            Ok(())
+        });
+        was_there
+    }
+
+    /// Sorts the records. Those that `order` calls equal keep their order, as in
+    /// [`slice::sort_by`], whose rules for `order` hold here too.
+    ///
+    /// Records that come later are not sorted in.
+    #[track_caller]
+    pub fn sort_by(&self, mut order: impl FnMut(&T, &T) -> std::cmp::Ordering) {
+        self.change("sort_by", |app| {
+            let places = app.compute(|| {
+                let all = &self.0.items.borrow().all;
+                let mut places: Vec<usize> = (0..all.len()).collect();
+                places.sort_by(|&a, &b| order(&all[a], &all[b]));
+                places
+            });
+            if places.is_sorted() {
+                return Ok(());
+            }
+            self.commit(app, Change::All, |items| items.reorder(places))
+        });
+    }
+
+    /// Replaces all records. Two with the same key are an error, which changes
+    /// nothing.
+    ///
+    /// A Table keeps its position by number, and shows those as selected whose key is
+    /// selected.
+    #[track_caller]
+    pub fn set(&self, records: impl IntoIterator<Item = T>) {
+        let all: Vec<T> = records.into_iter().collect();
+        self.change("set", |app| {
+            let new = app.compute(|| Items::new(all, &self.0.key))?;
+            let old = self.commit(app, Change::All, |items| std::mem::replace(items, new))?;
+            self.replaced(None);
+            drop(old);
+            Ok(())
+        });
+    }
+
+    /// Where the record with this key is, and how many there are.
+    fn place(&self, key: &str) -> (Option<usize>, usize) {
+        let items = self.0.items.borrow();
+        (items.keys.get_index_of(key), items.all.len())
+    }
+
+    /// Tells the calls of [`update`](Self::update) that are under way that their
+    /// record, or with `None` every record, is not the one they copied.
+    fn replaced(&self, key: Option<&str>) {
+        for (updated, is_replaced) in self.0.updating.borrow_mut().iter_mut() {
+            *is_replaced |= key.is_none_or(|key| key == updated);
+        }
+    }
+
+    fn compute<R>(&self, read: impl FnOnce() -> R) -> R {
+        match self.0.ui.application() {
+            Some(app) => app.compute(read),
+            // Then no change is possible anyway.
+            None => read(),
+        }
+    }
+
+    #[track_caller]
+    fn change(
+        &self,
+        method: &'static str,
+        change: impl FnOnce(&Application) -> Result<(), UsageError>,
+    ) {
+        let call = self.0.ui.call("Records", method);
+        if self.0.id.is_none() {
+            return;
+        }
+        let result = self.0.ui.upgrade().and_then(|app| change(&app));
+        if let Err(error) = result {
+            self.0.ui.report(call.error(error));
+        }
+    }
+
+    /// The one place where the items change. `change` runs no code of the
+    /// application, so it returns what is to be dropped.
+    fn commit<R>(
+        &self,
+        app: &Application,
+        what: Change,
+        change: impl FnOnce(&mut Items<T>) -> R,
+    ) -> Result<R, UsageError> {
+        let Some(id) = self.0.id else {
+            return Err(UsageError::ApplicationGone);
+        };
+        // Refused while something only computes, which may be reading the items.
+        app.source_changed(id)?;
+        let mut items = self.0.items.try_borrow_mut();
+        let items = items.as_mut().map_err(|_| UsageError::Recomputing)?;
+        let result = change(items);
+        let count = items.all.len();
+        self.0.tables.borrow_mut().retain(|table| {
+            let Some(table) = table.upgrade() else {
+                return false;
+            };
+            // Cannot fail: a Table that is gone has dropped its source, and the
+            // rest was checked.
+            let _ = match what {
+                Change::All => app.reset_records(*table, count),
+                Change::One(place) => app.update_record(*table, place),
+            };
+            true
+        });
+        Ok(result)
+    }
+}
+
+/// What a Table asks for its rows.
+struct Rows<T: 'static, F> {
+    records: Records<T>,
+    cells: F,
+    /// Says to the records that this Table still shows them.
+    _table: Rc<NodeId>,
+}
+
+impl<T, F, C> RecordSource for Rows<T, F>
+where
+    F: FnMut(&T) -> C,
+    C: IntoIterator<Item: Into<String>>,
+{
+    fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+        let items = self.records.0.items.borrow();
+        let shown = items.all.get(rows).unwrap_or_default();
+        let mut texts = Vec::with_capacity(shown.len() * columns);
+        for item in shown {
+            let end = texts.len() + columns;
+            texts.extend((self.cells)(item).into_iter().take(columns).map(Into::into));
+            texts.resize(end, String::new());
+        }
+        texts
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        let items = self.records.0.items.borrow();
+        let keys = items.keys.get_range(rows);
+        keys.map(|keys| keys.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        let items = self.records.0.items.borrow();
+        Some(
+            keys.iter()
+                .map(|key| items.keys.get_index_of(key))
+                .collect(),
+        )
+    }
+}
+
+impl Table {
+    /// Shows these records, each as a row. `cells` returns the texts of one, in the
+    /// order of the columns; one that is missing at the end is empty.
+    ///
+    /// It is called for the rows in view and some around them, and again when a record
+    /// has changed. If it uses anything else, such as a unit that the user can choose,
+    /// call `records` again when that changes: this replaces the records that the Table
+    /// has, and keeps the selection and the position.
+    ///
+    /// ```
+    /// # struct File { path: String, size: u64 }
+    /// # fn build(ui: nativane::Ui, files: nativane::Records<File>) {
+    /// let chosen = ui.state(Vec::new());
+    /// ui.table()
+    ///     .child(ui.table_column().text("Name").grow(1))
+    ///     .child(ui.table_column().text("Size").width(90))
+    ///     .records(files, |file| [file.path.clone(), format!("{} kB", file.size)])
+    ///     // The keys of the selected records.
+    ///     .selection(chosen)
+    ///     .on_change(move |keys| chosen.set(keys));
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn records<T, C>(&self, records: Records<T>, cells: impl FnMut(&T) -> C + 'static) -> Table
+    where
+        C: IntoIterator<Item: Into<String>> + 'static,
+    {
+        self.node().change("records", |app, id, _| {
+            if records.0.ui != self.node().ui() {
+                return Err(UsageError::OtherApplication);
+            }
+            let table = Rc::new(id);
+            let link = Rc::downgrade(&table);
+            let count = records.place("").1;
+            let source = Rows {
+                records,
+                cells,
+                _table: table,
+            };
+            app.set_records(id, count, source)?;
+            let mut tables = records.0.tables.borrow_mut();
+            tables.retain(|table| table.strong_count() > 0);
+            tables.push(link);
+            Ok(())
+        });
+        *self
+    }
+
+    /// Scrolls to the record with this key, no further than needed to show its row, at
+    /// the end of the current or next turn. So it can be called right after the record
+    /// was put in. The last call before that counts.
+    ///
+    /// Has no effect if there is no such record then, or the Table is not shown.
+    #[track_caller]
+    pub fn scroll_to(&self, key: &str) -> Table {
+        self.node()
+            .change("scroll_to", |app, id, _| app.scroll_to_record(id, key));
+        *self
+    }
+}

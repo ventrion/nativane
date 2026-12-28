@@ -34,6 +34,10 @@ name = "sender"
 required-features = ["headless"]
 
 [[test]]
+name = "records"
+required-features = ["headless"]
+
+[[test]]
 name = "reference"
 required-features = ["headless"]
 
@@ -51,7 +55,14 @@ required-features = ["headless"]
 name = "examples"
 required-features = ["inspect"]
 
+[[example]]
+name = "measure-records"
+path = "../../scripts/measure/records.rs"
+required-features = ["headless"]
+
 [dependencies]
+# The keys of records in their order.
+indexmap.workspace = true
 nativane-core.workspace = true
 nativane-headless = { path = "../nativane-headless", optional = true }
 nativane-inspect = { path = "../nativane-inspect", optional = true }

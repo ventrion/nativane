@@ -9,6 +9,7 @@ extern void nativaneGoRun(uintptr_t callback);
 extern void nativaneGoBoolEvent(uintptr_t callback, nva_bool value);
 extern void nativaneGoF64Event(uintptr_t callback, double value);
 extern void nativaneGoStringEvent(uintptr_t callback, char *value, size_t size);
+extern void nativaneGoStringsEvent(uintptr_t callback, char **texts, size_t *lengths, size_t count);
 extern void nativaneGoValue(uintptr_t callback, nva_value out);
 extern nva_bool nativaneGoRecompute(uintptr_t callback);
 extern void nativaneGoError(uintptr_t callback, nva_status status, char *message);
@@ -83,6 +84,15 @@ static void on_string_event(void *callback, nva_node node, const char *value, si
     (void)node;
     ++callbacks;
     nativaneGoStringEvent((uintptr_t)callback, (char *)value, size);
+    --callbacks;
+}
+
+static void on_strings_event(void *callback, nva_node node, const char *const *texts,
+        const size_t *lengths, size_t count)
+{
+    (void)node;
+    ++callbacks;
+    nativaneGoStringsEvent((uintptr_t)callback, (char **)texts, (size_t *)lengths, count);
     --callbacks;
 }
 
@@ -287,6 +297,12 @@ nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn funct
         uintptr_t callback)
 {
     return finish(function(node, on_string_event, (void *)callback, release));
+}
+
+nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn function,
+        nva_node node, uintptr_t callback)
+{
+    return finish(function(node, on_strings_event, (void *)callback, release));
 }
 
 /* ---- Signals -------------------------------------------------------------- */

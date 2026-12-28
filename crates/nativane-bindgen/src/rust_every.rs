@@ -17,7 +17,8 @@ pub fn generate(spec: &Spec) -> io::Result<String> {
 /// The unformatted source.
 fn source(spec: &Spec) -> String {
     let nodes = every(spec);
-    let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
+    let shown = spec.without_records();
+    let mut enums: Vec<&str> = shown.enums.iter().map(|e| e.name.as_str()).collect();
     enums.sort_unstable();
     let mut out = format!(
         "{HEADER}\n\

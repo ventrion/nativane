@@ -128,6 +128,11 @@ impl TextField {
         }
     }
 
+    /// Which end of the selection the caret is at, for one that is put back.
+    pub fn set_caret_first(&self, is_first: bool) {
+        self.ivars().is_caret_first.set(is_first);
+    }
+
     pub fn is_caret_first(&self) -> bool {
         self.ivars().is_caret_first.get()
     }

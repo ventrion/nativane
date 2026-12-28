@@ -242,7 +242,7 @@ pub(crate) fn is_child(window: HWND) -> bool {
     has_style(window, wm::WS_CHILD)
 }
 
-fn has_style(window: HWND, style: wm::WINDOW_STYLE) -> bool {
+pub(super) fn has_style(window: HWND, style: wm::WINDOW_STYLE) -> bool {
     // SAFETY: takes a handle, valid or not.
     let styles = unsafe { wm::GetWindowLongPtrW(window, wm::GWL_STYLE) };
     styles as u32 & style.0 == style.0
@@ -337,6 +337,11 @@ pub(crate) fn first_tab_stop(window: HWND) -> Option<HWND> {
     if has_style(window, wm::WS_TABSTOP) {
         return Some(window);
     }
+    first_tab_stop_in(window)
+}
+
+/// The first window in another that says that it takes the focus.
+pub(super) fn first_tab_stop_in(window: HWND) -> Option<HWND> {
     // SAFETY: takes a handle, valid or not.
     let mut next = unsafe { wm::GetWindow(window, wm::GW_CHILD) }.ok();
     while let Some(child) = next {

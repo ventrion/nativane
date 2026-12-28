@@ -303,6 +303,8 @@ pub(crate) fn inline_style(
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::ScrollView
+        | WidgetKind::Table
+        | WidgetKind::TableColumn
         | WidgetKind::Button
         | WidgetKind::TextInput
         | WidgetKind::Checkbox

@@ -543,7 +543,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 | Event | The handler | When |
 |---|---|---|
-| `OnClick(handler)` | `func()` | The user activated the button. |
+| `OnClick(handler)` | `func()` | The user activated the button, or the header of a column. |
 
 [Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
@@ -573,7 +573,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | Event | The handler | When |
 |---|---|---|
 | `OnChange(handler)` | `func(value string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
-| `OnSubmit(handler)` | `func()` | The user confirmed the text input. |
+| `OnSubmit(handler)` | `func()` | The user confirmed the text input, or the selected rows. |
 
 [Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 

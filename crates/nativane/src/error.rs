@@ -21,8 +21,8 @@ use nativane_core::UsageError;
 #[error("{location}: {receiver}.{method}: {source}")]
 #[non_exhaustive]
 pub struct Error {
-    /// The type whose method it is: the name of a widget kind, `Ui`, `State` or
-    /// `Signal`.
+    /// The type whose method it is: the name of a widget kind, `Ui`, `State`,
+    /// `Signal` or `Records`.
     pub receiver: &'static str,
     /// The method. A property has the method of its name. An error in a later
     /// value of a signal has the method that was given the signal.

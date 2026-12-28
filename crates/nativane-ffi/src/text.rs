@@ -1,4 +1,4 @@
-//! Strings that come from the caller.
+//! Strings that come from the caller, and lists of them that go to it.
 
 use std::ffi::{CStr, c_char};
 
@@ -51,6 +51,38 @@ impl Text {
             // SAFETY: the caller of `new` has promised `len` bytes.
             len => unsafe { std::slice::from_raw_parts(self.start.cast(), len) },
         })
+    }
+}
+
+/// A list of strings for the program, each with a NUL after it. The pointers are
+/// valid as long as this.
+pub(crate) struct Pointers {
+    /// All texts one after the other, as there may be 100,000 of them.
+    _bytes: Vec<u8>,
+    pub starts: Vec<*const c_char>,
+    pub lengths: Vec<usize>,
+}
+
+impl Pointers {
+    pub fn new(texts: &[String]) -> Pointers {
+        let size = texts.iter().map(|text| text.len() + 1).sum();
+        let mut bytes = Vec::with_capacity(size);
+        let mut offsets = Vec::with_capacity(texts.len());
+        for text in texts {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(0);
+        }
+        // It does not move any more, also not with the struct.
+        let start = bytes.as_ptr();
+        let starts = offsets
+            .iter()
+            .map(|offset| start.wrapping_add(*offset).cast());
+        Pointers {
+            starts: starts.collect(),
+            lengths: texts.iter().map(String::len).collect(),
+            _bytes: bytes,
+        }
     }
 }
 

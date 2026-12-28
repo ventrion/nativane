@@ -103,6 +103,10 @@ impl Harness {
             assert_eq!(app.parent(node), Ok(control.parent));
             assert_eq!(app.children(node).as_ref(), Ok(&control.children));
             for (&property, value) in &control.properties {
+                // It holds keys, and the backend is sent the places of these.
+                if property == PropertyId::Selection {
+                    continue;
+                }
                 assert_eq!(app.property(node, property).as_ref(), Ok(value));
             }
         }
@@ -252,6 +256,9 @@ impl Platform {
             known.then_some(()).ok_or(format!("{node:?} is unknown"))
         };
         match *op {
+            Op::SetRows { node, .. } | Op::SetClickable { node, .. } => {
+                known(&controls, node)?;
+            }
             Op::Create { node, kind } => {
                 let properties = kind.properties().iter();
                 let control = Control {

@@ -15,13 +15,13 @@ Read the reference of your language before you write code. It has how to depend 
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
 
 ## What there is not
 
 Do not search for these, they do not exist yet:
 
-- No other controls: no drop-down list, radio button, slider, progress bar, table, list view, tabs, image or text field with several lines. A list is a Column with a Row for each entry. For the rest, put a widget of the platform into a NativeHost.
+- No other controls: no radio button, tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table, so far only in Rust. For the rest, put a widget of the platform into a NativeHost.
 - No menus, messages, file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust. Applications in C++, Python and Go run on Linux, Windows and macOS.
@@ -32,7 +32,7 @@ Do not search for these, they do not exist yet:
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider or Select that follows a state needs a change handler that sets the state.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider or Select that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every TextInput an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
@@ -47,7 +47,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** leave the height of a Label to the layout. **Don't** set `height` on a text that may wrap: what does not fit is cut off (`text_clipped`).
 - **Do** read `width` and `height` of a Window as the first size of its content. **Don't** rely on them as a limit: a window is never smaller than its content needs, it grows when content is added, and the user can resize it. In a browser the page gives the window its size.
 - **Do** put what may not fit into a ScrollView. Its one child is usually a Column. **Do** let it fill its container in the direction in which it scrolls, or give it a `height`: in a Column with `grow` 1, in a Row with `align` `stretch` of the Row. The containers around it fill theirs in the same way, up to the Window. Then it takes what the others leave, at least 100 pixels, whatever is in it. **Don't** leave that out: its content then counts, and what is next to it may get too little room and stick out. In a Row without `stretch` it is as high as its content, sticks out, and does not scroll. Call `scroll_into_view` on a node to show it.
-- **Don't** make lists of thousands of nodes. Every node has a control, also one that is out of view.
+- **Don't** make lists of thousands of nodes. Every node has a control, also one that is out of view. Show many records in a Table, whose rows are no nodes: it names them by keys, the selection is a list of keys, and the application sorts them when a header is clicked.
 - **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
 - **Do** ask with a Dialog what the user has to answer before going on: make it, give it one child, and `open` it over the window. **Don't** wait for it: what follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
 - **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
@@ -122,6 +122,7 @@ The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <v
 
 What is not obvious about the actions:
 
+- A Table prints a line for each row in view, with its key and texts; `node <target> --rows 500-599` prints others. `set-value <target> <key>...` selects the rows with these keys as the user would (several need `multiple`), `submit` is Enter on them, `scroll-to <target> <key>` brings a row into view, and `click` on a TableColumn is a click on its header.
 - `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
 - `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text. On a Slider it takes a number within the limits, which goes to the nearest step.
 - `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.

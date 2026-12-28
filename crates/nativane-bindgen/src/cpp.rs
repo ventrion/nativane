@@ -14,9 +14,6 @@ pub(crate) const HEADER: &str = "\
 // Do not edit; change the spec or the generator and run `cargo xtask gen`.
 ";
 
-/// The group whose kinds take part in a container's layout, so that they can
-/// be children.
-const ITEM: &str = "item";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 /// The kind whose content is a widget of the platform.
@@ -238,7 +235,7 @@ fn ui(out: &mut String, spec: &Spec) {
          class ui : public detail::ui_base {\npublic:\n",
     );
     for kind in &spec.kinds {
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
             _ if kind.owned => {
                 "It is not shown until its method `open`. One that never is stays, with its\n    \
                  /// handlers, until it is closed or the application ends."
@@ -263,10 +260,6 @@ fn ui(out: &mut String, spec: &Spec) {
         "private:\n    friend class app;\n    \
          explicit ui(nva_app handle) noexcept : detail::ui_base(handle) {}\n};\n\n",
     );
-}
-
-pub(crate) fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
 }
 
 /// What the methods of one class have in common.
@@ -303,7 +296,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         name: name(&kind.name),
         of_c: snake(&kind.name),
     };
-    let base = if is_item(kind) {
+    let base = if kind.is_child() {
         "nativane::child"
     } else {
         "nativane::owner"
@@ -340,7 +333,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
             ),
         );
     }
-    if is_item(kind) {
+    if kind.is_item() {
         class.method(
             out,
             "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
@@ -382,7 +375,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
             class.call("open")
         );
     }
-    if is_item(kind) {
+    if kind.is_child() {
         class.plain(
             out,
             "detach",
@@ -526,6 +519,7 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
         None => "run_event",
         Some(Type::Bool) => "run_bool_event",
         Some(Type::F64) => "run_f64_event",
+        Some(Type::Strings) => "run_strings_event",
         Some(_) => "run_string_event",
     };
     let method = format!("on_{}", event.name);

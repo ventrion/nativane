@@ -149,6 +149,69 @@ impl From<ScrollAxis> for Value {
     }
 }
 
+/// Where the texts of a TableColumn are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    /// At the left.
+    Start,
+    /// In the middle.
+    Center,
+    /// At the right, as numbers are.
+    End,
+}
+
+impl TextAlign {
+    /// Every value, in the order of the spec.
+    pub const ALL: &'static [TextAlign] = &[TextAlign::Start, TextAlign::Center, TextAlign::End];
+
+    /// The name in the API spec.
+    pub const fn name(self) -> &'static str {
+        match self {
+            TextAlign::Start => "start",
+            TextAlign::Center => "center",
+            TextAlign::End => "end",
+        }
+    }
+}
+
+impl From<TextAlign> for Value {
+    fn from(value: TextAlign) -> Self {
+        Value::Enum(EnumValue::TextAlign(value))
+    }
+}
+
+/// What the arrow in the header of a TableColumn says about the order of the rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SortOrder {
+    /// No arrow: the rows are not sorted by this column.
+    None,
+    /// The smallest first.
+    Ascending,
+    /// The largest first.
+    Descending,
+}
+
+impl SortOrder {
+    /// Every value, in the order of the spec.
+    pub const ALL: &'static [SortOrder] =
+        &[SortOrder::None, SortOrder::Ascending, SortOrder::Descending];
+
+    /// The name in the API spec.
+    pub const fn name(self) -> &'static str {
+        match self {
+            SortOrder::None => "none",
+            SortOrder::Ascending => "ascending",
+            SortOrder::Descending => "descending",
+        }
+    }
+}
+
+impl From<SortOrder> for Value {
+    fn from(value: SortOrder) -> Self {
+        Value::Enum(EnumValue::SortOrder(value))
+    }
+}
+
 /// Identifies one of the enums of the spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnumId {
@@ -160,6 +223,10 @@ pub enum EnumId {
     Justify,
     /// The direction in which the content of a ScrollView scrolls.
     ScrollAxis,
+    /// Where the texts of a TableColumn are.
+    TextAlign,
+    /// What the arrow in the header of a TableColumn says about the order of the rows.
+    SortOrder,
 }
 
 impl EnumId {
@@ -169,6 +236,8 @@ impl EnumId {
         EnumId::AlignSelf,
         EnumId::Justify,
         EnumId::ScrollAxis,
+        EnumId::TextAlign,
+        EnumId::SortOrder,
     ];
 
     /// The name in the API spec.
@@ -178,6 +247,8 @@ impl EnumId {
             EnumId::AlignSelf => "AlignSelf",
             EnumId::Justify => "Justify",
             EnumId::ScrollAxis => "ScrollAxis",
+            EnumId::TextAlign => "TextAlign",
+            EnumId::SortOrder => "SortOrder",
         }
     }
 }
@@ -193,6 +264,10 @@ pub enum EnumValue {
     Justify(Justify),
     /// The direction in which the content of a ScrollView scrolls.
     ScrollAxis(ScrollAxis),
+    /// Where the texts of a TableColumn are.
+    TextAlign(TextAlign),
+    /// What the arrow in the header of a TableColumn says about the order of the rows.
+    SortOrder(SortOrder),
 }
 
 impl EnumValue {
@@ -203,6 +278,8 @@ impl EnumValue {
             EnumValue::AlignSelf(_) => EnumId::AlignSelf,
             EnumValue::Justify(_) => EnumId::Justify,
             EnumValue::ScrollAxis(_) => EnumId::ScrollAxis,
+            EnumValue::TextAlign(_) => EnumId::TextAlign,
+            EnumValue::SortOrder(_) => EnumId::SortOrder,
         }
     }
 
@@ -213,6 +290,8 @@ impl EnumValue {
             EnumValue::AlignSelf(value) => value.name(),
             EnumValue::Justify(value) => value.name(),
             EnumValue::ScrollAxis(value) => value.name(),
+            EnumValue::TextAlign(value) => value.name(),
+            EnumValue::SortOrder(value) => value.name(),
         }
     }
 }
@@ -253,11 +332,11 @@ pub enum EventKind {
     CloseRequested,
     /// The window was closed.
     Closed,
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     Click,
     /// The user changed the node's value.
     Change,
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     Submit,
 }
 
@@ -348,6 +427,14 @@ pub enum PropertyId {
     Maximum,
     /// How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps.
     Step,
+    /// Keys of the selected records. A key that no record has is kept and shows nothing.
+    Selection,
+    /// Whether several rows can be selected. Without it, the first of several in `selection` is shown.
+    Multiple,
+    /// Where the texts of the column and its header are.
+    TextAlign,
+    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    Sort,
     /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
     Indeterminate,
 }
@@ -386,6 +473,10 @@ impl PropertyId {
         PropertyId::Minimum,
         PropertyId::Maximum,
         PropertyId::Step,
+        PropertyId::Selection,
+        PropertyId::Multiple,
+        PropertyId::TextAlign,
+        PropertyId::Sort,
         PropertyId::Indeterminate,
     ];
 
@@ -423,6 +514,10 @@ impl PropertyId {
             PropertyId::Minimum => "minimum",
             PropertyId::Maximum => "maximum",
             PropertyId::Step => "step",
+            PropertyId::Selection => "selection",
+            PropertyId::Multiple => "multiple",
+            PropertyId::TextAlign => "text_align",
+            PropertyId::Sort => "sort",
             PropertyId::Indeterminate => "indeterminate",
         }
     }
@@ -463,6 +558,10 @@ impl PropertyId {
             PropertyId::Minimum => ValueType::F64,
             PropertyId::Maximum => ValueType::F64,
             PropertyId::Step => ValueType::F64,
+            PropertyId::Selection => ValueType::Strings,
+            PropertyId::Multiple => ValueType::Bool,
+            PropertyId::TextAlign => ValueType::Enum(EnumId::TextAlign),
+            PropertyId::Sort => ValueType::Enum(EnumId::SortOrder),
             PropertyId::Indeterminate => ValueType::Bool,
         }
     }
@@ -501,6 +600,10 @@ impl PropertyId {
             PropertyId::Minimum => None,
             PropertyId::Maximum => None,
             PropertyId::Step => Some(0.0),
+            PropertyId::Selection => None,
+            PropertyId::Multiple => None,
+            PropertyId::TextAlign => None,
+            PropertyId::Sort => None,
             PropertyId::Indeterminate => None,
         }
     }
@@ -539,6 +642,10 @@ impl PropertyId {
             PropertyId::Minimum => false,
             PropertyId::Maximum => false,
             PropertyId::Step => false,
+            PropertyId::Selection => false,
+            PropertyId::Multiple => false,
+            PropertyId::TextAlign => false,
+            PropertyId::Sort => false,
             PropertyId::Indeterminate => false,
         }
     }
@@ -578,6 +685,10 @@ impl PropertyId {
             PropertyId::Minimum => false,
             PropertyId::Maximum => false,
             PropertyId::Step => false,
+            PropertyId::Selection => false,
+            PropertyId::Multiple => false,
+            PropertyId::TextAlign => false,
+            PropertyId::Sort => false,
             PropertyId::Indeterminate => false,
         }
     }
@@ -616,6 +727,10 @@ impl PropertyId {
             PropertyId::Minimum => Value::F64(0.0),
             PropertyId::Maximum => Value::F64(100.0),
             PropertyId::Step => Value::F64(1.0),
+            PropertyId::Selection => Value::Strings(Strings::default()),
+            PropertyId::Multiple => Value::Bool(false),
+            PropertyId::TextAlign => Value::from(TextAlign::Start),
+            PropertyId::Sort => Value::from(SortOrder::None),
             PropertyId::Indeterminate => Value::Bool(false),
         }
     }
@@ -672,6 +787,10 @@ pub enum WidgetKind {
     ProgressBar,
     /// Shows one of several options and lets the user choose another from a list.
     Select,
+    /// Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+    Table,
+    /// A column of a Table, with its header.
+    TableColumn,
     /// A line across its container, between what comes before and after it.
     Separator,
     /// Hosts one platform widget supplied by the application.
@@ -694,6 +813,8 @@ impl WidgetKind {
         WidgetKind::Slider,
         WidgetKind::ProgressBar,
         WidgetKind::Select,
+        WidgetKind::Table,
+        WidgetKind::TableColumn,
         WidgetKind::Separator,
         WidgetKind::NativeHost,
     ];
@@ -714,6 +835,8 @@ impl WidgetKind {
             WidgetKind::Slider => "Slider",
             WidgetKind::ProgressBar => "ProgressBar",
             WidgetKind::Select => "Select",
+            WidgetKind::Table => "Table",
+            WidgetKind::TableColumn => "TableColumn",
             WidgetKind::Separator => "Separator",
             WidgetKind::NativeHost => "NativeHost",
         }
@@ -737,6 +860,8 @@ impl WidgetKind {
             WidgetKind::Slider => Children::None,
             WidgetKind::ProgressBar => Children::None,
             WidgetKind::Select => Children::None,
+            WidgetKind::Table => Children::Any,
+            WidgetKind::TableColumn => Children::None,
             WidgetKind::Separator => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
@@ -758,6 +883,8 @@ impl WidgetKind {
             WidgetKind::Slider => true,
             WidgetKind::ProgressBar => false,
             WidgetKind::Select => true,
+            WidgetKind::Table => true,
+            WidgetKind::TableColumn => false,
             WidgetKind::Separator => false,
             WidgetKind::NativeHost => true,
         }
@@ -780,13 +907,15 @@ impl WidgetKind {
             WidgetKind::Slider => false,
             WidgetKind::ProgressBar => false,
             WidgetKind::Select => false,
+            WidgetKind::Table => false,
+            WidgetKind::TableColumn => false,
             WidgetKind::Separator => false,
             WidgetKind::NativeHost => false,
         }
     }
 
     /// Whether it takes part in the layout of a container, as every kind does that
-    /// can be a child.
+    /// any container takes as a child.
     pub const fn is_item(self) -> bool {
         match self {
             WidgetKind::Window => false,
@@ -802,8 +931,34 @@ impl WidgetKind {
             WidgetKind::Slider => true,
             WidgetKind::ProgressBar => true,
             WidgetKind::Select => true,
+            WidgetKind::Table => true,
+            WidgetKind::TableColumn => false,
             WidgetKind::Separator => true,
             WidgetKind::NativeHost => true,
+        }
+    }
+
+    /// The only kind that this one can be in, which then takes nothing else. `None` for
+    /// one that any container takes, and for a Window.
+    pub const fn only_in(self) -> Option<WidgetKind> {
+        match self {
+            WidgetKind::Window => None,
+            WidgetKind::Dialog => None,
+            WidgetKind::Column => None,
+            WidgetKind::Row => None,
+            WidgetKind::ScrollView => None,
+            WidgetKind::Label => None,
+            WidgetKind::Button => None,
+            WidgetKind::TextInput => None,
+            WidgetKind::Checkbox => None,
+            WidgetKind::Toggle => None,
+            WidgetKind::Slider => None,
+            WidgetKind::ProgressBar => None,
+            WidgetKind::Select => None,
+            WidgetKind::Table => None,
+            WidgetKind::TableColumn => Some(WidgetKind::Table),
+            WidgetKind::Separator => None,
+            WidgetKind::NativeHost => None,
         }
     }
 
@@ -815,7 +970,7 @@ impl WidgetKind {
             WidgetKind::Dialog => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
-            WidgetKind::ScrollView => &["win32", "appkit"],
+            WidgetKind::ScrollView => &[],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
@@ -824,6 +979,8 @@ impl WidgetKind {
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
             WidgetKind::Select => &[],
+            WidgetKind::Table => &["gtk4", "web", "win32", "appkit"],
+            WidgetKind::TableColumn => &["gtk4", "web", "win32", "appkit"],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }
@@ -1054,6 +1211,35 @@ impl WidgetKind {
                 PropertyId::Options,
                 PropertyId::Value,
             ],
+            WidgetKind::Table => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::Selection,
+                PropertyId::Multiple,
+            ],
+            WidgetKind::TableColumn => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Text,
+                PropertyId::Width,
+                PropertyId::Grow,
+                PropertyId::TextAlign,
+                PropertyId::Sort,
+            ],
             WidgetKind::Separator => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -1157,6 +1343,23 @@ impl WidgetKind {
                 kind: EventKind::Change,
                 payload: Some(ValueType::String),
                 property: Some(PropertyId::Value),
+            }],
+            WidgetKind::Table => &[
+                EventSignature {
+                    kind: EventKind::Change,
+                    payload: Some(ValueType::Strings),
+                    property: Some(PropertyId::Selection),
+                },
+                EventSignature {
+                    kind: EventKind::Submit,
+                    payload: None,
+                    property: None,
+                },
+            ],
+            WidgetKind::TableColumn => &[EventSignature {
+                kind: EventKind::Click,
+                payload: None,
+                property: None,
             }],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],

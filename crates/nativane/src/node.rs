@@ -45,6 +45,10 @@ impl Node {
         self.id
     }
 
+    pub(crate) fn ui(&self) -> Ui {
+        self.ui
+    }
+
     /// Does something with the node, and reports the error.
     #[track_caller]
     pub(crate) fn change(

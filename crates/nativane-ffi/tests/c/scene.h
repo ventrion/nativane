@@ -42,8 +42,9 @@ static const struct code codes[] = {
 
 struct scene {
     nva_app app;
-    /* The Column is in the Window, and the others are in the Column. The Dialog is not
-       open, as nothing of the Window could be operated then. */
+    /* The Column is in the Window, the TableColumn in the Table, and the others are
+       in the Column. The Dialog is not open, as nothing of the Window could be operated
+       then. */
     nva_node nodes[KINDS];
 };
 
@@ -58,8 +59,10 @@ static inline struct scene scene_new(void)
     }
     CHECK(nva_node_append(scene.nodes[KIND_window], scene.nodes[KIND_column]) == NVA_OK);
     for (int kind = 0; kind < KINDS; kind++)
-        if (kind != KIND_window && kind != KIND_dialog && kind != KIND_column)
+        if (kind != KIND_window && kind != KIND_dialog && kind != KIND_column
+            && kind != KIND_table_column)
             CHECK(nva_node_append(scene.nodes[KIND_column], scene.nodes[kind]) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_table], scene.nodes[KIND_table_column]) == NVA_OK);
     return scene;
 }
 

@@ -444,7 +444,10 @@ impl Shared {
         });
         if is_new == Some(true) {
             // The frames of the core are the same until the texts are measured again.
-            self.busy(|| self.sync(node));
+            self.busy(|| {
+                self.sync(node);
+                self.settle_views();
+            });
             self.sink.invalidate_measurements();
         }
     }
@@ -508,7 +511,7 @@ impl Shared {
             return Err(CaptureError::NotReady);
         }
         let place = self.place(node).ok_or(CaptureError::StaleNode(node))?;
-        let place = NSIntersectionRect(place, content.bounds());
+        let place = NSIntersectionRect(self.part_in_view(node, place), content.bounds());
         if place.size.width <= 0.0 || place.size.height <= 0.0 {
             return Err(failed("the node has no size, or is outside its window"));
         }
@@ -529,7 +532,10 @@ impl Shared {
             content.is_some_and(|content| sys::is_drawn_elsewhere(&content))
                 && !view.isHiddenOrHasHiddenAncestor()
         });
-        let areas = views.filter_map(|(node, _)| self.place(node));
+        let areas = views.filter_map(|(node, _)| {
+            let place = self.place(node)?;
+            Some(self.part_in_view(node, place))
+        });
         areas
             .map(|place| NSIntersectionRect(place, area))
             .filter(|place| place.size.width > 0.0 && place.size.height > 0.0)

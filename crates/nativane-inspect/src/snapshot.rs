@@ -6,12 +6,14 @@
 //! after a turn, [`Snapshot::look`] adds what the platform shows of that.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 use nativane_core::{Application, NodeId, Observed, PropertyId, Rect, Value, WidgetKind};
 
 use crate::issues;
 use crate::protocol::{
-    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, codes,
+    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, Row, Rows,
+    codes,
 };
 
 pub(crate) struct Snapshot {
@@ -46,6 +48,8 @@ pub(crate) struct Entry {
     pub computed: Option<Rect>,
     pub issues: Vec<Issue>,
     properties: BTreeMap<String, PropertyValue>,
+    /// Those in view, for a Table.
+    rows: Option<Rows>,
 }
 
 /// What a node gets from above.
@@ -102,6 +106,7 @@ impl Snapshot {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
             entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
+            entry.rows = shown_rows(app, entry.node);
             entry.computed = app.computed_frame(entry.node).ok().flatten();
         }
         let is_outdated = |root: &usize| app.is_current(self.entries[*root].node) == Ok(false);
@@ -153,6 +158,7 @@ impl Snapshot {
             computed: None,
             issues: Vec::new(),
             properties: properties(app, node, kind),
+            rows: None,
         });
         let children = app.children(node).unwrap_or_default();
         let segments = segments(app, &children);
@@ -248,6 +254,7 @@ impl Snapshot {
             window_frame: observed.map(|observed| frame(observed.window_frame)),
             out_of_view: entry.out_of_view,
             properties: entry.properties.clone(),
+            rows: entry.rows.clone(),
             issues: entry.issues.clone(),
             children: entry
                 .children
@@ -314,6 +321,42 @@ fn segments(app: &Application, siblings: &[NodeId]) -> Vec<String> {
         segment
     });
     segments.collect()
+}
+
+/// The rows of a Table that are in view, as the platform was told them.
+fn shown_rows(app: &Application, node: NodeId) -> Option<Rows> {
+    let (rows, view) = app.table_rows(node).ok()?;
+    let shown = view.clone().map(|place| {
+        let row = rows.get(place);
+        Row {
+            key: row.map(|row| row.key.clone()).unwrap_or_default(),
+            cells: row.map(|row| row.cells.clone()).unwrap_or_default(),
+            selected: rows.is_selected(place),
+        }
+    });
+    Some(Rows {
+        count: rows.count,
+        first: view.start,
+        shown: shown.collect(),
+    })
+}
+
+/// Any rows of a Table, for which the application is asked now. `None` for another
+/// kind, or while the application answers another question.
+pub(crate) fn read_rows(app: &Application, node: NodeId, wanted: Range<usize>) -> Option<Rows> {
+    let (known, _) = app.table_rows(node).ok()?;
+    let first = wanted.start.min(known.count);
+    let read = app.read_rows(node, wanted).ok()??;
+    let shown = read.into_iter().zip(first..).map(|(row, place)| Row {
+        key: row.key,
+        cells: row.cells,
+        selected: known.is_selected(place),
+    });
+    Some(Rows {
+        count: known.count,
+        first,
+        shown: shown.collect(),
+    })
 }
 
 /// The value of a string property; empty if the kind does not have it.

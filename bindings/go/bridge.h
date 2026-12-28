@@ -40,6 +40,8 @@ typedef nva_status (*nativane_go_f64_event_fn)(nva_node, nva_f64_event_fn, void 
         nva_release_fn);
 typedef nva_status (*nativane_go_string_event_fn)(nva_node, nva_string_event_fn, void *,
         nva_release_fn);
+typedef nva_status (*nativane_go_strings_event_fn)(nva_node, nva_strings_event_fn, void *,
+        nva_release_fn);
 typedef nva_status (*nativane_go_pointer_fn)(nva_node, void *);
 /* nva_win32_control, which returns an HWND. */
 typedef void *(*nativane_go_control_fn)(nva_app, const char *, size_t, const char *, size_t,
@@ -90,6 +92,8 @@ nativane_go_result nativane_go_on_f64_event(nativane_go_f64_event_fn function, n
         uintptr_t callback);
 nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn function, nva_node node,
         uintptr_t callback);
+nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn function,
+        nva_node node, uintptr_t callback);
 
 nativane_go_result nativane_go_source_changed(nva_signal source);
 nativane_go_result nativane_go_refresh(nva_signal signal);

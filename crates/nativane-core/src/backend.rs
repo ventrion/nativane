@@ -1,6 +1,9 @@
 //! The interface between the core and one platform.
 
-use crate::{Capability, Insets, NodeId, PropertyId, Rect, Size, Value, WidgetKind};
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::{Capability, Insets, NodeId, PropertyId, Rect, Size, TableRows, Value, WidgetKind};
 
 /// Mirrors the core's tree onto one platform's controls.
 ///
@@ -290,6 +293,33 @@ pub enum Op {
         /// The node.
         node: NodeId,
     },
+    /// Show these rows in a Table, instead of those so far. It comes after every other
+    /// change of the Table in its batch, but its TableColumns may be inserted later in
+    /// that.
+    ///
+    /// The control has as many rows as `count` says, all equally high, each with the
+    /// texts that are known of it, or empty. The view keeps its position by number, as
+    /// far as there still are so many rows; if other rows get into view,
+    /// [`rows_in_view`](crate::InputSink::rows_in_view) says so. `selected` says which
+    /// rows are shown as selected, also if the user has just selected others.
+    ///
+    /// The backend keeps the value and draws from it. It never asks for more, but
+    /// reports which rows are in view. The property `selection` is not sent: it
+    /// holds keys, and this the places of those that there are.
+    SetRows {
+        /// The Table.
+        node: NodeId,
+        /// All its rows.
+        rows: TableRows,
+    },
+    /// Whether the header of a TableColumn reacts to the user, because the application
+    /// hears its `click`. It does not until this says so.
+    SetClickable {
+        /// The TableColumn.
+        node: NodeId,
+        /// Whether it does.
+        is_clickable: bool,
+    },
     /// Move and size the control. Only with [`LayoutMode::Core`], and always
     /// in a batch of its own, with `SetMinSize`, that follows the changes the
     /// layout is based on.
@@ -390,7 +420,8 @@ pub enum Action {
     Click,
     /// Replace the content, as typing would, or choose an option, as from its list.
     /// The core refuses a text that is none of the options, so it is always one of
-    /// those that the backend was sent last.
+    /// those that the backend was sent last. For a Table a key or several, which the
+    /// backend gets as [`SelectRows`](Self::SelectRows).
     SetValue(Value),
     /// Change a check mark to the other state.
     Toggle,
@@ -408,6 +439,18 @@ pub enum Action {
     /// the platform may not have laid them out yet. Only for a node in a
     /// ScrollView. It causes no input, and a disabled node can be shown too.
     ScrollTo,
+    /// Scroll a Table until the record with this key is in view. Only to be given to
+    /// [`Application::perform`](crate::Application::perform), from which the backend
+    /// gets a [`ScrollToRow`](Self::ScrollToRow).
+    ScrollToKey(String),
+    /// Scroll a Table, no further than needed to show the row at this place whole, at
+    /// once and without an animation. It causes no input but, if the view moves, a
+    /// report of the rows in view. For the backend alone.
+    ScrollToRow(usize),
+    /// Select these rows of a Table and no other, as the user would: in ascending
+    /// order, and no more than one without `multiple`. For the backend alone, which
+    /// gets it for a [`SetValue`](Self::SetValue) with keys.
+    SelectRows(Arc<[Range<usize>]>),
     /// Ask to close the window, like its close button.
     Close,
     /// Change the size of the content area of a window, like dragging its
@@ -433,16 +476,22 @@ impl Action {
         let is_there = match self {
             Action::Click => matches!(
                 kind,
-                WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle
+                WidgetKind::Button
+                    | WidgetKind::Checkbox
+                    | WidgetKind::Toggle
+                    | WidgetKind::TableColumn
             ),
             Action::Toggle => matches!(kind, WidgetKind::Checkbox | WidgetKind::Toggle),
             Action::SetValue(_) => matches!(
                 kind,
-                WidgetKind::TextInput | WidgetKind::Slider | WidgetKind::Select
+                WidgetKind::TextInput | WidgetKind::Slider | WidgetKind::Select | WidgetKind::Table
             ),
-            Action::Submit => kind == WidgetKind::TextInput,
+            Action::Submit => matches!(kind, WidgetKind::TextInput | WidgetKind::Table),
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),
+            Action::ScrollToKey(_) => kind == WidgetKind::Table,
+            // The core makes them itself.
+            Action::ScrollToRow(_) | Action::SelectRows(_) => false,
             Action::Close | Action::Resize { .. } => kind.is_window(),
         };
         if !is_there {
@@ -450,6 +499,9 @@ impl Action {
         }
         if let Action::SetValue(value) = self {
             let property = match kind {
+                // A key, or a list of them.
+                WidgetKind::Table if matches!(value, Value::String(_)) => return Ok(()),
+                WidgetKind::Table => PropertyId::Selection,
                 WidgetKind::Slider => PropertyId::Number,
                 _ => PropertyId::Value,
             };

@@ -124,6 +124,11 @@ fn optional_params(schema: &mut Schema) {
 pub struct NodeParams {
     /// The id or the path of a node.
     pub target: String,
+    /// For a Table: tell of these rows, and not of those in view, without scrolling.
+    /// The first and the last one, counted from 0, such as `500-599`, or one alone;
+    /// at most 1000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<String>,
 }
 
 /// Parameters of `action`.
@@ -136,29 +141,25 @@ pub struct ActionParams {
     /// What to do.
     pub action: ActionKind,
     /// The new value for `set_value`, the size for `resize`: `400x300`,
-    /// `400x` (keeps the height) or `x300` (keeps the width). No other action
-    /// takes one.
+    /// `400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have
+    /// one for a Table: the key of the record to scroll to. No other action takes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<Scalar>,
+    pub value: Option<Argument>,
 }
 
 /// Says in the schema that `set_value` and `resize` need a `value` and that no
-/// other action takes one. A null value is none.
+/// other action but `scroll_to` takes one. A null value is none.
 fn value_for_set_value(schema: &mut Schema) {
-    let set_value = json!({
-        "properties": { "action": { "enum": ["set_value", "resize"] } },
-        "required": ["action"]
-    });
+    let of_actions = |names: &[&str]| json!({ "properties": { "action": { "enum": names } }, "required": ["action"] });
     let needed = json!({
         "properties": { "value": { "not": { "type": "null" } } },
         "required": ["value"]
     });
-    schema.insert("if".into(), set_value);
+    let none = json!({ "properties": { "value": { "type": "null" } } });
+    schema.insert("if".into(), of_actions(&["set_value", "resize"]));
     schema.insert("then".into(), needed);
-    schema.insert(
-        "else".into(),
-        json!({ "properties": { "value": { "type": "null" } } }),
-    );
+    let otherwise = json!({ "if": { "not": of_actions(&["scroll_to"]) }, "then": none });
+    schema.insert("else".into(), otherwise);
 }
 
 /// Parameters of `screenshot`.
@@ -180,11 +181,12 @@ pub enum ActionKind {
     SetValue,
     /// Change a check mark to the other state.
     Toggle,
-    /// Confirm the input, like the Enter key.
+    /// Confirm the input or the selected rows, like the Enter key.
     Submit,
     /// Give it the keyboard focus.
     Focus,
-    /// Scroll the ScrollViews that it is in until it is in view.
+    /// Scroll the ScrollViews that it is in until it is in view, or a Table until the
+    /// record with the key in `value` is.
     ScrollTo,
     /// Ask to close a window, like its close button.
     Close,
@@ -192,6 +194,25 @@ pub enum ActionKind {
     /// border.
     Resize,
 }
+
+/// The most rows that `node` tells of at once.
+pub const MAX_ROWS: usize = 1000;
+
+/// The rows in the `rows` of `node`: `500-599`, both included, or `500`.
+pub fn parse_rows(value: &str) -> Option<std::ops::Range<usize>> {
+    let (first, last) = value.split_once('-').unwrap_or((value, value));
+    let number = |text: &str| {
+        let is_number = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        text.parse::<usize>().ok().filter(|_| is_number)
+    };
+    let (first, last) = (number(first)?, number(last)?);
+    let count = last.checked_sub(first)?.checked_add(1)?;
+    (count <= MAX_ROWS).then(|| first..first + count)
+}
+
+/// What rows have to look like, for those who have sent something else.
+pub const ROWS_FORMAT: &str = "\"rows\" must be the first and the last row, counted from 0, such as \
+                               \"500-599\", and at most 1000 of them";
 
 /// The width and height in the `value` of `resize`, in logical pixels:
 /// `400x300`, `400x` or `x300`, where `None` keeps what there is. Numbers are
@@ -220,13 +241,15 @@ pub const SIZE_FORMAT: &str = "\"resize\" needs a size as its \"value\": \"400x3
 /// A value to set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
-pub enum Scalar {
+pub enum Argument {
     /// A truth value.
     Bool(bool),
     /// A number.
     Number(f64),
-    /// A text.
+    /// A text, for a Table the key of a record.
     String(String),
+    /// Keys of the records to select in a Table.
+    Strings(Vec<String>),
 }
 
 /// What the application answers.
@@ -370,6 +393,10 @@ pub struct Node {
     /// The node's own properties that differ from the default, and always the
     /// one that the user edits (`value`, `checked`).
     pub properties: BTreeMap<String, PropertyValue>,
+    /// The rows of a Table: those in view, or those that `node` was asked for. They are
+    /// no nodes. Left out for every other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Rows>,
     /// What is wrong with the node.
     pub issues: Vec<Issue>,
     /// The nodes in it, in order.
@@ -381,6 +408,30 @@ pub struct Node {
     /// `action`; left out if it is false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub outdated: bool,
+}
+
+/// Rows of a Table.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Rows {
+    /// How many the Table has.
+    pub count: usize,
+    /// The place of the first one in `shown`, counted from 0.
+    pub first: usize,
+    /// These rows.
+    pub shown: Vec<Row>,
+}
+
+/// A row of a Table.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Row {
+    /// The key of the record, by which `selection` and actions name it.
+    pub key: String,
+    /// The texts, one for each TableColumn, also for those that are hidden. Empty if
+    /// they are missing.
+    pub cells: Vec<String>,
+    /// Whether it is selected. Left out if it is not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub selected: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -696,8 +747,8 @@ impl Request {
     }
 }
 
-pub(crate) const VALUE_FOR_SET_VALUE: &str =
-    "\"set_value\" and \"resize\" need a \"value\", and no other action takes one";
+pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table, and no other \
+     action takes one";
 
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);
@@ -740,9 +791,11 @@ fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
         "tree" => Params::read("tree", &[], params).map(|_| Call::Tree),
         "issues" => Params::read("issues", &[], params).map(|_| Call::Issues),
         "node" => {
-            let mut params = Params::read("node", &["target"], params)?;
+            let mut params = Params::read("node", &["target", "rows"], params)?;
             let target = params.string("target")?;
-            Ok(Call::Node(NodeParams { target }))
+            let rows = params.optional("rows").map(|rows| string("rows", rows));
+            let rows = rows.transpose()?;
+            Ok(Call::Node(NodeParams { target, rows }))
         }
         "action" => action_params(params).map(Call::Action),
         "screenshot" => {
@@ -772,18 +825,24 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
     })?;
     let value = match params.optional("value") {
         None => None,
-        Some(Json::Bool(value)) => Some(Scalar::Bool(value)),
-        Some(Json::Number(value)) => value.as_f64().map(Scalar::Number),
-        Some(Json::String(value)) => Some(Scalar::String(value)),
+        Some(Json::Bool(value)) => Some(Argument::Bool(value)),
+        Some(Json::Number(value)) => value.as_f64().map(Argument::Number),
+        Some(Json::String(value)) => Some(Argument::String(value)),
+        Some(Json::Array(values)) if values.iter().all(Json::is_string) => {
+            let texts = values.iter().filter_map(Json::as_str).map(Into::into);
+            Some(Argument::Strings(texts.collect()))
+        }
         Some(other) => {
             return Err(invalid_params(format!(
-                "\"value\" must be a string, a number or a boolean (a TextInput takes a string), \
-                 not {}",
+                "\"value\" must be a string, a number, a boolean or a list of strings (a TextInput \
+                 takes a string), not {}",
                 json_type(&other)
             )));
         }
     };
-    if matches!(action, ActionKind::SetValue | ActionKind::Resize) != value.is_some() {
+    let is_needed = matches!(action, ActionKind::SetValue | ActionKind::Resize);
+    let is_allowed = is_needed || action == ActionKind::ScrollTo;
+    if is_needed && value.is_none() || !is_allowed && value.is_some() {
         return Err(invalid_params(VALUE_FOR_SET_VALUE.into()));
     }
     Ok(ActionParams {

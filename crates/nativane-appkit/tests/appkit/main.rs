@@ -24,6 +24,8 @@ mod resize;
 #[cfg(target_os = "macos")]
 mod scale;
 #[cfg(target_os = "macos")]
+mod scrolling;
+#[cfg(target_os = "macos")]
 mod select;
 #[cfg(target_os = "macos")]
 mod slider;
@@ -73,6 +75,7 @@ fn main() -> std::process::ExitCode {
         native_host::TESTS,
         resize::TESTS,
         scale::TESTS,
+        scrolling::TESTS,
         select::TESTS,
         slider::TESTS,
         text_input::TESTS,

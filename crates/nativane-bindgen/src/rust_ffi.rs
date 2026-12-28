@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io;
 
-use crate::c_abi::{self, Body, CType, Constant, Function};
+use crate::c_abi::{self, Body, CType, Constant, Function, Parameter};
 use crate::rust::{HEADER, pascal, rustfmt};
 use crate::{Payload, Spec, Type};
 
@@ -197,16 +197,32 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
             }
             // Together with its user data and release function. Before anything
             // else, so that a call that is refused releases it.
+            // Those of records share theirs, so they are one callback.
             CType::Function(_) => {
+                let mut all = vec![name];
+                let is_function = |p: &&Parameter| matches!(p.ty, CType::Function(_));
+                while let Some(other) = parameters.next_if(is_function) {
+                    all.push(other.name);
+                }
                 parameters.next();
                 parameters.next();
+                let (name, functions) = match &all[..] {
+                    [_] => (name, name.to_owned()),
+                    all => {
+                        let functions = all.join(", ");
+                        let functions = format!("Some(callback::RecordFns {{ {functions} }})");
+                        ("records", functions)
+                    }
+                };
                 let _ = writeln!(
                     prepared,
                     "// SAFETY: the caller passes a callback as section 8 defines it.\n\
-                     let {name} = unsafe {{ Callback::new({name}, user_data, release, \
+                     let {name} = unsafe {{ Callback::new({functions}, user_data, release, \
                      Origin {{ function: c\"{}\", handle: {handle} }}) }};",
                     function.name
                 );
+                passed.push(name);
+                continue;
             }
             _ => {}
         }
@@ -254,6 +270,7 @@ fn rust_type(ty: &CType) -> String {
         CType::Signals => "*const u64",
         CType::Texts => "*const *const c_char",
         CType::Lengths => "*const usize",
+        CType::Places => "*mut i64",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
         CType::Window => "crate::win32::Window",
         CType::NsView => "*mut c_void",

@@ -7,8 +7,8 @@ use nativane_core::{Scale, SliderMove};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSSlider};
-use objc2_foundation::NSRect;
+use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSSlider, NSView};
+use objc2_foundation::{NSPoint, NSRect};
 
 use super::classes::{Listener, guard};
 use super::send_action;
@@ -17,6 +17,8 @@ use super::send_action;
 pub(crate) struct Shown {
     scale: Cell<Scale>,
     value: Cell<f64>,
+    /// Whether the drag has ended, although the user still holds the mouse.
+    has_ended: Cell<bool>,
 }
 
 define_class!(
@@ -39,6 +41,20 @@ define_class!(
             }
             // SAFETY: with what this method was called with.
             unsafe { msg_send![super(self), sendAction: action, to: target] }
+        }
+
+        /// Asked for the view under the mouse, so before each drag. AppKit drags in
+        /// another way where `mouseDown:` is not its own.
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, place: NSPoint) -> Option<Retained<NSView>> {
+            guard(|| {
+                let event = NSApplication::sharedApplication(self.mtm()).currentEvent();
+                if event.is_some_and(|event| event.r#type() == NSEventType::LeftMouseDown) {
+                    self.ivars().has_ended.set(false);
+                }
+            });
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), hitTest: place] }
         }
 
         /// The keys are not those of AppKit, which differ from the other
@@ -83,6 +99,7 @@ impl SliderView {
         let this = SliderView::alloc(main).set_ivars(Shown {
             scale: Cell::new(Scale::new(0.0, 100.0, 1.0)),
             value: Cell::new(0.0),
+            has_ended: Cell::new(false),
         });
         // SAFETY: the initializer of `NSView`.
         let this: Retained<SliderView> =
@@ -122,6 +139,11 @@ impl SliderView {
         self.setDoubleValue(shown.value.get() * factor);
     }
 
+    /// Ends what the user is dragging, if they are.
+    pub fn end_drag(&self) {
+        self.ivars().has_ended.set(true);
+    }
+
     /// Has it show `value`, one that is allowed, and tell its target if it showed
     /// another. Whether nothing has failed.
     pub fn choose(&self, value: f64) -> bool {
@@ -135,8 +157,17 @@ impl SliderView {
         let shown = self.ivars();
         let scale = shown.scale.get();
         // AppKit goes on with a drag whatever happens to the slider meanwhile.
-        let is_operable =
-            self.isEnabled() && !self.isHiddenOrHasHiddenAncestor() && self.window().is_some();
+        let event = NSApplication::sharedApplication(self.mtm()).currentEvent();
+        let is_dragged = event.is_some_and(|event| {
+            matches!(
+                event.r#type(),
+                NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
+            )
+        });
+        let is_operable = !(shown.has_ended.get() && is_dragged)
+            && self.isEnabled()
+            && !self.isHiddenOrHasHiddenAncestor()
+            && self.window().is_some();
         let value = if is_operable {
             scale.shown(self.doubleValue() / scale.factor())
         } else {

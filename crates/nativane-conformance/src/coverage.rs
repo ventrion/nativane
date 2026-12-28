@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use nativane::untyped::{
     Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, ScrollAxis,
-    Value, ValueType, WidgetKind,
+    SortOrder, TextAlign, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -64,6 +64,25 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "NativeHost.enabled",
         "it shows in what the widget lets the user do, and there is none without \
          the capability native_host",
+    ),
+    (
+        "text_align",
+        "the inspection does not see where a text is in its cell",
+    ),
+    ("sort", "the inspection does not see the arrow in a header"),
+    (
+        "TableColumn.text",
+        "the inspection does not see the header, and no width depends on it",
+    ),
+    (
+        "Table.selection",
+        "the inspection tells of the rows that the core sends, with the selected \
+         ones, which the backend gets as places and not as this value",
+    ),
+    (
+        "Table.multiple",
+        "the core says what can be selected, and the inspection does not see how \
+         the control lets the user select",
     ),
     ("placeholder", "it changes no size, and it is no name"),
     (
@@ -236,6 +255,14 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
         EnumId::ScrollAxis => {
             let values = ScrollAxis::ALL.iter().copied();
             values.map(EnumValue::ScrollAxis).collect()
+        }
+        EnumId::TextAlign => {
+            let values = TextAlign::ALL.iter().copied();
+            values.map(EnumValue::TextAlign).collect()
+        }
+        EnumId::SortOrder => {
+            let values = SortOrder::ALL.iter().copied();
+            values.map(EnumValue::SortOrder).collect()
         }
         EnumId::Justify => {
             let values = Justify::ALL.iter().copied();

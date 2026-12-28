@@ -174,7 +174,7 @@ impl<T: PartialEq + 'static> Signal<T> {
 
 /// Makes a signal that is computed from `deps`, of which those that could not
 /// be made never change.
-fn derive<U: PartialEq + 'static>(
+pub(crate) fn derive<U: PartialEq + 'static>(
     ui: &Ui,
     call: Call,
     deps: &[Option<SignalId>],

@@ -106,7 +106,22 @@ impl Tree {
                     });
                 }
             }
-            if !node.sent.properties.is_empty() {
+            let is_clickable = node.is_clickable();
+            if mem::replace(&mut node.sent.is_clickable, is_clickable) != is_clickable {
+                ops.push(Op::SetClickable {
+                    node: id,
+                    is_clickable,
+                });
+            }
+            if let Some(rows) = &mut node.rows
+                && let Some(rows) = rows.take_change(held.contains(&(id, PropertyId::Selection)))
+            {
+                ops.push(Op::SetRows { node: id, rows });
+            }
+            // The application has given it other records, or another selection, while a
+            // Table was asked for its rows.
+            let is_behind = node.rows.as_ref().is_some_and(|rows| rows.is_behind());
+            if is_behind || !node.sent.properties.is_empty() {
                 node.sent.queued = true;
                 self.unsent.push(id);
             }

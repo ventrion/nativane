@@ -192,6 +192,9 @@ pub struct Kind {
     pub doc: String,
     /// How many children it takes.
     pub children: Children,
+    /// The only kind that it can be in, which takes no other children. `None` for
+    /// one that every container takes, and for a Window.
+    pub only_in: Option<String>,
     /// Whether its control can take the keyboard focus.
     pub focusable: bool,
     /// Whether it is shown over another window, by opening it.
@@ -206,6 +209,51 @@ pub struct Kind {
     /// The events it emits.
     pub events: Vec<KindEvent>,
 }
+
+impl Kind {
+    /// Whether it takes part in the layout of a container.
+    pub(crate) fn is_item(&self) -> bool {
+        self.groups.iter().any(|group| group == ITEM)
+    }
+
+    /// Whether it can be in another node.
+    pub(crate) fn is_child(&self) -> bool {
+        self.is_item() || self.only_in.is_some()
+    }
+}
+
+impl Spec {
+    /// Without a Table and its columns, and the enums that only they have: for what has
+    /// no records. Those are the kinds that can only be in one other, and that one.
+    pub(crate) fn without_records(&self) -> Spec {
+        let mut spec = self.clone();
+        let parts = self.kinds.iter().filter(|kind| kind.only_in.is_some());
+        let left_out: Vec<_> = parts
+            .flat_map(|kind| [Some(&kind.name), kind.only_in.as_ref()])
+            .flatten()
+            .collect();
+        spec.kinds.retain(|kind| !left_out.contains(&&kind.name));
+        let types = |kinds: &[Kind]| -> Vec<Type> {
+            let groups = self
+                .groups
+                .iter()
+                .filter(|group| kinds.iter().any(|kind| kind.groups.contains(&group.name)));
+            let names = groups.flat_map(|group| &group.properties);
+            let names = names.chain(kinds.iter().flat_map(|kind| &kind.properties));
+            let properties = names.filter_map(|name| self.property(name));
+            properties.map(|property| property.ty.clone()).collect()
+        };
+        let (before, after) = (types(&self.kinds), types(&spec.kinds));
+        spec.enums.retain(|of| {
+            let is_it = |ty: &Type| matches!(ty, Type::Enum(name) if *name == of.name);
+            after.iter().any(is_it) || !before.iter().any(is_it)
+        });
+        spec
+    }
+}
+
+/// The group of the kinds that every container takes.
+const ITEM: &str = "item";
 
 /// An event as one widget kind emits it.
 #[derive(Clone, Debug, PartialEq)]

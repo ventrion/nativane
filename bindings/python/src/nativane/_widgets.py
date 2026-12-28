@@ -7,7 +7,7 @@ from __future__ import annotations
 import enum
 from collections.abc import Callable
 
-from ._callbacks import run_bool_event, run_event, run_f64_event, run_string_event
+from ._callbacks import run_bool_event, run_event, run_f64_event, run_string_event, run_strings_event
 from ._host import HostContent
 from ._library import library
 from ._node import (
@@ -42,6 +42,10 @@ __all__ = [
     "Select",
     "Separator",
     "Slider",
+    "SortOrder",
+    "Table",
+    "TableColumn",
+    "TextAlign",
     "TextInput",
     "Toggle",
     "Ui",
@@ -107,10 +111,39 @@ class ScrollAxis(enum.Enum):
     """To the left and to the right."""
 
 
+class TextAlign(enum.Enum):
+    """Where the texts of a TableColumn are."""
+
+    __module__ = "nativane"
+
+    START = 501
+    """At the left."""
+    CENTER = 502
+    """In the middle."""
+    END = 503
+    """At the right, as numbers are."""
+
+
+class SortOrder(enum.Enum):
+    """What the arrow in the header of a TableColumn says about the order of the
+    rows."""
+
+    __module__ = "nativane"
+
+    NONE = 601
+    """No arrow: the rows are not sorted by this column."""
+    ASCENDING = 602
+    """The smallest first."""
+    DESCENDING = 603
+    """The largest first."""
+
+
 _ALIGN = enum_type(Align)
 _ALIGN_SELF = enum_type(AlignSelf)
 _JUSTIFY = enum_type(Justify)
 _SCROLL_AXIS = enum_type(ScrollAxis)
+_TEXT_ALIGN = enum_type(TextAlign)
+_SORT_ORDER = enum_type(SortOrder)
 
 
 class Window(TakesChild, Closable):
@@ -1670,7 +1703,7 @@ class Button(Focusable, Child):
         return self
 
     def on_click(self, handler: Callable[[], object]) -> Button:
-        """The user activated the button.
+        """The user activated the button, or the header of a column.
 
         It replaces the handler set before.
         """
@@ -1947,7 +1980,7 @@ class TextInput(Focusable, Child):
         return self
 
     def on_submit(self, handler: Callable[[], object]) -> TextInput:
-        """The user confirmed the text input.
+        """The user confirmed the text input, or the selected rows.
 
         It replaces the handler set before.
         """
@@ -3308,6 +3341,431 @@ class Select(Focusable, Child):
         return self
 
 
+class Table(TakesChildren, Focusable, Child):
+    """Shows the texts of many records as rows, which can be selected, below the headers
+    of its columns.
+
+    Made by ``Ui.table``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Table:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_table_set_id, library.nva_table_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Table:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_table_set_visible,
+            library.nva_table_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Table:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_table_set_accessible_label,
+            library.nva_table_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Table:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_table_set_accessible_description,
+            library.nva_table_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Table:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_table_set_enabled,
+            library.nva_table_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Table:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_table_set_width,
+            library.nva_table_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Table:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_table_set_height,
+            library.nva_table_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Table:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_table_set_min_width,
+            library.nva_table_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Table:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_table_set_min_height,
+            library.nva_table_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Table:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_table_set_max_width,
+            library.nva_table_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Table:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_table_set_max_height,
+            library.nva_table_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Table:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_table_set_grow,
+            library.nva_table_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Table:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_table_set_shrink,
+            library.nva_table_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Table:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_table_set_align_self,
+            library.nva_table_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def selection(self, selection: Texts | Signal[Texts]) -> Table:
+        """Keys of the selected records. A key that no record has is kept and shows
+        nothing.
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "selection",
+            STRINGS,
+            library.nva_table_set_selection,
+            library.nva_table_bind_selection,
+            selection,
+        )
+        return self
+
+    def multiple(self, multiple: bool | Signal[bool]) -> Table:
+        """Whether several rows can be selected. Without it, the first of several in
+        ``selection`` is shown.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "multiple",
+            BOOL,
+            library.nva_table_set_multiple,
+            library.nva_table_bind_multiple,
+            multiple,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[list[str]], object]) -> Table:
+        """The user changed the node's value.
+
+        The handler gets ``selection``: Keys of the selected records. A key that no
+        record has is kept and shows nothing. It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_strings_event, library.nva_table_on_change, handler
+        )
+        return self
+
+    def on_submit(self, handler: Callable[[], object]) -> Table:
+        """The user confirmed the text input, or the selected rows.
+
+        It replaces the handler set before.
+        """
+        set_handler(self, "on_submit", run_event, library.nva_table_on_submit, handler)
+        return self
+
+
+class TableColumn(Child):
+    """A column of a Table, with its header.
+
+    Made by ``Ui.table_column``. This is a handle: every method changes the node at
+    once, while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> TableColumn:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_table_column_set_id,
+            library.nva_table_column_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> TableColumn:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_table_column_set_visible,
+            library.nva_table_column_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> TableColumn:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_table_column_set_accessible_label,
+            library.nva_table_column_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> TableColumn:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_table_column_set_accessible_description,
+            library.nva_table_column_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> TableColumn:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_table_column_set_text,
+            library.nva_table_column_bind_text,
+            text,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> TableColumn:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_table_column_set_width,
+            library.nva_table_column_bind_width,
+            width,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> TableColumn:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_table_column_set_grow,
+            library.nva_table_column_bind_grow,
+            grow,
+        )
+        return self
+
+    def text_align(self, text_align: TextAlign | Signal[TextAlign]) -> TableColumn:
+        """Where the texts of the column and its header are.
+
+        Default: ``TextAlign.START``.
+        """
+        set_property(
+            self,
+            "text_align",
+            _TEXT_ALIGN,
+            library.nva_table_column_set_text_align,
+            library.nva_table_column_bind_text_align,
+            text_align,
+        )
+        return self
+
+    def sort(self, sort: SortOrder | Signal[SortOrder]) -> TableColumn:
+        """The arrow in the header. The rows are as the records are: the application
+        sorts these.
+
+        Default: ``SortOrder.NONE``.
+        """
+        set_property(
+            self,
+            "sort",
+            _SORT_ORDER,
+            library.nva_table_column_set_sort,
+            library.nva_table_column_bind_sort,
+            sort,
+        )
+        return self
+
+    def on_click(self, handler: Callable[[], object]) -> TableColumn:
+        """The user activated the button, or the header of a column.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_click", run_event, library.nva_table_column_on_click, handler
+        )
+        return self
+
+
 class Separator(Child):
     """A line across its container, between what comes before and after it.
 
@@ -3864,6 +4322,23 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Select(self, create(self, "select", library.nva_select_new))
+
+    def table(self) -> Table:
+        """Makes a ``Table``. Shows the texts of many records as rows, which can be
+        selected, below the headers of its columns.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Table(self, create(self, "table", library.nva_table_new))
+
+    def table_column(self) -> TableColumn:
+        """Makes a ``TableColumn``. A column of a Table, with its header.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return TableColumn(self, create(self, "table_column", library.nva_table_column_new))
 
     def separator(self) -> Separator:
         """Makes a ``Separator``. A line across its container, between what comes before

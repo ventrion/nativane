@@ -3,12 +3,14 @@
 use nativane_core::{Event, EventKind, Insets, Length, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::application::{self, App};
-use crate::callback::{BoolEventFn, Callback, EventFn, F64EventFn, StringEventFn, ValueFn};
+use crate::callback::{
+    BoolEventFn, Callback, EventFn, F64EventFn, StringEventFn, StringsEventFn, ValueFn,
+};
 use crate::error::{Failure, Outcome};
 use crate::generated::{enum_value, status};
 use crate::handle;
 use crate::signal::Signals;
-use crate::text::{Text, Texts};
+use crate::text::{Pointers, Text, Texts};
 use crate::value;
 
 /// `NVA_AUTO`
@@ -200,6 +202,24 @@ pub(crate) fn on_string(
             // SAFETY: a handler of this type takes these arguments, and the
             // string lives until it has returned.
             unsafe { function(data, node, with_nul.as_ptr().cast(), value.len()) };
+        }
+    })
+}
+
+pub(crate) fn on_strings(
+    kind: WidgetKind,
+    event: EventKind,
+    node: u64,
+    handler: Callback<StringsEventFn>,
+) -> Outcome<()> {
+    handle(kind, event, node, handler, move |function, data, event| {
+        // Always there, as above.
+        if let Some(Value::Strings(texts)) = &event.value {
+            let texts = Pointers::new(texts);
+            let (starts, lengths) = (texts.starts.as_ptr(), texts.lengths.as_ptr());
+            // SAFETY: a handler of this type takes these arguments, and the
+            // list lives until it has returned.
+            unsafe { function(data, node, starts, lengths, texts.starts.len()) };
         }
     })
 }

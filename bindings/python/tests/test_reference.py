@@ -29,6 +29,10 @@ from nativane import (
     Select,
     Separator,
     Slider,
+    SortOrder,
+    State,
+    Table,
+    TextAlign,
     TextInput,
     Toggle,
     Ui,
@@ -248,6 +252,29 @@ def select(ui: Ui) -> Select:
     return format
 
 
+def table(ui: Ui) -> Table:
+    # snippet: Table
+    chosen: State[list[str]] = ui.state([])
+    files = (
+        ui.table()
+        .id("files")
+        .accessible_label("Files")
+        .child(ui.table_column().text("Name").grow(1))
+        .child(ui.table_column().text("Size").width(90).text_align(TextAlign.END))
+        .on_change(chosen.set)
+    )
+    # end: Table
+    return files
+
+
+def sorted_table(ui: Ui) -> Table:
+    # snippet: TableColumn
+    by_name = ui.table_column().id("by_name").text("Name").grow(1)
+    by_name.on_click(lambda: by_name.sort(SortOrder.ASCENDING))
+    # end: TableColumn
+    return ui.table().accessible_label("Sorted files").child(by_name)
+
+
 def separator(ui: Ui) -> Separator:
     # snippet: Separator
     line = ui.separator().id("line")
@@ -326,6 +353,8 @@ class Reference(unittest.TestCase):
             slider,
             progress_bar,
             select,
+            table,
+            sorted_table,
             separator,
             states,
             children,

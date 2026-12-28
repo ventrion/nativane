@@ -11,6 +11,7 @@ mod select;
 mod slider;
 mod text;
 mod toggle;
+mod view;
 
 use std::ptr::NonNull;
 
@@ -39,6 +40,7 @@ pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_selec
 pub(crate) use slider::SliderView;
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 pub(crate) use toggle::{ToggleView, flip};
+pub(crate) use view::{ScrollingView, Way, bar_size};
 
 /// A window with a title bar and a border to resize it with, or one that is to be a
 /// sheet. Nobody sees it yet.
