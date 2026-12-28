@@ -8,6 +8,7 @@ use nativane_core::{
     Action, Align, Application, NodeId, PropertyId, RowSource, ScrollAxis, SignalId, UsageError,
     Value, WidgetKind,
 };
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
 use crate::common::scrolling::px;
 use crate::support::{Ui, handled};
@@ -58,6 +59,12 @@ impl RowSource for Source {
                 app.set(other, PropertyId::Axis, ScrollAxis::Horizontal)
                     .unwrap();
                 app.set(other, PropertyId::Width, px(80.0)).unwrap();
+            }
+            WidgetKind::NativeHost => {
+                // It is in no window again once the row goes, and stays until the test ends.
+                let style = wm::WS_TABSTOP | wm::WS_BORDER;
+                let field = nativane_win32::control("Edit", "", style, 80.0, 24.0).unwrap();
+                nativane_win32::attach(app, other, field).unwrap();
             }
             WidgetKind::Select | WidgetKind::RadioGroup => {
                 let options = Value::Strings(["One", "Two"].map(str::to_owned).to_vec().into());

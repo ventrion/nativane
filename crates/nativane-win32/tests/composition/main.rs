@@ -9,17 +9,14 @@
 #![cfg(windows)]
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
-#[allow(dead_code)]
-#[path = "../common/support.rs"]
-mod support;
-#[allow(dead_code)]
-#[path = "../common/user.rs"]
-mod user;
+#[path = "../common/mod.rs"]
+mod common;
+use common::{support, user};
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Input::Ime::{
@@ -38,6 +35,7 @@ use nativane_win32::windows::Win32::UI::TextServices::{
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
+use common::list::scene;
 use support::{Ui, content, handled, selection};
 use user::{bring_to_front, press};
 
@@ -520,6 +518,41 @@ fn a_composition_goes_on_while_scrolling_and_ends_in_another_view() {
     assert!(ui.is_focused(input));
     let written = content_of(&typist);
     assert_eq!(ui.value(input, PropertyId::Value), written.into());
+}
+
+#[test]
+fn a_composition_in_a_row_moves_with_it_and_ends_with_it() {
+    let ui = Ui::new();
+    let scene = scene(&ui, 1_000, 40.0, WidgetKind::TextInput, Align::Center);
+    bring_to_front(&ui, scene.window);
+    let field = scene.row(3).other;
+    handled(ui.app.focus(field));
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, field, PINYIN) else {
+        return;
+    };
+    ui.listen(field, EventKind::Change);
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    // The row moves up by one, and then far out of view.
+    scene.records.first.set(1);
+    ui.app.reset_records(scene.list, 999).unwrap();
+    ui.settle();
+    scene.scroll_to(&ui, 700);
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    let composed = typist.composed().replace(['\'', ' '], "");
+    assert_eq!(composed, "ni", "{:#?}", LOG.take());
+    assert_eq!(ui.take_events(), []);
+    // Its record goes, and nothing comes of what was composed or is typed next.
+    let control = typist.control();
+    scene.records.first.set(500);
+    ui.app.reset_records(scene.list, 500).unwrap();
+    ui.settle();
+    assert!(ui.app.kind(field).is_err());
+    // SAFETY: takes a handle, valid or not.
+    assert!(!unsafe { wm::IsWindow(Some(control)) }.as_bool());
+    press(&[], VK_SPACE);
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
 }
 
 fn content_of(typist: &Typist) -> String {

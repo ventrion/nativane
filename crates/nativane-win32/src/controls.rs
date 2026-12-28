@@ -137,6 +137,9 @@ pub(crate) struct Control {
     pub handle: HWND,
     /// The window it is in, or the control of a ScrollView.
     pub inside: HWND,
+    /// The window around a row, if it was made in one. Some controls tell the window that
+    /// they were made in what the user does, also when they are in another since.
+    pub made_in_row: Option<HWND>,
     /// The scale of its font.
     pub dpi: u32,
     pub place: Area,
@@ -223,8 +226,8 @@ pub(crate) struct FontSet {
     /// That of the question in a Message.
     pub title: Font,
     pub line_height: i32,
-    /// What Windows has said, as many controls have the same text, and the core asks
-    /// for each more than once.
+    /// What Windows has said of short texts, as many controls have the same one, and the
+    /// core asks for each more than once.
     sizes: RefCell<HashMap<(Asked, String), (i32, i32)>>,
 }
 
@@ -253,6 +256,12 @@ impl FontSet {
     fn size(&self, asked: Asked, text: &str, measure: impl FnOnce() -> (i32, i32)) -> (i32, i32) {
         /// So many as a List with a full screen of rows can have use for.
         const MOST: usize = 2_000;
+        /// Those of the controls in a row are short. A long one is not kept, as one that
+        /// wraps is asked for with each width that its window has while it is resized.
+        const LONGEST: usize = 256;
+        if text.len() > LONGEST {
+            return measure();
+        }
         let key = (asked, text.to_owned());
         if let Some(size) = self.sizes.borrow().get(&key) {
             return *size;
@@ -769,5 +778,27 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
     Size {
         width: scale.logical(width),
         height: scale.logical(height),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Else a Label with much text adds a copy of it for each width that its window has
+    /// while it is resized.
+    #[test]
+    fn a_long_text_is_not_remembered() {
+        let fonts = FontSet::new(sys::font_key(96));
+        let mut measured = 0;
+        for text in ["short".to_owned(), "long ".repeat(1_000)] {
+            for _ in 0..3 {
+                fonts.size(Asked::Label(Some(100)), &text, || {
+                    measured += 1;
+                    (0, 0)
+                });
+            }
+        }
+        assert_eq!(measured, 1 + 3);
     }
 }
