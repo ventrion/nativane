@@ -310,7 +310,7 @@ The selection of a table is a list of keys, also without `multiple`, so it survi
 
 The table does not sort: the application does, in `on_click` of the [table_column](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
-A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane::signal<T>` of the record, which changes with it. It runs once for a row, for those in view and some around them, and changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane::signal<T>` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
 
 ```cpp
 auto tasks = ui.records(read_tasks(), &task::key);

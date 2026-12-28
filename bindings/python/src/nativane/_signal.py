@@ -181,7 +181,8 @@ class State(Signal[T]):
         ui.button().text("Reset").on_click(lambda: count.set(0))
         ui.button().text("More").on_click(lambda: count.update(lambda n: n + 1))
 
-    It is released when nothing uses it any more, so each row of a list may have one.
+    It is released when nothing uses it any more. The function that builds a row of a
+    ``List`` cannot make one, but gets a signal with the record.
     """
 
     __module__ = "nativane"
