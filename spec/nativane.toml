@@ -555,7 +555,6 @@ name = "RadioGroup"
 doc = "Shows several options one below the other, each with a radio button, of which the user chooses one."
 children = "none"
 focusable = true
-unfinished = ["win32", "appkit"]
 groups = ["common", "control", "item"]
 properties = ["options", "value"]
 events = [

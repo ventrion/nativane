@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
 use super::table::{self, HeaderPart, Notice};
-use super::{Area, CheckState, Styles, Way, edit, is_themed, range, select, view, wide};
+use super::{Area, CheckState, Styles, Way, edit, is_themed, radio, range, select, view, wide};
 
 /// Those of a Message: as a Dialog, but its size is not the user's.
 const MESSAGE_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
@@ -302,7 +302,7 @@ pub(crate) fn mark_as_default(button: HWND, is_default: bool) {
 /// Which button is marked as the default is the backend's to say, see
 /// [`mark_as_default`]. Windows takes the mark from every button but the one that Tab
 /// leads to.
-unsafe extern "system" fn button_procedure(
+pub(super) unsafe extern "system" fn button_procedure(
     button: HWND,
     message: u32,
     wparam: WPARAM,
@@ -650,6 +650,7 @@ pub(super) fn module() -> HINSTANCE {
 const CLASS: PCWSTR = w!("Nativane.Window");
 pub(super) const HOST_CLASS: PCWSTR = w!("Nativane.Host");
 const VIEW_CLASS: PCWSTR = w!("Nativane.ScrollView");
+const GROUP_CLASS: PCWSTR = w!("Nativane.RadioGroup");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
 /// Registers the classes of the windows, once per process.
@@ -671,6 +672,10 @@ pub(super) fn register() -> Result<()> {
                 return Err(Error::from_thread());
             }
             class.lpszClassName = VIEW_CLASS;
+            if wm::RegisterClassExW(&class) == 0 {
+                return Err(Error::from_thread());
+            }
+            class.lpszClassName = GROUP_CLASS;
             if wm::RegisterClassExW(&class) == 0 {
                 return Err(Error::from_thread());
             }
@@ -750,6 +755,10 @@ pub(crate) enum Sort {
     /// The window around what a ScrollView scrolls. [`view::set_axis`] gives it its
     /// bar.
     View,
+    /// The window around the buttons of a RadioGroup.
+    Group,
+    /// One of those buttons.
+    Radio,
 }
 
 impl Sort {
@@ -795,13 +804,22 @@ impl Sort {
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             Sort::View => (VIEW_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
+            // The flag has Tab go into it.
+            Sort::Group => (GROUP_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
+            // Only one of a group gets `WS_TABSTOP`. It is shown from the start, as
+            // its group is what is shown and hidden.
+            Sort::Radio => {
+                let style = (wm::BS_RADIOBUTTON | wm::BS_NOTIFY) as u32 | wm::WS_VISIBLE.0;
+                (w!("Button"), style, none)
+            }
         }
     }
 
     /// What it does differently than Windows has it.
     fn procedure(self) -> SUBCLASSPROC {
         match self {
-            Sort::Label { .. } | Sort::Host | Sort::View => None,
+            Sort::Label { .. } | Sort::Host | Sort::View | Sort::Group => None,
+            Sort::Radio => Some(radio::radio_procedure),
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::Toggle => Some(toggle_procedure),
             Sort::Separator => Some(separator_procedure),

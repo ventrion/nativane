@@ -1037,7 +1037,7 @@ impl WidgetKind {
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
             WidgetKind::Select => &[],
-            WidgetKind::RadioGroup => &["win32", "appkit"],
+            WidgetKind::RadioGroup => &[],
             WidgetKind::Table => &[],
             WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
