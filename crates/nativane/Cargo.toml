@@ -65,6 +65,11 @@ name = "measure-table"
 path = "../../scripts/measure/table.rs"
 required-features = ["gtk"]
 
+[[example]]
+name = "measure-table-web"
+path = "../../scripts/measure/table_web.rs"
+required-features = ["web"]
+
 [dependencies]
 # The keys of records in their order.
 indexmap.workspace = true

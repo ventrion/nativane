@@ -979,8 +979,8 @@ impl WidgetKind {
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
             WidgetKind::Select => &[],
-            WidgetKind::Table => &["web"],
-            WidgetKind::TableColumn => &["web"],
+            WidgetKind::Table => &[],
+            WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }

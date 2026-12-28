@@ -355,31 +355,37 @@ impl Page {
 
     /// Follows the Dialogs when the page hides the application or shows it
     /// again, of which no batch tells.
-    pub(crate) fn observe_host(page: &Rc<Page>) -> Option<HostObserver> {
+    pub(crate) fn observe_host(page: &Rc<Page>) -> Option<SizeObserver> {
         let of = Rc::downgrade(page);
-        let callback = Closure::<dyn Fn()>::new(move || {
+        SizeObserver::new(&page.host, move || {
             if let Some(page) = of.upgrade() {
                 page.follow_dialogs();
             }
-        });
+        })
+    }
+}
+
+/// Watches the size of an element until it is dropped. The size goes to nothing where
+/// the element is shown nowhere.
+pub(crate) struct SizeObserver {
+    observer: ResizeObserver,
+    _callback: Closure<dyn Fn()>,
+}
+
+impl SizeObserver {
+    pub fn new(element: &web_sys::Element, callback: impl Fn() + 'static) -> Option<SizeObserver> {
+        let callback = Closure::<dyn Fn()>::new(callback);
         // Fails only for a callback that is no function.
         let observer = ResizeObserver::new(callback.as_ref().unchecked_ref()).ok()?;
-        // Its size goes to nothing where it is shown nowhere.
-        observer.observe(&page.host);
-        Some(HostObserver {
+        observer.observe(element);
+        Some(SizeObserver {
             observer,
             _callback: callback,
         })
     }
 }
 
-/// Watches the size of the element of an application until it is dropped.
-pub(crate) struct HostObserver {
-    observer: ResizeObserver,
-    _callback: Closure<dyn Fn()>,
-}
-
-impl Drop for HostObserver {
+impl Drop for SizeObserver {
     fn drop(&mut self) {
         self.observer.disconnect();
     }

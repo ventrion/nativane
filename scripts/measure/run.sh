@@ -6,12 +6,14 @@
 #   scripts/measure/run.sh web
 #   scripts/measure/run.sh bindings [<project of a baseline application>]
 #   scripts/measure/run.sh table
+#   scripts/measure/run.sh table-web [<directory for pictures>]
 #
 # `bindings` compares the counter in Rust, C++, Python and Go with GTK4, all
 # release builds with inspection.
 #
 # `table` measures a Table with 100,000 records on GTK4, for section 11 of
-# docs/proposals/m4-controls.md: scripts/measure/table.rs.
+# docs/proposals/m4-controls.md: scripts/measure/table.rs. `table-web` does it in headless
+# Chromium: scripts/measure/table_web.rs and table-web.js.
 #
 # The baseline is a cargo project outside the repository with a binary named
 # `baseline`: a GTK4 application that shows an empty window and prints a line
@@ -33,7 +35,7 @@ small=(CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=fat
 
 usage() {
     echo "usage: scripts/measure/run.sh gtk [<baseline project>] | web |" \
-        "bindings [<baseline project>] | table" >&2
+        "bindings [<baseline project>] | table | table-web [<directory>]" >&2
     exit 2
 }
 
@@ -142,6 +144,27 @@ table() {
         /measure/release/release/examples/measure-table
 }
 
+table_web() {
+    local version bindgen part=web target=$out/target-table-web
+    logs=$out
+    mkdir -p "$out/web"
+    wasm_bindgen_version
+    version=$(< "$logs/web/wasm-bindgen-version")
+    bindgen=$root/target/web/tools/wasm-bindgen-$version
+    install_wasm_bindgen "$version" "$bindgen"
+    install_node_modules
+    install_browser
+    if [[ $what == *build* ]]; then
+        CARGO_TARGET_DIR=$target cargo build -q --locked --release -p nativane \
+            --target wasm32-unknown-unknown --example measure-table-web
+        "$bindgen/bin/wasm-bindgen" --target web --out-dir "$target/pkg" \
+            "$target/wasm32-unknown-unknown/release/examples/measure-table-web.wasm"
+    fi
+    [[ $what == *run* ]] || return 0
+    NODE_PATH=$root/scripts/web/node_modules \
+        node scripts/measure/table-web.js "$target/pkg" "${1:-}"
+}
+
 web() {
     local variant inspect environment target version bindgen part=web
     logs=$out
@@ -175,6 +198,7 @@ case ${1:-} in
     __build_bindings) build_bindings_inside ;;
     gtk | bindings) gtk_measure "$1" "${2:-}" ;;
     table) table ;;
+    table-web) table_web "${2:-}" ;;
     web) web ;;
     *) usage ;;
 esac

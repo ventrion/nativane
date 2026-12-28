@@ -925,6 +925,34 @@ The window is open 0.1 s after the records were given, and 0.18 s after the star
 
 With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one. How many, depends on what else the machine does: in one run beside other work, the wheel with 1000 steps a second drew 98 pictures in place of 138, and 27 of them had empty rows.
 
+**Measured in the browser** with the same Table of 800 by 600 pixels in headless Chromium, with [scripts/measure/table_web.rs](../../scripts/measure/table_web.rs) (`scripts/measure/run.sh table-web`) on the same machine, with a load of about 1 on its 4 processors. The times are those that the thread of the page works until nothing is left to do, with the turns, style and layout; Chromium draws in others. 1 ms of each is there without a change. The median and the longest of 15 runs; beside other work the medians differed by 1 ms at most:
+
+| With 100,000 records | Median | Longest |
+|---|---|---|
+| opening, from the start of the page's script | 111 ms | 120 ms |
+| a step of the wheel | 3 ms | 5 ms |
+| the bar to another place | 10 ms | 16 ms |
+| one changed record | 2 ms | 4 ms |
+| a new record at the front | 6 ms | 13 ms |
+| Ctrl+A | 8 ms | 18 ms |
+| one selected after all | 7 ms | 14 ms |
+| sorting by a number | 11 ms | 35 ms |
+| sorting by a text | 11 ms | 79 ms |
+| sorting by a number, all selected | 29 ms | 50 ms |
+
+Scrolling and changes keep to the target of 16 ms, a jump of the bar just so. Sorting with everything selected is above it, and so is the longest run of each sort and of Ctrl+A.
+
+The rows are then scrolled in the page itself, one step for each picture, and what is looked at is what each picture draws: the page after its scroll events, in the callback that the browser runs before drawing it. The next step comes in a task after that. A row is late if it is not where the position of the bar has it.
+
+| | Pictures | With empty rows | With late rows | Left out by the browser |
+|---|---|---|---|---|
+| 100 pixels a picture | 300 | 0 | 0 | 0 |
+| 1000 pixels a picture | 300 | 0 | 0 | 0 |
+| a page a picture | 300 | 0 | 0 | 0 |
+| the bar from top to bottom, 1000 rows a picture | 99 | 0 | 0 | 0 |
+
+Each picture had the rows of its position with their texts, as the scroll event, the turn, which is a microtask, and the new rows come before it is drawn. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
+
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
 
 | | Rust | Python | Python, busy | Longest, busy |
@@ -966,6 +994,6 @@ Checked in the documentation of the platforms are the statements with a link. No
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
-- **Web:** the largest height of an element is from measurements of others. Which shortcuts a browser keeps for itself differs and was not looked up.
+- **Web:** the largest height of an element is from measurements of others; the Table stays below half of the least one. WebKit was not tried with the Table, as it does not run on the machine of the checks. Which shortcuts a browser keeps for itself differs and was not looked up.
 - **Speed:** how long it takes to make the controls of a row. All numbers about it are for the slices to find.
 - **Screen readers** were not tried, as before.

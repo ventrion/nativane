@@ -1,8 +1,9 @@
 //! From DOM events to input events.
 
 use std::cell::{Cell, RefCell};
-use std::mem;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::{mem, ops};
 
 use nativane_core::{InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
 use wasm_bindgen::closure::Closure;
@@ -27,7 +28,7 @@ pub(crate) struct Input {
 enum Held {
     Click(NodeId),
     Submit(NodeId),
-    /// Enter in a window, with no control that takes the key.
+    /// Enter in a window, with no control that takes the key, or in a Table.
     Enter(NodeId),
     Close(NodeId),
     Text(NodeId, HtmlInputElement),
@@ -35,6 +36,8 @@ enum Held {
     /// With the text: new options may have come before it is read.
     Chosen(NodeId, String),
     Number(NodeId, Rc<Cell<Range>>),
+    /// The selected rows of a Table.
+    Rows(NodeId, Arc<[ops::Range<usize>]>),
 }
 
 /// What a Slider can be set to and its number, which its listeners and the node
@@ -135,12 +138,38 @@ impl Input {
                 node,
                 value: Value::F64(range.get().number),
             },
+            Held::Rows(node, rows) => InputEvent::SelectRows { node, rows },
         });
     }
 
     /// For the close action: no element reports it.
     pub fn close_requested(&self, node: NodeId) {
         self.sink.push(InputEvent::CloseRequested { node });
+    }
+
+    /// The header of a TableColumn was clicked.
+    pub fn click(self: &Rc<Self>, column: NodeId) {
+        self.report(Held::Click(column));
+    }
+
+    /// The user has selected these rows of a Table.
+    pub fn select_rows(self: &Rc<Self>, table: NodeId, rows: Arc<[ops::Range<usize>]>) {
+        self.report(Held::Rows(table, rows));
+    }
+
+    /// Enter in a Table.
+    pub fn enter(self: &Rc<Self>, table: NodeId) {
+        self.report(Held::Enter(table));
+    }
+
+    /// A double click in a Table.
+    pub fn submit(self: &Rc<Self>, table: NodeId) {
+        self.report(Held::Submit(table));
+    }
+
+    /// See [`InputSink::rows_in_view`]. It is no input, so it does not wait.
+    pub fn rows_in_view(&self, table: NodeId, rows: ops::Range<usize>) {
+        self.sink.rows_in_view(table, rows);
     }
 
     /// See [`InputSink::initial_focus`].
