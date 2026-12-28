@@ -139,6 +139,77 @@ test('a key that is held down does not answer the Message that it has opened', a
   }
 });
 
+test('an Escape that is held down does not answer the Message that comes next', async ({ page }) => {
+  await start(page);
+  await ask(page, 'one', three);
+  await page.keyboard.down('Escape');
+  expect(await log(page)).toEqual(['cancel one']);
+  await ask(page, 'two', three);
+  for (let time = 0; time < 3; time += 1) await page.keyboard.down('Escape');
+  await page.keyboard.up('Escape');
+  expect(await log(page)).toEqual([]);
+  await expect(message(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await log(page)).toEqual(['cancel two']);
+});
+
+// The pointer goes down and comes up where it is, as the first or the second click of
+// a double click.
+async function click(page, count) {
+  await page.mouse.down({ clickCount: count });
+  await page.mouse.up({ clickCount: count });
+}
+
+async function pointAt(page, locator) {
+  const box = await locator.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+test('the second click of a double click presses nothing that has come since', async ({ page }) => {
+  await start(page);
+  // The first click answers a question, and the next one has a button in the same place.
+  await ask(page, 'first', three);
+  await pointAt(page, button(page, 'Save'));
+  await click(page, 1);
+  expect(await log(page)).toEqual(['confirm first']);
+  await ask(page, 'second', three);
+  await click(page, 2);
+  await click(page, 3);
+  expect(await log(page)).toEqual([]);
+  await expect(message(page)).toBeVisible();
+  // One that starts here does, and so does the keyboard.
+  await click(page, 1);
+  expect(await log(page)).toEqual(['confirm second']);
+
+  // The first click falls on the window, where a question then comes.
+  await ask(page, 'third', three);
+  await pointAt(page, button(page, 'Save'));
+  await page.keyboard.press('Escape');
+  await log(page);
+  await click(page, 1);
+  await ask(page, 'fourth', three);
+  await click(page, 2);
+  expect(await log(page)).toEqual([]);
+  await click(page, 1);
+  expect(await log(page)).toEqual(['confirm fourth']);
+});
+
+test('the second click of a double click presses nothing below a Message', async ({ page }) => {
+  await start(page);
+  await set(page, 'delete', 'align_self', 'stretch');
+  await set(page, 'delete', 'height', 600);
+  await ask(page, 'ask', three);
+  await pointAt(page, button(page, 'Save'));
+  await click(page, 1);
+  expect(await log(page)).toEqual(['confirm ask']);
+  await click(page, 2);
+  expect(await log(page)).toEqual([]);
+  // Within the window, two clicks are two clicks.
+  await click(page, 1);
+  await click(page, 2);
+  expect(await log(page)).toEqual(['click delete', 'click delete']);
+});
+
 test('an action goes through the button, and the window behind is refused', async ({ page }) => {
   await start(page);
   await ask(page, 'ask', { ...three, reject: '' });

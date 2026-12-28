@@ -72,6 +72,8 @@ pub(crate) struct Page {
     pub(crate) window: Rc<RefCell<Option<(NodeId, HtmlElement)>>>,
     /// For the keys while nothing has the focus.
     page_keys: RefCell<Option<Listener>>,
+    /// To tell the second click of a double click that began elsewhere.
+    page_clicks: RefCell<Option<Listener>>,
     /// For the Dialogs of an application that the page hides.
     host_observer: RefCell<Option<HostObserver>>,
     /// Whether the application is in the body, which makes the page its own.
@@ -355,11 +357,13 @@ impl Page {
             dialogs: Dialogs::default(),
             window: Rc::default(),
             page_keys: RefCell::default(),
+            page_clicks: RefCell::default(),
             host_observer: RefCell::default(),
             is_owned,
             is_gone: Cell::new(false),
         };
         *page.page_keys.borrow_mut() = page.listen_to_the_page();
+        *page.page_clicks.borrow_mut() = page.input.watch_clicks(&page.document);
         let page = Rc::new(page);
         *page.host_observer.borrow_mut() = Page::observe_host(&page);
         Ok(page)
@@ -372,6 +376,7 @@ impl Page {
         page.host.remove();
         page.hosts.close();
         page.page_keys.borrow_mut().take();
+        page.page_clicks.borrow_mut().take();
         page.host_observer.borrow_mut().take();
         if page.is_owned && !was_gone {
             disown(&page.document, &page.host);
