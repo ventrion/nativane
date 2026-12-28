@@ -13,7 +13,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 7);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 6);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
