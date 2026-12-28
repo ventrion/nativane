@@ -46,8 +46,11 @@ pub(crate) struct Tree {
 
 pub(crate) struct Node {
     kind: WidgetKind,
+    /// What it is in, or the node whose context menu it is.
     parent: Option<NodeId>,
     pub(crate) children: Vec<NodeId>,
+    /// The Menu that opens at this node. It is none of the children.
+    context_menu: Option<NodeId>,
     /// Only values that differ from the default.
     properties: Vec<(PropertyId, Value)>,
     handlers: Vec<(EventKind, Handler)>,
@@ -77,6 +80,8 @@ pub(crate) struct Sent {
     pub properties: Vec<(PropertyId, Value)>,
     /// The children the mirror has, if they may differ.
     pub children: Option<Vec<NodeId>>,
+    /// The context menu the mirror has.
+    pub context_menu: Option<NodeId>,
     /// Whether the mirror has it open over its owner.
     pub opened: bool,
     /// Whether the mirror knows that a click on this header is heard.
@@ -87,6 +92,8 @@ pub(crate) struct Destroyed {
     pub node: NodeId,
     /// The children the mirror has.
     pub children: Vec<NodeId>,
+    /// The context menu the mirror has.
+    pub context_menu: Option<NodeId>,
 }
 
 /// What a row of a List has left in the mirror.
@@ -118,6 +125,12 @@ impl Tree {
             lists: Vec::new(),
             building: None,
         }
+    }
+
+    /// The node that this one is a child of.
+    pub fn parent(&self, id: NodeId) -> Result<Option<NodeId>, UsageError> {
+        let parent = self.node(id)?.parent;
+        Ok(parent.filter(|_| !self.is_context_menu(id)))
     }
 
     pub fn node(&self, id: NodeId) -> Result<&Node, UsageError> {
@@ -189,6 +202,7 @@ impl Tree {
             kind,
             parent: None,
             children: Vec::new(),
+            context_menu: None,
             properties: Vec::new(),
             handlers: Vec::new(),
             effects: Vec::new(),
@@ -202,6 +216,7 @@ impl Tree {
                 created: false,
                 properties: Vec::new(),
                 children: Some(Vec::new()),
+                context_menu: None,
                 opened: false,
                 is_clickable: false,
             },
@@ -386,6 +401,9 @@ impl Tree {
                 child: child_node.kind,
             });
         }
+        if self.is_context_menu(child) {
+            return Err(UsageError::MenuInUse);
+        }
         if self.path_to_top(parent).any(|(id, _)| id == child) {
             return Err(UsageError::Cycle);
         }
@@ -419,6 +437,104 @@ impl Tree {
             building.row = Some(child);
         }
         Ok(())
+    }
+
+    /// Gives a node a context menu in place of the one that it has, or takes that away.
+    /// Returns the previous one, which the caller has to destroy.
+    pub fn set_context_menu(
+        &mut self,
+        id: NodeId,
+        menu: Option<NodeId>,
+    ) -> Result<Option<NodeId>, UsageError> {
+        let node = self.node(id)?;
+        if !node.kind.is_item() {
+            return Err(UsageError::NoContextMenu(node.kind));
+        }
+        let old = node.context_menu;
+        if let Some(menu) = menu {
+            let new = self.node(menu)?;
+            if new.kind != WidgetKind::Menu {
+                return Err(UsageError::NotAMenu(new.kind));
+            }
+            if old == Some(menu) {
+                return Ok(None);
+            }
+            // A Separator can be in a Menu.
+            if self.path_to_top(id).any(|(above, _)| above == menu) {
+                return Err(UsageError::Cycle);
+            }
+            if new.is_placed() {
+                return Err(UsageError::MenuInUse);
+            }
+            let above = self.path_to_top(id).count();
+            if !self.fits(menu, MAX_DEPTH.saturating_sub(above)) {
+                return Err(UsageError::TooDeep);
+            }
+        }
+        if let Some(old) = old {
+            self.unlink(old);
+        }
+        if let Some(menu) = menu {
+            self.node_mut(menu)?.parent = Some(id);
+        }
+        self.node_mut(id)?.context_menu = menu;
+        self.mark(id);
+        Ok(old)
+    }
+
+    pub fn context_menu(&self, id: NodeId) -> Option<NodeId> {
+        self.nodes.get(id)?.context_menu
+    }
+
+    /// Whether it is the context menu of a node, and not a Menu in one.
+    pub fn is_context_menu(&self, id: NodeId) -> bool {
+        let parent = self.nodes.get(id).and_then(|node| node.parent);
+        parent.is_some_and(|parent| self.context_menu(parent) == Some(id))
+    }
+
+    /// The node at whose place the user finds this one: for what is in a context menu
+    /// the one that has it, else the node itself.
+    pub fn shown_at(&self, id: NodeId) -> NodeId {
+        let menu = self
+            .path_to_top(id)
+            .find(|(above, _)| self.is_context_menu(*above));
+        menu.and_then(|(_, menu)| menu.parent).unwrap_or(id)
+    }
+
+    /// The node whose context menu opens for the user at `id`, with the Menu: the node
+    /// itself or the nearest one around it that has something to show, but none that is
+    /// disabled or in something disabled.
+    pub fn context_menu_at(&self, id: NodeId) -> Option<(NodeId, NodeId)> {
+        let is_reached = match self.obstacle(id) {
+            None | Some(Obstacle::Disabled) => true,
+            Some(Obstacle::Hidden | Obstacle::Covered(_)) => false,
+        };
+        if !is_reached || self.top(id).is_some_and(|top| self.is_closing(top)) {
+            return None;
+        }
+        let mut found = None;
+        for (id, node) in self.path_to_top(id) {
+            if node.is_off(PropertyId::Enabled) {
+                found = None;
+            } else if found.is_none() {
+                let menu = node.context_menu.filter(|menu| self.has_entries(*menu));
+                found = menu.map(|menu| (id, menu));
+            }
+        }
+        found
+    }
+
+    /// Whether a Menu can be operated and has a visible entry.
+    fn has_entries(&self, menu: NodeId) -> bool {
+        let Some(menu) = self.nodes.get(menu) else {
+            return false;
+        };
+        let is_entry =
+            |node: &Node| node.kind != WidgetKind::Separator && !node.is_off(PropertyId::Visible);
+        let mut entries = menu.children.iter().filter_map(|id| self.nodes.get(*id));
+        !menu.is_off(PropertyId::Visible)
+            && !menu.is_off(PropertyId::Enabled)
+            && entries.any(is_entry)
     }
 
     fn is_item(&self, id: NodeId) -> bool {
@@ -483,7 +599,7 @@ impl Tree {
             let Some(mut node) = self.nodes.remove(id) else {
                 continue;
             };
-            waiting.extend(&node.children);
+            waiting.extend(node.children.iter().chain(&node.context_menu));
             if node.list.is_some() {
                 self.lists.retain(|list| *list != id);
                 let (own, others) = mem::take(&mut self.leaving)
@@ -498,6 +614,7 @@ impl Tree {
                 self.destroyed.push(Destroyed {
                     node: id,
                     children: sent.unwrap_or_else(|| mem::take(&mut node.children)),
+                    context_menu: node.sent.context_menu,
                 });
             }
             removed.push(node);
@@ -526,10 +643,18 @@ impl Tree {
         Ok(removed)
     }
 
-    /// Takes a node away from its parent or from the roots.
+    /// Takes a node away from its parent, from the node whose context menu it is, or from
+    /// the roots.
     fn unlink(&mut self, id: NodeId) {
+        let is_context_menu = self.is_context_menu(id);
         let parent = self.nodes.get_mut(id).and_then(|node| node.parent.take());
         match parent {
+            Some(parent) if is_context_menu => {
+                if let Some(node) = self.nodes.get_mut(parent) {
+                    node.context_menu = None;
+                }
+                self.mark(parent);
+            }
             Some(parent) => {
                 if let Ok(children) = self.children_mut(parent) {
                     children.retain(|child| *child != id);
@@ -690,6 +815,10 @@ impl Tree {
     /// The ScrollViews and Lists that a node is in, from the inner to the outer ones.
     pub fn views_around(&self, id: NodeId) -> Result<Vec<NodeId>, UsageError> {
         self.node(id)?;
+        // Nothing scrolls what is in a menu.
+        if self.shown_at(id) != id {
+            return Ok(Vec::new());
+        }
         let around = self.path_to_top(id).skip(1);
         let views = around
             .filter(|(_, node)| matches!(node.kind, WidgetKind::ScrollView | WidgetKind::List));
@@ -721,7 +850,8 @@ impl Tree {
             let Some(below) = levels.checked_sub(1) else {
                 return false;
             };
-            let children = self.nodes.get(id).map(|node| node.children.iter());
+            let node = self.nodes.get(id);
+            let children = node.map(|node| node.children.iter().chain(&node.context_menu));
             waiting.extend(children.into_iter().flatten().map(|child| (*child, below)));
         }
         true
@@ -762,8 +892,9 @@ impl Node {
         self.kind
     }
 
-    pub fn parent(&self) -> Option<NodeId> {
-        self.parent
+    /// Whether it is in another node, or is the context menu of one.
+    pub fn is_placed(&self) -> bool {
+        self.parent.is_some()
     }
 
     pub fn owner(&self) -> Option<NodeId> {

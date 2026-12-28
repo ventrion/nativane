@@ -49,6 +49,7 @@ pub struct Control {
     pub kind: WidgetKind,
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
+    pub context_menu: Option<NodeId>,
     pub properties: HashMap<PropertyId, Value>,
     /// Of a text control: the position of the caret in bytes.
     pub caret: usize,
@@ -102,6 +103,7 @@ impl Harness {
             assert_eq!(app.kind(node), Ok(control.kind));
             assert_eq!(app.parent(node), Ok(control.parent));
             assert_eq!(app.children(node).as_ref(), Ok(&control.children));
+            assert_eq!(app.context_menu(node), Ok(control.context_menu));
             for (&property, value) in &control.properties {
                 // It holds keys, and the backend is sent the places of these.
                 if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
@@ -271,6 +273,7 @@ impl Platform {
                     kind,
                     parent: None,
                     children: Vec::new(),
+                    context_menu: None,
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     caret: 0,
                     composing: false,
@@ -329,6 +332,20 @@ impl Platform {
                 control.children.insert(index, child);
                 controls.get_mut(&child).unwrap().parent = Some(parent);
             }
+            Op::SetContextMenu { node, menu } => {
+                known(&controls, node)?;
+                let has_menu = controls[&node].context_menu.is_some();
+                if let Some(menu) = menu {
+                    known(&controls, menu)?;
+                    let is_placed = controls.values().any(|c| c.context_menu == Some(menu));
+                    if has_menu || is_placed || controls[&menu].parent.is_some() {
+                        return Err(format!("{menu:?} cannot become the menu of {node:?}"));
+                    }
+                } else if !has_menu {
+                    return Err(format!("{node:?} has no context menu"));
+                }
+                controls.get_mut(&node).unwrap().context_menu = menu;
+            }
             Op::Open { node, owner } => {
                 known(&controls, node)?;
                 known(&controls, owner)?;
@@ -345,6 +362,10 @@ impl Platform {
                 known(&controls, node)?;
                 if !controls[&node].children.is_empty() {
                     return Err(format!("{node:?} is destroyed before its children"));
+                }
+                let has_node = |c: &Control| c.context_menu == Some(node);
+                if controls[&node].context_menu.is_some() || controls.values().any(has_node) {
+                    return Err(format!("{node:?} is destroyed with a context menu"));
                 }
                 unlink(&mut controls, node);
                 controls.remove(&node);

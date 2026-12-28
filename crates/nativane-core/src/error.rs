@@ -58,6 +58,16 @@ pub enum UsageError {
     /// A node with a parent cannot be a root.
     #[error("the node has a parent, so it cannot be a root")]
     HasParent,
+    /// This kind has none: a Window or a Dialog, whose content can have one, and what is
+    /// no control of its own.
+    #[error("a {} has no context menu", .0.name())]
+    NoContextMenu(WidgetKind),
+    /// Only a Menu opens at a node.
+    #[error("a {} cannot be a context menu", .0.name())]
+    NotAMenu(WidgetKind),
+    /// A Menu is in one place: in a Window, in another Menu, or at one node.
+    #[error("the Menu has a parent, or is the context menu of a node already")]
+    MenuInUse,
     /// This kind has a window of its own, and so is never in another node.
     #[error("a {} has a window of its own and is in no other node", .0.name())]
     AlwaysRoot(WidgetKind),

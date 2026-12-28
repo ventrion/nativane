@@ -277,7 +277,8 @@ impl FaultyBackend {
             Op::SetFrame { .. }
             | Op::SetMinSize { .. }
             | Op::SetRows { .. }
-            | Op::SetClickable { .. } => {}
+            | Op::SetClickable { .. }
+            | Op::SetContextMenu { .. } => {}
         }
         Ok(true)
     }
