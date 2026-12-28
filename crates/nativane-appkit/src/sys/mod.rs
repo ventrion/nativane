@@ -5,6 +5,7 @@
 mod classes;
 mod group;
 mod host;
+mod radio;
 mod run_loop;
 mod screen;
 mod select;
@@ -37,6 +38,7 @@ use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
+pub(crate) use radio::{RadioView, new_radio};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
@@ -125,6 +127,8 @@ pub(crate) enum Key {
     Return,
     Escape,
     Space,
+    /// An arrow key, and whether it leads forward: down or to the right.
+    Arrow(bool),
 }
 
 impl Key {
@@ -141,6 +145,9 @@ impl Key {
             "\r" | "\u{3}" => Some(Key::Return),
             "\u{1b}" => Some(Key::Escape),
             " " => Some(Key::Space),
+            // Up and left, down and right.
+            "\u{f700}" | "\u{f702}" => Some(Key::Arrow(false)),
+            "\u{f701}" | "\u{f703}" => Some(Key::Arrow(true)),
             _ => None,
         }
     }

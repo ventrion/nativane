@@ -88,6 +88,7 @@ mod groups;
 mod host;
 mod message;
 mod presence;
+mod radio;
 mod scale;
 mod scroll;
 mod sys;
