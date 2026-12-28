@@ -50,7 +50,7 @@ impl Fixture {
     }
 
     pub fn set(&self, node: f64, property: &str, value: JsValue) -> Result<(), JsError> {
-        let property = property_named(property)?;
+        let property = property_named(property, &value)?;
         let value = convert(property, &value).ok_or_else(|| JsError::new("a bad value"))?;
         Ok(self.app()?.set(id(node)?, property, value)?)
     }
@@ -87,6 +87,7 @@ impl Fixture {
             let value = match &event.value {
                 Some(Value::String(text)) => format!(" {text}"),
                 Some(Value::Bool(on)) => format!(" {on}"),
+                Some(Value::F64(number)) => format!(" {number}"),
                 _ => String::new(),
             };
             let line = format!("{name} {}{value}", number(event.node));
@@ -112,6 +113,9 @@ impl Fixture {
                     _ => Ok(()),
                 },
                 Some("write-back") => match event.value.clone() {
+                    Some(value @ Value::F64(_)) => {
+                        handled.set(event.node, PropertyId::Number, value)
+                    }
                     Some(value) => handled.set(event.node, PropertyId::Value, value),
                     None => Ok(()),
                 },
@@ -185,11 +189,14 @@ impl Fixture {
     }
 
     /// `"ok"` or the error.
-    pub fn perform(&self, node: f64, action: &str, value: Option<String>) -> String {
+    pub fn perform(&self, node: f64, action: &str, value: JsValue) -> String {
         let action = match action {
             "click" => Action::Click,
             "toggle" => Action::Toggle,
-            "set_value" => Action::SetValue(value.unwrap_or_default().into()),
+            "set_value" => Action::SetValue(match value.as_f64() {
+                Some(number) => Value::F64(number),
+                None => value.as_string().unwrap_or_default().into(),
+            }),
             "submit" => Action::Submit,
             "focus" => Action::Focus,
             "scroll_to" => Action::ScrollTo,
@@ -285,8 +292,15 @@ fn id(number: f64) -> Result<NodeId, JsError> {
     NodeId::from_u64(number as u64).ok_or_else(|| JsError::new("no node"))
 }
 
-fn property_named(name: &str) -> Result<PropertyId, JsError> {
-    let property = PropertyId::ALL.iter().find(|p| p.name() == name);
+/// The property of that name. Two have the name "value", a text and a number,
+/// which `value` tells apart.
+fn property_named(name: &str, value: &JsValue) -> Result<PropertyId, JsError> {
+    let mut named = PropertyId::ALL.iter().filter(|p| p.name() == name);
+    let first = named.next();
+    let is_number = value.as_f64().is_some();
+    let property = named
+        .find(|p| (p.value_type() == ValueType::F64) == is_number)
+        .or(first);
     property
         .copied()
         .ok_or_else(|| JsError::new("no such property"))

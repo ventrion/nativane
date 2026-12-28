@@ -107,6 +107,10 @@ function controlSize(kind, { text = '' }) {
       return [text === '' ? 16 : 24 + line, 16];
     case 'Toggle':
       return [text === '' ? 32 : 40 + line, 16];
+    case 'Slider':
+      return [160, 16];
+    case 'ProgressBar':
+      return [160, 8];
     case 'Separator':
       return [1, 1];
     case 'NativeHost':
@@ -353,7 +357,8 @@ const FACTORS = [0, 0.1, 0.25, 0.3, 0.5, 0.7, 1, 1, 1, 2, 3, 10];
 const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
-  'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Separator', 'NativeHost',
+  'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Slider', 'ProgressBar',
+  'Separator', 'NativeHost',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
