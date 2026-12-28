@@ -242,9 +242,10 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Select => Some(Sort::Select),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::ScrollView => Some(Sort::View),
+        WidgetKind::Table => Some(Sort::Table),
+        // Its heading is a part of the control of the Table.
+        WidgetKind::TableColumn => None,
         WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
-        // Not finished.
-        WidgetKind::Table | WidgetKind::TableColumn => None,
     }
 }
 
@@ -328,6 +329,9 @@ pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
     if kind == WidgetKind::ProgressBar {
         return sys::color_progress(handle, theme.colors.progress());
     }
+    if kind == WidgetKind::Table {
+        return sys::dress_table(handle, theme);
+    }
     let has_field = matches!(kind, WidgetKind::TextInput | WidgetKind::Select);
     sys::add_styles(handle, has_field, theme.is_dark);
     if kind == WidgetKind::Select {
@@ -351,7 +355,10 @@ pub(crate) fn create(
             "Windows cannot make the control of a {name}: {error}"
         ))
     })?;
-    if common.theme.is_dark {
+    if kind == WidgetKind::Table {
+        sys::prepare_table(handle);
+    }
+    if common.theme.is_dark || kind == WidgetKind::Table {
         dress(handle, kind, common.theme);
     }
     rescale(kind, handle, common.font, common.dpi);
@@ -591,6 +598,8 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
             control.place.width,
             Scale::of(control.dpi).up(PROGRESS_HEIGHT),
         ),
+        // It scrolls in both directions.
+        WidgetKind::Table => (control.place.width, control.place.height),
         // Nothing of a line is cut off.
         WidgetKind::Separator => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),

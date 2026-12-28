@@ -36,7 +36,7 @@ pub(crate) fn set_checked(control: HWND, is_checked: bool) {
 }
 
 /// What the user does with a Checkbox or a Toggle that is to be drawn.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct CheckState {
     pub(super) is_hot: bool,
     pub(super) is_pressed: bool,

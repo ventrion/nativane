@@ -2,10 +2,10 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EXPANDTABS,
-    DT_NOPREFIX, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, GetCharWidth32W, GetDC,
-    GetTextExtentPoint32W, GetTextMetricsW, HDC, HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject,
-    TEXTMETRICW,
+    BACKGROUND_MODE, CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT,
+    DT_END_ELLIPSIS, DT_EXPANDTABS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC,
+    DeleteObject, DrawTextW, GetCharWidth32W, GetDC, GetTextExtentPoint32W, GetTextMetricsW, HDC,
+    HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, SetBkMode, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{BCM_GETIDEALSIZE, BCM_SETTEXTMARGIN};
 use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
@@ -125,6 +125,31 @@ pub(crate) fn draw_text(context: HDC, font: &Font, text: &str, wraps: bool, area
     unsafe {
         let before = SelectObject(context, font.0.into());
         DrawTextW(context, &mut text, &mut place, format_of(wraps));
+        SelectObject(context, before);
+    }
+}
+
+/// Draws a text in one line in the middle of an area, with an ellipsis if it is too
+/// long, in the colours that the context has.
+pub(crate) fn draw_line(context: HDC, font: &Font, text: &str, area: Area) {
+    let mut text: Vec<u16> = text.encode_utf16().collect();
+    if text.is_empty() {
+        return;
+    }
+    let mut place = RECT {
+        left: area.x,
+        top: area.y,
+        right: area.x + area.width,
+        bottom: area.y + area.height,
+    };
+    let format = DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+    // SAFETY: the text is as long as the slice says, and the format does not let
+    // the call change it. The context gets back what it had.
+    unsafe {
+        let before = SelectObject(context, font.0.into());
+        let mode = SetBkMode(context, TRANSPARENT);
+        DrawTextW(context, &mut text, &mut place, format);
+        SetBkMode(context, BACKGROUND_MODE(mode as u32));
         SelectObject(context, before);
     }
 }

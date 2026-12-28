@@ -4,8 +4,8 @@ use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
-    COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GetSysColor, HBRUSH, HDC,
-    SYS_COLOR_INDEX, SetBkColor, SetTextColor,
+    COLOR_WINDOW, COLOR_WINDOWTEXT, CreateSolidBrush, DeleteObject, FillRect, GetSysColor, HBRUSH,
+    HDC, SYS_COLOR_INDEX, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::ApplicationInstallationAndServicing::{
     ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, ReleaseActCtx,
@@ -300,6 +300,43 @@ impl Colors {
 
     pub(super) fn background(&self) -> COLORREF {
         self.background
+    }
+
+    pub(super) fn is_contrast(&self) -> bool {
+        self.is_contrast
+    }
+
+    /// What is behind the rows of a Table, and their texts.
+    pub(super) fn table(&self, is_enabled: bool) -> (COLORREF, COLORREF) {
+        if !is_enabled {
+            return (self.background, self.disabled);
+        }
+        if self.is_dark {
+            // That of the windows of folders.
+            return (rgb(0x19, 0x19, 0x19), self.text);
+        }
+        // SAFETY: takes a constant.
+        (
+            self.field,
+            COLORREF(unsafe { GetSysColor(COLOR_WINDOWTEXT) }),
+        )
+    }
+
+    /// What is behind a selected row where it is dark, without the focus.
+    pub(super) fn selected_row(&self) -> COLORREF {
+        rgb(0x3d, 0x3d, 0x3d)
+    }
+
+    /// What is behind a heading of a Table where it is dark, and the line after it.
+    pub(super) fn heading(&self, state: CheckState) -> (COLORREF, COLORREF) {
+        let ground = if state.is_pressed {
+            rgb(0x4a, 0x4a, 0x4a)
+        } else if state.is_hot {
+            rgb(0x43, 0x43, 0x43)
+        } else {
+            self.background
+        };
+        (ground, rgb(0x63, 0x63, 0x63))
     }
 
     /// Those of a trackbar where Windows has none that fit: it draws a white

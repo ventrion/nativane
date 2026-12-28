@@ -14,9 +14,10 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW,
-    NMCUSTOMDRAW, NMHDR, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH, TBS_FIXEDLENGTH,
-    TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, LVS_OWNERDATA,
+    LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+    PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH, TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS,
+    TRACKBAR_CLASSW, WC_LISTVIEWW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN, VK_SPACE};
@@ -26,6 +27,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
+use super::table::{self, HeaderPart, Notice};
 use super::{Area, CheckState, Styles, Way, edit, is_themed, range, select, view, wide};
 
 /// The styles of a window: a frame to resize it with, a title bar and its
@@ -118,6 +120,14 @@ pub(crate) enum Message<'a> {
     /// A trackbar asks whether its thumb, or else its channel, is to be drawn, and
     /// where.
     DrawPart(HWND, HDC, Area, SliderPart, CheckState),
+    /// The list view of a Table asks or tells something.
+    Table(HWND, Notice<'a>),
+    /// The user has given a column of a Table this width in physical pixels.
+    Widened(usize, i32),
+    /// Whether the heading of this column of a Table reacts to a click. 1 is yes.
+    IsClickable(usize),
+    /// A part of the header of a Table is to be drawn, here.
+    DrawHeader(HDC, Area, HeaderPart),
     /// The background is to be drawn.
     Erase(HDC),
     /// A control asks for the colours of its text and background.
@@ -129,7 +139,7 @@ pub(crate) enum Message<'a> {
     DrawCheck(HWND, HDC, Area, CheckState),
     /// A TextInput has drawn its text, or a disabled Select its option, here.
     DrawnInput(HDC),
-    /// Enter was pressed in a TextInput.
+    /// Enter was pressed in a TextInput or a Table.
     Entered,
     /// What an input method does in a TextInput.
     Composing(Composition),
@@ -480,6 +490,21 @@ pub(super) unsafe extern "system" fn procedure(
     }
 }
 
+/// Whether a `WM_NOTIFY` asks how to draw a button or a trackbar. A control of the
+/// application may use the same code, with less behind the header.
+///
+/// # Safety
+///
+/// `lparam` is that of a `WM_NOTIFY`.
+unsafe fn is_drawn_in_parts(lparam: LPARAM) -> bool {
+    // SAFETY: by the contract of this function, there is a header.
+    let Some(header) = (unsafe { (lparam.0 as *const NMHDR).as_ref() }) else {
+        return false;
+    };
+    let is_of = |name: &str| super::class_name(header.hwndFrom).eq_ignore_ascii_case(name);
+    header.code == NM_CUSTOMDRAW && (is_of("Button") || is_of("msctls_trackbar32"))
+}
+
 /// What a message says.
 ///
 /// # Safety
@@ -532,7 +557,8 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
                 Message::Colors(context, HWND(lparam.0 as *mut _))
             }
             wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
-            wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
+            wm::WM_NOTIFY if let Some(notice) = table::notice(lparam) => notice,
+            wm::WM_NOTIFY if is_drawn_in_parts(lparam) => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
                 let state = CheckState::of(draw.uItemState);
                 let (control, context) = (draw.hdr.hwndFrom, draw.hdc);
@@ -684,6 +710,8 @@ pub(crate) enum Sort {
     /// A trackbar.
     Slider,
     ProgressBar,
+    /// A list view that asks for the texts of its rows.
+    Table,
     /// The window around the content of a NativeHost.
     Host,
     /// The window around what a ScrollView scrolls. [`view::set_axis`] gives it its
@@ -720,6 +748,12 @@ impl Sort {
                 (TRACKBAR_CLASSW, style | wm::WS_TABSTOP.0, none)
             }
             Sort::ProgressBar => (PROGRESS_CLASSW, 0, none),
+            // Without a border, like the list in the window of a folder. What is
+            // selected is shown also without the focus.
+            Sort::Table => {
+                let style = LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_SINGLESEL;
+                (WC_LISTVIEWW, style | wm::WS_TABSTOP.0, none)
+            }
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             Sort::View => (VIEW_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
@@ -735,6 +769,7 @@ impl Sort {
             Sort::Separator => Some(separator_procedure),
             Sort::Slider => Some(range::slider_procedure),
             Sort::ProgressBar => None,
+            Sort::Table => Some(table::table_procedure),
             Sort::TextInput => Some(edit_procedure),
             Sort::Select => Some(select::select_procedure),
         }

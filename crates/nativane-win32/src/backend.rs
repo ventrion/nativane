@@ -33,6 +33,7 @@ use crate::host::Content;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
+use crate::table::{Column, Table};
 use crate::window::Window;
 
 /// By which other backends are told apart.
@@ -71,12 +72,12 @@ pub(crate) struct Node {
     pub has_frame: bool,
     pub visible: bool,
     enabled: bool,
-    text: String,
+    pub text: String,
     placeholder: String,
     wraps: bool,
     is_primary: bool,
-    label: String,
-    description: String,
+    pub label: String,
+    pub description: String,
     padding: [f64; 4],
     /// Of a Slider or a ProgressBar.
     range: Range,
@@ -94,6 +95,10 @@ pub(crate) struct Node {
     composition: Composition,
     /// Of a ScrollView.
     pub scroll: Scroll,
+    /// Of a Table.
+    pub table: Table,
+    /// Of a TableColumn.
+    pub column: Column,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
     /// Of a Window or a Dialog.
@@ -138,7 +143,7 @@ pub(crate) struct Shared {
     /// How many times the core is being told a size.
     pub resizing: Cell<u32>,
     /// Real input that arrived during one of the methods.
-    held: RefCell<Vec<(NodeId, Signal)>>,
+    pub held: RefCell<Vec<(NodeId, Signal)>>,
     /// The node whose control gets a value of the core: what it tells of that is
     /// no input.
     writing: Cell<Option<NodeId>>,
@@ -147,7 +152,7 @@ pub(crate) struct Shared {
     pub contents: RefCell<HashMap<NodeId, Content>>,
     /// Whether the backend itself moves one of these.
     pub is_placing: Cell<bool>,
-    /// NativeHosts to be measured again once no method is running.
+    /// NativeHosts and Tables to be measured again once no method is running.
     pub resized: RefCell<HashSet<NodeId>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
@@ -300,7 +305,7 @@ fn is_dark() -> bool {
 }
 
 /// Why nobody can operate a control.
-fn disabled() -> ActionError {
+pub(crate) fn disabled() -> ActionError {
     ActionError::Failed("Windows has it disabled".into())
 }
 
@@ -630,7 +635,12 @@ impl Shared {
                         sys::release_mouse(had.handle);
                         sys::move_into(had.handle, inside);
                     }
-                    if had.is_visible && !is_visible && kind == WidgetKind::ScrollView {
+                    let is_lost = match kind {
+                        WidgetKind::ScrollView => !is_visible,
+                        WidgetKind::Table => !(is_visible && look.is_enabled),
+                        _ => false,
+                    };
+                    if had.is_visible && is_lost {
                         // The user may be dragging its bar, or in it.
                         sys::release_mouse(had.handle);
                     }
@@ -649,6 +659,9 @@ impl Shared {
                         selects.push(node);
                     }
                     controls::update(kind, had.handle, &had.look, &look, &self.names);
+                    if kind == WidgetKind::Table && had.look.is_enabled != look.is_enabled {
+                        controls::dress(had.handle, kind, &theme);
+                    }
                     self.writing.set(before);
                     had.handle
                 }
@@ -806,6 +819,7 @@ impl Shared {
 
     /// Windows wants the names back before a control goes.
     fn forget_names(&self, node: &Node) {
+        self.forget_headings(node);
         let window = node.window.as_ref().map(|window| window.handle);
         let handle = window.or_else(|| Some(node.control.as_ref()?.handle));
         // A control with an `&` in its text has a name too.
@@ -891,8 +905,16 @@ impl Shared {
                     window.may_be_small = true;
                 }
             }
-            // Of a kind that is not finished.
-            Op::SetRows { .. } | Op::SetClickable { .. } => {}
+            Op::SetRows { node, ref rows } => {
+                if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.table.next = Some(rows.clone());
+                }
+            }
+            Op::SetClickable { node, is_clickable } => {
+                if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.column.is_clickable = is_clickable;
+                }
+            }
         }
         Ok(())
     }
@@ -937,6 +959,8 @@ impl Shared {
             is_caret_loose: true,
             composition: Composition::None,
             scroll: Scroll::default(),
+            table: Table::default(),
+            column: Column::default(),
             control: None,
             window,
         };
@@ -986,6 +1010,13 @@ impl Shared {
                 }
                 (PropertyId::Options, Value::Strings(options)) => {
                     entry.options = options.clone();
+                }
+                (PropertyId::Multiple, _) => entry.table.is_multiple = is_on,
+                (PropertyId::Width | PropertyId::Grow, _)
+                | (PropertyId::TextAlign | PropertyId::Sort, _)
+                    if entry.kind == WidgetKind::TableColumn =>
+                {
+                    entry.column.set(value, property);
                 }
                 (PropertyId::Title, _) => {}
                 // The others are the business of the core.
@@ -1041,6 +1072,7 @@ impl Shared {
             self.sync(node)?;
         }
         self.settle_views();
+        self.settle_tables();
         for node in batch.valued {
             self.write_value(node);
         }
@@ -1500,6 +1532,13 @@ impl Shared {
                 };
                 InputEvent::Edit { node, value }
             }
+            Signal::Change if kind == WidgetKind::Table => {
+                let rows = control.and_then(|control| self.take_selection(node, control));
+                let Some(rows) = rows else {
+                    return;
+                };
+                InputEvent::SelectRows { node, rows }
+            }
             Signal::Change if kind == WidgetKind::Slider => {
                 let range = self.nodes.borrow().get(&node).map(|entry| entry.range);
                 let Some(range) = range else {
@@ -1570,6 +1609,10 @@ impl Shared {
                 ..Area::default()
             };
             return Some((area, Area::default()));
+        }
+        if entry.kind == WidgetKind::TableColumn {
+            drop(nodes);
+            return self.heading_place(node);
         }
         let around = self.surroundings(&nodes, node);
         let scale = Scale::of(around.dpi);
@@ -1652,6 +1695,7 @@ impl Shared {
             Some(control) if kind == WidgetKind::ScrollView => {
                 self.view_content(node, control, &children)
             }
+            None if kind == WidgetKind::TableColumn => self.heading_size(node, dpi),
             Some(control) => controls::content_size(kind, control, &self.fonts(control.dpi)),
             None => {
                 let [top, right, bottom, left] = padding;
@@ -1727,6 +1771,20 @@ impl Shared {
                     self.choose_number(node, slider, *number)?;
                 }
             }
+            (Action::Click, WidgetKind::TableColumn, _) => self.click_heading(node)?,
+            (Action::SelectRows(rows), WidgetKind::Table, Some(table)) => {
+                if !sys::is_enabled(table) {
+                    return Err(disabled());
+                }
+                self.select_as_user(node, table, rows);
+                self.flush();
+            }
+            (&Action::ScrollToRow(row), WidgetKind::Table, Some(table)) => {
+                sys::show_row(table, row);
+                self.report_rows(node);
+            }
+            // What Enter says there: the core decides what is done with it.
+            (Action::Submit, WidgetKind::Table, Some(_)) => self.signal(node, Signal::Enter),
             (Action::Submit, WidgetKind::TextInput, Some(input)) => {
                 // Enter would end the composition, and do no more.
                 if self.composition(node) != Composition::None {
@@ -1742,7 +1800,8 @@ impl Shared {
                 | WidgetKind::Toggle
                 | WidgetKind::Select
                 | WidgetKind::TextInput
-                | WidgetKind::Slider,
+                | WidgetKind::Slider
+                | WidgetKind::Table,
                 Some(control),
             ) => self.give_focus(node, control)?,
             (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
@@ -1819,8 +1878,12 @@ impl Backend for Win32Backend {
         };
         shared.busy(|| {
             found.map_or_else(Size::default, |(kind, control)| {
-                if kind == WidgetKind::NativeHost {
-                    return shared.natural_size(node);
+                match kind {
+                    WidgetKind::NativeHost => return shared.natural_size(node),
+                    WidgetKind::Table => {
+                        return shared.table_size(node, control.handle, control.dpi, request);
+                    }
+                    _ => {}
                 }
                 controls::measure(kind, &control, &shared.fonts(control.dpi), request)
             })
