@@ -220,8 +220,6 @@ fn space_chooses_the_option_with_the_focus_once() {
     scene.ui.set(scene.group, PropertyId::Value, "");
     scene.ui.settle();
     scene.at_the_button_before();
-    scene.ui.listen(scene.before, EventKind::Click);
-    scene.ui.settle();
     hold(VK_SPACE, 1);
     let held = scene.ui.handle(scene.before);
     scene.ui.wait_for("it is pressed", || {

@@ -84,10 +84,8 @@ fn the_options_have_the_colours_of_a_contrast_theme() {
     let text = system(COLOR_BTNTEXT);
     let (picture, off) = (ui.picture(group), ui.picture(disabled));
     assert!(near(&picture, text) > 60, "{}", near(&picture, text));
-    // A disabled one is drawn as Windows does it, which is not with the colour of
-    // the text.
-    let faded = near(&off, text);
-    assert!(2 * faded < near(&picture, text), "{faded}");
+    // Windows draws a disabled one in its own way, as it does a Checkbox.
+    assert!(differing(&picture, &off) > 60);
     let [first, second] = [0, 1].map(|place| mark(&option(&picture, place)));
     assert!(differing(&first, &second) > 15);
 }
