@@ -25,6 +25,8 @@ mod table;
 mod text;
 mod view;
 
+use std::collections::HashSet;
+
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, GetUpdateRect, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
@@ -49,8 +51,8 @@ pub(crate) use check::{
 };
 pub(crate) use class::{
     ASK_FOR_PARTS, Class, Composition, DRAWN, Message, SliderPart, Sort, create_control,
-    create_free_control, create_window, draw_when_disabled, mark_as_default, post, start_timer,
-    stop_timer, take_panic,
+    create_free_control, create_shown, create_window, draw_when_disabled, mark_as_default, post,
+    start_timer, stop_timer, take_panic,
 };
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
@@ -90,8 +92,8 @@ pub(crate) use text::{
 };
 pub(crate) use view::{
     Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_shift_held, is_tab_stop,
-    next_tab_stop, place_ring, release_mouse, set_axis, set_bar, set_stop, set_tab_stop, show_ring,
-    shows_focus, tab_to, thumb, wheel_distance,
+    next_tab_stop, place_ring, release_mouse, scroll_all_in, set_axis, set_bar, set_stop,
+    set_tab_stop, show_ring, shows_focus, tab_to, thumb, wheel_distance,
 };
 
 /// A rectangle in physical pixels.
@@ -486,6 +488,12 @@ fn place_together(moves: &[Move]) {
     }
 }
 
+/// Whether a window is directly behind another one, or in front of all.
+pub(crate) fn is_after(window: HWND, before: Option<HWND>) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::GetWindow(window, wm::GW_HWNDPREV) }.ok() == before
+}
+
 /// Puts a window behind another one in the same, or in front of all.
 pub(crate) fn put_after(window: HWND, before: Option<HWND>) {
     let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOACTIVATE;
@@ -494,16 +502,23 @@ pub(crate) fn put_after(window: HWND, before: Option<HWND>) {
     let _ = unsafe { wm::SetWindowPos(window, Some(after), 0, 0, 0, 0, flags) };
 }
 
-/// Puts the controls of a window into this order, which is that of Tab.
+/// Puts the controls of a window into this order, which is that of Tab. Others that are in
+/// it, such as rows that are still to be destroyed, are passed over.
 pub(crate) fn order(window: HWND, controls: &[HWND]) {
+    let known: HashSet<isize> = controls.iter().map(|one| one.0 as isize).collect();
     let mut before = None;
     for &control in controls {
         // SAFETY: take handles, valid or not, and numbers.
         unsafe {
-            let next = match before {
+            let mut next = match before {
                 Some(before) => wm::GetWindow(before, wm::GW_HWNDNEXT),
                 None => wm::GetWindow(window, wm::GW_CHILD),
             };
+            while let Ok(other) = next
+                && !known.contains(&(other.0 as isize))
+            {
+                next = wm::GetWindow(other, wm::GW_HWNDNEXT);
+            }
             if next != Ok(control) {
                 put_after(control, before);
             }

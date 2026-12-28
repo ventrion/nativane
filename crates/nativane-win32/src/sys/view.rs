@@ -275,6 +275,18 @@ pub(crate) fn tab_to(window: HWND, control: HWND) {
     }
 }
 
+/// Moves all windows in another one down, or up, with what is drawn there. Windows copies
+/// it in one piece, and has the rest drawn. Returns whether it has.
+pub(crate) fn scroll_all_in(view: HWND, way: i32) -> bool {
+    // Nothing would be left of it.
+    if way.saturating_abs() >= client_size(view).1 {
+        return false;
+    }
+    let flags = wm::SW_SCROLLCHILDREN | wm::SW_INVALIDATE | wm::SW_ERASE;
+    // SAFETY: takes a handle, valid or not, and numbers. The answer is 0 if it fails.
+    unsafe { wm::ScrollWindowEx(view, 0, way, None, None, None, None, flags) != 0 }
+}
+
 /// Lays the line of the focus over the edge of a List. The window has a hole.
 pub(crate) fn place_ring(ring: HWND, list: HWND) {
     let (width, height) = client_size(list);

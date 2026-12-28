@@ -246,6 +246,9 @@ fn the_keys_scroll_the_list_and_tab_passes_through_the_rows_in_view() {
         let row = scene.row(number);
         tab(&[], "the check box", row.check);
         tab(&[], "the button", row.other);
+        // Made after the first press of Tab, it shows the focus as the window does.
+        let hidden = |node| send(ui.handle(node), wm::WM_QUERYUISTATE, 0, 0);
+        assert_eq!(hidden(row.other), hidden(scene.before));
     }
     tab(&[], "what is behind the List", scene.after);
     assert_eq!(at(), 4_000);

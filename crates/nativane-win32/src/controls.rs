@@ -2,6 +2,8 @@
 //! the user has changed in it and what it measures.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use nativane_core::{
     BackendError, MeasureRequest, PropertyId, Scale as Steps, ScrollAxis, Size, Strings, Value,
@@ -221,6 +223,18 @@ pub(crate) struct FontSet {
     /// That of the question in a Message.
     pub title: Font,
     pub line_height: i32,
+    /// What Windows has said, as many controls have the same text, and the core asks
+    /// for each more than once.
+    sizes: RefCell<HashMap<(Asked, String), (i32, i32)>>,
+}
+
+/// What a size was asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Asked {
+    Button,
+    Checkbox,
+    /// The size of a text that is broken at this width, if there is one.
+    Label(Option<i32>),
 }
 
 impl FontSet {
@@ -231,7 +245,30 @@ impl FontSet {
             title: Font::new(&key.larger()),
             line_height: sys::line_height(&font),
             font,
+            sizes: RefCell::default(),
         }
+    }
+
+    /// The answer to a question that was asked before, or that of `measure`.
+    fn size(&self, asked: Asked, text: &str, measure: impl FnOnce() -> (i32, i32)) -> (i32, i32) {
+        /// So many as a List with a full screen of rows can have use for.
+        const MOST: usize = 2_000;
+        let key = (asked, text.to_owned());
+        if let Some(size) = self.sizes.borrow().get(&key) {
+            return *size;
+        }
+        let size = measure();
+        let mut sizes = self.sizes.borrow_mut();
+        if sizes.len() >= MOST {
+            sizes.clear();
+        }
+        sizes.insert(key, size);
+        size
+    }
+
+    /// The controls have another look.
+    pub fn forget_sizes(&self) {
+        self.sizes.borrow_mut().clear();
     }
 }
 
@@ -358,16 +395,17 @@ pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
     }
 }
 
-/// Makes a control. It is not shown yet, and has no size.
+/// Makes a control. It has no size yet.
 pub(crate) fn create(
     kind: WidgetKind,
     sort: Sort,
     look: &Look,
     value: Option<&Value>,
     inside: HWND,
+    is_visible: bool,
     common: &Common,
 ) -> Result<HWND, BackendError> {
-    let handle = sys::create_control(common.styles, inside, sort, look.is_enabled);
+    let handle = sys::create_shown(common.styles, inside, sort, look.is_enabled, is_visible);
     let handle = handle.map_err(|error| {
         let name = kind.name();
         BackendError::new(format!(
@@ -592,7 +630,8 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
 /// The size of the text of a Label in physical pixels, broken at a width or not
 /// at all.
 fn label_size(look: &Look, fonts: &FontSet, width: Option<i32>) -> (i32, i32) {
-    let (width, height) = sys::text_size(&fonts.font, &look.text, width);
+    let measure = || sys::text_size(&fonts.font, &look.text, width);
+    let (width, height) = fonts.size(Asked::Label(width), &look.text, measure);
     // Windows does not count the line after a last line break, nor the one of an
     // empty text.
     let is_open = look.text.is_empty() || look.text.ends_with(['\n', '\r']);
@@ -663,7 +702,8 @@ fn checkbox_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
         let side = Scale::of(control.dpi).up(BOX_SIZE);
         return sys::box_size(control.handle).unwrap_or((side, side));
     }
-    ideal_size(control, fonts)
+    let measure = || ideal_size(control, fonts);
+    fonts.size(Asked::Checkbox, &control.look.text, measure)
 }
 
 /// What the longest option of a Select needs, with the arrow.
@@ -678,8 +718,9 @@ fn toggle_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
 /// The natural size of a push button.
 pub(crate) fn button_size(button: HWND, text: &str, fonts: &FontSet, dpi: u32) -> (i32, i32) {
     let scale = Scale::of(dpi);
-    let (width, height) =
-        sys::ideal_size(button).unwrap_or_else(|| sys::text_size(&fonts.font, text, None));
+    let measure =
+        || sys::ideal_size(button).unwrap_or_else(|| sys::text_size(&fonts.font, text, None));
+    let (width, height) = fonts.size(Asked::Button, text, measure);
     let least = (scale.up(BUTTON_SIZE.0), scale.up(BUTTON_SIZE.1));
     (width.max(least.0), height.max(least.1))
 }

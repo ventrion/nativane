@@ -196,7 +196,7 @@ impl Shared {
 
     /// Scrolls a ScrollView to a position in physical pixels, as far as it goes.
     pub fn scroll_to(&self, view: NodeId, position: i32) {
-        let (control, kind, axis, bar, is_moved, is_new) = {
+        let (control, kind, axis, old_position, bar, is_moved, is_new) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(old) = self.bar(&nodes, view) else {
                 return;
@@ -218,19 +218,14 @@ impl Shared {
                 entry.scroll.position = Scale::of(dpi).logical(bar.position);
             }
             let is_new = entry.scroll.bar.replace(bar) != Some(bar);
-            (
-                control,
-                entry.kind,
-                entry.scroll.axis,
-                bar,
-                is_moved,
-                is_new,
-            )
+            let axis = entry.scroll.axis;
+            let (kind, before) = (entry.kind, old.position);
+            (control, kind, axis, before, bar, is_moved, is_new)
         };
         if is_moved {
             self.close_lists_in(view);
             match kind {
-                WidgetKind::List => self.place_rows(view),
+                WidgetKind::List => self.place_rows(view, old_position - bar.position),
                 _ => self.move_content(view),
             }
         }

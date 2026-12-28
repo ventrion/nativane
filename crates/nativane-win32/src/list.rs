@@ -34,6 +34,10 @@ pub(crate) struct Item {
     pub handle: HWND,
     /// The control of the List, or the hub.
     inside: HWND,
+    /// Whether it has its place among the others in the List.
+    is_ordered: bool,
+    /// Whether the row is somewhere else, and nothing is in it.
+    is_vacant: bool,
     /// Where it was put last.
     place: Area,
     /// Where the row begins among all rows, in physical pixels.
@@ -68,7 +72,7 @@ pub(crate) fn is_row(nodes: &Nodes, node: NodeId) -> bool {
         Some(parent) => nodes
             .get(&parent)
             .is_some_and(|e| e.kind == WidgetKind::List),
-        None => entry.item.is_some(),
+        None => entry.item.as_ref().is_some_and(|item| !item.is_vacant),
     })
 }
 
@@ -80,8 +84,8 @@ impl Shared {
         lists.map(|(node, _)| *node).collect()
     }
 
-    fn make(&self, sort: Sort, part: Part) -> Result<HWND, BackendError> {
-        let made = sys::create_control(&self.styles, self.hub, sort, true);
+    fn make(&self, sort: Sort, part: Part, inside: HWND) -> Result<HWND, BackendError> {
+        let made = sys::create_control(&self.styles, inside, sort, true);
         let handle = made.map_err(|error| {
             BackendError::new(format!("Windows cannot make a part of a List: {error}"))
         })?;
@@ -89,17 +93,26 @@ impl Shared {
         Ok(handle)
     }
 
-    /// The window around a row, which is made when it is needed first.
+    /// The window around a row, which is made when it is needed first, in the List if that
+    /// has a control.
     pub fn item(&self, row: NodeId) -> Result<HWND, BackendError> {
-        let of = |entry: &Node| entry.item.as_ref().map(|item| item.handle);
-        if let Some(handle) = self.nodes.borrow().get(&row).and_then(of) {
-            return Ok(handle);
-        }
-        let handle = self.make(Sort::Item, Part::Item(row))?;
+        let inside = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&row);
+            if let Some(item) = entry.and_then(|entry| entry.item.as_ref()) {
+                return Ok(item.handle);
+            }
+            let list = entry.and_then(|entry| nodes.get(&entry.parent?));
+            let control = list.and_then(|list| list.control.as_ref());
+            control.map_or(self.hub, |control| control.handle)
+        };
+        let handle = self.make(Sort::Item, Part::Item(row), inside)?;
         if let Some(entry) = self.nodes.borrow_mut().get_mut(&row) {
             entry.item = Some(Item {
                 handle,
-                inside: self.hub,
+                inside,
+                is_ordered: false,
+                is_vacant: false,
                 place: Area::default(),
                 top: 0,
                 is_visible: false,
@@ -110,10 +123,10 @@ impl Shared {
         Ok(handle)
     }
 
-    /// Takes the window of a row out of the List that the row has left, with all that is
-    /// in it. It is destroyed with the row, or once that is somewhere else.
+    /// Hides the windows of rows that have left their List, with all that is in them. They
+    /// are destroyed with the rows.
     pub fn leave_list(&self, rows: &[NodeId]) {
-        let (mut gone, mut moved, mut hidden) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut hidden, mut vacant) = (Vec::new(), Vec::new());
         {
             let mut nodes = self.nodes.borrow_mut();
             for row in rows {
@@ -121,37 +134,35 @@ impl Shared {
                 let Some(entry) = nodes.get_mut(row) else {
                     continue;
                 };
+                let is_left = is_moved || entry.parent.is_none();
+                let Some(item) = entry.item.as_mut().filter(|_| is_left) else {
+                    continue;
+                };
+                if item.is_visible {
+                    hidden.push(Move {
+                        control: item.handle,
+                        inside: item.inside,
+                        place: item.place,
+                        is_resized: false,
+                        is_visible: false,
+                    });
+                }
+                (item.is_visible, item.is_beyond, item.is_ordered) = (false, true, false);
                 if is_moved {
-                    moved.extend(entry.item.take().map(|item| item.handle));
-                } else if entry.parent.is_none()
-                    && let Some(item) = &mut entry.item
-                    && item.inside != self.hub
-                {
-                    if item.is_visible {
-                        hidden.push(Move {
-                            control: item.handle,
-                            inside: item.inside,
-                            place: item.place,
-                            is_resized: false,
-                            is_visible: false,
-                        });
-                    }
-                    (item.inside, item.is_visible, item.is_beyond) = (self.hub, false, true);
-                    gone.push(item.handle);
+                    // The controls that were in it are elsewhere, but some of them tell the
+                    // window that they were made in what happens to them.
+                    (item.inside, item.is_vacant) = (self.hub, true);
+                    vacant.push(item.handle);
                 }
             }
         }
-        for item in &gone {
-            self.close_lists_inside(*item);
-            sys::release_mouse(*item);
+        for item in &hidden {
+            self.close_lists_inside(item.control);
+            sys::release_mouse(item.control);
         }
         sys::place(&hidden);
-        for item in gone {
+        for item in vacant {
             sys::move_into(item, self.hub);
-        }
-        for item in moved {
-            self.forget_item(item);
-            sys::destroy(item);
         }
     }
 
@@ -179,29 +190,34 @@ impl Shared {
             };
             for row in rows {
                 let item = self.item(row)?;
-                let is_new = {
+                let (is_moved, is_new) = {
                     let mut nodes = self.nodes.borrow_mut();
                     let state = nodes.get_mut(&row).and_then(|entry| entry.item.as_mut());
-                    state.is_some_and(|state| {
-                        std::mem::replace(&mut state.inside, control) != control
+                    state.map_or((false, false), |state| {
+                        state.is_vacant = false;
+                        let old = std::mem::replace(&mut state.inside, control);
+                        let was_ordered = std::mem::replace(&mut state.is_ordered, true);
+                        (old != control, old != control || !was_ordered)
                     })
                 };
-                if is_new {
+                if is_moved {
                     sys::move_into(item, control);
+                }
+                if is_new && !sys::is_after(item, before) {
                     // At its place in the order of Tab, so that the others keep theirs.
                     sys::put_after(item, before);
                 }
                 before = Some(item);
             }
-            self.place_rows(list);
+            self.place_rows(list, 0);
             self.report_list(list);
         }
         Ok(())
     }
 
     /// Puts the rows of a List where they belong, shows those in view and hides the
-    /// others.
-    pub fn place_rows(&self, list: NodeId) {
+    /// others. `way` is how far the content has moved down since the last time.
+    pub fn place_rows(&self, list: NodeId, way: i32) {
         let window = Self::top(&self.nodes.borrow(), list);
         let focus = window.and_then(|window| self.focus_in(window));
         let Some(control) = self.control(list) else {
@@ -216,7 +232,11 @@ impl Shared {
             let items = rows.filter_map(|row| Some(nodes.get(&row)?.item.as_ref()?.handle));
             items.filter(|item| focused(*item)).collect()
         };
-        let (moves, told, ring) = {
+        let ring = self.nodes.borrow().get(&list).and_then(|e| e.list.ring);
+        // It would move too.
+        let has_ring = ring.is_some_and(sys::is_visible);
+        let is_scrolled = way != 0 && !has_ring && sys::scroll_all_in(control.handle, way);
+        let (moves, told) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(port) = self.port(&nodes, list) else {
                 return;
@@ -226,7 +246,7 @@ impl Shared {
             let Some(entry) = nodes.get(&list) else {
                 return;
             };
-            let (count, ring) = (entry.list.rows.count, entry.list.ring);
+            let count = entry.list.rows.count;
             let height = entry.list.rows.height.unwrap_or_default();
             let rows = entry.children.iter().copied();
             let rows: Vec<_> = rows.zip(entry.list.rows.places.iter().copied()).collect();
@@ -235,6 +255,9 @@ impl Shared {
                 let Some(item) = nodes.get_mut(&row).and_then(|entry| entry.item.as_mut()) else {
                     continue;
                 };
+                if is_scrolled {
+                    item.place.y += way;
+                }
                 item.top = scale.edge(place as f64 * height);
                 let height = scale.edge((place + 1) as f64 * height) - item.top;
                 let y = item.top - position;
@@ -268,7 +291,7 @@ impl Shared {
                     });
                 }
             }
-            (moves, told, ring)
+            (moves, told)
         };
         for (item, place, count) in told {
             self.names.set_item(item, place, count);
@@ -414,8 +437,7 @@ impl Shared {
         }
         let ring = ring.or_else(|| {
             // Without it the List has the focus all the same.
-            let ring = self.make(Sort::Ring, Part::Ring).ok()?;
-            sys::move_into(ring, control);
+            let ring = self.make(Sort::Ring, Part::Ring, control).ok()?;
             self.names.set_border(ring);
             self.nodes.borrow_mut().get_mut(&list)?.list.ring = Some(ring);
             Some(ring)
@@ -431,7 +453,7 @@ impl Shared {
     /// [`tab_in_list`](Self::tab_in_list).
     pub fn choose_list_stop(&self, list: NodeId, control: HWND) {
         // One that was kept, and has lost the focus since, is no place to go to.
-        self.place_rows(list);
+        self.place_rows(list, 0);
         let focus = sys::focus();
         let is_inside = focus != control && sys::contains(control, focus);
         let enters = sys::is_shift_held() && focus != control;

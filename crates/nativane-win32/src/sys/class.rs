@@ -856,9 +856,21 @@ pub(crate) fn create_control(
     sort: Sort,
     is_enabled: bool,
 ) -> Result<HWND> {
+    create_shown(styles, window, sort, is_enabled, false)
+}
+
+/// The same with a control that may be shown at once, still without a size.
+pub(crate) fn create_shown(
+    styles: &Styles,
+    window: HWND,
+    sort: Sort,
+    is_enabled: bool,
+    is_visible: bool,
+) -> Result<HWND> {
     let (class, own, extended) = sort.class();
     let disabled = if is_enabled { 0 } else { wm::WS_DISABLED.0 };
-    let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled;
+    let shown = if is_visible { wm::WS_VISIBLE.0 } else { 0 };
+    let style = wm::WS_CHILD.0 | wm::WS_CLIPSIBLINGS.0 | own | disabled | shown;
     let _active = styles.activate();
     if matches!(sort, Sort::Slider | Sort::ProgressBar) {
         range::register();

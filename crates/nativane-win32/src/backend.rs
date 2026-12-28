@@ -574,7 +574,7 @@ impl Shared {
                     (step.holder, step.port, corner)
                 }
             };
-            waiting.extend(entry.children.iter().map(|child| {
+            let steps = entry.children.iter().map(|child| {
                 let row = nodes.get(child).filter(|_| entry.kind == WidgetKind::List);
                 let (holder, port, corner) = match row {
                     Some(row) => (Holder::Row(*child), None, (-row.frame.x, -row.frame.y)),
@@ -588,7 +588,13 @@ impl Shared {
                     is_visible: is_visible && !is_unfinished(entry.kind),
                     is_enabled,
                 }
-            }));
+            });
+            // The last one that is put in here is taken first. What is moved into a window
+            // is before the others there, and what is made in one, as in a row, behind them.
+            match holder {
+                Holder::Row(_) => waiting.extend(steps.rev()),
+                _ => waiting.extend(steps),
+            }
             let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
                 continue;
             };
@@ -678,6 +684,8 @@ impl Shared {
                 font: &fonts.font,
                 dpi,
             };
+            // What is in a row goes with it, so it can be made there, which saves a move.
+            let is_made_here = had.is_none() && matches!(holder, Holder::Row(_));
             let has_new_options = had
                 .as_ref()
                 .is_some_and(|had| had.look.options != look.options);
@@ -686,14 +694,19 @@ impl Shared {
                 None => {
                     // A text control tells the window that it was made in, also
                     // when it is in another since. So all are made in the hub,
-                    // which lasts.
-                    let hub = self.hub;
-                    let made = controls::create(kind, sort, &look, value.as_ref(), hub, &common);
+                    // which lasts, or in the window around their row, which is
+                    // destroyed with them.
+                    let first = if is_made_here { inside } else { self.hub };
+                    let is_shown = is_made_here && is_visible;
+                    let value = value.as_ref();
+                    let made = controls::create(kind, sort, &look, value, first, is_shown, &common);
                     let handle = made?;
                     if look.is_primary {
                         sys::mark_as_default(handle, true);
                     }
-                    sys::move_into(handle, inside);
+                    if !is_made_here {
+                        sys::move_into(handle, inside);
+                    }
                     self.handles.borrow_mut().insert(handle.0 as isize, node);
                     handle
                 }
@@ -747,9 +760,12 @@ impl Shared {
             let is_resized = had.as_ref().is_none_or(|had| {
                 (had.place.width, had.place.height) != (place.width, place.height)
             });
-            let is_moved = had.as_ref().is_none_or(|had| {
-                had.place != place || had.is_visible != is_visible || had.inside != inside
-            });
+            let is_moved = match &had {
+                Some(had) => {
+                    had.place != place || had.is_visible != is_visible || had.inside != inside
+                }
+                None => !is_made_here || place != Area::default(),
+            };
             if kind == WidgetKind::Select && is_resized {
                 sys::set_select_height(handle, place.height);
             }
@@ -923,6 +939,9 @@ impl Shared {
         let has_other_bars = self.bars.replace(bars) != bars;
         if has_new_look && !has_other_font || is_remeasured {
             self.renew_messages();
+        }
+        if has_new_look || is_remeasured {
+            self.fonts.borrow().values().for_each(|f| f.forget_sizes());
         }
         if has_other_font || has_other_bars || is_remeasured {
             self.sink.invalidate_measurements();
