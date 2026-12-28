@@ -147,7 +147,9 @@ def checkbox(ui: Ui) -> Checkbox:
 def toggle(ui: Ui) -> Toggle:
     # snippet: Toggle
     is_dark = ui.state(False)
-    dark = ui.toggle().id("dark").text("Dark mode").checked(is_dark).on_change(is_dark.set)
+    dark = (
+        ui.toggle().id("dark").text("Dark mode").checked(is_dark).on_change(is_dark.set)
+    )
     # end: Toggle
     return dark
 

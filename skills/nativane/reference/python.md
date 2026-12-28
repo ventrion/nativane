@@ -541,7 +541,9 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 ```python
 is_dark = ui.state(False)
-dark = ui.toggle().id("dark").text("Dark mode").checked(is_dark).on_change(is_dark.set)
+dark = (
+    ui.toggle().id("dark").text("Dark mode").checked(is_dark).on_change(is_dark.set)
+)
 ```
 
 ### Separator
