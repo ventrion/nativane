@@ -410,7 +410,22 @@ impl Table {
 
     // ------------------------------------------------------------ columns -----
 
+    /// Ends a drag of a column's edge. GTK knows the column by its place, so after a
+    /// change of the columns it would go on with another one.
+    pub(super) fn end_drags(&self) {
+        // The gestures are those of the row of headers.
+        let Some(headers) = self.view().first_child() else {
+            return;
+        };
+        let controllers = headers.observe_controllers();
+        let all = (0..controllers.n_items()).filter_map(|n| controllers.item(n));
+        for gesture in all.filter_map(|one| one.downcast::<gtk4::Gesture>().ok()) {
+            gesture.reset();
+        }
+    }
+
     pub(crate) fn insert(&self, index: usize, column: &Column) {
+        self.end_drags();
         let columns = &self.imp().columns;
         let index = index.min(columns.borrow().len());
         columns.borrow_mut().insert(index, column.clone());
@@ -441,6 +456,7 @@ impl Table {
     }
 
     pub(crate) fn remove(&self, column: &Column) {
+        self.end_drags();
         self.imp().columns.borrow_mut().retain(|c| c != column);
         column.follow(|_| {});
         self.write(|| self.view().remove_column(column.shown()));

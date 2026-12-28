@@ -186,6 +186,9 @@ impl Column {
         match (property, value) {
             (PropertyId::Visible, _) => {
                 let is_visible = *value == Value::Bool(true);
+                if let Some(table) = self.table() {
+                    table.end_drags();
+                }
                 self.shown().set_visible(is_visible);
                 if let Some(table) = self.table().filter(|_| is_visible) {
                     table.put_cells_in_order();

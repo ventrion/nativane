@@ -577,6 +577,52 @@ fn a_drag_ends_with_the_table() {
 }
 
 #[test]
+fn a_drag_ends_when_the_columns_are_others() {
+    gtk_test(|| {
+        type Change = fn(&Scene);
+        // The dragged column goes, another one comes before it, and it is hidden.
+        let changes: [Change; 3] = [
+            |scene| scene.ui.app.destroy(scene.columns[0]).unwrap(),
+            |scene| {
+                let column = scene
+                    .ui
+                    .app
+                    .create(WidgetKind::TableColumn);
+                scene.ui.app.insert(scene.table, column.unwrap(), 0).unwrap();
+            },
+            |scene| {
+                scene
+                    .ui
+                    .set(scene.columns[0], PropertyId::Visible, false)
+            },
+        ];
+        for (n, change) in changes.into_iter().enumerate() {
+            let scene = scene(100);
+            let ui = &scene.ui;
+            let width = [(PropertyId::Width, px(60.0))];
+            ui.add(scene.table, WidgetKind::TableColumn, &width);
+            ui.settle();
+            let gtk = ui.gtk_window(scene.window);
+            let user = scene.user();
+            let first = scene.headers()[0].clone();
+            let mut widths = Vec::new();
+            user.drag(&gtk, &first, &[0.995, 0.8, 0.6, 0.3], |step| {
+                ui.settle();
+                if step == 1 {
+                    assert!(scene.widths()[0] < 250, "the drag has begun");
+                    change(&scene);
+                    ui.settle();
+                    widths = scene.widths();
+                }
+            });
+            ui.settle();
+            assert_eq!(scene.widths(), widths, "change {n}");
+            assert_eq!(take_warnings(), Vec::<String>::new(), "change {n}");
+        }
+    });
+}
+
+#[test]
 fn a_table_keeps_the_frame_it_is_given() {
     gtk_test(|| {
         for [width, height] in [[5.0, 5.0], [100.0, 20.0], [100.0, 60.0], [390.0, 390.0]] {
