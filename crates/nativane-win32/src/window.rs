@@ -1,4 +1,4 @@
-//! The windows: their sizes, what Windows tells them, and their pictures.
+//! The windows of Windows and Dialogs: their sizes, what Windows tells them, and their pictures.
 
 use std::rc::Rc;
 
@@ -11,12 +11,13 @@ use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
 use crate::event_loop::{FLUSH, LOOK, TURN};
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, Area, CheckState, Message, Pixels, SliderPart};
+use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
 
-/// What only a Window has. Sizes are of the content area, in physical pixels,
+/// What only a Window or a Dialog has. Sizes are of the content area, in physical pixels,
 /// unless something else is said.
 pub(crate) struct Window {
     pub handle: HWND,
+    class: Class,
     pub dpi: u32,
     /// In logical pixels.
     pub min_size: Size,
@@ -31,12 +32,18 @@ pub(crate) struct Window {
     /// What gets the focus when the window gets the keyboard again. While it has
     /// it, this means nothing.
     pub focus: Option<HWND>,
+    /// Of a Dialog: whether the backend has it on the screen. Windows takes it from
+    /// there while the window that it is over is minimized.
+    pub is_up: bool,
+    /// Whether it is disabled because a Dialog is in front of it.
+    pub is_covered: bool,
 }
 
 impl Window {
-    pub fn new(handle: HWND) -> Window {
+    pub fn new(handle: HWND, class: Class) -> Window {
         Window {
             handle,
+            class,
             dpi: sys::dpi(handle),
             min_size: Size::default(),
             may_be_small: false,
@@ -44,6 +51,8 @@ impl Window {
             asked: (0, 0),
             is_awaited: false,
             focus: None,
+            is_up: false,
+            is_covered: false,
         }
     }
 
@@ -53,7 +62,7 @@ impl Window {
 
     /// The size of the window with its frame.
     fn outer(&self, (width, height): (i32, i32)) -> (i32, i32) {
-        let around = sys::decoration(self.dpi);
+        let around = sys::decoration(self.class, self.dpi);
         (width + around.0, height + around.1)
     }
 
@@ -138,6 +147,13 @@ impl Shared {
                 return Some(1);
             }
             Message::Limits(limits) => self.limit_user(node, limits)?,
+            // With its owner. Not one that the application has hidden meanwhile.
+            Message::Reappearing => {
+                let is_up = self.with_window(node, |window| window.is_up);
+                if is_up != Some(false) || self.kind_of(handle) == Some(WidgetKind::Window) {
+                    return None;
+                }
+            }
             Message::Rescaling(dpi, size) => {
                 (size.cx, size.cy) = self.size_at(node, dpi)?;
                 return Some(1);
@@ -268,6 +284,9 @@ impl Shared {
         }
         // Windows has no switch, so a Toggle is drawn here in every look.
         let is_toggle = kind == Some(WidgetKind::Toggle);
+        if kind == Some(WidgetKind::Button) {
+            return self.draw_primary(control, context, area, state);
+        }
         if !is_toggle && !(theme.is_dark && kind == Some(WidgetKind::Checkbox)) {
             return None;
         }
@@ -287,6 +306,26 @@ impl Shared {
         }
         let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
         is_drawn.then_some(sys::DRAWN)
+    }
+
+    /// Draws a primary Button on a dark background, where that of Windows has no other
+    /// colour than the rest. `None` leaves it to Windows.
+    fn draw_primary(
+        &self,
+        control: HWND,
+        context: HDC,
+        area: Area,
+        state: CheckState,
+    ) -> Option<isize> {
+        let theme = self.theme();
+        let button = self.control(self.node_of(control)?)?;
+        if !(theme.is_dark && button.look.is_primary) {
+            return None;
+        }
+        let font = self.fonts(button.dpi);
+        let (text, font) = (&button.look.text, &font.font);
+        sys::draw_primary(context, area, state, text, font, &theme, button.dpi);
+        Some(sys::DRAWN)
     }
 
     /// Draws a part of a Slider where Windows has not the right colours. `None`
@@ -320,7 +359,7 @@ impl Shared {
 
     // ----------------------------------------------------- the sizes -----
 
-    fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
+    pub fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
         let mut nodes = self.nodes.borrow_mut();
         nodes.get_mut(&node)?.window.as_mut().map(work)
     }
@@ -341,6 +380,8 @@ impl Shared {
         let found = {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node).filter(|entry| entry.has_frame);
+            // Dialogs follow their owners, too.
+            let entry = entry.filter(|entry| entry.kind == WidgetKind::Window);
             entry.and_then(|entry| Some((entry.window.as_ref()?.handle, entry.visible)))
         };
         if let Some((handle, is_visible)) = found {
@@ -366,14 +407,17 @@ impl Shared {
                 // Whatever Windows makes of it is reported, even if it is the size
                 // that it had.
                 window.reported = None;
-                Some((window.handle, window.outer(window.asked), entry.visible))
+                let is_shown = entry.visible && entry.kind == WidgetKind::Window;
+                Some((window.handle, window.outer(window.asked), is_shown))
             })
         };
         let Some((handle, size, is_visible)) = found else {
             return;
         };
         if is_first {
-            sys::size_window(handle, Some(place_for(handle, size)), size);
+            let place = self.place_over_owner(node, size);
+            let place = place.unwrap_or_else(|| place_for(handle, size));
+            sys::size_window(handle, Some(place), size);
             if is_visible {
                 sys::show(handle, true, true);
             }
@@ -538,7 +582,7 @@ impl Shared {
         self.with_window(node, |window| {
             let (width, height) = window.size();
             let (from, to) = (Scale::of(window.dpi), Scale::of(dpi));
-            let around = sys::decoration(dpi);
+            let around = sys::decoration(window.class, dpi);
             (
                 to.edge(from.logical(width)) + around.0,
                 to.edge(from.logical(height)) + around.1,

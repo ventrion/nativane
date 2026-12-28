@@ -100,8 +100,9 @@ A Dialog is a small window over another one, its owner, which the user cannot op
 **The primary button.** `primary` marks the Button that Enter presses in its Window or Dialog, and gives it the colour that the platform has for such a button. The rule is the same on all platforms, also where the platform's own differs:
 
 - The control with the focus comes first. A Button with the focus presses itself, primary or not. A TextInput with a handler for `submit` calls that, and nothing else. An input method, a list that is open and the widget in a NativeHost keep the key.
-- In every other case Enter presses the primary button: with the focus on a TextInput without that handler, on a Checkbox, Toggle or Slider, on a Select whose list is closed, or on nothing. An Enter that repeats because the key is held down does not count there, and so a TextInput does not report one either: a key that is held down submits once.
+- In every other case Enter presses the primary button: with the focus on a TextInput without that handler, on a Checkbox, Toggle or Slider, on a Select whose list is closed, or on nothing.
 - Of several, it is the first in the order of the tree that is not hidden. If that one is disabled, nothing happens, and no other is pressed instead. One that is scrolled out of view is pressed where it is. All of them have the colour.
+- **A key that is held down counts once.** An Enter that repeats never presses a Button, neither the one with the focus nor the primary one, and submits no TextInput. So Enter on "Delete…" does not also press "Delete" in the Dialog that it opens, which gets the focus while the key is still down.
 - A button in another window is never meant, also not in the owner of a Dialog.
 - Where a Dialog comes up, the first focus does not defeat the primary button: see "Focus" in section 3.
 

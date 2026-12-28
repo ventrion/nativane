@@ -47,6 +47,15 @@ pub fn press(held: &[VIRTUAL_KEY], key: VIRTUAL_KEY) {
     inject(&down.chain(own).chain(up).collect::<Vec<_>>());
 }
 
+/// Presses a key that stays down, so many times, as the keyboard repeats it.
+pub fn hold(key: VIRTUAL_KEY, times: usize) {
+    inject(&vec![keyboard(key, false); times]);
+}
+
+pub fn release(key: VIRTUAL_KEY) {
+    inject(&[keyboard(key, true)]);
+}
+
 /// Types a text, whatever the keyboard has keys for.
 pub fn type_text(text: &str) {
     let inputs = text.encode_utf16().flat_map(|unit| {

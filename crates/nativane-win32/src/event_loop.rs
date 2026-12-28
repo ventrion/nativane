@@ -160,15 +160,5 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
         return false;
     };
-    // In a dialog Enter presses the button that has the focus. This window is
-    // none, for which Windows would do something else.
-    if let Some(is_first) = message.is_enter()
-        && shared.is_button(target)
-    {
-        if is_first {
-            sys::click(target);
-        }
-        return true;
-    }
-    message.is_for_dialog(window)
+    shared.is_key_handled(message, target, window) || message.is_for_dialog(window)
 }

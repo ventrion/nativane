@@ -4,6 +4,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
 mod checkbox;
+mod dialog;
 mod input;
 mod layout;
 mod lifecycle;

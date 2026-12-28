@@ -25,6 +25,7 @@ nativane_win32::run(|app| {
 | Kind | Control |
 |---|---|
 | Window | a window with a frame and a title bar |
+| Dialog | the same without the buttons to minimize and maximize it, with the window of its owner as its owner |
 | Column, Row | none: the controls in it are in the window itself |
 | Label | `STATIC` |
 | Button | `BUTTON` |
@@ -48,7 +49,10 @@ control is wider or higher than 16,384 physical pixels, and none is further than
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
 Button, as Space does, or submits the focused TextInput. The arrow keys move the
-focus too, except in a TextInput or a Slider, as in the dialogs of Windows.
+focus too, except in a TextInput or a Slider, as in the dialogs of Windows. The
+backend asks the control with the focus whether it wants Enter or Escape, as they do,
+and presses the primary Button or closes the Dialog itself. It disables the windows
+behind a Dialog, and enables the next one before the Dialog goes.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
@@ -61,6 +65,7 @@ Column or Row reaches nobody, as it has no control.
 
 mod backend;
 mod controls;
+mod dialog;
 mod event_loop;
 mod host;
 mod scale;
