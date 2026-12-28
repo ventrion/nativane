@@ -92,8 +92,8 @@ pub(crate) use table::{
     set_heading, set_multiple, set_row_count, show_row, table_heights, takes_all_rows,
 };
 pub(crate) use text::{
-    Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, set_margins, text_size,
-    widest, zero_width,
+    Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, menu_font, set_margins,
+    text_size, widest, zero_width,
 };
 pub(crate) use view::{
     Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_tab_stop, release_mouse, set_axis,
@@ -235,6 +235,15 @@ pub(crate) fn size_window(window: HWND, place: Option<(i32, i32)>, (width, heigh
 /// The size with its frame that a maximized or minimized window has once it is
 /// restored.
 pub(crate) fn size_when_restored(window: HWND, (width, height): (i32, i32)) {
+    place_when_restored(window, |normal| {
+        normal.right = normal.left + width;
+        normal.bottom = normal.top + height;
+    });
+}
+
+/// Changes where a maximized or minimized window goes once it is restored. A hidden one
+/// stays hidden, and one that is behind others stays there.
+fn place_when_restored(window: HWND, change: impl FnOnce(&mut RECT)) {
     let mut placement = wm::WINDOWPLACEMENT {
         length: size_of::<wm::WINDOWPLACEMENT>() as u32,
         ..Default::default()
@@ -242,9 +251,14 @@ pub(crate) fn size_when_restored(window: HWND, (width, height): (i32, i32)) {
     // SAFETY: `placement` says how large it is, and is there for the calls.
     unsafe {
         if wm::GetWindowPlacement(window, &mut placement).is_ok() {
-            let normal = &mut placement.rcNormalPosition;
-            normal.right = normal.left + width;
-            normal.bottom = normal.top + height;
+            change(&mut placement.rcNormalPosition);
+            // What it answers would show a hidden window, and activate one.
+            let shown = if is_visible(window) {
+                wm::SW_SHOWNA
+            } else {
+                wm::SW_HIDE
+            };
+            placement.showCmd = shown.0 as u32;
             let _ = wm::SetWindowPlacement(window, &placement);
         }
     }

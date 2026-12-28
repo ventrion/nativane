@@ -205,8 +205,10 @@ impl Shared {
                 return Some(1);
             }
             Message::Rescaled(dpi, place) => {
+                // A window that fills the screen, or is minimized, goes where Windows says.
+                let is_free = !sys::is_minimized(handle) && !sys::is_maximized(handle);
                 let content = self.with_window(node, |window| {
-                    let has_bar = window.bar.is_some();
+                    let has_bar = window.bar.is_some() && is_free;
                     let (from, (width, height)) = (Scale::of(window.dpi), window.size());
                     has_bar.then(|| (from.logical(width), from.logical(height)))
                 });
@@ -510,6 +512,33 @@ impl Shared {
         self.sized(node);
     }
 
+    /// A larger font of the menus makes the bars higher, and Windows takes the lines from
+    /// what is below. The windows get them instead.
+    pub fn keep_contents(&self) {
+        let now = sys::menu_font();
+        let before = self.menu_font.replace(now);
+        if before == now {
+            return;
+        }
+        for (node, handle) in self.windows() {
+            let found = self.with_window(node, |window| {
+                window.bar.is_some().then(|| (window.size(), window.dpi))
+            });
+            let has_frame = self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame);
+            let Some((content, dpi)) = found.flatten().filter(|_| has_frame) else {
+                continue;
+            };
+            if sys::is_minimized(handle) || sys::is_maximized(handle) {
+                // By one line: how many the bar will have then, Windows does not say.
+                let higher = Scale::of(dpi).edge(f64::from(now.1 - before.1));
+                sys::grow_when_restored(handle, higher);
+            } else if let Some(size) = self.outer(node, content) {
+                sys::size_window(handle, None, size);
+                self.sized(node);
+            }
+        }
+    }
+
     /// The width of the content area up to which the minimum height of a window
     /// holds. `None` before the window has its first frame.
     fn holds_to(&self, node: NodeId) -> Option<i32> {
@@ -590,6 +619,8 @@ impl Shared {
         let Some((handle, false)) = found else {
             return;
         };
+        // Windows may tell of the higher bar before it tells of the new font.
+        self.keep_contents();
         // Its content is as large as before, and nobody sees it.
         if sys::is_minimized(handle) {
             return;
@@ -737,7 +768,14 @@ impl Shared {
 
     /// The size with its frame at another scale, for the content area to keep its
     /// logical size.
+    ///
+    /// `None` for a window that fills the screen or is minimized: its size is not that
+    /// of its content.
     fn size_at(&self, node: NodeId, dpi: u32) -> Option<(i32, i32)> {
+        let handle = self.with_window(node, |window| window.handle)?;
+        if sys::is_minimized(handle) || sys::is_maximized(handle) {
+            return None;
+        }
         let width = self.with_window(node, |window| {
             window.size().0 + sys::decoration(window.class, window.dpi).0
         })?;

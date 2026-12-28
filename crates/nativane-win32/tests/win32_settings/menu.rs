@@ -6,6 +6,7 @@ use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     LoadKeyboardLayoutW, UnloadKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_E, VK_MENU,
     VK_OEM_MINUS, VK_OEM_PLUS, VK_S, VK_SHIFT, VK_W, VK_Y,
 };
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{self as wm, NONCLIENTMETRICSW};
 use nativane_win32::windows::core::{PCWSTR, w};
 
 use crate::common::looks::{contrast, luminance};
@@ -180,4 +181,118 @@ fn a_menu_is_dark_where_the_user_wants_that() {
     }
     press(&[VK_CONTROL], VK_S);
     assert_eq!(scene.chosen(1), [save]);
+}
+
+#[test]
+fn dark_entries_are_named_for_assistive_technology() {
+    named_and_found(Scene::with(Ui::dark()));
+}
+
+#[test]
+fn a_dark_window_that_fills_the_screen_stays_so_at_another_scale() {
+    at_another_scale_with_the_whole_screen(|| Scene::with(Ui::dark()));
+}
+
+#[test]
+fn a_dark_bar_has_its_lines_at_another_scale() {
+    the_bar_at_another_scale(|| Scene::with(Ui::dark()));
+}
+
+/// A larger font of the menus while this lives, as a user may choose it.
+struct LargerMenus(NONCLIENTMETRICSW);
+
+impl LargerMenus {
+    fn new() -> LargerMenus {
+        let mut before = NONCLIENTMETRICSW {
+            cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: it says how large it is, and is there for the call to write into.
+        let read = unsafe {
+            wm::SystemParametersInfoW(
+                wm::SPI_GETNONCLIENTMETRICS,
+                before.cbSize,
+                Some((&raw mut before).cast()),
+                wm::SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        read.unwrap();
+        let mut larger = before;
+        larger.lfMenuFont.lfHeight *= 2;
+        larger.iMenuHeight *= 2;
+        // Made before the choice, so that it is taken back whatever follows.
+        let chosen = LargerMenus(before);
+        choose_metrics(&larger);
+        chosen
+    }
+}
+
+impl Drop for LargerMenus {
+    fn drop(&mut self) {
+        choose_metrics(&self.0);
+    }
+}
+
+fn choose_metrics(metrics: &NONCLIENTMETRICSW) {
+    // SAFETY: it says how large it is, and is there until the call returns.
+    let written = unsafe {
+        wm::SystemParametersInfoW(
+            wm::SPI_SETNONCLIENTMETRICS,
+            metrics.cbSize,
+            Some((&raw const *metrics).cast_mut().cast()),
+            wm::SPIF_SENDCHANGE,
+        )
+    };
+    written.unwrap();
+}
+
+/// Windows makes the window as much higher as one line grows, but not for more lines,
+/// nor what a maximized window goes back to.
+#[test]
+fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
+    for (is_dark, more) in [(false, 9), (false, 0), (true, 9), (true, 0)] {
+        let scene = Scene::with(if is_dark { Ui::dark() } else { Ui::new() });
+        for n in 0..more {
+            let title = titled(&format!("Menu {n}"));
+            scene.add(scene.window, WidgetKind::Menu, &[title]);
+        }
+        let ui = &scene.ui;
+        ui.settle();
+        let handle = scene.handle();
+        let height = || {
+            let area = outer(handle);
+            area.bottom - area.top
+        };
+        let before = height();
+        let inside = || {
+            let frame = ui.observe(scene.window).frame;
+            (client(handle), (frame.width, frame.height))
+        };
+        let kept = ((300, 200), (300.0, 200.0));
+        let what = format!("dark: {is_dark}, {more} more Menus");
+        assert_eq!(inside(), kept, "{what}");
+        let menus = LargerMenus::new();
+        ui.settle();
+        assert!(height() > before, "{what}: the bar is as it was");
+        assert_eq!(inside(), kept, "{what}");
+        drop(menus);
+        ui.settle();
+        assert_eq!(inside(), kept, "{what}, as before");
+        assert_eq!(height(), before, "{what}, as before");
+
+        // The same while the window fills the screen, for a bar of one line.
+        if more > 0 {
+            continue;
+        }
+        show_as(ui, handle, wm::SW_MAXIMIZE);
+        let menus = LargerMenus::new();
+        ui.settle();
+        show_as(ui, handle, wm::SW_RESTORE);
+        assert_eq!(inside(), kept, "{what}, maximized");
+        show_as(ui, handle, wm::SW_MAXIMIZE);
+        drop(menus);
+        ui.settle();
+        show_as(ui, handle, wm::SW_RESTORE);
+        assert_eq!(inside(), kept, "{what}, maximized, as before");
+    }
 }

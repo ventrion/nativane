@@ -45,13 +45,6 @@ pub(crate) struct Bar {
     lines: Vec<Line>,
 }
 
-impl Bar {
-    /// To be called before the window is destroyed: the Menus outlive it.
-    pub fn clear(&self) {
-        sys::clear_bar(self.handle);
-    }
-}
-
 impl MenuEntry {
     pub fn new(kind: WidgetKind, theme: &Theme) -> Result<MenuEntry, BackendError> {
         let popup = (kind == WidgetKind::Menu).then(Popup::new).transpose();
@@ -174,6 +167,13 @@ impl Shared {
         };
         let is_menu = [kind(&parent), kind(&child)].contains(&Some(WidgetKind::Menu));
         is_menu.then_some(parent)
+    }
+
+    /// To be called before the window of a bar is destroyed: the Menus outlive it, and
+    /// Windows wants the names back.
+    pub fn forget_bar(&self, bar: &Bar) {
+        self.name_lines(bar.handle, &bar.lines, &[]);
+        sys::clear_bar(bar.handle);
     }
 
     /// Forgets what is destroyed, but for the menu, which something may still show.
