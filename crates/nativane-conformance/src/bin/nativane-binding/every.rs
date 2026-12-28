@@ -224,6 +224,28 @@ pub(crate) fn every(ui: Ui) {
             .on_change(move |value| log.event_with("select", "change", value)),
     );
     all.child(
+        ui.radio_group()
+            .id("radio_group")
+            .accessible_label("accessible_label of RadioGroup é🙂")
+            .accessible_description("accessible_description of RadioGroup é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .options([
+                "value of RadioGroup é🙂",
+                "options of RadioGroup é🙂",
+                "last of RadioGroup é🙂",
+            ])
+            .value("value of RadioGroup é🙂")
+            .on_change(move |value| log.event_with("radio_group", "change", value)),
+    );
+    all.child(
         ui.table()
             .id("table")
             .accessible_label("accessible_label of Table é🙂")
@@ -362,6 +384,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.progress_bar().id("progress_bar_enabled").enabled(false));
     all.child(ui.select().id("select_visible").visible(false));
     all.child(ui.select().id("select_enabled").enabled(false));
+    all.child(ui.radio_group().id("radio_group_visible").visible(false));
+    all.child(ui.radio_group().id("radio_group_enabled").enabled(false));
     all.child(ui.table().id("table_visible").visible(false));
     all.child(ui.table().id("table_enabled").enabled(false));
     all.child(ui.separator().id("separator_visible").visible(false));

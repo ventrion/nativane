@@ -157,6 +157,10 @@ const BUTTON_SIZE: (f64, f64) = (75.0, 23.0);
 /// The box of a Checkbox in a contrast theme, in logical pixels.
 const BOX_SIZE: f64 = 13.0;
 
+/// Between the buttons of a RadioGroup, in logical pixels: 4 dialog units, as
+/// between related controls.
+const RADIO_GAP: f64 = 7.0;
+
 /// The thickness of the line that Windows etches, in physical pixels at every
 /// scale.
 const LINE: i32 = 2;
@@ -248,6 +252,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn | WidgetKind::List => None,
+        WidgetKind::RadioGroup => Some(Sort::Group),
         // The backend lays out what is in its window.
         WidgetKind::Message => None,
         WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
@@ -257,7 +262,9 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
 /// What the user can edit in a new control.
 pub(crate) fn first_content(kind: WidgetKind) -> Option<Value> {
     match kind {
-        WidgetKind::TextInput | WidgetKind::Select => Some(Value::String(String::new())),
+        WidgetKind::TextInput | WidgetKind::Select | WidgetKind::RadioGroup => {
+            Some(Value::String(String::new()))
+        }
         WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
         _ => None,
     }
@@ -337,6 +344,12 @@ pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
     if kind == WidgetKind::Table {
         return sys::dress_table(handle, theme);
     }
+    if kind == WidgetKind::RadioGroup {
+        for button in sys::radios(handle) {
+            sys::add_styles(button, false, theme.is_dark);
+        }
+        return;
+    }
     let has_field = matches!(kind, WidgetKind::TextInput | WidgetKind::Select);
     sys::add_styles(handle, has_field, theme.is_dark);
     if kind == WidgetKind::Select {
@@ -390,8 +403,13 @@ pub(crate) fn create(
         show_options(handle, &look.options);
         sys::choose(handle, value.and_then(|value| look.option(value)));
     }
+    if kind == WidgetKind::RadioGroup {
+        common.names.set_group(handle);
+        show_radios(handle, look, common)?;
+        sys::mark_radios(handle, value.and_then(|value| look.option(value)));
+    }
     match value {
-        _ if kind == WidgetKind::Select => {}
+        _ if matches!(kind, WidgetKind::Select | WidgetKind::RadioGroup) => {}
         Some(Value::String(text)) if !text.is_empty() => sys::set_text(handle, text),
         Some(Value::Bool(true)) => sys::set_checked(handle, true),
         _ => {}
@@ -416,6 +434,86 @@ fn show_options(handle: HWND, options: &Strings) {
     sys::fill_list(handle, options.iter().map(|option| &**option));
 }
 
+/// Gives a RadioGroup a button for each of its options. The buttons that it has
+/// stay, so that the one with the focus keeps it; which is marked and where they
+/// are is not said here.
+pub(crate) fn show_radios(group: HWND, look: &Look, common: &Common) -> Result<(), BackendError> {
+    let mut buttons = sys::radios(group);
+    for button in buttons.split_off(look.options.len().min(buttons.len())) {
+        forget_radio(button, common.names);
+        sys::destroy(button);
+    }
+    while buttons.len() < look.options.len() {
+        let button = sys::create_control(common.styles, group, Sort::Radio, look.is_enabled);
+        let button = button.map_err(|error| {
+            BackendError::new(format!("Windows cannot make a radio button: {error}"))
+        })?;
+        sys::append_radio(button);
+        if common.theme.is_dark {
+            sys::add_styles(button, false, true);
+        }
+        common.font.give_to(button);
+        // Whether it shows the focus follows its window.
+        sys::copy_cues(button, group);
+        buttons.push(button);
+    }
+    let count = buttons.len();
+    for (place, (button, option)) in buttons.into_iter().zip(look.options.iter()).enumerate() {
+        let option = shown(option);
+        sys::set_text(button, &window_text(WidgetKind::Checkbox, &option));
+        sys::enable(button, look.is_enabled);
+        // As `name` says of a control with an `&` in its text.
+        let named = if option.contains('&') { &option } else { "" };
+        common.names.set(button, named, "");
+        common.names.set_place(button, place + 1, count);
+    }
+    Ok(())
+}
+
+/// Windows wants what was said of a button back before it goes.
+pub(crate) fn forget_radio(button: HWND, names: &Names) {
+    names.forget(button);
+    names.forget_in_group(button);
+}
+
+/// The height of the button of one option, and what is between two of them.
+fn radio_row(dpi: u32, fonts: &FontSet) -> (i32, i32) {
+    let scale = Scale::of(dpi);
+    (
+        fonts.line_height.max(scale.up(BOX_SIZE)),
+        scale.up(RADIO_GAP),
+    )
+}
+
+/// What the widest option of a RadioGroup needs, and all of them one below the
+/// other. A group without options needs nothing.
+fn radio_group_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
+    let buttons = sys::radios(control.handle);
+    let (row, gap) = radio_row(control.dpi, fonts);
+    let count = i32::try_from(buttons.len()).unwrap_or(i32::MAX);
+    let width = buttons.into_iter().zip(control.look.options.iter());
+    let width = width.map(|(button, option)| {
+        if option.is_empty() {
+            let side = Scale::of(control.dpi).up(BOX_SIZE);
+            return sys::box_size(button).map_or(side, |size| size.0);
+        }
+        sys::ideal_size(button)
+            .unwrap_or_else(|| sys::text_size(&fonts.font, option, None))
+            .0
+    });
+    let width = width.max().unwrap_or(0);
+    let height = count
+        .saturating_mul(row)
+        .saturating_add(count.saturating_sub(1).max(0).saturating_mul(gap));
+    (width, height)
+}
+
+/// Puts the buttons of a RadioGroup where they belong in it.
+pub(crate) fn arrange_radios(group: HWND, dpi: u32, fonts: &FontSet) {
+    let (row, gap) = radio_row(dpi, fonts);
+    sys::arrange_radios(group, row, gap);
+}
+
 /// The width of the longest option of a Select.
 pub(crate) fn options_width(look: &Look, fonts: &FontSet) -> i32 {
     let options: Vec<_> = look.options.iter().map(|option| shown(option)).collect();
@@ -426,6 +524,11 @@ pub(crate) fn options_width(look: &Look, fonts: &FontSet) -> i32 {
 pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
     font.give_to(handle);
     match kind {
+        WidgetKind::RadioGroup => {
+            for button in sys::radios(handle) {
+                font.give_to(button);
+            }
+        }
         WidgetKind::Button => sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN)),
         WidgetKind::Slider => sys::set_thumb_length(handle, Scale::of(dpi).up(THUMB_LENGTH)),
         // Its bar has another width.
@@ -445,7 +548,8 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
         }
         sys::set_text(handle, &window_text(kind, &new.text));
     }
-    if old.options != new.options {
+    // Those of a RadioGroup are buttons, see [`show_radios`].
+    if old.options != new.options && kind == WidgetKind::Select {
         // Its rows would change under the pointer.
         sys::close_list(handle);
         show_options(handle, &new.options);
@@ -523,6 +627,7 @@ pub(crate) fn measure(
         }
         (WidgetKind::Checkbox, _) => checkbox_size(control, fonts),
         (WidgetKind::Toggle, _) => toggle_size(control, fonts),
+        (WidgetKind::RadioGroup, _) => radio_group_size(control, fonts),
         (WidgetKind::Separator, _) => (LINE, LINE),
         (WidgetKind::Slider, _) => (scale.up(INPUT_WIDTH), scale.up(SLIDER_HEIGHT)),
         (WidgetKind::ProgressBar, _) => (scale.up(INPUT_WIDTH), scale.up(PROGRESS_HEIGHT)),
@@ -599,6 +704,7 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         WidgetKind::TextInput => (control.place.width, input_height(control, fonts)),
         WidgetKind::Select => (select_width(control, fonts), input_height(control, fonts)),
         WidgetKind::Checkbox => checkbox_size(control, fonts),
+        WidgetKind::RadioGroup => radio_group_size(control, fonts),
         WidgetKind::Toggle => toggle_size(control, fonts),
         WidgetKind::Slider => (
             control.place.width,

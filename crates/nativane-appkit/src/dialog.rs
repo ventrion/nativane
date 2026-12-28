@@ -16,7 +16,7 @@ use nativane_core::{NodeId, WidgetKind};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSButton, NSEvent, NSWindow};
 
-use crate::backend::{Node, Shared, Signal, retain};
+use crate::backend::{Node, Shared, Signal};
 use crate::controls::Native;
 use crate::presence;
 use crate::sys::{self, Key};
@@ -171,7 +171,7 @@ impl Shared {
             return;
         }
         if let Some(control) = self.native(target) {
-            native.makeFirstResponder(Some(control.keyed()));
+            native.makeFirstResponder(Some(&control.keyed()));
         }
     }
 
@@ -180,7 +180,7 @@ impl Shared {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node)?;
             let view = entry.control.as_ref();
-            let view = view.map(|control| retain(control.native.keyed()));
+            let view = view.map(|control| control.native.keyed());
             let is_reachable = entry.kind.is_window() || entry.visible && entry.is_enabled();
             (entry.kind, is_reachable, entry.children.clone(), view)
         };
@@ -254,7 +254,13 @@ impl Shared {
                 true
             }
             (Key::Space, _) if button.is_some() => !is_first,
+            // The button of an option chooses it, once for a key that is held down.
+            (Key::Space, Some(WidgetKind::RadioGroup)) => !is_first,
             (Key::Space, _) => false,
+            (Key::Arrow(forward), Some(WidgetKind::RadioGroup)) => {
+                focus.is_some_and(|focus| self.step_radio(window, focus, forward))
+            }
+            (Key::Arrow(_), _) => false,
             // For a Table the core knows whether it has a use for it.
             (Key::Return, _) => {
                 if is_first {

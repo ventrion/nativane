@@ -579,7 +579,7 @@ impl Application {
         }
         // An option is one line, and so is what an action chooses.
         let line = match action {
-            Action::SetValue(value) if self.kind(node) == Ok(WidgetKind::Select) => {
+            Action::SetValue(value) if self.kind(node).is_ok_and(WidgetKind::has_options) => {
                 Some(Action::SetValue(PropertyId::Value.normalize(value.clone())))
             }
             _ => None,

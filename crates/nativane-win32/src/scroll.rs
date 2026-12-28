@@ -356,13 +356,21 @@ impl Shared {
     /// Scrolls with a key that was pressed in a control which has no use for it.
     /// Returns whether that was all that the key does.
     pub fn scroll_by_key(&self, control: HWND, key: ScrollKey) -> bool {
-        let Some((node, kind)) = self.node_of(control).zip(self.kind_of(control)) else {
+        // The buttons of a RadioGroup are not nodes.
+        let holder = match self.kind_of(sys::parent(control)) {
+            Some(WidgetKind::RadioGroup) => sys::parent(control),
+            _ => control,
+        };
+        let Some((node, kind)) = self.node_of(holder).zip(self.kind_of(holder)) else {
             return false;
         };
         let is_arrow = matches!(key.way, Way::Line(_));
         let is_free = match kind {
             WidgetKind::ScrollView => true,
-            WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle => !is_arrow,
+            WidgetKind::Button
+            | WidgetKind::Checkbox
+            | WidgetKind::Toggle
+            | WidgetKind::RadioGroup => !is_arrow,
             WidgetKind::TextInput => matches!(key.way, Way::Page(_)),
             _ => false,
         };
@@ -458,22 +466,28 @@ impl Shared {
         let Some((control, node)) = node else {
             return;
         };
-        let part = match self.kind_of(control) {
+        match self.kind_of(control) {
             // It may be larger than the view.
-            Some(WidgetKind::NativeHost) => {
-                let dpi = self.surroundings(&self.nodes.borrow(), node).dpi;
-                let scale = Scale::of(dpi);
-                let place = sys::place_in(control, focus);
-                Some(Rect {
-                    x: scale.logical(place.x),
-                    y: scale.logical(place.y),
-                    width: scale.logical(place.width),
-                    height: scale.logical(place.height),
-                })
+            Some(WidgetKind::NativeHost | WidgetKind::RadioGroup) => {
+                self.show_within(node, control, focus);
             }
-            _ => None,
+            _ => self.show_part(node, None),
+        }
+    }
+
+    /// Scrolls until a window that is in the control of a node is in view: that of
+    /// an option, or one of the application in a NativeHost.
+    pub fn show_within(&self, node: NodeId, control: HWND, part: HWND) {
+        let dpi = self.surroundings(&self.nodes.borrow(), node).dpi;
+        let scale = Scale::of(dpi);
+        let place = sys::place_in(control, part);
+        let part = Rect {
+            x: scale.logical(place.x),
+            y: scale.logical(place.y),
+            width: scale.logical(place.width),
+            height: scale.logical(place.height),
         };
-        self.show_part(node, part);
+        self.show_part(node, Some(part));
     }
 
     // ------------------------------------------------ the inspection -----

@@ -1,12 +1,14 @@
 //! The control of a Checkbox: its mark, and its look on a dark background. A
-//! Toggle is such a control too, drawn by [`switch`](super::switch).
+//! Toggle is such a control too, drawn by [`switch`](super::switch), and so is
+//! the button of an option of a RadioGroup, with a round box.
 
 use windows::Win32::Foundation::{HWND, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DrawFocusRect, HDC};
 use windows::Win32::UI::Controls::{
-    BP_CHECKBOX, BST_CHECKED, BST_HOT, BST_UNCHECKED, CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL,
-    CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDIS_SHOWKEYBOARDCUES, CloseThemeData,
-    DrawThemeBackground, GetThemePartSize, HTHEME, NMCUSTOMDRAW_DRAW_STATE_FLAGS, TS_DRAW,
+    BP_CHECKBOX, BP_RADIOBUTTON, BST_CHECKED, BST_HOT, BST_UNCHECKED, BUTTONPARTS,
+    CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL, CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED,
+    CDIS_SHOWKEYBOARDCUES, CloseThemeData, DrawThemeBackground, GetThemePartSize, HTHEME,
+    NMCUSTOMDRAW_DRAW_STATE_FLAGS, TS_DRAW,
 };
 use windows::Win32::UI::HiDpi::OpenThemeDataForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
@@ -93,15 +95,17 @@ pub(super) fn is_themed(control: HWND) -> bool {
     with_theme(control, |_| Some(())).is_some()
 }
 
-fn part_size(theme: HTHEME, state: i32) -> Option<(i32, i32)> {
+fn part_size(theme: HTHEME, part: BUTTONPARTS, state: i32) -> Option<(i32, i32)> {
     // SAFETY: the theme is open.
-    let size = unsafe { GetThemePartSize(theme, None, BP_CHECKBOX.0, state, None, TS_DRAW) };
+    let size = unsafe { GetThemePartSize(theme, None, part.0, state, None, TS_DRAW) };
     size.ok().map(|size| (size.cx, size.cy))
 }
 
 /// The size of the box alone.
 pub(crate) fn box_size(control: HWND) -> Option<(i32, i32)> {
-    with_theme(control, |theme| part_size(theme, CBS_UNCHECKEDNORMAL.0))
+    with_theme(control, |theme| {
+        part_size(theme, BP_CHECKBOX, CBS_UNCHECKEDNORMAL.0)
+    })
 }
 
 /// Draws a Checkbox as Windows does, but with the colour of the text that the
@@ -115,6 +119,31 @@ pub(crate) fn draw_check(
     text: &str,
     font: &Font,
 ) -> bool {
+    draw_box(BP_CHECKBOX, control, context, area, state, text, font)
+}
+
+/// The same for the button of an option.
+pub(crate) fn draw_radio(
+    control: HWND,
+    context: HDC,
+    area: Area,
+    state: CheckState,
+    text: &str,
+    font: &Font,
+) -> bool {
+    draw_box(BP_RADIOBUTTON, control, context, area, state, text, font)
+}
+
+fn draw_box(
+    part: BUTTONPARTS,
+    control: HWND,
+    context: HDC,
+    area: Area,
+    state: CheckState,
+    text: &str,
+    font: &Font,
+) -> bool {
+    // The states of a round box have the numbers of those of a square one.
     let first = if is_checked(control) {
         CBS_CHECKEDNORMAL
     } else {
@@ -132,7 +161,7 @@ pub(crate) fn draw_check(
             _ => 0,
         };
     let width = with_theme(control, |theme| {
-        let (width, height) = part_size(theme, kind)?;
+        let (width, height) = part_size(theme, part, kind)?;
         let top = area.y + (area.height - height) / 2;
         let place = RECT {
             left: area.x,
@@ -142,8 +171,7 @@ pub(crate) fn draw_check(
         };
         // SAFETY: the theme is open, Windows refuses a context that is none, and
         // the rectangle lives until the call returns.
-        let drawn =
-            unsafe { DrawThemeBackground(theme, context, BP_CHECKBOX.0, kind, &place, None) };
+        let drawn = unsafe { DrawThemeBackground(theme, context, part.0, kind, &place, None) };
         drawn.is_ok().then_some(width)
     });
     let Some(box_width) = width else {

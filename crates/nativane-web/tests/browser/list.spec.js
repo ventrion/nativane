@@ -6,16 +6,17 @@ const { test, expect, load, mount, call, set, log, observe } = require('./helper
 const ROW = 40;
 
 // A List of `count` records in 400 by 400 pixels, between two inputs. A row is a Row with
-// an input, a Slider and a Button, which have the names `text0`, `level0` and `button0`. With
-// `scrolling`, a ScrollView `view0` follows, in which there is only a long text.
-async function start(page, { count = 1000, row = {}, list = {}, body, into, sorted = false, scrolling = false } = {}) {
+// an input, a Slider and a Button, which have the names `text0`, `level0` and `button0`. A
+// fourth is a ScrollView `view0` in which there is only a long text, or a RadioGroup
+// `choice0`.
+async function start(page, { count = 1000, row = {}, list = {}, body, into, sorted = false, fourth = '' } = {}) {
   await load(page, { body });
   await mount(page, ['Window', {}, ['Column', { name: 'column', align: 'start' },
     ['TextInput', { name: 'before', accessible_label: 'Before' }],
     ['List', { name: 'list', accessible_label: 'Tasks', width: 400, height: 400, row_height: ROW, ...list }],
     ['TextInput', { name: 'after', accessible_label: 'After' }],
   ]], { into });
-  await page.evaluate(async ([count, row, sorted, scrolling]) => {
+  await page.evaluate(async ([count, row, sorted, fourth]) => {
     // The records in their order, if that is not their number.
     window.order = sorted ? Array.from({ length: count }, (_, n) => n) : undefined;
     window.rows = (count) => app.list_records(ids.list, count, (n, list) => {
@@ -23,13 +24,15 @@ async function start(page, { count = 1000, row = {}, list = {}, body, into, sort
         ['TextInput', { name: `text${n}`, accessible_label: `Text ${n}`, width: 100 }],
         ['Slider', { name: `level${n}`, accessible_label: `Level ${n}`, width: 100 }],
         ['Button', { name: `button${n}`, text: `Delete ${n}` }],
-        ...(scrolling ? [['ScrollView', { name: `view${n}`, axis: 'horizontal', width: 80 },
-          ['Label', { text: `Long text ${n} `.repeat(10) }]]] : [])], list);
+        ...(fourth === 'ScrollView' ? [['ScrollView', { name: `view${n}`, axis: 'horizontal', width: 80 },
+          ['Label', { text: `Long text ${n} `.repeat(10) }]]] : []),
+        ...(fourth === 'RadioGroup' ? [['RadioGroup', { name: `choice${n}`, options: [`Yes ${n}`, 'No'] }]] : [])],
+      list);
       app.on(ids[`button${n}`], 'click');
     }, order && ((place) => order[place]));
     rows(count);
     await turns();
-  }, [count, row, sorted, scrolling]);
+  }, [count, row, sorted, fourth]);
   await settled(page);
 }
 
@@ -209,17 +212,24 @@ test('the wheel, the bar and the keys reach every row of more than there is room
   await expect.poll(() => seen(page)).toEqual([0, 1]);
 });
 
-test('the row whose ScrollView has the focus stays', async ({ page }) => {
-  await start(page, { scrolling: true });
-  await page.getByLabel('Before').focus();
-  for (let step = 0; step < 5; step++) await page.keyboard.press('Tab');
-  expect(await focused(page)).toContain('Long text 0');
-  expect((await observe(page, 'view0')).focused).toBe(true);
-  await scrollTo(page, 500 * ROW);
-  await settled(page);
-  expect(await focused(page)).toContain('Long text 0');
-  expect((await observe(page, 'view0')).focused).toBe(true);
-});
+for (const [fourth, name, text] of [['ScrollView', 'view0', 'Long text 0'], ['RadioGroup', 'choice0', 'Yes 0']]) {
+  test(`the row whose ${fourth} has the focus stays`, async ({ page }) => {
+    await start(page, { fourth, list: fourth === 'RadioGroup' ? { row_height: 60 } : {} });
+    // What the focus is in: of a RadioGroup an option, which is named by its label.
+    const holds = () => page.evaluate(() => {
+      const active = document.activeElement?.shadowRoot?.activeElement;
+      return active && (active.closest('label') || active).textContent;
+    });
+    await page.getByLabel('Before').focus();
+    for (let step = 0; step < 5; step++) await page.keyboard.press('Tab');
+    expect(await holds()).toContain(text);
+    expect((await observe(page, name)).focused).toBe(true);
+    await scrollTo(page, 500 * ROW);
+    await settled(page);
+    expect(await holds()).toContain(text);
+    expect((await observe(page, name)).focused).toBe(true);
+  });
+}
 
 // As Page Down does where a browser does not scroll smoothly, in a view so high that this is
 // more than a small step of the bar.

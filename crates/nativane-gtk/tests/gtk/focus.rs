@@ -63,6 +63,7 @@ fn has_focus_says_what_observe_says_for_every_kind() {
         let toggle = scene.add(column, WidgetKind::Toggle);
         let input = scene.add(column, WidgetKind::TextInput);
         let select = scene.add(column, WidgetKind::Select);
+        let radios = scene.add(column, WidgetKind::RadioGroup);
         let slider = scene.add(column, WidgetKind::Slider);
         let host = scene.add(column, WidgetKind::NativeHost);
         let table = scene.add(column, WidgetKind::Table);
@@ -78,7 +79,12 @@ fn has_focus_says_what_observe_says_for_every_kind() {
             ui.set(node, PropertyId::Height, px(80.0));
         }
         let options = ["One", "Two"].map(str::to_owned).to_vec();
-        ui.set(select, PropertyId::Options, Value::Strings(options.into()));
+        ui.set(
+            select,
+            PropertyId::Options,
+            Value::Strings(options.clone().into()),
+        );
+        ui.set(radios, PropertyId::Options, Value::Strings(options.into()));
         ui.set(long, PropertyId::Text, "a long line ".repeat(30).as_str());
         ui.set(read, PropertyId::Axis, ScrollAxis::Horizontal);
         let names = Names::default();
@@ -94,7 +100,7 @@ fn has_focus_says_what_observe_says_for_every_kind() {
         ui.settle();
 
         let controls = [
-            button, check, toggle, input, select, slider, host, table, list, inner,
+            button, check, toggle, input, select, radios, slider, host, table, list, inner,
         ];
         for node in controls {
             ui.app.perform(node, &Action::Focus).unwrap();

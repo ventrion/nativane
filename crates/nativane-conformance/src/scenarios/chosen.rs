@@ -73,9 +73,19 @@ fn build(ui: Ui) {
                     .accessible_label(words)
                     .enabled(is_on)
                     .visible(is_shown)
-                    .options(options)
+                    .options(options.clone())
                     .value("first")
                     .on_change(move |value| log.event_with("select", "change", value)),
+            )
+            .child(
+                ui.radio_group()
+                    .id("radio_group")
+                    .accessible_label(words)
+                    .enabled(is_on)
+                    .visible(is_shown)
+                    .options(options)
+                    .value("first")
+                    .on_change(move |value| log.event_with("radio_group", "change", value)),
             )
             .child(
                 ui.text_input()
@@ -136,6 +146,7 @@ fn check(ui: &mut Driver) {
         ui.toggle("checkbox", &["checkbox.change: true"]);
         ui.toggle("toggle", &["toggle.change: true"]);
         ui.set_value("select", "second", &["select.change: second"]);
+        ui.set_value("radio_group", "second", &["radio_group.change: second"]);
         ui.set_value("input", "after", &["input.change: after"]);
         for button in buttons {
             ui.click(button, &[&format!("{button}.click")]);
@@ -146,6 +157,7 @@ fn check(ui: &mut Driver) {
         ui.toggle("checkbox", &["checkbox.change: false"]);
         ui.toggle("toggle", &["toggle.change: false"]);
         ui.set_value("select", "first", &["select.change: first"]);
+        ui.set_value("radio_group", "first", &["radio_group.change: first"]);
         ui.set_value("input", "before", &["input.change: before"]);
     }
     ui.expect("slider", PropertyId::Maximum, 200.0);

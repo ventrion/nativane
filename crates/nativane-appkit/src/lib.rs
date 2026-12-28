@@ -34,6 +34,7 @@ nativane_appkit::run(|app| {
 | Checkbox | `NSButton`, as `checkboxWithTitle` makes it |
 | Toggle | a label and an `NSSwitch` in one view |
 | Select | `NSPopUpButton` |
+| RadioGroup | `NSView` with a radio `NSButton` for each option |
 | Slider | `NSSlider` |
 | ProgressBar | `NSProgressIndicator` |
 | Separator | `NSBox` of the type separator |
@@ -57,10 +58,11 @@ screen, not its size, so neighbours neither overlap nor drift apart. No window a
 no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
 16,777,216 long.
 
-Tab reaches every TextInput and Table, but a Button, Checkbox, Toggle, Slider or Select only
-with the setting "Keyboard navigation" of macOS, and Space presses the one that has
-the focus. Return does so too, which is the backend's doing: elsewhere on macOS it
-presses the default button. [`focus`](nativane_core::Application::focus)
+Tab reaches every TextInput and Table, but a Button, Checkbox, Toggle, Slider, Select
+or RadioGroup only with the setting "Keyboard navigation" of macOS, and Space presses
+the one that has the focus, or chooses the option of a RadioGroup that has it. Return
+does so too, but not in a RadioGroup, which is the backend's doing: elsewhere on macOS
+it presses the default button. [`focus`](nativane_core::Application::focus)
 works with and without the setting. With it, Tab also stops at a ScrollView in which
 nothing takes the focus. Page Up and Down, Home, End and the arrows scroll the ScrollView
 around a control that has no use for them.
@@ -88,6 +90,7 @@ mod groups;
 mod host;
 mod message;
 mod presence;
+mod radio;
 mod scale;
 mod scroll;
 mod sys;

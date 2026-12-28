@@ -232,6 +232,16 @@ define_class!(
             self.tell(|shared| shared.pressed(sender));
         }
 
+        /// The button of an option of a RadioGroup, which is in its view.
+        #[unsafe(method(chosen:))]
+        fn chosen(&self, sender: &NSButton) {
+            // SAFETY: the returned pointer holds the view.
+            let group = unsafe { sender.superview() };
+            if let Some(group) = group {
+                self.tell(|shared| shared.signal_of(&group, Signal::Change));
+            }
+        }
+
         /// The mark of a Checkbox, or the state of a Toggle.
         #[unsafe(method(changed:))]
         fn changed(&self, sender: &NSControl) {

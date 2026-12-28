@@ -18,8 +18,12 @@ _Avoid_: Class, control type
 The widget kind that shows one of several options and lets the user choose another from a list.
 _Avoid_: Combo box, drop-down, pop-up button, picker
 
+**RadioGroup**:
+The widget kind that shows all of its options one below the other, each with a radio button, of which the user chooses one.
+_Avoid_: Radio button (that of one option), radio list, choice group
+
 **Option**:
-One text of a Select to choose from. The chosen one is the `value`, by its text and not by its place.
+One text of a Select or a RadioGroup to choose from. The chosen one is the `value`, by its text and not by its place.
 _Avoid_: Item, entry, index
 
 **Toggle**:

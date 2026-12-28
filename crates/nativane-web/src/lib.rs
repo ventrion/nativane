@@ -107,6 +107,7 @@ mod host;
 mod input;
 mod list;
 mod message;
+mod radio;
 mod schedule;
 mod scroll;
 mod style;
