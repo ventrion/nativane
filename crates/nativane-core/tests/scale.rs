@@ -105,6 +105,60 @@ fn without_steps_an_arrow_is_a_hundredth_of_the_range() {
     assert_eq!(scale.moved(1.0, SliderMove::Forward), 1.0);
 }
 
+/// The numbers near a large minimum are far apart, which no arrow may get stuck
+/// in.
+#[test]
+fn an_arrow_always_moves_on_to_the_next_number() {
+    let from = |minimum: f64, step: f64, value: f64, by| {
+        Scale::new(minimum, minimum + 1000.0 * step, step).moved(value, by)
+    };
+    let (back, forward) = (SliderMove::Back, SliderMove::Forward);
+    assert_eq!(from(100.0, 1e-6, 100.000001, forward), 100.000002);
+    assert_eq!(from(100.0, 1e-6, 100.000002, back), 100.000001);
+    assert_eq!(from(1e7, 0.1, 10_000_000.1, forward), 10_000_000.2);
+    assert_eq!(from(1.7e9, 0.1, 1_700_000_000.3, forward), 1_700_000_000.4);
+    let all: [(f64, f64); 13] = [
+        (100.0, 1e-6),
+        (100.0, 1e-11),
+        (-100.0, 1e-9),
+        (1e7, 0.1),
+        (1.7e9, 0.1),
+        (1.7e9, 0.3),
+        (-1.7e9, 1e-4),
+        (1e15, 0.3),
+        // Finer than the numbers there: each number is one step then.
+        (1e15, 0.1),
+        (1e17, 1.0),
+        (-1e17, 7.0),
+        (0.0, 0.1),
+        (0.1, 0.7),
+    ];
+    for (minimum, step) in all {
+        let end = minimum + 50.4 * step.max(minimum.abs() * f64::EPSILON);
+        let scale = Scale::new(minimum, end, step);
+        let mut value = minimum;
+        let mut passed = vec![value];
+        while value < end {
+            let next = scale.moved(value, forward);
+            assert!(next > value, "{value} of {minimum} and {step}");
+            assert_eq!(scale.shown(next), next, "of {minimum} and {step}");
+            value = next;
+            passed.push(value);
+            assert!(passed.len() < 500, "{passed:?}");
+        }
+        assert_eq!(value, end);
+        // The same ones on the way back.
+        while let Some(value) = passed.pop() {
+            let before = scale.moved(value, back);
+            assert_eq!(
+                Some(&before),
+                passed.last().or(Some(&minimum)),
+                "from {value} of {minimum} and {step}"
+            );
+        }
+    }
+}
+
 #[test]
 fn an_empty_range_allows_the_minimum_alone() {
     for maximum in [5.0, -5.0] {

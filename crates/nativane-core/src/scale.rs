@@ -190,14 +190,19 @@ impl Scale {
         let Some(steps) = self.steps_to(from) else {
             return sum(from, unit).max(self.minimum).min(self.maximum);
         };
-        // A step that is off by the rounding counts as that step.
+        // Dividing leaves a step a little beside its number.
         let whole = steps.round();
-        let is_step = (steps - whole).abs() <= 1e-9 * whole.abs().max(1.0);
+        #[allow(clippy::float_cmp)]
+        let is_step = self.nth(whole) == from;
         let steps = if is_step { whole } else { steps };
+        // Where the steps are finer than the numbers, several are one number,
+        // and the next number is the next step.
         if unit > 0.0 {
-            self.nth(steps.floor() + 1.0)
+            let next = self.nth(steps.floor() + 1.0);
+            next.max(from.next_up()).min(self.maximum)
         } else if unit < 0.0 {
-            self.nth((steps.ceil() - 1.0).max(0.0))
+            let next = self.nth((steps.ceil() - 1.0).max(0.0));
+            next.min(from.next_down()).max(self.minimum)
         } else {
             from
         }
