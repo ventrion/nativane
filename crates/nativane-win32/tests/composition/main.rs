@@ -27,7 +27,8 @@ use nativane_win32::windows::Win32::UI::Input::Ime::{
     ImmGetOpenStatus, ImmReleaseContext, ImmSetConversionStatus, ImmSetOpenStatus,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, VIRTUAL_KEY, VK_G, VK_I, VK_K, VK_N, VK_R, VK_S, VK_SPACE,
+    GetKeyboardLayout, VIRTUAL_KEY, VK_ESCAPE, VK_G, VK_I, VK_K, VK_N, VK_R, VK_RETURN, VK_S,
+    VK_SPACE,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::TextServices::{
@@ -410,4 +411,44 @@ fn a_syllable_in_a_text_that_is_rewritten_is_not_doubled() {
     typist.press(VK_K, "the second", is("Xㅎㅏ"));
     assert_eq!(ui.value(input, PropertyId::Value), "Xㅎㅏ".into());
     assert_eq!(selection(typist.control()), (3, 3));
+}
+
+/// While an input method composes, Enter and Escape are its own, not those of the
+/// Dialog around the text.
+#[test]
+fn a_composition_keeps_enter_and_escape_in_a_dialog() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    let input = ui.node(WidgetKind::TextInput, &[]);
+    let ok = ui.text(WidgetKind::Button, "ok");
+    ui.set(ok, PropertyId::Primary, true);
+    let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    ui.app.append(column, input).unwrap();
+    ui.app.append(column, ok).unwrap();
+    ui.app.append(dialog, column).unwrap();
+    ui.app.open(dialog, window).unwrap();
+    ui.listen(input, EventKind::Submit);
+    ui.listen(ok, EventKind::Click);
+    ui.listen(dialog, EventKind::Closed);
+    ui.settle();
+    bring_to_front(&ui, dialog);
+    handled(ui.app.focus(input));
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    typist.press(VK_ESCAPE, "it is given up", || typist.composed().is_empty());
+    assert_eq!(ui.take_events(), []);
+    typist.press(VK_N, "a second one", || !typist.composed().is_empty());
+    // It takes the letters as they are.
+    typist.press(VK_RETURN, "the letters", || typist.composed().is_empty());
+    assert_eq!(content(typist.control()), "n");
+    assert_eq!(ui.take_events(), []);
+    // Without it they are the Dialog's.
+    press(&[], VK_RETURN);
+    assert_eq!(ui.events(1), [(input, EventKind::Submit, None)]);
+    press(&[], VK_ESCAPE);
+    assert_eq!(ui.events(1), [(dialog, EventKind::Closed, None)]);
 }
