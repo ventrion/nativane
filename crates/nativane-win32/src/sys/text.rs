@@ -40,6 +40,15 @@ pub(crate) fn font_key(dpi: u32) -> FontKey {
     FontKey(metrics.lfMessageFont)
 }
 
+impl FontKey {
+    /// That of the main instruction of a task dialog, which is a third larger.
+    pub fn larger(&self) -> FontKey {
+        let mut font = self.0;
+        font.lfHeight = font.lfHeight * 4 / 3;
+        FontKey(font)
+    }
+}
+
 pub(crate) struct Font(HFONT);
 
 impl Font {

@@ -30,6 +30,12 @@ use windows::core::{Error, PCWSTR, Result, w};
 use super::table::{self, HeaderPart, Notice};
 use super::{Area, CheckState, Styles, Way, edit, is_themed, range, select, view, wide};
 
+/// Those of a Message: as a Dialog, but its size is not the user's.
+const MESSAGE_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
+    wm::WINDOW_STYLE(DIALOG_STYLES.0.0 & !wm::WS_THICKFRAME.0),
+    DIALOG_STYLES.1,
+);
+
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
 const WINDOW_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
@@ -325,6 +331,29 @@ unsafe extern "system" fn button_procedure(
     }
 }
 
+/// A text field with more lines takes every key, also Tab, which would then not leave
+/// it. One that nobody writes in needs only the arrows.
+unsafe extern "system" fn long_text_procedure(
+    text: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: the calls get what this function was called with.
+    unsafe {
+        match message {
+            wm::WM_GETDLGCODE => return LRESULT(wm::DLGC_WANTARROWS as isize),
+            wm::WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(text, Some(long_text_procedure), id);
+            }
+            _ => {}
+        }
+        DefSubclassProc(text, message, wparam, lparam)
+    }
+}
+
 /// A Toggle where Windows has no theme for it, as in a contrast theme: the button
 /// does not ask then how it is to be drawn, but paints itself, so all of its
 /// painting is done here.
@@ -590,6 +619,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
 pub(crate) enum Class {
     Window,
     Dialog,
+    Message,
     /// The window that nobody sees: see [`hub`](crate::backend::Shared::hub).
     Hub,
 }
@@ -599,6 +629,7 @@ impl Class {
         match self {
             Class::Window => WINDOW_STYLES,
             Class::Dialog => DIALOG_STYLES,
+            Class::Message => MESSAGE_STYLES,
             Class::Hub => (wm::WS_POPUP, wm::WS_EX_TOOLWINDOW),
         }
     }
@@ -667,7 +698,7 @@ pub(crate) fn create_window(class: Class) -> Result<HWND> {
     let place = wm::CW_USEDEFAULT;
     let (x, size) = match class {
         Class::Window => (place, place),
-        Class::Dialog | Class::Hub => (0, 0),
+        Class::Dialog | Class::Message | Class::Hub => (0, 0),
     };
     // SAFETY: the class is registered, and its name and the title are static.
     let window = unsafe {
@@ -705,6 +736,8 @@ pub(crate) enum Sort {
     /// A check box that is drawn here, whole.
     Toggle,
     TextInput,
+    /// A text that scrolls, and that nobody can change.
+    LongText,
     Select,
     Separator,
     /// A trackbar.
@@ -731,6 +764,11 @@ impl Sort {
             Sort::TextInput => {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
+            }
+            Sort::LongText => {
+                let style = (wm::ES_MULTILINE | wm::ES_READONLY | wm::ES_AUTOVSCROLL) as u32;
+                let style = style | wm::WS_VSCROLL.0 | wm::WS_TABSTOP.0;
+                (w!("Edit"), style, none)
             }
             Sort::Select => {
                 // With a scroll bar in the list, if it is long.
@@ -771,6 +809,7 @@ impl Sort {
             Sort::ProgressBar => None,
             Sort::Table => Some(table::table_procedure),
             Sort::TextInput => Some(edit_procedure),
+            Sort::LongText => Some(long_text_procedure),
             Sort::Select => Some(select::select_procedure),
         }
     }

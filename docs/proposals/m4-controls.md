@@ -616,7 +616,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 | Kind | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
-| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | [`TaskDialogIndirect`](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect) | [`NSAlert`](https://developer.apple.com/documentation/appkit/nsalert/beginsheetmodal(for:completionhandler:)) as a sheet | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
+| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | a window of ours, built like a task dialog ([ADR 0017](../adr/0017-win32-backend.md)) | [`NSAlert`](https://developer.apple.com/documentation/appkit/nsalert/beginsheetmodal(for:completionhandler:)) as a sheet | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
 | OpenDialog, SaveDialog | [`GtkFileDialog`](https://docs.gtk.org/gtk4/class.FileDialog.html) | `IFileOpenDialog`, `IFileSaveDialog` | [`NSOpenPanel`](https://developer.apple.com/documentation/appkit/nsopenpanel), `NSSavePanel` | none |
 | Dialog | `GtkWindow`, modal | a window with an owner that is disabled | a [sheet](https://developer.apple.com/documentation/appkit/nswindow/beginsheet(_:completionhandler:)) | `<dialog>`, `showModal()` |
 
@@ -633,7 +633,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 **Decided while the Message was built:** the button that confirms is always there, with an empty text as "OK", so that every question can be answered. `destroy` takes a question back, as it has no `close`. Nothing can be opened over a Message.
 
-**On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
+**On Windows** the call for a file dialog returns only when that is closed, and runs a loop of its own. The backend makes it from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 
 **File dialogs** return paths as text. A path that is not valid UTF-8, which Linux allows, cannot be returned; the user gets a message. They are behind the new capability `file_dialogs`, which the web lacks: a browser gives [a name and contents, never a path](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
 
@@ -946,7 +946,7 @@ With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 
 Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal, except for the comparison of grids in section 3. Open are:
 
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
-- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
+- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. (`TaskDialogIndirect` was tried for the Message and not taken: ADR 0017.)
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.

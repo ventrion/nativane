@@ -40,6 +40,22 @@ Enter and Escape are not: `IsDialogMessage` would press the default button of Wi
 - One that is shown again behind another gets no keyboard, and is put directly behind that one.
 - While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does. When that goes, the keyboard goes to the minimized Window and not to a Dialog that is hidden with it, where Enter would press a button that nobody sees.
 
+**A Message** is a window of our own on the code of the Dialog, built like a task dialog: the question in the larger font and the blue of a main instruction, the text, and a strip with the buttons, the confirming one first and Cancel last. The title bar has the title of the owner, and UI Automation gets the question as the name and the text as the description.
+
+`TaskDialogIndirect` was tried first, on Windows Server 2025:
+
+- **A key that is held down answers it.** Enter, pressed in the window before the dialog was there and only repeated since, pressed the default button, and Space, let go in the dialog, did so too. This is what the contract forbids first of all. A callback can refuse an answer, but is not told where it comes from.
+- **Buttons change only with a new page** (`TDM_NAVIGATE_PAGE`). That makes all controls anew, so a counting "Delete (5)" would take the focus back to the default button each time.
+- **The call returns only when the dialog is closed.** With two over different windows, the call for the first one returned only after the second had been answered, too.
+- **It is light also where applications are dark,** and an `&` in a button is a shortcut unless it is doubled.
+- Escape does nothing without a button with the number `IDCANCEL` or the flag for it, and `EndDialog` closes it cleanly from outside. That would have fitted.
+
+With our own window all rules of the Dialog hold without another line, and dark mode and a contrast theme come with it. What it costs is a layout of a few texts and buttons, and that a new look of task dialogs would not reach it.
+
+- **Its size** follows from what is in it, and the user cannot change it. Texts break at 400 logical pixels, or at 800 if they would be higher than the screen. A text that has no room then is in an `EDIT` that only scrolls, which Tab reaches, and buttons that are too wide for a row are below each other. So the buttons are always on the screen.
+- **While it is open** a change is shown at once. The window grows to the right and down, and stays on the screen.
+- **The button of the frame** is grey where Escape does nothing.
+
 **Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
 
 **A click by the inspection** has the Button send its window `BN_CLICKED`, as it does after a click. `BM_CLICK`, and the space bar as well, first take the focus and bring the window to the front, so an agent could not operate an application without disturbing what the user does. Real clicks and keys are in the tests of the crate.

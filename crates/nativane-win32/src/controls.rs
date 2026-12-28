@@ -214,6 +214,8 @@ fn show_progress(handle: HWND, range: &Range) {
 pub(crate) struct FontSet {
     pub key: FontKey,
     pub font: Font,
+    /// That of the question in a Message.
+    pub title: Font,
     pub line_height: i32,
 }
 
@@ -222,6 +224,7 @@ impl FontSet {
         let font = Font::new(&key);
         FontSet {
             key,
+            title: Font::new(&key.larger()),
             line_height: sys::line_height(&font),
             font,
         }
@@ -245,7 +248,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn => None,
-        // Not finished: Windows shows nothing for it.
+        // The backend lays out what is in its window.
         WidgetKind::Message => None,
         WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
     }
@@ -294,7 +297,7 @@ pub(crate) fn caret_after(old: &[u16], caret: usize, new: &str) -> usize {
 }
 
 /// The text of a control as Windows takes it.
-fn window_text(kind: WidgetKind, text: &str) -> String {
+pub(crate) fn window_text(kind: WidgetKind, text: &str) -> String {
     match kind {
         // An `&` marks the letter after it as a shortcut.
         WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle => text.replace('&', "&&"),
@@ -534,11 +537,7 @@ pub(crate) fn measure(
             let width = select_width(control, fonts);
             (width, height.max(scale.up(BUTTON_SIZE.1)))
         }
-        _ => {
-            let (width, height) = ideal_size(control, fonts);
-            let least = (scale.up(BUTTON_SIZE.0), scale.up(BUTTON_SIZE.1));
-            (width.max(least.0), height.max(least.1))
-        }
+        _ => button_size(control.handle, &look.text, fonts, control.dpi),
     };
     Size {
         width: scale.logical(width),
@@ -567,6 +566,15 @@ fn select_width(control: &Control, fonts: &FontSet) -> i32 {
 
 fn toggle_size(control: &Control, fonts: &FontSet) -> (i32, i32) {
     sys::toggle_size(&fonts.font, &control.look.text, control.dpi)
+}
+
+/// The natural size of a push button.
+pub(crate) fn button_size(button: HWND, text: &str, fonts: &FontSet, dpi: u32) -> (i32, i32) {
+    let scale = Scale::of(dpi);
+    let (width, height) =
+        sys::ideal_size(button).unwrap_or_else(|| sys::text_size(&fonts.font, text, None));
+    let least = (scale.up(BUTTON_SIZE.0), scale.up(BUTTON_SIZE.1));
+    (width.max(least.0), height.max(least.1))
 }
 
 /// What the text of a Button or a Checkbox needs, with its box.

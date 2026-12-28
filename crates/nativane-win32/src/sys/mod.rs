@@ -269,6 +269,20 @@ pub(crate) fn ask_to_close(window: HWND) {
     unsafe { wm::SendMessageW(window, wm::WM_SYSCOMMAND, Some(how), None) };
 }
 
+/// Whether the button of a window that closes it can be clicked.
+pub(crate) fn allow_close(window: HWND, is_allowed: bool) {
+    let state = if is_allowed {
+        wm::MF_ENABLED
+    } else {
+        wm::MF_GRAYED
+    };
+    // SAFETY: takes a handle, valid or not. The menu belongs to the window.
+    unsafe {
+        let menu = wm::GetSystemMenu(window, false);
+        let _ = wm::EnableMenuItem(menu, wm::SC_CLOSE, wm::MF_BYCOMMAND | state);
+    }
+}
+
 /// Makes a window belong to another one: it is above that, and not in the task bar.
 pub(crate) fn set_owner(window: HWND, owner: HWND) {
     // SAFETY: takes handles, valid or not. For a window that is in no other, this is
