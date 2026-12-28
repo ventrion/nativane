@@ -287,6 +287,7 @@ fn a_table_of_files() {
     let (table, app, headless) = start(|ui| {
         #[rustfmt::skip]
         let table = {
+            // snippet: records
             let files = ui.records(read_folder(), |file: &File| file.path.clone());
             let chosen = ui.state(Vec::new());
 
@@ -300,6 +301,7 @@ fn a_table_of_files() {
                 .on_submit(move || open(chosen.get()));
 
             files.update("src/main.rs", |file| file.size = 12);
+            // end: records
             table
         };
         ui.window().child(ui.column().child(table));

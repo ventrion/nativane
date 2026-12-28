@@ -468,7 +468,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `Callable[[], object]` | The user activated the button. |
+| `on_click(handler)` | `Callable[[], object]` | The user activated the button, or the header of a column. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -499,7 +499,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | Event | The handler | When |
 |---|---|---|
 | `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
-| `on_submit(handler)` | `Callable[[], object]` | The user confirmed the text input. |
+| `on_submit(handler)` | `Callable[[], object]` | The user confirmed the text input, or the selected rows. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 

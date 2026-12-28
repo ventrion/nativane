@@ -1547,7 +1547,7 @@ class Button(Focusable, Child):
         return self
 
     def on_click(self, handler: Callable[[], object]) -> Button:
-        """The user activated the button.
+        """The user activated the button, or the header of a column.
 
         It replaces the handler set before.
         """
@@ -1824,7 +1824,7 @@ class TextInput(Focusable, Child):
         return self
 
     def on_submit(self, handler: Callable[[], object]) -> TextInput:
-        """The user confirmed the text input.
+        """The user confirmed the text input, or the selected rows.
 
         It replaces the handler set before.
         """
@@ -3445,7 +3445,7 @@ class Table(TakesChildren, Focusable, Child):
         return self
 
     def on_submit(self, handler: Callable[[], object]) -> Table:
-        """The user confirmed the text input.
+        """The user confirmed the text input, or the selected rows.
 
         It replaces the handler set before.
         """
@@ -3600,7 +3600,7 @@ class TableColumn(Child):
         return self
 
     def on_click(self, handler: Callable[[], object]) -> TableColumn:
-        """The user activated the button.
+        """The user activated the button, or the header of a column.
 
         It replaces the handler set before.
         """

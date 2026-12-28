@@ -59,18 +59,26 @@ A list is a column that gets a row for each entry, made in a handler and removed
 
 A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records<T>`, made by `ui.records(items, key)`; `key` returns a text that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
 
+The function of `records(files, ...)` returns the texts of one record, in the order of the columns. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+{{snippet crates/nativane/tests/reference.rs records}}
+
 | Method | What it does |
 |---|---|
 | `get(key)` | A copy of the record, or `None`. |
 | `put(record)` | Replaces the one with the same key, or adds it at the end. |
 | `insert(index, record)` | Adds it at this place. |
-| `update(key, \|record\| ...)` | Changes one in place. The key stays the same. |
-| `remove(key)` | Takes it out. |
+| `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
 | `set(records)` | Replaces all. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
 
-Two records with the same key are an error, which changes nothing. `get`, `update` and `remove` of a key that is gone do nothing. The selection of a Table is a list of keys, so it survives sorting. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there. The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn).
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
 ## Other threads
 

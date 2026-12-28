@@ -42,7 +42,9 @@ Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
 A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
-A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle, Slider, Select and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle, Slider, Select, Table and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
+
+A kind with `only_in` can be in that kind alone, which then takes nothing else: a TableColumn is only in a Table, and a Table has only TableColumns. Anything else is an error of the insertion.
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
@@ -52,7 +54,7 @@ While a milestone is built, a kind may name the backends that do not have it yet
 
 ### First widget set
 
-Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window also has `enabled` (true) and the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window and TableColumn also has `enabled` (true) and the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
@@ -67,6 +69,8 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | Slider | none | `value` (0), `minimum` (0), `maximum` (100), `step` (1, at least 0) | `change(value: f64)` |
 | ProgressBar | none | `value` (0), `maximum` (100), `indeterminate` (false) | |
 | Select | none | `options` (none), `value` ("") | `change(value: string)` |
+| Table | TableColumn only | `selection` (none), `multiple` (false) | `change(selection: strings)`, `submit` |
+| TableColumn | none | `text` (""), `width` (auto), `grow` (0), `text_align` (start; or center, end), `sort` (none; or ascending, descending) | `click` |
 | Separator | none | | |
 | NativeHost | none (hosts one platform widget) | | |
 
@@ -79,6 +83,16 @@ A Select shows one of its `options` and lets the user choose another from a list
 - **`change` comes once, when the user has chosen.** While the list is open, passing over options with the arrow keys or the pointer changes nothing. On GTK, Windows and macOS neither does leaving the list without a choice, with Escape for example. On the web the browser decides what is a choice, and each `change` event of the `<select>` is one, at once: Chromium on Linux and Windows takes the option passed last also when the list is left without a choice, or the control is disabled while it is open, as on every page. While the list is closed, the keys do what the platform does: where they choose the next option at once, that is a choice. Taking the option that is chosen already is no `change`.
 - **If the application changes the options while the list is open,** or hides, disables or destroys the node, or moves it to another window, the list may close. The user chooses from what the list shows, and that choice stands, also if other options arrive before the application hears of it (section 3, "Fast typing").
 - **`natural` is as wide as the longest option,** chosen or not, so that a choice does not move what is next to it, and one line high. The list is not part of the size. A Select that is narrower cuts the text off, and the inspection reports `text_clipped` if the longest option does not fit.
+
+A Table shows the texts of many records as rows, below the headers of its columns, which are its TableColumns. The records stay with the application ([ADR 0022](adr/0022-records-change-in-place.md), section 4), whose function makes the texts of one: the n-th text is that of the n-th column, also of one that is not visible; one that is missing at the end is empty, and one too many is left out. All rows are equally high, whatever their texts are.
+
+- **The selection is a list of keys,** also without `multiple`, where it has one or none. It stays when records are sorted or changed. A key that no record has shows nothing and stays in the value, and the record is shown as selected again when it comes back. Without `multiple` only the first of the selected records, in the order of the rows, is shown, and the value stays. What the application sets causes no `change`.
+- **`change` comes when the user has selected other rows,** with the keys of all that are selected now, in the order of the rows; a key that no record had goes with that. What the user selected is read as the user saw it, so a click that waits while the records change means the record that was there. As after any edit, what the application does not take over into a bound signal is undone.
+- **`submit`** is Enter, or a double click on a row, which is selected first if it was not. With nothing selected there is none.
+- **Sorting is done by the application,** which alone knows that 9 kB is less than 10 MB. A header whose `click` the application hears reacts to the user, any other does not, and `sort` only shows the arrow. No property says by which column the rows are sorted.
+- **Columns** are side by side in their order, each 120 pixels wide where `width` says nothing else; what is left of the width of the Table is shared by `grow`. They do not give way: the columns of a Table that is too narrow are reached by scrolling sideways. `text_align` says where the texts of a column are. The user may drag the width of a column, and the application does not learn of that.
+- **Its size** by nature is ten rows and the header high and as wide as its visible columns. It can be made smaller in both directions, and then scrolls.
+- **The position** is kept by number when the records change: with a record that comes in above the view, the one before the first row in view takes its place. `scroll_to` brings the row of a key into view, no further than needed.
 
 A Separator is a line across its container, between what comes before it and after it: upright in a Row and lying elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform, and so is its natural size in both directions; `align_self` `auto` means `stretch` for it (section 5), or the line would have no length. A frame that is thicker than the line, such as that of one with a `width` in a Row, has one line of that thickness in its middle, which runs as its container says.
 
@@ -123,17 +137,20 @@ pub enum Op {
     Destroy { node: NodeId },
     SetFrame { node: NodeId, frame: Rect },
     SetMinSize { node: NodeId, size: Size },       // roots only
+    SetRows { node: NodeId, rows: TableRows },     // of a Table: all that it is to show
+    SetClickable { node: NodeId, is_clickable: bool }, // whether the header reacts
 }
 
 pub enum InputEvent {
     Edit { node: NodeId, value: Value },           // the property is the one in EventSignature
+    SelectRows { node: NodeId, rows: Arc<[Range<usize>]> }, // of a Table
     Click { node: NodeId },
     Submit { node: NodeId },
     CloseRequested { node: NodeId },
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), and `drawn()` for a platform that draws later. The documentation of these types in `nativane-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), `drawn()` for a platform that draws later, and `rows_in_view(table, rows)` (see [Rows](#rows)). The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -151,6 +168,7 @@ It must:
 - give the platform a chance between two turns, however fast they follow each other: it handles its events and draws. With GTK, turns therefore come after input and drawing in the order of the loop (as idle sources), and in a browser a turn that a turn has asked for is a task of its own. Windows would hand out a posted message before both, so there the message only wakes the loop, which runs the turn once nothing else waits; while Windows runs a loop of its own, as when the user drags a border, the turn comes with a timer. The loop of macOS tells its observers before it falls asleep, after input and drawing, and that is where a turn runs, also while AppKit follows the mouse; a loop of the program itself that polls never falls asleep, so there a turn also runs when a run of the loop ends;
 - return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
 - write every spec default explicitly at `Create` where the platform's own differs;
+- for a Table, show what the last `SetRows` says: that many rows, the texts of those that it holds, the others empty, and those selected that it names, which the control takes over like any value. It reports the rows in view with `rows_in_view`, and pushes `SelectRows` with all rows that are selected when the user has changed that ([Rows](#rows));
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;
@@ -196,7 +214,7 @@ A turn runs these steps until nothing is pending:
 
 1. Take one piece of work, and handle it: `quit`, an input event (update the core's value, call its handler), a window to close, or a posted callback.
 2. Settle signals (section 4).
-3. Send the collected ops as one batch.
+3. Send the collected ops as one batch. The texts of the rows that a Table in it lacks are asked for first ([Rows](#rows)).
 4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
 
 Then it gives the focus, if `focus` was called. Input and changes that this causes are handled in the same turn. When nothing is pending again, it scrolls, if `scroll_into_view` was called. A call of either during these steps is carried out in the same turn too, so handlers that ask again each time are work without an end (see Limit).
@@ -218,6 +236,17 @@ A posted callback finds the tree and the signals as the one before it has left t
 **Fast typing.** While an edit waits in the queue, the control shows it already. The core therefore holds back a change of the same property until it has handled the edit, instead of overwriting what the user typed. So an edit wins over a value that the application set before the edit was handled; the application learns of it through `change`. Changes of other properties are sent. Those of the `options` of a Select concern its value: what the user has chosen counts as the value that the control looks up when the options change, also before the core has handled the edit. If the chosen option is gone by then, the edit still wins in the core and the control shows nothing.
 
 **Limit.** A turn that does not settle within 100 rounds stops and reports an error instead of hanging. One round handles one piece of work, and what was already waiting when the turn began does not count, nor do posted callbacks and what effects need for the batches between them, nor what waits when `quit` takes effect.
+
+### Rows
+
+The records of a Table stay with the application. The core knows their number, and asks for the keys and texts of the rows in view and some around them, in the turn and never while the backend is busy ([ADR 0023](adr/0023-rows-are-fetched-in-a-turn.md)). So no application code runs while the platform draws.
+
+- **The backend reports the rows in view** with `rows_in_view`, whenever they have changed: after `apply`, after a new size, as the user scrolls. It is no input event, so unlike input it may come out of a call to the backend; only the last report counts, and it requests a turn if texts are missing. Rows are counted from 0.
+- **The margin** is as many rows as are in view, above and below them, and at least 20. It is filled up when less than half of it is left, so most steps of scrolling ask for nothing. Before the first report the first 40 rows count, so that a window opens filled.
+- **`SetRows` carries all that the backend is to show:** the number of rows, the known ones without a gap, and the places of the selected ones. A row that has not changed is the same `Arc` as in the batch before. A row that is not known is drawn empty, and comes with a later batch. The backend asks for nothing.
+- **A report that is past the end,** as after records have gone, means the last rows, where a platform goes then.
+- **A backend must not report other rows after each picture.** Texts never change which rows are in view, as all rows are equally high. A report that comes out of a call of the core is answered at most 8 times for one input or callback, so that an application still settles; one that comes with a picture cannot be told from scrolling, and each would have a turn of its own without end. The scenario `table_rest` of the conformance suite holds each backend to this.
+- **What the user selects** the backend pushes as `SelectRows`, by the places of the last `SetRows`; a selection that `apply` sets is no input. The core looks the keys of the rows up as they were in that batch.
 
 **Errors.** An error ends the turn. The tree stays valid and complete, and what was not handled stays queued.
 
@@ -256,7 +285,21 @@ A **settle step** (step 2 of a turn) recomputes the affected derived signals in 
 
 A change outside a turn requests one if anything depends on it, and `perform` is refused until it has run.
 
+**Records** are what a Table shows: a list whose items have a key, too large to be copied and compared as a whole ([ADR 0022](adr/0022-records-change-in-place.md)). The host language keeps them, changes them in place without a comparison, and finds one by its key. For the core a Table has a `RecordSource`, three functions that give the texts of a range of records, the keys of a range, and the places of some keys.
+
+| `Application` | |
+|---|---|
+| `set_records(table, count, source)` | The records of a Table, in place of those that it has; selection and position stay. |
+| `reset_records(table, count)` | There are other records, or they have another order. The texts in view are asked for again, and the selected records looked up. |
+| `update_record(table, index)` | This record has other texts and the same key. It costs nothing if the Table does not hold it. |
+| `scroll_to_record(table, key)` | Brings the row of the key into view, as the last step of the current or next turn, like `scroll_into_view`. A key that no record has is no error. |
+| `compute(function)` | Runs something of a binding that only computes, such as the comparison for sorting. |
+
+A key is a text, not empty, and no two records of a list have the same. A Table takes at most 100,000,000 records. The three functions only compute, like a recomputation: while one runs, `source_changed`, `reset_records` and `update_record` are refused. A function that fails, or panics, leaves what it was asked for empty, and it is not asked again before something changes.
+
 **Rust.** `nativane` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`. Setting an equal value does nothing, and `get` is always current. The methods of a property bind it (section 10). A `State` is `Copy` and never freed (ADR 0010); a derived signal lives as long as a handle or anything that depends on it. No handle keeps the application alive. There is no method for an effect; `signal_id` gives the core's handle, with which tools and tests create one.
+
+`Records<T>`, made by `ui.records(items, key)`, is `Copy` and never freed either, but its records are dropped as soon as they are replaced or removed. It has `get`, `map`, `put`, `insert`, `update`, `remove`, `sort_by` and `set`; `update` and `remove` say whether there was a record with the key. A Table takes them with `records(records, cells)`, where `cells` makes the texts of one record, and `scroll_to(key)` shows one. Two equal keys, an empty one, a changed key, a place past the end, and an `update` whose record was replaced while its function ran are errors, which change nothing.
 
 ## 5. Layout
 
@@ -398,7 +441,7 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 | Method | Result |
 |---|---|
 | `tree` | all roots with their nodes, the backend with its capabilities, and the program's name |
-| `node {target}` | one node with its subtree |
+| `node {target, rows?}` | one node with its subtree; `rows` asks for other rows of a Table than those in view |
 | `issues` | all issues in the application, each with the `id`, `path` and `kind` of its node |
 | `action {target, action, value?}` | performs the action; `node` as it is afterwards, `null` if it is gone |
 | `screenshot {target?}` | `png` in Base64, if the backend has the capability; without a target the only root |
@@ -423,15 +466,17 @@ A NativeHost with a widget also has `content`, the platform's name of its type, 
 
 `visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
 
-**Drawing.** An answer tells of what the platform shows after the last turn. A platform such as GTK lays out and draws only with its next picture, so the answer waits for that: `tree` and `issues` for the picture of every window, `node`, `action` and `screenshot` for that of the window with the node. This holds from the first request on. Several requests can wait at once, and each answers with the application as it is by then: after a change by another request, or by the application, it waits for the picture of that, and if its node is gone, it says so. An application that changes something for every picture is answered with one of the next pictures, together with the tree of the turn that the picture shows.
+**Drawing.** An answer tells of what the platform shows after the last turn. A Table that still lacks texts of rows in view does not show it yet, so the answer waits for them too, and is `outdated` if they do not come in time. A platform such as GTK lays out and draws only with its next picture, so the answer waits for that: `tree` and `issues` for the picture of every window, `node`, `action` and `screenshot` for that of the window with the node. This holds from the first request on. Several requests can wait at once, and each answers with the application as it is by then: after a change by another request, or by the application, it waits for the picture of that, and if its node is gone, it says so. An application that changes something for every picture is answered with one of the next pictures, together with the tree of the turn that the picture shows.
 
 A picture may not come, because the window is minimized or on another workspace. One second after the application has settled the answer comes with what there is, and with the member `outdated`: `true` at each node in `roots` whose window has not been drawn since the last change, at the node in the answer of `node` and `action`, and in that of `screenshot`; for `issues` the list of the paths of such windows. The frames, the focus and the picture may then be from before the change, and issues about frames may be wrong. Without the member they are not. The tree and the properties are never outdated. A window that has been drawn since the last change is not waited for, nor is one that is hidden by the application, whose nodes have no frame. A window that has never been drawn has no picture, and `screenshot` refuses with `not_ready`.
 
 **Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
-**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput and for a Select, and a number for a Slider; a value of another type is -32602. For a Select it is the text of an option, and any other, also `""`, is refused as `failed`: the user cannot choose it either. The properties of a node have `options` as a list, and the command shows the first twelve of them. A Slider takes a number as a user could choose it: one outside the limits is refused, with the limits in the message, and one in between goes to the nearest allowed one. `change` is sent if that moves what is shown.
+**Rows.** A Table has the member `rows`: `count`, how many it has; `first`, the place of the first one in view, counted from 0; and `shown`, those in view, each with its `key`, its `cells`, one text for each column, also for one that is not visible, and `selected`: `true` if it is. They are what the backend was last sent, and in view is what it reports. `node` with `rows: "500-599"` tells of those rows instead, wherever the view is, at most 1000, read from the application at once; a range that reaches past the end is cut. Another form is -32602, and a node that is no Table is `unsupported`. A TableColumn has the frame of its header. A Table needs an `accessible_label`, and columns that are wider than it are no `overflow`, as the user can scroll to them.
 
-`scroll_to` scrolls the ScrollViews around a node as `scroll_into_view` does; for a node that is in none it is `unsupported`. Any other action on a node that is out of view scrolls there first, as a user would have to, but not one that its kind does not have. Only the platform knows whether something in a NativeHost takes the focus, so `focus` scrolls to one also if it is then refused. `screenshot` of a node that is partly in view shows that part, and refuses one that is out of view: a picture must not change what is shown.
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput and for a Select, and a number for a Slider; a value of another type is -32602. For a Select it is the text of an option, and any other, also `""`, is refused as `failed`: the user cannot choose it either. The properties of a node have `options` as a list, and the command shows the first twelve of them. For a Table `set_value` is the keys of the rows to select, a list of strings, or one string for one key, and an empty list selects none. A key that no record has, and more than one without `multiple`, are `failed`, and nothing changes. `submit` is `failed` while no row is selected. `click` on a TableColumn is a click on its header, `failed` if the application does not hear it. A Slider takes a number as a user could choose it: one outside the limits is refused, with the limits in the message, and one in between goes to the nearest allowed one. `change` is sent if that moves what is shown.
+
+`scroll_to` scrolls the ScrollViews around a node as `scroll_into_view` does; for a node that is in none it is `unsupported`. With a `value`, a key, it scrolls a Table until the row of that record is in view; a key that no record has is `failed`. Any other action on a node that is out of view scrolls there first, as a user would have to, but not one that its kind does not have. Only the platform knows whether something in a NativeHost takes the focus, so `focus` scrolls to one also if it is then refused. `screenshot` of a node that is partly in view shows that part, and refuses one that is out of view: a picture must not change what is shown.
 
 `resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every Window on the web, where the page decides the size. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
 
@@ -495,12 +540,14 @@ The transport has a thread for each connection, which hands requests to the UI t
 
 ### The command
 
-`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `scroll-to`, `close`, `resize <target> <width>x<height>` and `screenshot [target] [--output <file>]`; `mcp` serves [the same as tools](#the-tools). It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
+`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>...`, `toggle`, `submit`, `focus`, `scroll-to <target> [key]`, `close`, `resize <target> <width>x<height>` and `screenshot [target] [--output <file>]`; `mcp` serves [the same as tools](#the-tools). It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
 
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
 - A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back. The quotes are those of a POSIX shell, also on Windows, where Git has one.
 - A node that is out of view has the state `out-of-view`.
+- Below the line of a Table is one for each row in view: `row "<key>": "<text>", "<text>"`, and `selected` if it is; the line of the Table tells how many rows there are and which are shown. `node <target> --rows <first>-<last>` prints others, at most 1000.
+- `set-value` on a Table takes the keys of the rows to select, one argument each; keys of which one starts with `-` go behind `--`.
 - A Window whose frame is not as wide or high as it asks for has the state `sized-by-platform` if the backend is without `multiple_windows`: the platform decides that size (section 5), and it is no defect.
 - An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
@@ -525,7 +572,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 |---|---|---|
 | `apps` | | the list of the running applications: process id, program, titles |
 | `tree` | `pid?` | `tree` |
-| `node` | `target`, `pid?` | `node` |
+| `node` | `target`, `rows?`, `pid?` | `node`, with `--rows` |
 | `issues` | `pid?` | `issues` |
 | `screenshot` | `target?`, `pid?` | the picture, as an image |
 | `action` | `target`, `action`, `value?`, `pid?` | `click`, `set-value`, `toggle`, `submit`, `focus`, `scroll-to`, `close`, `resize` |
@@ -536,7 +583,7 @@ All but `action` are annotated as read-only. The actions are one tool with the n
 - What makes the command fail with exit code 2 or 3 is a result marked as an error (`isError`), with the same message and advice, which name tools and arguments instead of subcommands and options. Arguments that do not fit are answered as the SDK does, and so is an unknown tool, with a protocol error.
 - A target is not read by a shell, so it is printed as it is, such as `main/column[0]`. One with a space, a quote, a backslash or a character that is written as an escape is printed as a JSON string, which can be copied into the arguments as it is.
 - Calls run one after the other. They take effect and are answered in the order in which they arrive, so that a value is set before the click that follows it, also if both are sent at once. `ping` does not wait. A call that is cancelled while it waits is not run, and an action that has not begun when stdin closes is not run; such a call does not wait for its turn to be answered, as an error.
-- `value` is a string; `true`, `false` and numbers are taken as their text.
+- `value` is a string; `true`, `false` and numbers are taken as their text. For `set_value` on a Table it may be a list of keys.
 - `set-value` is taken for the action `set_value`, and a `pid` may be written as a float without a fraction.
 - Every call looks for the application anew, since an agent restarts it after each change. `pid` chooses among several, by the same rule as `--pid`.
 - The server has to find the sockets where the application puts them. Some agents give a server only a few environment variables; then `XDG_RUNTIME_DIR`, or `TMPDIR`, has to be in the server's configuration, or `LOCALAPPDATA` on Windows if the application has another one than usual.
@@ -572,6 +619,7 @@ if (nva_app_run(app) != NVA_OK)
 | `strings` | `const char *const *`, `const size_t *`, `size_t` | the texts, their lengths in bytes and their number. For a length, a string's rules hold; NULL in place of all lengths means that each text ends with a NUL. The list may be NULL with the number 0 |
 | a list of signals | `const nva_signal *`, `size_t` | handles and their number; it is copied, and may be NULL with the number 0 |
 | a callback | function pointer, `void *`, release function | see below |
+| records | a count, three functions, `void *`, release function | [see below](#records-of-a-table) |
 | a widget of the platform | `GtkWidget *`, `HWND`, `NSView *` | only in the headers for one platform |
 
 **Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>`, `nva_<kind>_bind_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. What exists for one platform only has its name, `nva_gtk_...`, `nva_win32_...` or `nva_appkit_...`. A property has no function that reads it (section 10).
@@ -608,6 +656,7 @@ The error handler is set with `nva_app_on_error`. It runs inside the call that h
 | Callback | Runs | May call |
 |---|---|---|
 | handler, task, effect | in a turn | everything but `nva_app_run` and `nva_app_destroy` |
+| `cells`, `keys`, `find` of records | in a turn, and for an action or a request of the inspection | everything but `nva_source_changed`, `nva_node_reset_records` and `nva_node_update_record` |
 | `value` of a bound property | in the call that binds, and in a turn | the same; but it should only pass a value |
 | `recompute` of a derived signal | in the call that makes it, in a turn, and in calls that need the value: `nva_signal_refresh`, and making a derived signal or binding a property that depends on it | the same without `nva_source_changed`, also where it calls something that calls back |
 | handler for errors | in the call that has failed, or in a turn | what the code may that has caused the error |
@@ -639,6 +688,10 @@ The program keeps the values. To set a state it compares the new value with the 
 `nva_signal_release` gives up the handle, not the signal: a derived signal, an effect or a bound property that depends on it keeps it, with its callback. So a callback finds its inputs up to date for as long as it runs, but their values are in the memory of the program, which has to keep them until the release function of the callback that reads them. Signals that are not released go with the application.
 
 **The value of a bound property.** The callback `value` gets the number `out`, and passes the value to the function for the type of the property, such as `nva_value_set_string(out, text, len)`, which checks and copies it. The last value that was accepted counts. If there is none, the property stays as it is. A function for another type is refused with `NVA_ERROR_KIND`, and a value that the property does not allow with `NVA_ERROR_VALUE`, at once and like every failed call, and what was passed before stays. `out` is valid until the callback returns, and an error after that.
+
+#### Records of a Table
+
+`nva_table_set_records(table, count, cells, keys, find, user_data, release)` gives a Table its records, which stay with the program (section 4). The three functions share `user_data`, and `release` runs once for all of them, when they are replaced or the node goes. `cells(user_data, first, count, columns, out)` passes `count * columns` texts to one call of `nva_value_set_strings(out, ...)`, record by record; `keys(user_data, first, count, out)` the `count` keys, none empty and all different; `find(user_data, keys, lengths, count, places)` writes the place of each key into `places`, which holds -1 for one that no record has. `find` may be NULL: the library then asks for all keys whenever it looks for one. A list of another length is `NVA_ERROR_VALUE`. The program changes its records and then calls `nva_node_reset_records(table, count)`, or `nva_node_update_record(table, index)` for one that has other texts and the same key, before it returns to the library, which goes on to ask by place. `nva_node_scroll_to(table, key, len)` shows one. A program compares and sorts its records itself. An event that carries the selection gets `const char *const *texts, const size_t *lengths, size_t count`, which live until the handler returns.
 
 **Widgets of GTK.** `nva_gtk_native_host_set_content(host, widget)` and `nva_gtk_native_host_remove_content(host)` are the two functions of section 6. They are in a header of their own, `nativane_gtk.h`, so that `nativane.h` needs no GTK, and only the library with that backend exports them. In the terms of GObject:
 

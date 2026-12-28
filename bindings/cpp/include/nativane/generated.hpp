@@ -1360,7 +1360,7 @@ public:
         return *this;
     }
 
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -1608,7 +1608,7 @@ public:
         return *this;
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -3041,7 +3041,7 @@ public:
         return *this;
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -3241,7 +3241,7 @@ public:
         return *this;
     }
 
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     ///
     /// It replaces the handler set before.
     template <class F>

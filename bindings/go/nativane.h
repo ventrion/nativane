@@ -1411,7 +1411,7 @@ nva_status nva_button_bind_text(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user activated the button. */
+/* The user activated the button, or the header of a column. */
 nva_status nva_button_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -1586,7 +1586,7 @@ nva_status nva_text_input_bind_placeholder(nva_node node,
 nva_status nva_text_input_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
-/* The user confirmed the text input. */
+/* The user confirmed the text input, or the selected rows. */
 nva_status nva_text_input_on_submit(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -2619,7 +2619,7 @@ nva_status nva_table_bind_multiple(nva_node node, const nva_signal *signals,
 nva_status nva_table_on_change(nva_node node, nva_strings_event_fn handler,
         void *user_data, nva_release_fn release);
 
-/* The user confirmed the text input. */
+/* The user confirmed the text input, or the selected rows. */
 nva_status nva_table_on_submit(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -2720,7 +2720,7 @@ nva_status nva_table_column_bind_sort(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user activated the button. */
+/* The user activated the button, or the header of a column. */
 nva_status nva_table_column_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 

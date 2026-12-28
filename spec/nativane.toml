@@ -364,7 +364,7 @@ doc = "The window was closed."
 
 [[event]]
 name = "click"
-doc = "The user activated the button."
+doc = "The user activated the button, or the header of a column."
 
 [[event]]
 name = "change"
@@ -372,7 +372,7 @@ doc = "The user changed the node's value."
 
 [[event]]
 name = "submit"
-doc = "The user confirmed the text input."
+doc = "The user confirmed the text input, or the selected rows."
 
 [[kind]]
 name = "Window"

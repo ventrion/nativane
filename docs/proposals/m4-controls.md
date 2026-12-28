@@ -488,7 +488,7 @@ A key is a text, not empty, and must be unique; two equal ones are an error. `up
 ### How it behaves
 
 - **Selection** is a list of keys, also without `multiple`, where it has one or none. Sorting keeps it. A record that is removed is no longer shown as selected, but its key stays in the value until the user selects again; `get` then returns nothing for it. No `change` is sent for it, as the user did nothing. After Ctrl+A, `change` carries the keys of all records; no texts are made for that.
-- **A click on a row** is `change`. A double click and Enter are `submit`, the event that TextInput has. Its handler reads the selection from the state.
+- **A click on a row** is `change`. A double click and Enter are `submit`, the event that TextInput has, which comes only while something is selected. Its handler reads the selection from the state.
 - **Sorting is done by the application,** because only it knows that 9 kB is less than 10 MB. The header gives `click`, and `sort` shows the arrow. A header without a handler does not react.
 - **The width of a column** is 120 pixels unless `width` or `grow` says otherwise. The user may drag it, and the application does not learn of that.
 - **The natural height of a Table** is ten rows.
@@ -502,7 +502,7 @@ A key is a text, not empty, and must be unique; two equal ones are an error. `up
 
 **In a turn, for the rows in view and a margin.** Table and List do it in the same way:
 
-1. The backend reports which rows are in view, as an input event, whenever that has changed. Windows [tells it](https://learn.microsoft.com/en-us/windows/win32/controls/lvn-odcachehint) by itself.
+1. The backend reports which rows are in view, whenever that has changed. This is a function of the sink and no input event: it may follow from `apply` or a new size, and only the last report counts. Windows [tells it](https://learn.microsoft.com/en-us/windows/win32/controls/lvn-odcachehint) by itself.
 2. In the turn, the core asks the application for those rows and the margin, as far as it does not have them. For a Table, one call gives the texts of all of them; for a List, the rows are built.
 3. The backend gets them with the batch, and the platform draws from that. A row that is not there yet is drawn empty and appears with the next picture.
 
@@ -513,7 +513,7 @@ So no application code runs while the platform draws or while `apply` runs, and 
 - **The texts are kept** while their row is in view or in the margin. Whoever scrolls back asks again.
 - **When the records have changed,** the core asks again for the whole range, once in a turn. A range that was reported before counts by position: the core cuts it to the number that there is now, and asks for what is there now. So the function never gets an old index. The new number and the texts are in one batch; if the view moves by it, the backend reports again.
 - **A click that waits** while the records change means the row that the user saw: the core has its key. Rows that it does not hold, as after Ctrl+A, count by position.
-- **The function only computes,** like that of `map`, and sees only the record. If it reads a state, such as a unit, a change of that does not run it again: the handler that sets the unit calls `table.records(...)` again, which keeps selection and position. If the function fails, its row stays empty, and the error goes to the error handler.
+- **The function only computes,** like that of `map`, and sees only the record. If it reads a state, such as a unit, a change of that does not run it again: the handler that sets the unit calls `table.records(...)` again, which keeps selection and position. If the function fails, the rows that were asked for with it stay empty, and the error goes to the error handler. In Rust such a function fails only with a panic; what it may not do, such as a change of the records, is an error for the handler, and the rows are shown all the same.
 
 **The alternative is the direct call:** the platform asks the function when it draws a row, and no row is ever empty. Against it: GTK makes rows [while it is told of a change](https://github.com/GNOME/gtk/blob/4.18.0/gtk/gtklistitemmanager.c#L1582), so inside `apply`. Between a change of the records and the turn, the platform asks with old indexes. And in Python each cell would need the global interpreter lock, for which it may wait a [switch interval](https://docs.python.org/3/library/sys.html#sys.setswitchinterval), 5 ms by default, if another thread is busy; a range needs it once.
 
@@ -837,7 +837,7 @@ These parts of the architecture document change on purpose. Each needs a decisio
 |---|---|---|
 | 2 | types `strings`, `bytes`, `shortcut`; `spelled`; `payload` | 2, 3, 6, 15, 18 |
 | 3 | `value` with several lines in a TextArea | 5 |
-| 3 | input events for the rows in view and the rows selected; the first may also follow from `apply` or a new size, not only from the user; an op with the number of rows and their texts | 9 |
+| 3 | a report of the rows in view, which may also follow from `apply` or a new size, and an input event for the rows selected; an op with the number of rows and their texts | 9 |
 | 3 | roots with an owner; opening one after the turn | 14, 15 |
 | 3 | a Window with Menus besides its child | 18 |
 | 4 | records as a signal that changes in place, without a comparison; functions for rows, which only compute | 9 |

@@ -1696,7 +1696,7 @@ func (n Button) BindText(value Signal[string]) Button {
 	return n
 }
 
-// OnClick sets the handler of an event: the user activated the button.
+// OnClick sets the handler of an event: the user activated the button, or the header of a column.
 //
 // It replaces the handler set before.
 func (n Button) OnClick(handler func()) Button {
@@ -1995,7 +1995,7 @@ func (n TextInput) OnChange(handler func(value string)) TextInput {
 	return n
 }
 
-// OnSubmit sets the handler of an event: the user confirmed the text input.
+// OnSubmit sets the handler of an event: the user confirmed the text input, or the selected rows.
 //
 // It replaces the handler set before.
 func (n TextInput) OnSubmit(handler func()) TextInput {
@@ -3779,7 +3779,7 @@ func (n Table) OnChange(handler func(selection []string)) Table {
 	return n
 }
 
-// OnSubmit sets the handler of an event: the user confirmed the text input.
+// OnSubmit sets the handler of an event: the user confirmed the text input, or the selected rows.
 //
 // It replaces the handler set before.
 func (n Table) OnSubmit(handler func()) Table {
@@ -3992,7 +3992,7 @@ func (n TableColumn) BindSort(value Signal[SortOrder]) TableColumn {
 	return n
 }
 
-// OnClick sets the handler of an event: the user activated the button.
+// OnClick sets the handler of an event: the user activated the button, or the header of a column.
 //
 // It replaces the handler set before.
 func (n TableColumn) OnClick(handler func()) TableColumn {

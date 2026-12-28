@@ -1339,7 +1339,7 @@ impl Button {
         *self
     }
 
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -1570,7 +1570,7 @@ impl TextInput {
         *self
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -2914,7 +2914,7 @@ impl Table {
         *self
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -3100,7 +3100,7 @@ impl TableColumn {
         *self
     }
 
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     ///
     /// It replaces the handler set before.
     #[track_caller]

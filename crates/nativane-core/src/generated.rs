@@ -332,11 +332,11 @@ pub enum EventKind {
     CloseRequested,
     /// The window was closed.
     Closed,
-    /// The user activated the button.
+    /// The user activated the button, or the header of a column.
     Click,
     /// The user changed the node's value.
     Change,
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     Submit,
 }
 

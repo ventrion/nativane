@@ -247,18 +247,40 @@ list.clear();
 
 A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records<T>`, made by `ui.records(items, key)`; `key` returns a text that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
 
+The function of `records(files, ...)` returns the texts of one record, in the order of the columns. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+```rust
+let files = ui.records(read_folder(), |file: &File| file.path.clone());
+let chosen = ui.state(Vec::new());
+
+let table = ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+        .on_click(move || files.sort_by(|a, b| a.name.cmp(&b.name))))
+    .child(ui.table_column().text("Size").width(90).text_align(TextAlign::End)
+        .on_click(move || files.sort_by(|a, b| a.size.cmp(&b.size))))
+    .records(files, |file| [file.name.clone(), format!("{} kB", file.size)])
+    .on_change(move |keys| chosen.set(keys))
+    .on_submit(move || open(chosen.get()));
+
+files.update("src/main.rs", |file| file.size = 12);
+```
+
 | Method | What it does |
 |---|---|
 | `get(key)` | A copy of the record, or `None`. |
 | `put(record)` | Replaces the one with the same key, or adds it at the end. |
 | `insert(index, record)` | Adds it at this place. |
-| `update(key, \|record\| ...)` | Changes one in place. The key stays the same. |
-| `remove(key)` | Takes it out. |
+| `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
 | `set(records)` | Replaces all. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
 
-Two records with the same key are an error, which changes nothing. `get`, `update` and `remove` of a key that is gone do nothing. The selection of a Table is a list of keys, so it survives sorting. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there. The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn).
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
 ## Other threads
 
@@ -522,7 +544,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `FnMut() + 'static` | The user activated the button. |
+| `on_click(handler)` | `FnMut() + 'static` | The user activated the button, or the header of a column. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -552,7 +574,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | Event | The handler | When |
 |---|---|---|
 | `on_change(handler)` | `FnMut(String) + 'static` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
-| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input. |
+| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input, or the selected rows. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -733,7 +755,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | Event | The handler | When |
 |---|---|---|
 | `on_change(handler)` | `FnMut(Vec<String>) + 'static` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
-| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input. |
+| `on_submit(handler)` | `FnMut() + 'static` | The user confirmed the text input, or the selected rows. |
 
 [Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `records(records, |record| texts)`, `scroll_to(key)`, `detach()`, `destroy()`.
 
@@ -778,7 +800,7 @@ Shared properties: [common](#shared-common).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `FnMut() + 'static` | The user activated the button. |
+| `on_click(handler)` | `FnMut() + 'static` | The user activated the button, or the header of a column. |
 
 [Other methods](#other-methods): `detach()`, `destroy()`.
 
