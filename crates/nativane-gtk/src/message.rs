@@ -1,0 +1,194 @@
+//! A Message: a window of our own that looks like that of GTK's message dialog,
+//! with the title in bold, the text below, and the buttons side by side at the
+//! bottom.
+//!
+//! GTK's `AlertDialog` is not used: it makes its window from the texts that it
+//! has when it is shown and follows no later change, and the window is private,
+//! so that neither the inspection nor the rule for a key that is held down could
+//! reach its buttons (ADR 0024).
+
+use std::rc::Weak;
+
+use gtk4::prelude::*;
+use gtk4::{accessible, pango};
+use nativane_core::{Answer, NodeId, PropertyId, Value};
+
+use crate::backend::{Shared, Signal};
+use crate::controls;
+
+/// The height at which a title and a long text scroll, so that the buttons stay
+/// on the screen.
+const MAX_SAID: i32 = 400;
+
+/// What is in the window of a Message.
+#[derive(Clone)]
+pub(crate) struct Message {
+    window: gtk4::Window,
+    title: gtk4::Label,
+    text: gtk4::Label,
+    /// In the order in which they are shown, as GTK has them: the one that
+    /// confirms last.
+    buttons: [(Answer, gtk4::Button); 3],
+}
+
+/// The window of a Message, which is not on the screen yet.
+pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
+    let window = gtk4::Window::builder()
+        .accessible_role(gtk4::AccessibleRole::AlertDialog)
+        .resizable(false)
+        .deletable(false)
+        .build();
+    // What the theme knows a message dialog of GTK by.
+    window.add_css_class("dialog");
+    window.add_css_class("message");
+    window.set_title(Some(""));
+    // As GTK's, without a title bar, but for a strip to drag it by.
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    bar.set_size_request(-1, 16);
+    window.set_titlebar(Some(&bar));
+
+    let label = |class: Option<&str>| {
+        let label = gtk4::Label::new(None);
+        label.set_halign(gtk4::Align::Center);
+        label.set_justify(gtk4::Justification::Center);
+        label.set_wrap(true);
+        label.set_wrap_mode(pango::WrapMode::WordChar);
+        label.set_max_width_chars(60);
+        class
+            .into_iter()
+            .for_each(|class| label.add_css_class(class));
+        label
+    };
+    let (title, text) = (label(Some("title")), label(None));
+    title.set_visible(false);
+    text.set_visible(false);
+    let said = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    said.set_margin_start(30);
+    said.set_margin_end(30);
+    said.append(&title);
+    said.append(&text);
+    let scrolled = gtk4::ScrolledWindow::new();
+    scrolled.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scrolled.set_propagate_natural_height(true);
+    scrolled.set_max_content_height(MAX_SAID);
+    scrolled.set_focusable(false);
+    scrolled.set_child(Some(&said));
+
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    row.add_css_class("dialog-action-area");
+    row.set_homogeneous(true);
+    row.set_hexpand(true);
+    let buttons = [Answer::Cancel, Answer::Reject, Answer::Confirm].map(|answer| {
+        let button = gtk4::Button::new();
+        button.set_hexpand(true);
+        // The core tells of no text that a Message has by nature.
+        button.set_visible(answer == Answer::Confirm);
+        if answer == Answer::Confirm {
+            button.set_label("OK");
+        }
+        let shared = shared.clone();
+        button.connect_clicked(move |_| {
+            if let Some(shared) = shared.upgrade()
+                && !shared.clicks.take_astray()
+            {
+                shared.signal(node, Signal::Answer(answer));
+            }
+        });
+        row.append(&button);
+        (answer, button)
+    });
+    let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    actions.add_css_class("dialog-action-box");
+    actions.append(&row);
+
+    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    content.add_css_class("dialog-vbox");
+    // The theme paints the background of a window behind it; with the class, a
+    // picture of the content has it too.
+    content.add_css_class("background");
+    content.add_css_class("nativane");
+    content.append(&scrolled);
+    content.append(&actions);
+    controls::keep_left_to_right(content.upcast_ref());
+    window.set_child(Some(&content));
+
+    let message = Message {
+        window,
+        title,
+        text,
+        buttons,
+    };
+    message
+        .window
+        .set_default_widget(Some(message.button(Answer::Confirm)));
+    message
+}
+
+impl Message {
+    pub fn window(&self) -> &gtk4::Window {
+        &self.window
+    }
+
+    pub fn button(&self, answer: Answer) -> &gtk4::Button {
+        let [(_, cancel), (_, reject), (_, confirm)] = &self.buttons;
+        match answer {
+            Answer::Cancel => cancel,
+            Answer::Reject => reject,
+            Answer::Confirm => confirm,
+        }
+    }
+
+    /// Writes a property that only a Message has, or its title.
+    pub fn set(&self, property: PropertyId, value: &Value) {
+        let shown = controls::text(value);
+        match property {
+            PropertyId::Title => {
+                self.window.set_title(Some(&shown));
+                self.title.set_text(&shown);
+                self.title.set_visible(!shown.is_empty());
+            }
+            PropertyId::Text => {
+                self.text.set_text(&shown);
+                self.text.set_visible(!shown.is_empty());
+            }
+            _ => {
+                let mut buttons = self.buttons.iter();
+                let found = buttons.find(|(answer, _)| answer.property() == property);
+                let Some((_, button)) = found else {
+                    return;
+                };
+                // The focus does not go to another button when this one goes,
+                // where the next key would press what nobody has chosen.
+                let focus = gtk4::prelude::GtkWindowExt::focus(&self.window);
+                let loses_focus = shown.is_empty() && focus.as_ref() == Some(button.upcast_ref());
+                button.set_label(&shown);
+                button.set_visible(!shown.is_empty());
+                if loses_focus {
+                    self.button(Answer::Confirm).grab_focus();
+                }
+            }
+        }
+    }
+
+    /// Tells assistive technology the name and the description: those of the
+    /// application, and without them the title and the text.
+    pub fn name(&self, label: &str, description: &str) {
+        controls::describe_one(self.window.upcast_ref(), label, description);
+        if label.is_empty() {
+            let title: &gtk4::Accessible = self.title.upcast_ref();
+            self.window
+                .update_relation(&[accessible::Relation::LabelledBy(&[title])]);
+        } else {
+            self.window
+                .reset_relation(gtk4::AccessibleRelation::LabelledBy);
+        }
+        if description.is_empty() {
+            let text: &gtk4::Accessible = self.text.upcast_ref();
+            self.window
+                .update_relation(&[accessible::Relation::DescribedBy(&[text])]);
+        } else {
+            self.window
+                .reset_relation(gtk4::AccessibleRelation::DescribedBy);
+        }
+    }
+}

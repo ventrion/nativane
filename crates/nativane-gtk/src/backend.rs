@@ -15,17 +15,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
-    Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, TurnError, UsageError, Value, View,
-    WidgetKind, positions_to_show,
+    Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
+    Capability, CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
+    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, TurnError,
+    UsageError, Value, View, WidgetKind, positions_to_show,
 };
 
+use crate::click::Clicks;
 use crate::container::{Container, Role};
 use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::message::Message;
 use crate::select::{self, Select};
 use crate::slider::Slider;
 use crate::table::{self, Column, Table};
@@ -66,11 +68,15 @@ pub(crate) enum Signal {
     /// Enter in a window, with no control that takes the key.
     Enter,
     Close,
+    /// A button of a Message.
+    Answer(Answer),
 }
 
 pub(crate) struct Node {
     pub kind: WidgetKind,
     pub widget: gtk4::Widget,
+    /// What is in the window of a Message.
+    pub message: Option<Message>,
     /// Where the children go; for a Window its content area.
     pub host: Option<Container>,
     pub parent: Option<NodeId>,
@@ -132,6 +138,7 @@ pub(crate) struct Shared {
     /// The Windows whose Dialogs are to be put into order.
     pub changes: RefCell<Vec<Change>>,
     pub keys: RefCell<Keys>,
+    pub clicks: Clicks,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
 
@@ -225,6 +232,7 @@ impl GtkBackend {
             opened: RefCell::default(),
             changes: RefCell::default(),
             keys: RefCell::default(),
+            clicks: Clicks::default(),
             settings: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
@@ -728,6 +736,7 @@ impl Shared {
                 Signal::Submit => InputEvent::Submit { node },
                 Signal::Enter => InputEvent::Enter { node },
                 Signal::Close => InputEvent::CloseRequested { node },
+                Signal::Answer(answer) => InputEvent::Answer { node, answer },
             }
         };
         // The control looks different, whatever the application makes of it.
@@ -1116,8 +1125,8 @@ impl Shared {
 
     fn create(self: &Rc<Self>, node: NodeId, kind: WidgetKind) {
         let prepared = self.prepared.borrow_mut().remove(&node);
-        let (widget, host) = match prepared {
-            Some(host) => (host.upcast(), None),
+        let (widget, host, message) = match prepared {
+            Some(host) => (host.upcast(), None, None),
             None => controls::create(Rc::downgrade(self), node, kind),
         };
         if let Some(window) = widget.downcast_ref::<gtk4::Window>() {
@@ -1139,6 +1148,7 @@ impl Shared {
             kind,
             known: controls::content(&widget),
             widget,
+            message,
             host,
             parent: None,
             children: Vec::new(),
@@ -1153,7 +1163,7 @@ impl Shared {
             text: None,
             known_rows: Arc::default(),
             reported: None,
-            drawing: kind.is_window().then(Drawing::default),
+            drawing: kind.has_own_window().then(Drawing::default),
         };
         self.nodes.borrow_mut().insert(node, entry);
     }
@@ -1189,7 +1199,11 @@ impl Shared {
             (entry.widget.clone(), entry.kind)
         };
         // Shown by `follow_dialogs`.
-        if kind == WidgetKind::Dialog && property == PropertyId::Visible {
+        if kind.is_owned() && property == PropertyId::Visible {
+            return;
+        }
+        if kind == WidgetKind::Message {
+            self.set_message(node, property, value);
             return;
         }
         // A window is shown with its first frame, not before.
@@ -1223,6 +1237,22 @@ impl Shared {
             if let Some(Some((label, description, text))) = names {
                 controls::describe(&widget, &label, &description, text.as_deref());
             }
+        }
+    }
+
+    /// Writes a property into a Message and names it again, as GTK gives a
+    /// window a new name with a new title.
+    fn set_message(&self, node: NodeId, property: PropertyId, value: &Value) {
+        let found = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&node).and_then(|entry| {
+                let names = (entry.label.clone(), entry.description.clone());
+                entry.message.clone().map(|message| (message, names))
+            })
+        };
+        if let Some((message, (label, description))) = found {
+            message.set(property, value);
+            message.name(&label, &description);
         }
     }
 
@@ -1416,12 +1446,29 @@ impl Shared {
         // The keyboard does not reach what is behind a Dialog, though its
         // window keeps the focus inside it.
         let is_covered = self.top(node).is_some_and(|top| self.is_covered(top));
-        let focused = !kind.is_window()
+        let focused = !kind.has_own_window()
             && !is_covered
             && host.is_none()
             && gtk4::prelude::GtkWindowExt::focus(&window)
                 .zip(focusable)
                 .is_some_and(|(focus, widget)| focus == widget || focus.is_ancestor(&widget));
+        if kind == WidgetKind::Message {
+            let frame = Rect {
+                x: 0.0,
+                y: 0.0,
+                width: content.width().into(),
+                height: content.height().into(),
+            };
+            return Some(Observed {
+                frame,
+                window_frame: frame,
+                content_size: Size {
+                    width: frame.width,
+                    height: frame.height,
+                },
+                focused,
+            });
+        }
         if kind.is_window() {
             let frame = Rect {
                 x: 0.0,
@@ -1606,6 +1653,18 @@ impl Shared {
         let table = widget.downcast_ref::<Table>();
         let column = widget.downcast_ref::<Column>();
         match action {
+            &Action::Answer(answer) => {
+                let message = {
+                    let nodes = self.nodes.borrow();
+                    nodes.get(&node).and_then(|entry| entry.message.clone())
+                };
+                let message = message.ok_or(ActionError::Unsupported)?;
+                let button = message.button(answer);
+                if !button.is_mapped() {
+                    return Err(ActionError::Failed("the button is not shown".into()));
+                }
+                button.emit_clicked();
+            }
             Action::SetValue(value) if slider.is_some() => {
                 let allowed = PropertyId::Number.check(value);
                 allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
@@ -1872,6 +1931,8 @@ impl Backend for GtkBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         // Not busy: what the control says now is what the user would say.
         self.0.flush();
+        // What it presses was not clicked twice.
+        self.0.clicks.end();
         // The last one counts.
         if matches!(action, Action::Focus) {
             self.0.awaited_focus.take();
