@@ -145,7 +145,7 @@ mod suite {
                     match covered {
                         Ok(covered) => self.covered().add(&covered),
                         Err(kind) => {
-                            let reason = format!("the backend has no {} yet", kind.name());
+                            let reason = format!("the backend has no {kind} yet");
                             return Ok(Completion::ignored_with(reason));
                         }
                     }

@@ -1021,6 +1021,8 @@ impl Shared {
             }
             // For the List, which this backend does not have yet.
             Op::SetListRows { .. } => {}
+            // This backend opens none yet, see `WITHOUT_CONTEXT_MENUS`.
+            Op::SetContextMenu { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
                     entry.column.is_clickable = is_clickable;

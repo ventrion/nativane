@@ -41,15 +41,20 @@ fn main() -> ExitCode {
 /// Fails as long as a backend lacks a kind, which `unfinished` in the API spec
 /// allows while a milestone is built.
 fn finished(root: &Path) -> ExitCode {
-    let kinds = match gen_files::spec(root) {
-        Ok(spec) => spec.kinds,
+    let spec = match gen_files::spec(root) {
+        Ok(spec) => spec,
         Err(error) => {
             eprintln!("error: {error}");
             return ExitCode::FAILURE;
         }
     };
     let mut result = ExitCode::SUCCESS;
-    for kind in kinds.iter().filter(|kind| !kind.unfinished.is_empty()) {
+    let without = &spec.without_context_menus;
+    if !without.is_empty() {
+        eprintln!("{} opens no context menus yet", without.join(", "));
+        result = ExitCode::FAILURE;
+    }
+    for kind in spec.kinds.iter().filter(|kind| !kind.unfinished.is_empty()) {
         eprintln!("{} has no {} yet", kind.unfinished.join(", "), kind.name);
         result = ExitCode::FAILURE;
     }

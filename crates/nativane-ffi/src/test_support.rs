@@ -200,13 +200,16 @@ extern "C" fn nva_test_is_out_of_view(node: u64) -> i32 {
     })
 }
 
-/// Whether the platform does not have the kind of a node yet.
+/// Whether the platform does not have the kind of a node yet, or does not open the context
+/// menu that it has.
 #[unsafe(no_mangle)]
 extern "C" fn nva_test_is_unfinished(node: u64) -> i32 {
     export(c"nva_test_is_unfinished", node, move || {
         with_node(node, |app, node| {
             let backend = app.core.backend_info().name;
-            Ok(app.core.kind(node)?.unfinished().contains(&backend))
+            let has_menu = app.core.context_menu(node)?.is_some();
+            Ok(app.core.kind(node)?.unfinished().contains(&backend)
+                || has_menu && nativane_core::WITHOUT_CONTEXT_MENUS.contains(&backend))
         })
     })
 }

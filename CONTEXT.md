@@ -50,6 +50,10 @@ _Avoid_: Divider, rule, spacer
 The widget kind of a list of commands that opens. Those of a Window are its menu bar.
 _Avoid_: Menu strip, submenu (it is a Menu in a Menu)
 
+**Context menu**:
+A Menu that belongs to a node and opens there, with the right button for example. It is no child of the node.
+_Avoid_: Popup menu, shortcut menu, right-click menu
+
 **MenuItem**:
 The widget kind of one command in a Menu.
 _Avoid_: Command, menu entry, action (which is something the inspection performs)

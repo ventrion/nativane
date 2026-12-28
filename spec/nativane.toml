@@ -32,6 +32,10 @@
 major = 0
 minor = 6
 
+# Which backends do not open context menus yet. It goes like `unfinished` at a kind.
+[context_menu]
+unfinished = ["win32", "appkit"]
+
 [[capability]]
 name = "multiple_windows"
 code = 1

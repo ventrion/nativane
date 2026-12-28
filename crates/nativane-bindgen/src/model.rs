@@ -5,6 +5,8 @@
 pub struct Spec {
     /// The version of the C ABI.
     pub abi: AbiVersion,
+    /// The backends that open no context menus yet, each one of [`BACKENDS`].
+    pub without_context_menus: Vec<String>,
     /// Features a backend may or may not have.
     pub capabilities: Vec<Capability>,
     /// The enums properties and payloads may use.
