@@ -318,16 +318,16 @@ public:
         change(&nva_node_close, {"dialog", "close", where});
     }
 
-    /// Shows it over `owner`, a `window` or another `dialog`, and does not wait for it
+    /// Shows it over `below`, a `window` or another `dialog`, and does not wait for it
     /// to be closed. While it is shown, the user cannot operate the windows that it is
     /// in front of, and everything else goes on.
     ///
-    /// It is open until it is closed, by `close` or with `owner`. Opening it again is an
+    /// It is open until it is closed, by `close` or with `below`. Opening it again is an
     /// error: make a new one.
-    void open(nativane::owner owner,
+    void open(const nativane::owner& below,
         std::source_location where = std::source_location::current()) const
     {
-        detail::open(handle(), owner, {"dialog", "open", where});
+        detail::open(handle(), below, {"dialog", "open", where});
     }
 
 private:

@@ -10,7 +10,7 @@ import nativane "github.com/ventrion/nativane/bindings/go"
 func every(ui nativane.UI) error {
 	log := newEventLog(ui)
 	all := ui.Column()
-	main := ui.Window().ID("window").
+	ui.Window().ID("window").
 		AccessibleLabel("accessible_label of Window é🙂").
 		AccessibleDescription("accessible_description of Window é🙂").
 		Title("title of Window é🙂").
@@ -295,6 +295,7 @@ func every(ui nativane.UI) error {
 		MaxHeight(nativane.Auto))
 	all.Child(ui.Column().ID("insets_uniform").
 		Padding(18))
+	owner := ui.Window().ID("owner")
 	ui.Dialog().ID("dialog").
 		AccessibleLabel("accessible_label of Dialog é🙂").
 		AccessibleDescription("accessible_description of Dialog é🙂").
@@ -302,13 +303,13 @@ func every(ui nativane.UI) error {
 		Width(105).
 		Height(106).
 		OnCloseRequested(func() { log.event("dialog", "close_requested") }).
-		Open(main)
+		Open(owner)
 	ui.Dialog().ID("dialog_visible").
 		Visible(false).
-		Open(main)
+		Open(owner)
 	ui.Dialog().ID("dialog_closed").
 		OnClosed(func() { log.event("dialog_closed", "closed") }).
-		Open(main)
+		Open(owner)
 	all.Child(log.label())
 	return nil
 }

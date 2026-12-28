@@ -6,7 +6,7 @@
 pub use nativane_core::{Align, AlignSelf, Justify, ScrollAxis};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
-use crate::node::{Child, Node};
+use crate::node::{Child, Node, Owner};
 use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
 use crate::{Insets, Length};

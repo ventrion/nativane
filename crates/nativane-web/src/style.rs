@@ -263,6 +263,7 @@ pub(crate) fn inline_style(
             let _ = write!(css, "white-space:{white_space};");
         }
         WidgetKind::Window
+        | WidgetKind::Dialog
         | WidgetKind::ScrollView
         | WidgetKind::Button
         | WidgetKind::TextInput

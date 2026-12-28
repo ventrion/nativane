@@ -22,7 +22,7 @@ The kinds of node are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`
 Do not search for these, they do not exist yet:
 
 - No other controls: no drop-down list, radio button, slider, progress bar, table, list view, tabs, image or text field with several lines. A list is a Column with a Row for each entry. For the rest, put a widget of the platform into a NativeHost.
-- No menus, dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
+- No menus, messages, file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust. Applications in C++, Python and Go run on Linux, Windows and macOS.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
@@ -49,7 +49,8 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** put what may not fit into a ScrollView. Its one child is usually a Column. **Do** let it fill its container in the direction in which it scrolls, or give it a `height`: in a Column with `grow` 1, in a Row with `align` `stretch` of the Row. The containers around it fill theirs in the same way, up to the Window. Then it takes what the others leave, at least 100 pixels, whatever is in it. **Don't** leave that out: its content then counts, and what is next to it may get too little room and stick out. In a Row without `stretch` it is as high as its content, sticks out, and does not scroll. Call `scroll_into_view` on a node to show it.
 - **Don't** make lists of thousands of nodes. Every node has a control, also one that is out of view.
 - **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
-- **Don't** put a second child into a Window or a ScrollView. Put a Column into it.
+- **Do** ask with a Dialog what the user has to answer before going on: make it, give it one child, and `open` it over the window. **Don't** wait for it: what follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
+- **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
 
 ## The loop: start, look, operate, correct
 

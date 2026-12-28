@@ -366,10 +366,10 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if kind.owned {
-        let doc = "Shows it over `owner`, a `window` or another `dialog`, and does not wait for it\n\
+        let doc = "Shows it over `below`, a `window` or another `dialog`, and does not wait for it\n\
              to be closed. While it is shown, the user cannot operate the windows that it is\n\
              in front of, and everything else goes on.\n\n\
-             It is open until it is closed, by `close` or with `owner`. Opening it again is an\n\
+             It is open until it is closed, by `close` or with `below`. Opening it again is an\n\
              error: make a new one.";
         for line in doc.lines() {
             let line = format!("    /// {line}");
@@ -377,8 +377,8 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         }
         let _ = writeln!(
             out,
-            "    void open(nativane::owner owner,\n        {WHERE}) const\n    {{\n        \
-             detail::open(handle(), owner, {});\n    }}\n",
+            "    void open(const nativane::owner& below,\n        {WHERE}) const\n    {{\n        \
+             detail::open(handle(), below, {});\n    }}\n",
             class.call("open")
         );
     }

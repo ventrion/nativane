@@ -52,15 +52,16 @@ While a milestone is built, a kind may name the backends that do not have it yet
 
 ### First widget set
 
-Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window also has `enabled` (true) and the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window and Dialog also has `enabled` (true) and the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
 | Window | exactly one | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
+| Dialog | exactly one | as Window | as Window |
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
 | ScrollView | one | `axis` (vertical; or horizontal) | |
 | Label | none | `text` (""), `wrap` (true) | |
-| Button | none | `text` ("") | `click` |
+| Button | none | `text` (""), `primary` (false) | `click` |
 | TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
 | Checkbox | none | `text` (""), `checked` (false) | `change(checked: bool)` |
 | Toggle | none | `text` (""), `checked` (false) | `change(checked: bool)` |
@@ -85,7 +86,18 @@ A Slider and a ProgressBar are 160 pixels wide where nothing else says so, and a
 
 The wheel never changes the value of a control, of any kind, also not of one that has the focus. Over a control it scrolls the ScrollView around it, and without one it does nothing. Else the user would change a setting by scrolling past it. Only what an application puts into a NativeHost gets the wheel first (section 6).
 
-Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
+A Dialog is a small window over another one, its owner, which the user cannot operate meanwhile. The method `open(window)` shows it; section 3, "Windows with an owner", says what holds.
+
+**The primary button.** `primary` marks the Button that Enter presses in its Window or Dialog, and gives it the colour that the platform has for such a button. The rule is the same on all platforms, also where the platform's own differs:
+
+- The control with the focus comes first. A Button with the focus presses itself, primary or not. A TextInput with a handler for `submit` calls that, and nothing else. An input method, a list that is open and the widget in a NativeHost keep the key.
+- In every other case Enter presses the primary button: with the focus on a TextInput without that handler, on a Checkbox, Toggle or Slider, or on nothing. An Enter that repeats because the key is held down does not count there.
+- Of several, it is the first in the order of the tree that is not hidden. If that one is disabled, nothing happens, and no other is pressed instead. One that is scrolled out of view is pressed where it is. All of them have the colour.
+- A button in another window is never meant, also not in the owner of a Dialog.
+
+The core finds the button. The backend reports `Submit` for a TextInput, as always, and `Enter` for the root where no control takes the key; it does not use the default button of the platform.
+
+Window behaviour, which also holds for a Dialog: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
 
 ## 3. Core and backend
 
@@ -110,6 +122,7 @@ pub enum Op {
     Create { node: NodeId, kind: WidgetKind },
     Set { node: NodeId, property: PropertyId, value: Value },
     Insert { parent: NodeId, child: NodeId, index: usize },
+    Open { node: NodeId, owner: NodeId },          // a Dialog
     Remove { parent: NodeId, child: NodeId },
     Destroy { node: NodeId },
     SetFrame { node: NodeId, frame: Rect },
@@ -120,6 +133,7 @@ pub enum InputEvent {
     Edit { node: NodeId, value: Value },           // the property is the one in EventSignature
     Click { node: NodeId },
     Submit { node: NodeId },
+    Enter { node: NodeId },                        // in a root, and no control takes the key
     CloseRequested { node: NodeId },
 }
 ```
@@ -131,7 +145,7 @@ pub enum InputEvent {
 3. **User edits.** For a value the user changed, the core stores the value from the input event, does not send it back as an op, and then emits `change`. So a backend that keeps a copy of the value takes the edit over itself, or it would write the older value the next time it writes the control for another reason. A TextInput has one line, so the core removes line breaks (CR and LF) from its `value` and `placeholder`, whether the application, the user or an action sets them. If an edit held some, the core does send the value without them back, the control applies it by rule 5, and `change` carries it, if it differs from what the core had. A browser turns a pasted inner line break into a space before the core sees it, while GTK gives the break to the core, which removes it. The text field of macOS makes spaces of those that are pasted, like the browser. The control of Windows would drop everything after the first one, so the Win32 backend removes them as it pastes.
 4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
 5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not. When it writes a different value, a caret that was at the end of the old content goes to the end of the new one. Any other caret stays as many characters (code points) from the start as it was, or goes to the end of a new content that is shorter than that. CR and LF before the caret do not count, as the core has removed them from what it writes. A selection collapses to the caret. This holds for the control that has the focus. Without the focus the caret may go to the end, because in some browsers setting a selection takes the focus.
-6. **Errors, not panics.** A stale handle, wrong kind, invalid parent, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
+6. **Errors, not panics.** A stale handle, wrong kind, invalid parent or owner, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
 7. **One UI thread.** Everything runs on the thread that created the application. Another thread may only end it with `quit`, or hand it work: `post(callback)` runs the callback in the next turn, or in a later one if there is much to do (see [Turn](#turn)), and `post_after_turn(callback)`, for tools such as the inspection, right after a turn, so that it may run turns itself. `follow_turns(callback)` does the same after every turn until the callback says that it is done, for a tool that has to wait without holding up the platform's loop; those posted after it wait for that, so their order stays. While such a callback runs or waits for the next turn, the others do not request a turn, so that it can tell whether the application has settled. A request that was already on its way may still arrive and costs one more turn.
 
 ### What a backend does
@@ -161,7 +175,7 @@ An input event whose value the property does not allow, or that does not fit the
 
 ### Tree
 
-A Window is a root from its creation and never a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
+A Window is a root from its creation, a Dialog from `open`, and neither is ever a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
 
 A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `nativane-core`); an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
 
@@ -171,6 +185,16 @@ Hiding or disabling a node covers its subtree. The core drops clicks and submits
 
 A handle consists of a slot and its generation, of 22 bits each. A slot whose generations have run out is not used again, so an old handle never becomes valid.
 
+**Windows with an owner** ([ADR 0021](adr/0021-windows-with-an-owner.md)). `open(dialog, owner)` shows a Dialog over a Window or another Dialog. It is a root from then on, comes on the screen after the turn, and nothing waits for it.
+
+- **Before,** a Dialog is a detached node: alive, not shown, in no list of roots, and it does not keep the application running. One that is never opened stays so until it is closed or destroyed or the application ends; `quit` does not run its `closed`. It is never a child, and `add_root` and `detach` refuse it.
+- **Refused,** with no change: to open another kind; to open one that is open, over whatever window; an owner that is neither a Window nor a Dialog, or a Dialog that is not open, also the Dialog itself; a window of another application on the same thread.
+- **Operating.** Of a Window and all Dialogs over it, directly or over each other, the user can operate only the last one opened that is shown. So a message that comes up while a Dialog is open is in front, whichever of the two it was opened over, and stays when that Dialog is closed. For the others the core refuses actions (`Covered`, with the one in front) and drops clicks, submits and requests to close that were queued: the second click of a double click does not open a second Dialog. An edit is stored, as always. `scroll_into_view` works, `focus` does nothing. Turns, posted work, changes of the tree and other Windows with their Dialogs go on.
+- **Shown** is a Dialog while it is visible and so is every window that it is over. An owner that is not shown yet comes up first, and the Dialog over it. One that is hidden with `visible` is in nobody's way, stays open, and keeps its place in the order.
+- **Closing.** `close`, the button of the window and Escape do what they do for a Window: with `close_requested` the handler decides, then `closed` runs and the Dialog is destroyed. Escape asks only if no control takes the key, such as an open list or an input method, and it never closes a Window. A Dialog that was closed cannot be opened again; the application makes a new one.
+- **With its owner.** When a window closes, also by `quit`, the Dialogs over it close before it, the last one opened first, each with its `closed` and without `close_requested`, all in one piece of work. One that a handler opens over a window that is closing goes with it, unseen and without `closed`. `destroy` on the owner destroys them without an event. So a Dialog never outlives its Window, and the application ends with its last Window.
+- **Focus.** When a Dialog comes up, the first control in it that takes the focus gets it, in the order of Tab, unless the turn gives it to another one with `focus`. When it goes, the control that had the focus before gets it back, if it still can. If another Dialog came up in between, that one keeps the focus, and passes it on to there later.
+
 **Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
 
 **Into view.** `scroll_into_view(node)` scrolls the ScrollViews around a node, from the inner to the outer ones, no further than needed to show it: as a step after the focus, with the same rules. In each ScrollView the last call before that counts. What the change of focus causes comes before it: if a handler changes something or calls `focus` again, or the control that had the focus reports an edit, the turn settles that first. A node that is in none, or not shown by then, is no error, and nothing happens; one that is disabled can be shown. Only a Window, which is never in one, is refused. The application can neither read nor set the position otherwise. `focus` shows its node too, and so does the user who reaches a control with Tab, but not the focus that a node keeps when it moves.
@@ -179,7 +203,7 @@ A node that moves within its window keeps the focus. One that is destroyed, deta
 
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
 
-**Quitting.** `quit` ends the application in the same or the next turn, for a "Quit" in a menu or Ctrl-C. It may be called on every thread. It takes effect when the handler or callback that is running has returned and the input that waits then has been handled, with its handlers: the handler of `closed` is where an application saves, so it finds what the user has typed. Input is limited by the user, so this does not hold `quit` up; what arises while it is handled is not waited for. Posted callbacks are overtaken: those that have not run do not run any more, and are released with the application, on its thread. Who wants something done before the end posts a callback that does it and then quits: that one comes after those posted before it. `quit` closes every window, one after the other in the order of their creation, in one piece of work. `closed` runs for each, and nobody is asked with `close_requested`: an application that wants to ask does so before it calls `quit`. A handler finds its own window and those that come after it. Then the application is finished, whatever the handlers do. A window that one of them opens, or an effect after them, is not shown and does not keep the application running; it is destroyed in the same turn, without a `closed` of its own. It is no error either, because the same handler opens the next window for good reason when the user has closed one. Once the windows are closed, the backend gets no `Create` any more. Before the start, `quit` closes the windows in the first turn, and none is shown.
+**Quitting.** `quit` ends the application in the same or the next turn, for a "Quit" in a menu or Ctrl-C. It may be called on every thread. It takes effect when the handler or callback that is running has returned and the input that waits then has been handled, with its handlers: the handler of `closed` is where an application saves, so it finds what the user has typed. Input is limited by the user, so this does not hold `quit` up; what arises while it is handled is not waited for. Posted callbacks are overtaken: those that have not run do not run any more, and are released with the application, on its thread. Who wants something done before the end posts a callback that does it and then quits: that one comes after those posted before it. `quit` closes every window, one after the other in the order of their creation, the Dialogs over each before it, in one piece of work. `closed` runs for each, and nobody is asked with `close_requested`: an application that wants to ask does so before it calls `quit`. A handler finds its own window and those that come after it. Then the application is finished, whatever the handlers do. A window that one of them opens, or an effect after them, is not shown and does not keep the application running; it is destroyed in the same turn, without a `closed` of its own. It is no error either, because the same handler opens the next window for good reason when the user has closed one. Once the windows are closed, the backend gets no `Create` any more. Before the start, `quit` closes the windows in the first turn, and none is shown.
 
 ### Turn
 
@@ -340,6 +364,8 @@ A root is a Window, or a node made one with `add_root`. It has a content area: a
 
 The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. The first frame settles the size, so it stays open while the Window is invisible, and a size the backend reports for a Window before it has no effect. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with the size the backend has reported for it, also if that was before `add_root`, or else with its natural size.
 
+All this holds for a Dialog as well, whose size does not depend on that of its owner: it may be larger. The platform keeps it on the screen as it does a Window.
+
 On the web an application is an element in the page, and that element decides the size: the backend ignores `width` and `height` of a Window. A page switches an application off with `inert` on a container of it; the user can then not operate it, and `perform` refuses as for a node that is not shown. The `disabled` attribute of a `<fieldset>` around it does nothing, as the browser does not carry it into the backend's shadow root.
 
 ### Core layout
@@ -408,7 +434,7 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 }
 ```
 
-In a ScrollView, `frame` does not change by scrolling, and `window_frame` is where the node really is, so it may lie outside the window. A node of which nothing is in view has the member `out_of_view`: `true`; its `visible` stays `true`.
+In a ScrollView, `frame` does not change by scrolling, and `window_frame` is where the node really is, so it may lie outside the window. A Dialog that is open is one of the `roots`, after its owner, with the member `owner`: the path of that. A node of which nothing is in view has the member `out_of_view`: `true`; its `visible` stays `true`.
 
 A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
 
@@ -424,7 +450,9 @@ A picture may not come, because the window is minimized or on another workspace.
 
 `scroll_to` scrolls the ScrollViews around a node as `scroll_into_view` does; for a node that is in none it is `unsupported`. Any other action on a node that is out of view scrolls there first, as a user would have to, but not one that its kind does not have. Only the platform knows whether something in a NativeHost takes the focus, so `focus` scrolls to one also if it is then refused. `screenshot` of a node that is partly in view shows that part, and refuses one that is out of view: a picture must not change what is shown.
 
-`resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every Window on the web, where the page decides the size. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
+`resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window or Dialog that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every one on the web, where the page decides the size of a Window and nothing can be dragged at a Dialog. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
+
+Every action but `scroll_to` on a node in a window behind a Dialog is refused with the reason `covered`, and the message names the Dialog in front.
 
 **Turns.** Every request first runs the turns that are pending. What was posted before a request is therefore done when it is answered or acts, and may have made the node that it is about. An action is then performed, and answered when no turn is requested any more. After `resize` the inspection then asks for a drawing and runs the turns once more, as a platform may find only there that the window has to grow to the height that its content needs at the new width. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
 
@@ -442,7 +470,7 @@ The errors also reach the platform's loop. It has those of the turns that it run
 |---|---|
 | -32001 | no node has the target |
 | -32002 | the target fits several nodes: `data.paths` |
-| -32003 | the application cannot do this: `data.reason` is `hidden`, `disabled`, `unsupported`, `not_ready` or `failed` |
+| -32003 | the application cannot do this: `data.reason` is `hidden`, `covered`, `disabled`, `unsupported`, `not_ready` or `failed` |
 | -32004 | no answer in time; the message says whether the request may still take effect |
 | -32005 | the application is ending |
 | -32006, -32007 | message too long, too many clients |

@@ -33,6 +33,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection does not see what assistive technology is told",
     ),
     (
+        "Button.primary",
+        "the core finds the button that Enter presses, and the inspection does not see the colour",
+    ),
+    (
         "Label.enabled",
         "a Label takes no input, and the inspection does not see how it looks",
     ),
@@ -177,6 +181,9 @@ fn spec(backend: &str, capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<S
     let can = has(Capability::MultipleWindows);
     let list = if can { &mut entries } else { &mut impossible };
     list.action(WidgetKind::Window.name(), ActionKind::Resize);
+    let can = can && !is_unfinished(WidgetKind::Dialog, backend);
+    let list = if can { &mut entries } else { &mut impossible };
+    list.action(WidgetKind::Dialog.name(), ActionKind::Resize);
     for capability in Capability::ALL {
         let is_there = has(*capability);
         let list = if is_there {

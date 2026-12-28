@@ -219,7 +219,9 @@ def dialog(ui: Ui, window: Window) -> Button:
             .padding(16)
             .gap(12)
             .align(Align.STRETCH)
-            .child(ui.text_input().accessible_label("Name").value(text).on_change(text.set))
+            .child(
+                ui.text_input().accessible_label("Name").value(text).on_change(text.set)
+            )
             .child(ui.row().gap(8).justify(Justify.END).children([cancel, ok]))
         )
         # Returns at once. Until the dialog is closed, the user cannot operate `window`.

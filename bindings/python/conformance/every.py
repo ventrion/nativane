@@ -11,7 +11,7 @@ from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui
 def every(ui: Ui) -> None:
     log = Log(ui)
     everything = ui.column()
-    main = (
+    (
         ui.window()
         .id("window")
         .accessible_label("accessible_label of Window é🙂")
@@ -472,6 +472,10 @@ def every(ui: Ui) -> None:
         .id("insets_uniform")
         .padding(18)
     )
+    owner = (
+        ui.window()
+        .id("owner")
+    )
     (
         ui.dialog()
         .id("dialog")
@@ -481,18 +485,18 @@ def every(ui: Ui) -> None:
         .width(105)
         .height(106)
         .on_close_requested(lambda: log.event("dialog", "close_requested"))
-        .open(main)
+        .open(owner)
     )
     (
         ui.dialog()
         .id("dialog_visible")
         .visible(False)
-        .open(main)
+        .open(owner)
     )
     (
         ui.dialog()
         .id("dialog_closed")
         .on_closed(lambda: log.event("dialog_closed", "closed"))
-        .open(main)
+        .open(owner)
     )
     everything.child(log.label())

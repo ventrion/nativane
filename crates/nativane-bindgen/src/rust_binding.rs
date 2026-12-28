@@ -19,6 +19,7 @@ const TYPES: &[&str] = &[
     "ApplicationGone",
     "BuildResult",
     "Child",
+    "Owner",
     "Clone",
     "Copy",
     "Error",
@@ -141,7 +142,7 @@ fn source(spec: &Spec) -> String {
         "{HEADER}\n//! The widget kinds of the API spec as types.\n\n\
          use nativane_core::{{EventKind, NodeId, PropertyId, WidgetKind}};\n\
          pub use nativane_core::{{{}}};\n\n\
-         use crate::node::{{Child, Node}};\n\
+         use crate::node::{{Child, Node, Owner}};\n\
          use crate::property::{{IntoProperty, enum_values}};\n\
          use crate::ui::Ui;\n\
          use crate::{{Insets, Length}};\n\n\

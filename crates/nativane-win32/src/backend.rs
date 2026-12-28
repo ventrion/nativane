@@ -699,6 +699,8 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
+            // Not finished: the Dialog is not shown.
+            Op::Open { .. } => {}
             Op::Remove { child, .. } => {
                 self.unlink(child);
                 batch.changed.insert(child);

@@ -361,7 +361,7 @@ impl Page {
                 set_attribute(&element, "role", "region")?;
                 (element.clone(), element, "nv-window", Vec::new())
             }
-            WidgetKind::Column | WidgetKind::Row => {
+            WidgetKind::Column | WidgetKind::Row | WidgetKind::Dialog => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
                     WidgetKind::Column => "nv-column",
@@ -522,6 +522,8 @@ impl Page {
                 }
                 self.move_to(nodes, child, Some(parent));
             }
+            // Not finished: the Dialog is not shown.
+            Op::Open { .. } => {}
             Op::Remove { child, .. } => self.unlink(nodes, child),
             Op::Destroy { node } => {
                 self.unlink(nodes, node);
@@ -630,6 +632,8 @@ impl Page {
             PropertyId::Placeholder => {
                 set_attribute(&node.control, "placeholder", node.string(property))?;
             }
+            // Not finished: the colour.
+            PropertyId::Primary => {}
             PropertyId::Checked => {
                 if let Some(input) = node.control.dyn_ref::<HtmlInputElement>() {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));

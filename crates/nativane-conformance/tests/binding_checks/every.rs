@@ -20,13 +20,16 @@ pub(crate) fn check(ui: &mut Driver) {
         let properties = expected(node);
         ui.expect_node(&node.id, &node.kind, &properties);
     }
-    let inside = nodes.iter().filter(|node| !node.is_window());
+    let inside = nodes.iter().filter(|node| !node.is_window);
     let ids = inside.map(|node| node.id.as_str()).chain(["log"]);
     let around = format!("{WINDOW}/column[0]");
     ui.expect_children(&around, &ids.collect::<Vec<_>>());
 
     let is_there = |node: &&SampleNode| !ui.lacks(&node.kind);
-    for node in nodes.iter().filter(is_there).collect::<Vec<_>>() {
+    // Of those that are opened, only the last one can be operated.
+    let opened = nodes.iter().rev().filter(|node| node.is_opened);
+    let others = nodes.iter().filter(|node| !node.is_opened);
+    for node in opened.chain(others).filter(is_there).collect::<Vec<_>>() {
         node.events.iter().for_each(|event| cause(ui, node, event));
     }
 }

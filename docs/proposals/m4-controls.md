@@ -624,6 +624,8 @@ All four are of the group `common` and have the method `open(window)`.
 
 **While it is open,** the user cannot operate the window below, and everything else goes on: turns, posted work, other windows. A node that has been answered is destroyed after its handler, like a window that was closed. If the window below is destroyed, the question goes without an answer. Opening one that is open already is an error.
 
+**Decided while the Dialog was built** ([ADR 0021](../adr/0021-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button.
+
 **On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 
 **File dialogs** return paths as text. A path that is not valid UTF-8, which Linux allows, cannot be returned; the user gets a message. They are behind the new capability `file_dialogs`, which the web lacks: a browser gives [a name and contents, never a path](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
@@ -783,7 +785,7 @@ main Window "Files" 0,0 640x480
 
 - **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-600` reads others without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
-- **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused, and the message names what is in front of it.
+- **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused with the reason `covered`, and the message names what is in front of it; only `scroll_to` works there.
 
 **File dialogs are answered beside the platform.** The dialog of macOS is drawn by [another process](https://developer.apple.com/documentation/appkit/nsopenpanel), so nothing in the application can operate it. The backend closes it and reports the path as if the user had chosen it. This is the one place where an action does not go through the control (section 7). A Message is operated through its real button where the platform allows it.
 

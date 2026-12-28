@@ -67,7 +67,7 @@ pub(crate) fn create(
             });
             (window.upcast(), Some(content))
         }
-        WidgetKind::Column | WidgetKind::Row => {
+        WidgetKind::Column | WidgetKind::Row | WidgetKind::Dialog => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
         }
@@ -353,6 +353,8 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 }
             }
         }
+        PropertyId::Primary if is_on => widget.add_css_class("suggested-action"),
+        PropertyId::Primary => widget.remove_css_class("suggested-action"),
         PropertyId::Placeholder => {
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
                 let plain = self::text(value);

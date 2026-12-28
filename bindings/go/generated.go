@@ -66,7 +66,7 @@ const (
 //
 // It is shown when the function that makes it has returned.
 func (ui UI) Window() Window {
-	return Window{ui.make(C.nativane_go_make_fn(C.nva_window_new), "Window")}
+	return Window{window{ui.make(C.nativane_go_make_fn(C.nva_window_new), "Window")}}
 }
 
 // Window is a handle of a node: a top-level window of the application.
@@ -214,7 +214,7 @@ func (n Window) Close() {
 // It is not shown until its method Open. One that never is stays, with its handlers,
 // until it is closed or the application ends.
 func (ui UI) Dialog() Dialog {
-	return Dialog{ui.make(C.nativane_go_make_fn(C.nva_dialog_new), "Dialog")}
+	return Dialog{window{ui.make(C.nativane_go_make_fn(C.nva_dialog_new), "Dialog")}}
 }
 
 // Dialog is a handle of a node: a small window over another one, which the user cannot operate meanwhile.
@@ -356,6 +356,7 @@ func (n Dialog) Child(child Child) Dialog {
 func (n Dialog) Close() {
 	n.change(C.nativane_go_node_fn(C.nva_node_close), "Dialog", "Close")
 }
+
 // Open shows it over owner, a [Window] or another [Dialog], and does not wait for it to
 // be closed. While it is shown, the user cannot operate the windows that it is in front
 // of, and everything else goes on.
@@ -363,7 +364,6 @@ func (n Dialog) Close() {
 // It is open until it is closed, by Close or with owner. Opening it again is an error:
 // make a new one.
 func (n Dialog) Open(owner Owner) { n.open("Dialog", "Open", owner) }
-
 
 // Column makes a node of the kind [Column]: lays out its children from top to bottom.
 //

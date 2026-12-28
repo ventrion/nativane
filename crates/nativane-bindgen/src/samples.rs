@@ -15,6 +15,10 @@ use crate::{Default, Kind, Property, Spec, Type};
 /// The id of the window that holds every node which is not a window.
 pub const WINDOW: &str = "window";
 
+/// The id of the window over which others are opened, so that they are not in front
+/// of the rest.
+pub const OWNER: &str = "owner";
+
 /// Properties whose value that differs from the default hides a node or keeps
 /// the user from it. Each is set on a node of its own.
 const BLOCKING: &[&str] = &["visible", "enabled"];
@@ -55,7 +59,7 @@ pub struct SampleNode {
     pub kind: String,
     /// Whether it is a window, and so not put into another node.
     pub is_window: bool,
-    /// Whether it is opened over the window [`WINDOW`], after everything else.
+    /// Whether it is opened over the window [`OWNER`], after everything else.
     pub is_opened: bool,
     /// The calls of property methods, in their order, apart from that of `id`.
     /// A property may be set twice: the second value is the one that stays.
@@ -78,7 +82,7 @@ pub struct SampleEvent {
 /// The nodes of the interface, in the order in which they are made. The first
 /// is the window [`WINDOW`]. Its child is a column without an id, whose
 /// children are the other nodes that are no windows, in their order, and after
-/// them the log. Those that are opened over the window come last.
+/// them the log. Those that are opened over [`OWNER`] come last.
 pub fn every(spec: &Spec) -> Vec<SampleNode> {
     let mut nodes = Vec::new();
     for kind in &spec.kinds {
@@ -100,6 +104,13 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     }
     values_of_enums(spec, &mut nodes);
     other_forms(spec, &mut nodes);
+    if let Some(owner) = spec
+        .kinds
+        .iter()
+        .find(|kind| is_window(kind) && !kind.owned)
+    {
+        nodes.push(node(OWNER.into(), owner, Vec::new(), Vec::new()));
+    }
     nodes.sort_by_key(|node| node.is_opened);
     nodes
 }

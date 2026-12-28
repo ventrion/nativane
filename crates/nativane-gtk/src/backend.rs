@@ -1000,6 +1000,8 @@ impl Shared {
                     self.reallocate(child);
                 }
             }
+            // Not finished: the Dialog is not shown.
+            Op::Open { .. } => {}
             Op::Remove { child, .. } => self.unlink(child),
             Op::Destroy { node } => {
                 if let Some(host) = self.content_host(node) {
@@ -1617,6 +1619,7 @@ fn node_of(op: &Op) -> NodeId {
         Op::Create { node, .. }
         | Op::Set { node, .. }
         | Op::Destroy { node }
+        | Op::Open { node, .. }
         | Op::SetFrame { node, .. }
         | Op::SetMinSize { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,

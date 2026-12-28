@@ -429,7 +429,12 @@ let rename = move || {
                         .value(input)
                         .on_change(move |text| input.set(text)),
                 )
-                .child(ui.row().gap(8).justify(Justify::End).children([cancel, confirm])),
+                .child(
+                    ui.row()
+                        .gap(8)
+                        .justify(Justify::End)
+                        .children([cancel, confirm]),
+                ),
         )
         // Returns at once. Until the dialog is closed, the user cannot operate `window`.
         .open(window);

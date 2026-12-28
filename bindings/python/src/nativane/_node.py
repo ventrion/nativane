@@ -191,9 +191,9 @@ class Openable(Closable):
     __slots__ = ()
 
     def open(self, owner: Closable) -> None:
-        """Shows it over ``owner``, a `Window` or another `Dialog`, and does not wait for
-        it to be closed. While it is shown, the user cannot operate the windows that it
-        is in front of, and everything else goes on.
+        """Shows it over ``owner``, a `Window` or another `Dialog`, and does not wait
+        for it to be closed. While it is shown, the user cannot operate the windows
+        that it is in front of, and everything else goes on.
 
         It is open until it is closed, by `close` or with ``owner``. Opening it again is
         an error: make a new one."""

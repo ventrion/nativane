@@ -226,7 +226,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     );
     let value = match is_item(kind) {
         true => format!("{ty}{{item{{{made}}}}}"),
-        false => format!("{ty}{{{made}}}"),
+        false => format!("{ty}{{window{{{made}}}}}"),
     };
     let _ = writeln!(out, "func (ui UI) {ty}() {ty} {{\n\treturn {value}\n}}");
     comment(
@@ -287,12 +287,13 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
              of, and everything else goes on.\n\n\
              It is open until it is closed, by Close or with owner. Opening it again is an error:\n\
              make a new one.";
+        out.push('\n');
         for line in doc.lines() {
             let _ = writeln!(out, "{}", format!("// {line}").trim_end());
         }
         let _ = writeln!(
             out,
-            "func (n {ty}) Open(owner Owner) {{ n.open(\"{ty}\", \"Open\", owner) }}\n"
+            "func (n {ty}) Open(owner Owner) {{ n.open(\"{ty}\", \"Open\", owner) }}"
         );
     }
     if is_item(kind) {

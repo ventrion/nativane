@@ -10,8 +10,7 @@ use nativane_conformance::Log;
 pub(crate) fn every(ui: Ui) {
     let log = Log::new(ui);
     let all = ui.column();
-    let main = ui
-        .window()
+    ui.window()
         .id("window")
         .accessible_label("accessible_label of Window é🙂")
         .accessible_description("accessible_description of Window é🙂")
@@ -332,6 +331,7 @@ pub(crate) fn every(ui: Ui) {
             .max_height(Length::AUTO),
     );
     all.child(ui.column().id("insets_uniform").padding(18));
+    let owner = ui.window().id("owner");
     ui.dialog()
         .id("dialog")
         .accessible_label("accessible_label of Dialog é🙂")
@@ -340,11 +340,11 @@ pub(crate) fn every(ui: Ui) {
         .width(105)
         .height(106)
         .on_close_requested(move || log.event("dialog", "close_requested"))
-        .open(main);
-    ui.dialog().id("dialog_visible").visible(false).open(main);
+        .open(owner);
+    ui.dialog().id("dialog_visible").visible(false).open(owner);
     ui.dialog()
         .id("dialog_closed")
         .on_closed(move || log.event("dialog_closed", "closed"))
-        .open(main);
+        .open(owner);
     all.child(log.label());
 }

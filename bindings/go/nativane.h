@@ -346,8 +346,8 @@ nva_status nva_node_close(nva_node node);
 
 /* Shows a Dialog over a Window or another Dialog, and does not wait for it to
    be closed. While it is shown, the user cannot operate the windows that it is
-   in front of, and everything else goes on. Opening one that is open, another
-   kind of node, or over another kind of node is NVA_ERROR_TREE. */
+   in front of, and everything else goes on. Opening one that is open already,
+   or over a Dialog that is not, is NVA_ERROR_TREE. */
 nva_status nva_node_open(nva_node node, nva_node owner);
 
 /* ---- Signals -------------------------------------------------------------- */

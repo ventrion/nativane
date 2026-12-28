@@ -223,6 +223,15 @@ ONLY_HANDLE(nva_node_focus)
 ONLY_HANDLE(nva_node_scroll_into_view)
 ONLY_HANDLE(nva_node_close)
 
+/* A window over which a Dialog can be opened. */
+static nva_node below;
+
+static nva_status open_it(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_open(handle, below);
+}
+
 /* A child that is valid if the parent is. */
 static nva_node child;
 
@@ -298,6 +307,7 @@ static const struct target targets[] = {
     {"nva_value_set_enum", OF_VALUE, KINDS, 0, call_nva_value_set_enum},
     {"nva_node_append", OF_NODE, KINDS, 0, append_to},
     {"nva_node_append", OF_CHILD, KINDS, 0, append_child},
+    {"nva_node_open", OF_NODE, KIND_dialog, 0, open_it},
     {"nva_node_insert", OF_NODE, KINDS, 0, insert_into},
     {"nva_node_insert", OF_CHILD, KINDS, 0, insert_child},
     {"nva_node_detach", OF_NODE, KINDS, 0, call_nva_node_detach},
@@ -464,6 +474,7 @@ static void every_wrong_handle_is_refused(void)
     CHECK(nva_node_destroy(stale) == NVA_OK);
     /* This may take the place of the other one, but not its handle. */
     child = nva_label_new(scene.app);
+    below = scene.nodes[KIND_window];
     CHECK(child != 0 && child != stale);
     parent = scene.nodes[KIND_column];
     of = &scene;
@@ -527,8 +538,10 @@ static void every_wrong_handle_is_refused(void)
         if (target->of == OF_CHILD)
             refuse(target, "a node of another application", other.nodes[KIND_label],
                    NVA_ERROR_OTHER_APPLICATION, TELLS_THE_HANDLER);
+        /* A Dialog closes as well. */
+        int also = strcmp(target->name, "nva_node_close") == 0 ? KIND_dialog : target->kind;
         for (int wrong = 0; target->kind != KINDS && wrong < KINDS; wrong++)
-            if (wrong != target->kind)
+            if (wrong != target->kind && wrong != also)
                 refuse(target, kinds[wrong].name, scene.nodes[wrong], NVA_ERROR_KIND,
                        TELLS_THE_HANDLER);
         if (strcmp(target->name, "nva_node_focus") == 0)
@@ -570,6 +583,11 @@ static void no_node_takes_what_makes_no_tree(void)
     CHECK_REFUSED(nva_node_append(scene.nodes[KIND_row], scene.nodes[KIND_column]),
                   NVA_ERROR_TREE);
     CHECK_REFUSED(nva_node_detach(window), NVA_ERROR_TREE);
+    nva_node dialog = nva_dialog_new(scene.app);
+    CHECK_REFUSED(nva_node_open(dialog, extra), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_node_open(dialog, dialog), NVA_ERROR_TREE);
+    CHECK(nva_node_open(dialog, window) == NVA_OK);
+    CHECK_REFUSED(nva_node_open(dialog, window), NVA_ERROR_TREE);
     CHECK_REFUSED(nva_node_scroll_into_view(window), NVA_ERROR_TREE);
     CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
     free(before);
@@ -818,6 +836,7 @@ static void another_thread_is_refused(void)
     CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
     parent = scene.nodes[KIND_column];
     child = nva_label_new(scene.app);
+    below = scene.nodes[KIND_window];
     struct thread_test test = {&scene, others_new(&scene)};
     of = &scene;
     valid_signal = test.others.source;
@@ -838,6 +857,7 @@ static void everything_is_refused_after_the_end(void)
     CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
     parent = scene.nodes[KIND_column];
     child = nva_label_new(scene.app);
+    below = scene.nodes[KIND_window];
     struct thread_test test = {&scene, others_new(&scene)};
     of = &scene;
     valid_signal = test.others.source;

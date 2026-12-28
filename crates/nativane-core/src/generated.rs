@@ -758,7 +758,7 @@ impl WidgetKind {
     pub const fn unfinished(self) -> &'static [&'static str] {
         match self {
             WidgetKind::Window => &[],
-            WidgetKind::Dialog => &["win32", "appkit"],
+            WidgetKind::Dialog => &["gtk4", "web", "win32", "appkit"],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::ScrollView => &["win32", "appkit"],

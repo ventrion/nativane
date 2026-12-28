@@ -258,11 +258,38 @@ static void failed(void *user_data, nva_status status, nva_bool is_returned)
     ((struct run *)user_data)->errors++;
 }
 
+static int open_the_dialog(struct run *run)
+{
+    nva_node dialog = run->scene.nodes[KIND_dialog];
+    CHECK(USE(nva_dialog_set_visible)(dialog, 1) == NVA_OK);
+    CHECK(USE(nva_node_open)(dialog, run->scene.nodes[KIND_window]) == NVA_OK);
+    return 1;
+}
+
+/* Before the others, as nothing in the window can be operated until it is hidden. */
+static int ask_to_close_the_dialog(struct run *run)
+{
+    nva_node dialog = run->scene.nodes[KIND_dialog];
+    size_t index = 0;
+    while (events[index].kind != KIND_dialog || action_for(&events[index]) == NULL)
+        index++;
+    if (run->step % 2 == 0) {
+        CHECK(nva_test_perform(dialog, action_for(&events[index])) == NVA_OK);
+        return 0;
+    }
+    CHECK(run->arrivals[index].calls == 1);
+    CHECK(run->arrivals[index].node == dialog);
+    CHECK(nva_dialog_set_visible(dialog, 0) == NVA_OK);
+    return 1;
+}
+
 /* Returns whether the step is done; otherwise it is repeated. */
 static int cause_and_check_an_event(struct run *run)
 {
     if (run->step % 2 == 0) {
-        while (run->next_event < COUNT(events) && action_for(&events[run->next_event]) == NULL)
+        while (run->next_event < COUNT(events)
+                && (events[run->next_event].kind == KIND_dialog
+                        || action_for(&events[run->next_event]) == NULL))
             run->next_event++;
         if (run->next_event == COUNT(events))
             return 1;
@@ -335,7 +362,8 @@ static int close_the_window(struct run *run)
 }
 
 static int (*const parts[])(struct run *) = {
-    shows_every_property, has_normal_texts, has_a_range, cause_and_check_an_event,
+    shows_every_property, has_normal_texts, has_a_range, open_the_dialog,
+    ask_to_close_the_dialog, cause_and_check_an_event,
     focus_every_kind,
     close_the_window,
 };

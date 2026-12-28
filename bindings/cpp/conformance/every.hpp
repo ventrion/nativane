@@ -14,7 +14,7 @@ inline void every(nativane::ui ui)
 {
     const event_log log(ui);
     const auto all = ui.column();
-    const auto main = ui.window().id("window")
+    ui.window().id("window")
         .accessible_label("accessible_label of Window é🙂")
         .accessible_description("accessible_description of Window é🙂")
         .title("title of Window é🙂")
@@ -299,6 +299,7 @@ inline void every(nativane::ui ui)
         .max_height(nativane::length::auto_));
     all.child(ui.column().id("insets_uniform")
         .padding(18));
+    const auto owner = ui.window().id("owner");
     ui.dialog().id("dialog")
         .accessible_label("accessible_label of Dialog é🙂")
         .accessible_description("accessible_description of Dialog é🙂")
@@ -306,13 +307,13 @@ inline void every(nativane::ui ui)
         .width(105)
         .height(106)
         .on_close_requested([=] { log.event("dialog", "close_requested"); })
-        .open(main);
+        .open(owner);
     ui.dialog().id("dialog_visible")
         .visible(false)
-        .open(main);
+        .open(owner);
     ui.dialog().id("dialog_closed")
         .on_closed([=] { log.event("dialog_closed", "closed"); })
-        .open(main);
+        .open(owner);
     all.child(log.label());
 }
 

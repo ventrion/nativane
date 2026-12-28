@@ -63,6 +63,8 @@ impl From<UsageError> for Failure {
             }
             UsageError::NoSuchProperty { .. }
             | UsageError::NoSuchEvent { .. }
+            | UsageError::NotOpened(_)
+            | UsageError::InvalidOwner(_)
             | UsageError::NotFocusable(_)
             | UsageError::NotAHost(_)
             | UsageError::NotASource(_) => status::KIND,
@@ -75,8 +77,6 @@ impl From<UsageError> for Failure {
             | UsageError::HasParent
             | UsageError::AlwaysRoot(_)
             | UsageError::NeedsOwner(_)
-            | UsageError::NotOpened(_)
-            | UsageError::InvalidOwner(_)
             | UsageError::OwnerNotOpen(_)
             | UsageError::AlreadyOpen(_) => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
