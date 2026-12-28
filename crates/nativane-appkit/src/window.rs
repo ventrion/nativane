@@ -1,12 +1,12 @@
-//! The windows: their sizes, and their pictures.
+//! The windows of Windows and Dialogs: their sizes, and their pictures.
 
 use block2::RcBlock;
-use nativane_core::{CaptureError, Image, NodeId, Size};
+use nativane_core::{CaptureError, Image, NodeId, Size, WidgetKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSBezierPath, NSColor, NSGraphicsContext, NSView, NSWindow,
-    NSWindowStyleMask, NSWindowTabbingMode,
+    NSAppearanceCustomization, NSBezierPath, NSColor, NSFont, NSGraphicsContext, NSLineBreakMode,
+    NSTextField, NSView, NSWindow, NSWindowStyleMask, NSWindowTabbingMode,
 };
 use objc2_foundation::{NSIntersectionRect, NSPoint, NSRect, NSSize, NSString};
 
@@ -16,7 +16,18 @@ use crate::presence;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Listener};
 
-/// What only a Window has. Sizes are of the content area, unless something else is
+/// The space around the title in a Dialog, at its sides and above it. Below it is
+/// what the application puts there.
+const HEADING_SPACE: (f64, f64) = (16.0, 12.0);
+
+/// What is in the window of a Dialog: a sheet has no title bar.
+struct Around {
+    /// The view with the title and the content.
+    view: Retained<NSView>,
+    heading: Retained<NSTextField>,
+}
+
+/// What only a Window or a Dialog has. Sizes are of the content area, unless something else is
 /// said.
 pub(crate) struct Window {
     pub native: Retained<NSWindow>,
@@ -26,7 +37,7 @@ pub(crate) struct Window {
     pub number: u64,
     pub scale: Scale,
     /// Whether it was on the screen.
-    was_shown: bool,
+    pub was_shown: bool,
     /// What AppKit allows the user, with the frame of the window.
     least: NSSize,
     min_size: Size,
@@ -42,18 +53,41 @@ pub(crate) struct Window {
     is_awaited: bool,
     /// Whether a Column or Row in it has a name.
     pub has_groups: bool,
+    around: Option<Around>,
+    /// Of a Dialog: whether it is on the screen.
+    pub is_up: bool,
 }
 
 impl Window {
-    pub fn new(main: MainThreadMarker, listener: &Listener, number: u64) -> Window {
-        let native = sys::new_window(main, listener);
+    pub fn new(
+        main: MainThreadMarker,
+        listener: &Listener,
+        number: u64,
+        kind: WidgetKind,
+    ) -> Window {
+        let is_sheet = kind == WidgetKind::Dialog;
+        let native = sys::new_window(main, listener, is_sheet);
         // Else the size of a window could be that of another one.
         native.setTabbingMode(NSWindowTabbingMode::Disallowed);
         native.setRestorable(false);
         // The default of the spec. A new one of macOS 15 and 26 has no title either.
         native.setTitle(&NSString::new());
         let content = sys::new_content_view(main, listener);
-        native.setContentView(Some(&content));
+        let around = is_sheet.then(|| {
+            let view = NSView::new(main);
+            let heading = NSTextField::labelWithString(&NSString::new(), main);
+            heading.setFont(Some(
+                &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
+            ));
+            heading.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+            heading.setHidden(true);
+            view.addSubview(&heading);
+            view.addSubview(&content);
+            Around { view, heading }
+        });
+        native.setContentView(Some(
+            around.as_ref().map_or(&content, |around| &around.view),
+        ));
         // Tab follows the order of the tree, and begins before the first control.
         native.setAutorecalculatesKeyViewLoop(false);
         native.setInitialFirstResponder(Some(&content));
@@ -64,6 +98,8 @@ impl Window {
             content,
             number,
             was_shown: false,
+            around,
+            is_up: false,
             min_size: Size::default(),
             may_be_small: false,
             reported: None,
@@ -87,8 +123,48 @@ impl Window {
         self.native.setContentMinSize(NSSize::new(width, 0.0));
     }
 
+    /// The title of the window, which a Dialog also shows above its content.
+    pub fn set_title(&self, title: &NSString) {
+        self.native.setTitle(title);
+        if let Some(around) = &self.around {
+            around.heading.setStringValue(title);
+            around.heading.setHidden(title.is_empty());
+        }
+    }
+
+    /// How high the title in a Dialog is, with the space above it.
+    fn heading_height(&self) -> f64 {
+        let around = self.around.as_ref();
+        let heading = around.map(|around| &around.heading);
+        let heading = heading.filter(|heading| !heading.isHidden());
+        heading.map_or(0.0, |heading| {
+            heading.intrinsicContentSize().height + HEADING_SPACE.1
+        })
+    }
+
+    /// Puts the content of a Dialog below its title.
+    fn place_content(&self) {
+        let Some(around) = &self.around else {
+            return;
+        };
+        let NSSize { width, height } = around.view.bounds().size;
+        let (side, above) = HEADING_SPACE;
+        let heading = self.heading_height();
+        let area = |x: f64, y: f64, width: f64, height: f64| {
+            NSRect::new(
+                NSPoint::new(x, y),
+                NSSize::new(width.max(0.0), height.max(0.0)),
+            )
+        };
+        self.content
+            .setFrame(area(0.0, 0.0, width, height - heading));
+        let text = area(side, height - heading, width - 2.0 * side, heading - above);
+        around.heading.setFrame(text);
+    }
+
     /// The size of the window with its frame.
     fn outer(&self, size: NSSize) -> NSSize {
+        let size = NSSize::new(size.width, size.height + self.heading_height());
         let area = NSRect::new(NSPoint::ZERO, size);
         self.native.frameRectForContentRect(area).size
     }
@@ -116,11 +192,16 @@ impl Window {
     }
 }
 
-/// Gives a window a size, with its frame. The title bar stays where it is.
+/// Gives a window a size, with its frame. The title bar stays where it is, and so does
+/// the middle of a sheet.
 fn set_size(window: &NSWindow, size: NSSize) {
     let old = window.frame();
     let top = old.origin.y + old.size.height;
-    let corner = NSPoint::new(old.origin.x, top - size.height);
+    let left = match window.isSheet() {
+        true => old.origin.x + (old.size.width - size.width) / 2.0,
+        false => old.origin.x,
+    };
+    let corner = NSPoint::new(left, top - size.height);
     window.setFrame_display(NSRect::new(corner, size), false);
 }
 
@@ -148,6 +229,8 @@ impl Shared {
         let found = {
             let mut nodes = self.nodes.borrow_mut();
             let entry = nodes.get_mut(&node).filter(|entry| entry.has_frame);
+            // Dialogs follow their owners, too.
+            let entry = entry.filter(|entry| entry.kind == WidgetKind::Window);
             entry.and_then(|entry| {
                 let window = entry.window.as_mut()?;
                 let is_first = entry.visible && !std::mem::replace(&mut window.was_shown, true);
@@ -207,6 +290,25 @@ impl Shared {
         self.sized(node);
     }
 
+    /// A Dialog has another title: its content keeps its size, and the window makes
+    /// room for the title or takes it back.
+    pub fn retitled(&self, node: NodeId) {
+        if self.holds_to(node).is_none() {
+            return;
+        }
+        let found = self.with_window(node, |window| {
+            let size = window.outer(window.size());
+            window
+                .around
+                .as_ref()
+                .map(|_| (window.native.clone(), size))
+        });
+        if let Some((native, size)) = found.flatten() {
+            set_size(&native, size);
+            self.sized(node);
+        }
+    }
+
     /// The window does not fill the screen any more.
     pub fn left_full_screen(&self, node: NodeId) {
         let size = self.with_window(node, |window| {
@@ -220,7 +322,11 @@ impl Shared {
 
     /// Tells the core the size that a window has, if it is another one.
     pub fn sized(&self, node: NodeId) {
-        let Some(size) = self.with_window(node, |window| window.content.frame().size) else {
+        let size = self.with_window(node, |window| {
+            window.place_content();
+            window.content.frame().size
+        });
+        let Some(size) = size else {
             return;
         };
         {

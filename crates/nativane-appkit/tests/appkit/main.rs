@@ -8,6 +8,8 @@
 #[cfg(target_os = "macos")]
 mod checkbox;
 #[cfg(target_os = "macos")]
+mod dialog;
+#[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
 mod layout;
@@ -63,6 +65,7 @@ fn main() -> std::process::ExitCode {
     arguments.test_threads = Some(1);
     let all = [
         checkbox::TESTS,
+        dialog::TESTS,
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,

@@ -8,7 +8,7 @@ use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEventModifierFlags, NSMenu, NSMenuItem,
-    NSRunningApplication, NSWindow,
+    NSNormalWindowLevel, NSRunningApplication, NSWindow,
 };
 use objc2_foundation::{NSProcessInfo, NSString};
 
@@ -65,6 +65,17 @@ pub(crate) fn show(main: MainThreadMarker, window: &NSWindow, is_first: bool) {
         #[allow(deprecated)]
         app.activateIgnoringOtherApps(true);
     }
+}
+
+/// Shows a window as a sheet of `over`, which is `window` or a sheet over that. It gets
+/// the keyboard if that has it. Returns when it has moved into its place.
+pub(crate) fn show_sheet(window: &NSWindow, over: &NSWindow, sheet: &NSWindow) {
+    if is_in_background() {
+        // AppKit brings the window to the front of its level for a sheet, which gets the
+        // same one.
+        window.setLevel(NSNormalWindowLevel - 1);
+    }
+    over.beginSheet_completionHandler(sheet, None);
 }
 
 /// The user wants the application to end. Asks each window to close, as its button

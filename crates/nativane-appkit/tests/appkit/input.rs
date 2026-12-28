@@ -76,10 +76,9 @@ fn keys_do_what_macos_has_them_do() {
     assert_eq!(focused(), [true, false, false, false]);
     ui.press(window, NONE, SPACE);
     ui.wait_for("a click with Space", || clicks.count() >= 1);
-    // Only a default button takes Return, and there is none.
+    // Return does the same, unlike elsewhere on macOS.
     ui.press(window, NONE, RETURN);
-    ui.press(window, NONE, SPACE);
-    ui.wait_for("one more with Space", || clicks.count() >= 2);
+    ui.wait_for("one more with Return", || clicks.count() >= 2);
     ui.settle();
     assert!(clicks.are(&[0, 0]));
 

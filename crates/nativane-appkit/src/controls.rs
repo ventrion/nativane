@@ -42,6 +42,8 @@ const LINE: f64 = 1.0;
 pub(crate) struct Look {
     pub text: String,
     pub wraps: bool,
+    /// Of a Button.
+    pub is_primary: bool,
     /// Of a Separator: its container puts it upright.
     pub is_upright: bool,
     pub is_enabled: bool,
@@ -231,7 +233,7 @@ pub(crate) fn has_control(kind: WidgetKind) -> bool {
     !is_unfinished(kind)
         && !matches!(
             kind,
-            WidgetKind::Window | WidgetKind::Column | WidgetKind::Row
+            WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row
         )
 }
 
@@ -414,6 +416,7 @@ impl Control {
             look: Look {
                 text: String::new(),
                 wraps: false,
+                is_primary: false,
                 is_upright: false,
                 is_enabled: true,
                 range: Range::default(),
@@ -459,6 +462,13 @@ impl Control {
                 | Native::Slider(_)
                 | Native::ProgressBar(_) => {}
             }
+        }
+        if let Native::Button(button) = &self.native
+            && old.is_primary != new.is_primary
+        {
+            // It gives the colour and does no more: see `Button`.
+            let key = if new.is_primary { "\r" } else { "" };
+            button.setKeyEquivalent(&NSString::from_str(key));
         }
         if let Native::Select(select) = &self.native
             && old.options != new.options

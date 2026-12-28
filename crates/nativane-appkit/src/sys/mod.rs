@@ -16,11 +16,12 @@ use std::ptr::NonNull;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem,
-    NSProgressIndicator, NSSwitch, NSTextField, NSView, NSWindow, NSWindowStyleMask,
+    NSBitmapImageRep, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
+    NSLayoutPriorityRequired, NSMenuItem, NSProgressIndicator, NSSwitch, NSTextField, NSView,
+    NSWindow, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
@@ -28,7 +29,7 @@ use objc2_core_foundation::{
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
-use classes::TabWindow;
+use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
@@ -39,12 +40,18 @@ pub(crate) use slider::SliderView;
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 pub(crate) use toggle::{ToggleView, flip};
 
-/// A window with a title bar and a border to resize it with. Nobody sees it yet.
-pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retained<NSWindow> {
-    let styles = NSWindowStyleMask::Titled
-        | NSWindowStyleMask::Closable
-        | NSWindowStyleMask::Miniaturizable
-        | NSWindowStyleMask::Resizable;
+/// A window with a title bar and a border to resize it with, or one that is to be a
+/// sheet. Nobody sees it yet.
+pub(crate) fn new_window(
+    main: MainThreadMarker,
+    listener: &Listener,
+    is_sheet: bool,
+) -> Retained<NSWindow> {
+    let buttons = match is_sheet {
+        true => NSWindowStyleMask::empty(),
+        false => NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable,
+    };
+    let styles = NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable | buttons;
     let area = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
     // SAFETY: it is not released when it closes, which the next call sees to, so
     // that only the owner of the returned pointer releases it.
@@ -73,7 +80,68 @@ pub(crate) fn new_button(
     let action = listener.map(|_| sel!(clicked:));
     // SAFETY: the method takes the sender. The button does not hold its target, and
     // the backend takes that away from it before it drops the listener.
-    unsafe { NSButton::buttonWithTitle_target_action(&NSString::new(), target, action, main) }
+    let button: Retained<Button> = unsafe {
+        let title = NSString::new();
+        msg_send![Button::class(), buttonWithTitle: &*title, target: target, action: action]
+    };
+    let _ = main;
+    button.into_super()
+}
+
+/// Presses a button as Space does.
+pub(crate) fn click(button: &NSButton) {
+    // SAFETY: the sender may be nil.
+    unsafe { button.performClick(None) };
+}
+
+/// Takes a sheet from its window and off the screen.
+pub(crate) fn end_sheet(sheet: &NSWindow) {
+    if let Some(over) = sheet.sheetParent() {
+        over.endSheet(sheet);
+    }
+    sheet.orderOut(None);
+}
+
+/// The keys that a window or a button itself has a use for, without another one that is
+/// held with them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Key {
+    Return,
+    Escape,
+    Space,
+}
+
+impl Key {
+    pub fn of(event: &NSEvent) -> Option<Key> {
+        let held = NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command;
+        if event.r#type() != NSEventType::KeyDown || event.modifierFlags().intersects(held) {
+            return None;
+        }
+        match event.charactersIgnoringModifiers()?.to_string().as_str() {
+            // And that of the number pad.
+            "\r" | "\u{3}" => Some(Key::Return),
+            "\u{1b}" => Some(Key::Escape),
+            " " => Some(Key::Space),
+            _ => None,
+        }
+    }
+}
+
+/// What a text field is asked to do for a key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Command {
+    Return,
+    Escape,
+}
+
+/// Whether an event is of a key that goes down, and then whether that is one that is held
+/// down and repeats.
+pub(crate) fn repeats(event: &NSEvent) -> Option<bool> {
+    // AppKit refuses the question for other events.
+    (event.r#type() == NSEventType::KeyDown).then(|| event.isARepeat())
 }
 
 /// A check box that tells `listener` of each change of its mark.

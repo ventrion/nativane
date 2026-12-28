@@ -105,22 +105,41 @@ unsafe extern "C" {
     ) -> *mut NSArray<NSDictionary<NSString, AnyObject>>;
 }
 
-/// Whether the window server has the window with this number on the screen.
-#[track_caller]
-pub fn is_on_screen(number: isize) -> bool {
+/// The windows on the screen as the window server has them, the front one first: the
+/// number of each, its level, and whether it is one of this process.
+fn on_screen() -> Vec<(isize, isize, bool)> {
     /// `kCGWindowListOptionOnScreenOnly`.
     const ON_SCREEN_ONLY: u32 = 1;
     // SAFETY: a new `CFArray` of `CFDictionary` with strings as keys, which are the
     // same as `NSArray` and `NSDictionary`, and which the caller releases.
     let list = unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN_ONLY, 0)) };
     let list = list.expect("the list of the window server");
-    let key = NSString::from_str("kCGWindowNumber");
-    (0..list.count()).any(|index| {
+    let windows = (0..list.count()).map(|index| {
         let window = list.objectAtIndex(index);
-        let found = window.objectForKey(&key);
-        let found = found.and_then(|found| found.downcast::<NSNumber>().ok());
-        found.is_some_and(|found| found.integerValue() == number)
-    })
+        let number = |key: &str| {
+            let found = window.objectForKey(&NSString::from_str(key));
+            let found = found.and_then(|found| found.downcast::<NSNumber>().ok());
+            found.map_or(0, |found| found.integerValue())
+        };
+        let is_own = number("kCGWindowOwnerPID") == std::process::id() as isize;
+        (number("kCGWindowNumber"), number("kCGWindowLayer"), is_own)
+    });
+    windows.collect()
+}
+
+/// Whether the window server has the window with this number on the screen.
+pub fn is_on_screen(number: isize) -> bool {
+    on_screen().iter().any(|(found, ..)| *found == number)
+}
+
+/// How many windows of other applications are behind the window with this number, of
+/// those that are where the windows of applications usually are.
+pub fn others_behind(number: isize) -> usize {
+    let all = on_screen().into_iter();
+    let behind = all.skip_while(|(found, ..)| *found != number);
+    behind
+        .filter(|(_, level, is_own)| *level == 0 && !is_own)
+        .count()
 }
 
 /// Calls a function again and again, whatever loop is under way.
@@ -354,9 +373,17 @@ impl Ui {
     /// the window in front, so these go to the window directly.
     pub fn press(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
         let native = self.native(window);
-        for event in key_events(native.windowNumber(), held, key) {
+        for event in key_events(native.windowNumber(), held, key, false) {
             native.sendEvent(&event);
         }
+    }
+
+    /// The same for a key that is held down and repeats, so many times.
+    pub fn hold(&self, window: NodeId, key: Key, times: usize) {
+        let native = self.native(window);
+        let none = NSEventModifierFlags::empty();
+        let [down, _] = key_events(native.windowNumber(), none, key, true);
+        (0..times).for_each(|_| native.sendEvent(&down));
     }
 
     /// The pixels of a node, as rows of red, green and blue.
@@ -402,12 +429,17 @@ fn post_mouse(window: isize, kind: NSEventType, place: NSPoint) {
 
 /// Presses and releases a key, for the menu.
 pub fn press_in_menu(held: NSEventModifierFlags, key: Key) {
-    for event in key_events(0, held, key) {
+    for event in key_events(0, held, key, false) {
         platform().postEvent_atStart(&event, false);
     }
 }
 
-fn key_events(window: isize, held: NSEventModifierFlags, key: Key) -> [Retained<NSEvent>; 2] {
+fn key_events(
+    window: isize,
+    held: NSEventModifierFlags,
+    key: Key,
+    is_repeat: bool,
+) -> [Retained<NSEvent>; 2] {
     let characters = NSString::from_str(key.0);
     [NSEventType::KeyDown, NSEventType::KeyUp].map(|kind| {
         let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
@@ -419,7 +451,7 @@ fn key_events(window: isize, held: NSEventModifierFlags, key: Key) -> [Retained<
             None,
             &characters,
             &characters,
-            false,
+            is_repeat && kind == NSEventType::KeyDown,
             key.1,
         );
         event.unwrap()
@@ -468,6 +500,7 @@ pub const TAB: Key = Key("\t", 48);
 pub const BACK_TAB: Key = Key("\u{19}", 48);
 pub const SPACE: Key = Key(" ", 49);
 pub const RETURN: Key = Key("\r", 36);
+pub const ESCAPE: Key = Key("\u{1b}", 53);
 
 pub fn handled(result: Result<(), UsageError>) {
     result.unwrap();

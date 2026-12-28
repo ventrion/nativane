@@ -354,7 +354,6 @@ name = "Dialog"
 doc = "A small window over another one, which the user cannot operate meanwhile."
 children = "one"
 owned = true
-unfinished = ["appkit"]
 groups = ["common"]
 properties = ["title", "width", "height"]
 events = [

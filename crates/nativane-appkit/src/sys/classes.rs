@@ -9,8 +9,8 @@ use objc2::rc::{PartialInit, Retained};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSControl,
-    NSControlTextEditingDelegate, NSFontSetChangedNotification, NSMenu,
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSButton, NSControl,
+    NSControlTextEditingDelegate, NSEvent, NSFontSetChangedNotification, NSMenu,
     NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSTextFieldDelegate,
     NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
     NSWindowDelegate,
@@ -21,6 +21,7 @@ use objc2_foundation::{
 };
 
 use super::text::TextField;
+use super::{Command, Key};
 use crate::backend::{Shared, Signal};
 use crate::{event_loop, presence};
 
@@ -116,6 +117,50 @@ define_class!(
             // SAFETY: with what this method was called with.
             unsafe { msg_send![super(self), selectKeyViewPrecedingView: view] }
         }
+
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &NSEvent) {
+            if !self.asks(|shared| shared.is_key_taken(self, event)) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), sendEvent: event] }
+            }
+        }
+
+        /// A key that no view has taken.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            let is_escape = Key::of(event) == Some(Key::Escape);
+            if !(is_escape && self.asks(|shared| shared.is_escape_taken(self))) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), keyDown: event] }
+            }
+        }
+
+        /// The same of a view that takes text, for which the key is a command.
+        #[unsafe(method(doCommandBySelector:))]
+        fn do_command(&self, command: Sel) {
+            let is_escape = command == sel!(cancelOperation:);
+            if !(is_escape && self.asks(|shared| shared.is_escape_taken(self))) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), doCommandBySelector: command] }
+            }
+        }
+    }
+);
+
+define_class!(
+    /// The control of a Button. The key equivalent of a primary one gives it the colour
+    /// of a default button, and is not to press it: the core decides on Return.
+    // SAFETY: `NSButton` has no requirements for this method, and there is no `Drop`.
+    #[unsafe(super = NSButton)]
+    #[thread_kind = MainThreadOnly]
+    pub(super) struct Button;
+
+    impl Button {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, _: &NSEvent) -> bool {
+            false
+        }
     }
 );
 
@@ -123,6 +168,10 @@ impl TabWindow {
     /// A window that is allocated, for its initializer.
     pub fn prepare(main: MainThreadMarker, listener: &Listener) -> PartialInit<TabWindow> {
         TabWindow::alloc(main).set_ivars(listener.ivars().clone())
+    }
+
+    fn asks(&self, work: impl FnOnce(&Shared) -> bool) -> bool {
+        guard(|| self.ivars().upgrade().is_some_and(|shared| work(&shared)))
     }
 
     /// The views of the application in NativeHosts come and go without the backend.
@@ -253,12 +302,15 @@ define_class!(
             _: &NSTextView,
             command: Sel,
         ) -> bool {
-            // AppKit would end the edit, and select the text.
-            let is_return = command == sel!(insertNewline:);
-            if is_return {
-                self.tell(|shared| shared.signal_of(control, Signal::Submit));
-            }
-            is_return
+            let command = match command {
+                _ if command == sel!(insertNewline:) => Some(Command::Return),
+                _ if command == sel!(cancelOperation:) => Some(Command::Escape),
+                _ => None,
+            };
+            self.tell(|shared| {
+                let found = shared.node_of(control).zip(command);
+                found.is_some_and(|(node, command)| shared.is_command_taken(node, command))
+            })
         }
     }
 

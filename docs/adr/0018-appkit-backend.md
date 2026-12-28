@@ -29,7 +29,16 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **Names for VoiceOver** go to the cell of a control, as that is what AppKit shows it, and not the control.
 
-**Return** presses no Button: in macOS it belongs to a default button, and Nativane has none.
+**Return** presses the Button with the focus, and else the primary one, as on all platforms. In macOS it belongs to the default button, whatever has the focus. So the window looks at the key in `sendEvent:`, before any view, and leaves it to a text field and to the content of a NativeHost. The colour of a default button comes only with the key equivalent Return. A primary Button has that, and its `performKeyEquivalent:` answers to nothing. AppKit shows the colour only in the window that has the keyboard, so in one that is behind no Button has it.
+
+**A Dialog** is a sheet ([ADR 0022](0022-windows-with-an-owner.md)). What that brings with it:
+
+- **One at a time.** AppKit has a second sheet of a window wait until the first one is gone. So the second Dialog is a sheet of the first, whatever its owner is. When the first one goes, the second is taken down and put up again on the window. Each of these steps takes the third of a second that the animation needs, during which `beginSheet` does not return. No documented way to go without it was found.
+- **No title bar.** The `title` is a line in bold above the content, and the title of the window, which VoiceOver reads. The size of the Dialog, its `window_frame` and its picture are those of the content without that line, as a title bar is no part of a Window either. A long title is cut off.
+- **Escape** is taken in `sendEvent:`, too. A text field turns it into the command `cancelOperation:`, once an input method has no use for it, and what a view of the application does not take comes to the window at last.
+- **The focus** goes to what Tab reaches first. Without the setting "Keyboard navigation" that is no Button, so in a Dialog with nothing but Buttons nothing has the focus, and Return presses the primary one.
+- **A window that is minimized** comes back from the Dock for a sheet. AppKit shows none without its window.
+- **`NATIVANE_BACKGROUND=1`:** `beginSheet` brings the window in front of those of other applications. So a window with a sheet is one level below them.
 
 **A click by the inspection** has the control send its action, as it does after a click. `performClick` draws the button pressed as well, and takes 0.1 s for that in macOS 26. `close` goes through the button of the title bar (`performClose`).
 
@@ -117,3 +126,4 @@ The tests of the crate, the conformance suite and the examples were also run on 
 - A program with a bundle, other than the `Python.app` of Homebrew.
 - C++, Python and Go before macOS 27. Their tests have run there, with the screen locked.
 - Intel processors, and macOS before 15. The calls that the backend makes exist since macOS 11.
+- Quit in the menu while a sheet is open. By the documentation AppKit refuses it then (`preventsApplicationTerminationWhenModal`).

@@ -1,0 +1,239 @@
+//! Dialogs, which are sheets, in the order in which they were opened, and the keys
+//! Return and Escape of a window.
+//!
+//! AppKit shows one sheet of a window at a time, and has another one wait until that is
+//! gone. A Dialog that is opened later is to be in front, whichever window it is over.
+//! So each is the sheet of the one before it, and the first that of the Window; when one
+//! goes or comes back, those behind it are put up again after it.
+
+use nativane_core::{NodeId, WidgetKind};
+use objc2::rc::Retained;
+use objc2_app_kit::{NSEvent, NSWindow};
+
+use crate::backend::{Node, Shared, Signal, retain};
+use crate::controls::Native;
+use crate::presence;
+use crate::sys::{self, Key};
+
+/// A Dialog that is open.
+#[derive(Clone, Copy)]
+pub(crate) struct Opened {
+    pub node: NodeId,
+    pub owner: NodeId,
+}
+
+/// The sheets of a Window, each that of the one before it.
+pub(crate) struct Sheets {
+    window: NodeId,
+    native: Retained<NSWindow>,
+    up: Vec<(NodeId, Retained<NSWindow>)>,
+}
+
+impl Shared {
+    /// The Dialogs over a Window that are to be shown, in their order.
+    fn wanted_over(&self, window: NodeId) -> Vec<NodeId> {
+        let (nodes, opened) = (self.nodes.borrow(), self.opened.borrow());
+        let is_wanted = |node: &NodeId| nodes.get(node).is_some_and(Node::is_wanted);
+        let mut shown = Vec::new();
+        if !is_wanted(&window) {
+            return shown;
+        }
+        // Each comes after its owner.
+        for Opened { node, owner } in opened.iter() {
+            let is_over_shown = *owner == window || shown.contains(owner);
+            if is_over_shown && is_wanted(node) {
+                shown.push(*node);
+            }
+        }
+        shown
+    }
+
+    /// Takes the sheets down that are not to be there, or that are to be over another
+    /// one. Before their windows are destroyed.
+    pub fn take_sheets_down(&self) {
+        let mut all = self.sheets.take();
+        for sheets in &mut all {
+            let wanted = self.wanted_over(sheets.window);
+            let same = sheets.up.iter().zip(&wanted);
+            let kept = same.take_while(|((up, _), wanted)| up == *wanted).count();
+            // The front one first.
+            while sheets.up.len() > kept {
+                let Some((node, sheet)) = sheets.up.pop() else {
+                    break;
+                };
+                self.close_menus_in(node);
+                sys::end_sheet(&sheet);
+                if !wanted.contains(&node) {
+                    self.with_window(node, |window| window.is_up = false);
+                }
+            }
+        }
+        all.retain(|sheets| !sheets.up.is_empty());
+        self.sheets.replace(all);
+    }
+
+    /// Puts the sheets up that are to be there and are not.
+    pub fn put_sheets_up(&self) {
+        for (window, native) in self.windows() {
+            let kind = self.with_node(window, |entry| entry.kind);
+            if kind != Some(WidgetKind::Window) {
+                continue;
+            }
+            let wanted = self.wanted_over(window);
+            let mut all = self.sheets.take();
+            let index = all.iter().position(|sheets| sheets.window == window);
+            let mut sheets = match index {
+                Some(index) => all.swap_remove(index),
+                None => Sheets {
+                    window,
+                    native,
+                    up: Vec::new(),
+                },
+            };
+            self.sheets.replace(all);
+            for node in wanted.into_iter().skip(sheets.up.len()) {
+                let Some(sheet) = self.window(node) else {
+                    continue;
+                };
+                let (below, over) = match sheets.up.last() {
+                    Some((node, over)) => (*node, over.clone()),
+                    None => (window, sheets.native.clone()),
+                };
+                self.close_menus_in(below);
+                let is_new = self.with_window(node, |window| {
+                    window.was_shown = true;
+                    !std::mem::replace(&mut window.is_up, true)
+                });
+                if is_new == Some(true) {
+                    self.give_first_focus(node, &sheet);
+                }
+                presence::show_sheet(&sheets.native, &over, &sheet);
+                sheets.up.push((node, sheet));
+                // AppKit may not give it the size that was asked for.
+                self.sized(node);
+            }
+            if !sheets.up.is_empty() {
+                self.sheets.borrow_mut().push(sheets);
+            }
+        }
+    }
+
+    /// Whether a Dialog is in front of a window.
+    pub fn is_covered(&self, root: NodeId) -> bool {
+        self.sheets.borrow().iter().any(|sheets| {
+            let is_in = sheets.window == root || sheets.up.iter().any(|(up, _)| *up == root);
+            is_in && sheets.up.last().is_some_and(|(front, _)| *front != root)
+        })
+    }
+
+    /// Gives the focus in a Dialog that comes up to what Tab reaches first, which is no
+    /// Button without the setting for it.
+    fn give_first_focus(&self, dialog: NodeId, native: &NSWindow) {
+        native.makeFirstResponder(None);
+        let Some(first) = self.first_in_order(dialog) else {
+            return;
+        };
+        let target = self.sink.initial_focus(first);
+        // A NativeHost has it already.
+        if target == first && self.focus_in(native) == Some(first) {
+            return;
+        }
+        if let Some(control) = self.native(target) {
+            native.makeFirstResponder(Some(control.keyed()));
+        }
+    }
+
+    fn first_in_order(&self, node: NodeId) -> Option<NodeId> {
+        let (kind, is_reachable, children, view) = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node)?;
+            let view = entry.control.as_ref();
+            let view = view.map(|control| retain(control.native.keyed()));
+            let is_reachable = entry.kind.is_window() || entry.visible && entry.is_enabled();
+            (entry.kind, is_reachable, entry.children.clone(), view)
+        };
+        if !is_reachable {
+            return None;
+        }
+        if kind == WidgetKind::NativeHost {
+            return self.focus_host(node).is_ok().then_some(node);
+        }
+        if kind.is_focusable() {
+            return view?.canBecomeKeyView().then_some(node);
+        }
+        let mut children = children.into_iter();
+        children.find_map(|child| self.first_in_order(child))
+    }
+
+    // -------------------------------------------------------- the keys -----
+
+    /// A key on its way to what has the focus in a window. Returns whether that is not
+    /// to get it.
+    pub fn is_key_taken(&self, window: &NSWindow, event: &NSEvent) -> bool {
+        if let Some(repeats) = sys::repeats(event) {
+            self.is_key_held.set(repeats);
+        }
+        let (Some(root), Some(key)) = (self.node_of(window), Key::of(event)) else {
+            return false;
+        };
+        let focus = self.focus_in(window);
+        let kind = focus.and_then(|focus| self.with_node(focus, |entry| entry.kind));
+        let is_first = !self.is_key_held.get();
+        match (key, kind) {
+            // A text field and an input method see them first, see `is_command_taken`.
+            // What is in a NativeHost keeps them.
+            (_, Some(WidgetKind::TextInput | WidgetKind::NativeHost)) => false,
+            // It presses itself, once for a key that is held down.
+            (Key::Return, Some(WidgetKind::Button)) => {
+                if is_first && let Some(Native::Button(button)) = focus.and_then(|f| self.native(f))
+                {
+                    sys::click(&button);
+                }
+                true
+            }
+            (Key::Space, Some(WidgetKind::Button)) => !is_first,
+            (Key::Space, _) => false,
+            (Key::Return, _) => {
+                if is_first {
+                    self.signal(root, Signal::Enter);
+                }
+                true
+            }
+            (Key::Escape, _) => self.is_cancelled(root),
+        }
+    }
+
+    /// Escape in a window, which nothing in it has taken. Only a Dialog has a use for
+    /// it.
+    fn is_cancelled(&self, root: NodeId) -> bool {
+        let is_dialog = self.with_node(root, |entry| entry.kind) == Some(WidgetKind::Dialog);
+        if is_dialog && !self.is_key_held.get() {
+            self.signal(root, Signal::Close);
+        }
+        is_dialog
+    }
+
+    /// The same for a window.
+    pub fn is_escape_taken(&self, window: &NSWindow) -> bool {
+        let root = self.node_of(window);
+        root.is_some_and(|root| self.is_cancelled(root))
+    }
+
+    /// What a text field makes of a key that is no text. Returns whether AppKit is to
+    /// do nothing for it.
+    pub fn is_command_taken(&self, node: NodeId, command: sys::Command) -> bool {
+        match command {
+            // AppKit would end the edit, and select the text.
+            sys::Command::Return => {
+                if !self.is_key_held.get() {
+                    self.signal(node, Signal::Submit);
+                }
+                true
+            }
+            sys::Command::Escape => {
+                let root = Self::top(&self.nodes.borrow(), node);
+                root.is_some_and(|root| self.is_cancelled(root))
+            }
+        }
+    }
+}

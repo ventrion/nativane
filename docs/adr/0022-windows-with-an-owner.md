@@ -12,7 +12,7 @@ A Dialog is a window over another one, and the user cannot operate that one mean
 - *Put it over the Dialog in front.* It would be closed with that one: `message.open(window); progress.close()` would close the message before anybody has seen it.
 - *Wait until the first one is closed,* as AppKit does with two sheets of one window. The application would believe it to be shown.
 
-So both belong to the window that they were opened over, and the later one is in front. A backend whose platform has another order, as AppKit, has to arrange for that.
+So both belong to the window that they were opened over, and the later one is in front. A backend whose platform has another order, as AppKit, has to arrange for that ([ADR 0018](0018-appkit-backend.md)).
 
 **`closed` runs for a Dialog that goes with its window,** as it does for every window at `quit`: it is where an application lets go of what it holds for the Dialog. `destroy` on the owner stays without events, as for every node.
 
