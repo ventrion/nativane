@@ -202,15 +202,15 @@ test('the wheel stays at the end of the text, and goes on where nothing scrolls'
   expect(await top()).toBe(before);
   const end = await notes(page).evaluate((e) => {
     e.scrollTop = e.scrollHeight;
-    window.turns = 0;
-    e.addEventListener('wheel', () => { window.turns += 1; });
+    window.wheels = 0;
+    e.addEventListener('wheel', () => { window.wheels += 1; });
     return e.scrollTop;
   });
   // A new series: a browser keeps one with what it began to scroll.
   await page.mouse.move(300, 10);
   await notes(page).hover();
   await page.mouse.wheel(0, 100);
-  await page.waitForFunction(() => window.turns > 0);
+  await page.waitForFunction(() => window.wheels > 0);
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   expect([await top(), (await place(page))[1]]).toEqual([before, end]);
 

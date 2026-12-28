@@ -232,16 +232,19 @@ pub(crate) fn create(
             (entry.upcast(), None)
         }
         WidgetKind::TextArea => {
+            let changing = shared.clone();
+            let changed = move || {
+                if let Some(shared) = changing.upgrade() {
+                    shared.signal_step(node);
+                }
+            };
             let shared = shared.clone();
             let scrolled = move || {
                 if let Some(shared) = shared.upgrade() {
                     shared.outdate(node);
                 }
             };
-            (
-                TextArea::new(report(Signal::Change), scrolled).upcast(),
-                None,
-            )
+            (TextArea::new(changed, scrolled).upcast(), None)
         }
         WidgetKind::Checkbox => {
             let check = gtk4::CheckButton::new();
@@ -441,6 +444,17 @@ pub(crate) fn caret_after(
         }
     });
     Some(caret - i32::try_from(gone.count()).unwrap_or(0))
+}
+
+/// Before `value` replaces the content of a TextArea.
+pub(crate) fn end_composition(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+    if let Some(area) = widget.downcast_ref::<TextArea>()
+        && property == PropertyId::Value
+        && area.is_composing()
+        && area.text() != text(value)
+    {
+        area.end_composition();
+    }
 }
 
 /// Puts the caret of a text control at a position, without a selection.

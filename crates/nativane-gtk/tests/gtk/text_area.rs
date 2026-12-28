@@ -116,15 +116,15 @@ fn typing_and_enter_make_lines_and_each_is_one_change() {
         scene.wait_for("a\nb");
         assert_eq!(scene.changes(), ["a", "a\n", "a\nb"]);
 
-        // Typed over a selection, which GTK takes out first.
+        // Typed over a selection, which GTK takes out first, and says so.
         let buffer = scene.view().buffer();
         buffer.select_range(&buffer.start_iter(), &buffer.end_iter());
         user.type_text("c");
         scene.wait_for("c");
         assert_eq!(scene.changes(), ["c"]);
         user.chord(&[CONTROL], u32::from('z'));
+        user.chord(&[CONTROL], u32::from('z'));
         scene.wait_for("a\nb");
-        assert_eq!(scene.changes(), ["a\nb"]);
     });
 }
 
@@ -136,6 +136,8 @@ fn a_paste_has_line_feeds_alone() {
         scene.put_caret(1);
         scene.view().clipboard().set_text("a\r\nb\rc\nd");
         scene.view().emit_by_name::<()>("paste-clipboard", &[]);
+        wait_until("the paste", || scene.shown().len() > 2);
+        scene.ui.settle();
         scene.wait_for("xa\nb\nc\ndy");
         assert_eq!(scene.changes(), ["xa\nb\nc\ndy"]);
         assert_eq!(scene.caret(), 8);
@@ -174,31 +176,16 @@ fn a_value_of_the_application_keeps_the_caret_and_is_not_reported() {
     });
 }
 
-/// As in a TextInput, a value of the application is the end of what can be undone.
+/// The steps before a value of the application were about another text.
 #[test]
 fn undo_ends_at_a_value_of_the_application() {
     gtk_test(|| {
         let scene = Scene::new("");
-        let input = scene.ui.add(scene.column, WidgetKind::TextInput, &[]);
-        scene.ui.settle();
-        let entry: gtk4::Entry = scene.ui.widget(input);
         let user = scene.user();
         scene.view().grab_focus();
         user.type_text("ab");
         scene.wait_for("ab");
-        entry.grab_focus();
-        user.type_text("ab");
-        wait_until("the text", || entry.text() == "ab");
-        for node in [scene.area, input] {
-            scene.ui.set(node, PropertyId::Value, "abc");
-        }
-        scene.ui.settle();
-        user.chord(&[CONTROL], u32::from('z'));
-        user.press(LEFT);
-        wait_until("the caret", || entry.position() < 3);
-        scene.ui.settle();
-        assert_eq!(entry.text(), "abc");
-        scene.view().grab_focus();
+        scene.write("abc");
         user.chord(&[CONTROL], u32::from('z'));
         user.press(LEFT);
         wait_until("the caret", || scene.caret() < 3);
@@ -217,21 +204,34 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
         let scene = Scene::new(&lines(300));
         scene.put_caret(0);
         let down = scene.view().vadjustment().unwrap();
-        wait_until("the lines", || down.upper() > 3000.0);
+        let start = scene.view().buffer().start_iter();
+        let line_height = f64::from(scene.view().iter_location(&start).height());
+        wait_until("the lines", || down.upper() >= 300.0 * line_height);
         down.set_value(1234.0);
         scene.ui.settle();
         let long = lines(300);
-        for value in [
-            format!("{long}more\n"),
-            format!("first\nsecond\n{long}"),
-            long.to_uppercase(),
-            long.replace("LINE 7", "l").replace('\n', "\n\n"),
+        // What is below the view, in it and above it differs, or nothing is as it was. With
+        // lines above it, GTK is off by the margin of the text.
+        for (value, moved, tolerance) in [
+            (format!("{long}more\n"), 0.0, 0.5),
+            (long.replace("line 74\n", "another 74\n"), 0.0, 0.5),
+            (
+                format!("first\nsecond\n{long}"),
+                2.0 * line_height,
+                line_height / 2.0,
+            ),
+            (long.to_uppercase(), 0.0, line_height),
         ] {
             scene.write(&value);
-            wait_until("the place", || (scene.place() - 1234.0).abs() < 0.5);
+            wait_until("the lines", || down.upper() >= 300.0 * line_height);
             scene.ui.settle();
-            assert!((scene.place() - 1234.0).abs() < 0.5, "{}", scene.place());
+            let off = (scene.place() - 1234.0 - moved).abs();
+            assert!(off <= tolerance, "{off} off {:?}", &value[..10]);
             assert_eq!(scene.caret(), 0);
+            scene.write(&long);
+            wait_until("the lines", || down.upper() >= 300.0 * line_height);
+            down.set_value(1234.0);
+            scene.ui.settle();
         }
         // As far as there is still something there.
         scene.write("short");

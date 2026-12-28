@@ -734,6 +734,25 @@ impl Shared {
         }
     }
 
+    /// The text of a TextArea has changed. GTK types over a selection, and undoes that, by
+    /// taking a text out and then putting another in, and says after each that the text
+    /// has changed. So this waits until GTK has done with the key, or until something
+    /// else is pushed.
+    pub fn signal_step(&self, node: NodeId) {
+        if self.writing.get() == Some(node) {
+            return;
+        }
+        self.held.borrow_mut().push((node, Signal::Change));
+        let id = self.id;
+        // Before the next event of the user.
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(shared) = find(id) {
+                shared.flush();
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
     /// Pushes the input that was held, in its order.
     fn flush(&self) {
         if self.busy.get() == 0 {
@@ -1334,6 +1353,7 @@ impl Shared {
     /// what an input method commits because the control is hidden or disabled,
     /// is input of the user.
     fn write(&self, node: NodeId, widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+        controls::end_composition(widget, property, value);
         let caret = controls::caret_after(widget, property, value);
         let writing = self.writing.get();
         if matches!(property, PropertyId::Value | PropertyId::Checked) {

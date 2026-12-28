@@ -3,7 +3,7 @@
 
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
-use gtk4::{TextIter, accessible, glib};
+use gtk4::{accessible, glib};
 
 /// The name of the widget in the style sheet.
 pub(crate) const CSS_NAME: &str = "nativane-text-area";
@@ -24,11 +24,11 @@ mod imp {
     pub struct TextArea {
         pub scrolled: gtk4::ScrolledWindow,
         pub view: gtk4::TextView,
-        /// Set while GTK changes the text in several steps, of which only the last
-        /// one counts.
-        pub steps: Cell<bool>,
-        /// Where it was scrolled to before a new text was written.
-        pub kept: Cell<Option<[f64; 2]>>,
+        /// The line and the character in it that the view began with before that was
+        /// replaced by another text.
+        pub lost: Cell<Option<(i32, i32)>>,
+        /// Whether an input method composes in it.
+        pub is_composing: Cell<bool>,
     }
 
     impl Default for TextArea {
@@ -36,8 +36,8 @@ mod imp {
             TextArea {
                 scrolled: super::frame(),
                 view: gtk4::TextView::new(),
-                steps: Cell::new(false),
-                kept: Cell::new(None),
+                lost: Cell::new(None),
+                is_composing: Cell::new(false),
             }
         }
     }
@@ -112,10 +112,10 @@ fn border() -> i32 {
 }
 
 impl TextArea {
-    /// `changed` hears of each change of the text once, whoever makes it, and `scrolled`
+    /// `changed` hears of each change of the text, whoever makes it, and `scrolled`
     /// whenever another part of it is shown.
     pub(crate) fn new(
-        changed: impl Fn() + Clone + 'static,
+        changed: impl Fn() + 'static,
         scrolled: impl Fn() + Clone + 'static,
     ) -> TextArea {
         let area: TextArea = glib::Object::new();
@@ -135,50 +135,18 @@ impl TextArea {
             let scrolled = scrolled.clone();
             adjustment.connect_value_changed(move |_| scrolled());
         }
-        area.listen(changed);
+        let weak = area.downgrade();
+        view.connect_preedit_changed(move |_, composed| {
+            if let Some(area) = weak.upgrade() {
+                area.imp().is_composing.set(!composed.is_empty());
+            }
+        });
+        view.buffer().connect_changed(move |_| changed());
         area
     }
 
-    /// GTK types over a selection, and undoes that, by taking a text out and then
-    /// putting another in, and says after each that the text has changed.
-    fn listen(&self, changed: impl Fn() + Clone + 'static) {
-        let buffer = self.view().buffer();
-        let begin = |area: &glib::WeakRef<TextArea>| {
-            if let Some(area) = area.upgrade() {
-                area.imp().steps.set(true);
-            }
-        };
-        let end = {
-            let changed = changed.clone();
-            move |area: &glib::WeakRef<TextArea>| {
-                if let Some(area) = area.upgrade() {
-                    area.imp().steps.set(false);
-                    changed();
-                }
-            }
-        };
-        let area = self.downgrade();
-        buffer.connect_changed(move |_| {
-            if area.upgrade().is_some_and(|area| !area.imp().steps.get()) {
-                changed();
-            }
-        });
-        for (before, after) in [
-            ("begin-user-action", "end-user-action"),
-            ("undo", "undo"),
-            ("redo", "redo"),
-        ] {
-            let area = self.downgrade();
-            buffer.connect_local(before, false, move |_| {
-                begin(&area);
-                None
-            });
-            let (area, end) = (self.downgrade(), end.clone());
-            buffer.connect_local(after, true, move |_| {
-                end(&area);
-                None
-            });
-        }
+    pub(crate) fn is_composing(&self) -> bool {
+        self.imp().is_composing.get()
     }
 
     /// What has the focus and is named.
@@ -206,15 +174,18 @@ impl TextArea {
         self.view().buffer().cursor_position()
     }
 
+    /// Has an input method forget what it composes, which is for a text that goes.
+    pub(crate) fn end_composition(&self) {
+        self.view().reset_im_context();
+    }
+
     /// Writes another text, and touches only what differs in it, or GTK would lay out all
-    /// of it again and forget where it was scrolled to. It cannot be undone, as in a
-    /// `gtk::Entry`: the steps before it are about another text. [`put_caret`] belongs
-    /// after it.
+    /// of it again. It keeps the lines in view by itself, unless the first of them goes. What the
+    /// user did before cannot be undone any more, as it was done to another text.
+    /// [`put_caret`] belongs after it.
     ///
     /// [`put_caret`]: TextArea::put_caret
     pub(crate) fn write(&self, old: &str, new: &str) {
-        let imp = self.imp();
-        imp.kept.set(Some(self.position()));
         let same = |(a, b): &(char, char)| a == b;
         let start = old.chars().zip(new.chars()).take_while(same).count();
         let lengths = [old, new].map(|text| text.chars().count());
@@ -228,6 +199,16 @@ impl TextArea {
         // GTK holds no more characters than this can count.
         let place = |characters: usize| i32::try_from(characters).unwrap_or(i32::MAX);
         let buffer = self.view().buffer();
+        let view = self.view();
+        let shown = view.visible_rect();
+        let first = view.iter_at_location(shown.x(), shown.y());
+        let first = first.filter(|_| shown.y() > 0 || shown.x() > 0);
+        let lost = first.filter(|first| {
+            let first = first.offset();
+            place(start) < first && first < place(lengths[0] - end)
+        });
+        let lost = lost.map(|first| (first.line(), first.line_offset()));
+        self.imp().lost.set(lost);
         buffer.begin_irreversible_action();
         let mut from = buffer.iter_at_offset(place(start));
         let mut to = buffer.iter_at_offset(place(lengths[0] - end));
@@ -237,28 +218,23 @@ impl TextArea {
     }
 
     /// Puts the caret behind so many characters, -1 for the end, without a selection, and
-    /// scrolls back to where it was before [`write`](TextArea::write).
+    /// scrolls to the line that was the first in view before [`write`](TextArea::write).
     pub(crate) fn put_caret(&self, characters: i32) {
         let buffer = self.view().buffer();
-        let place: TextIter = if characters < 0 {
+        let place = if characters < 0 {
             buffer.end_iter()
         } else {
             buffer.iter_at_offset(characters)
         };
         buffer.place_cursor(&place);
-        if let Some(kept) = self.imp().kept.take() {
-            let scrolled = &self.imp().scrolled;
-            scrolled.hadjustment().set_value(kept[0]);
-            scrolled.vadjustment().set_value(kept[1]);
+        // Around such a place GTK lays the new text out before the next picture.
+        if let Some((line, character)) = self.imp().lost.take() {
+            let line = line.min(buffer.line_count() - 1);
+            let mut first = buffer.iter_at_line(line).unwrap_or(place);
+            first.set_line_offset(character.min(first.chars_in_line() - 1).max(0));
+            let mark = buffer.create_mark(Some("nativane-first"), &first, true);
+            self.view().scroll_to_mark(&mark, 0.0, true, 0.0, 0.0);
         }
-    }
-
-    fn position(&self) -> [f64; 2] {
-        let scrolled = &self.imp().scrolled;
-        [
-            scrolled.hadjustment().value(),
-            scrolled.vadjustment().value(),
-        ]
     }
 
     /// As wide as a TextInput and four lines high, whatever is in it.
