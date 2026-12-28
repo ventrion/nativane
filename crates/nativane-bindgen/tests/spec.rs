@@ -291,6 +291,8 @@ fn the_spec_holds_the_first_widget_set() {
             ("multiple", Default::Bool(false), None),
             value("text_align", "start"),
             value("sort", "none"),
+            text("shortcut"),
+            value("role", "none"),
             ("indeterminate", Default::Bool(false), None),
             ("confirm", Default::String("OK".into()), None),
             text("reject"),
@@ -300,7 +302,7 @@ fn the_spec_holds_the_first_widget_set() {
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         capabilities,
-        ["multiple_windows", "screenshot", "native_host"]
+        ["multiple_windows", "screenshot", "native_host", "menus"]
     );
 }
 
