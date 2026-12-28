@@ -734,11 +734,6 @@ fn a_control_that_leaves_its_row_works_after_the_row_has_gone() {
         scene.remove_up_to(500);
         ui.settle();
         assert!(ui.app.kind(row.row).is_err(), "{kind:?}");
-        if ui.app.kind(row.other).is_err() {
-            // The core has let it go with its row, so nothing is left of it.
-            assert!(parent(&view).is_none(), "{kind:?}");
-            continue;
-        }
         assert!(is_same(&view, &ui.view(row.other)));
         let content = ui.native(scene.window).contentView().unwrap();
         assert!(is_same(&parent(&view).unwrap(), &content), "{kind:?}");
@@ -775,20 +770,12 @@ fn a_row_that_is_taken_out_outlives_its_list_and_is_shown_elsewhere() {
         ui.listen(row.other, EventKind::Change);
         scene.focus(row.other);
         let item = parent(&ui.view(row.other)).unwrap();
-        if ui.app.detach(row.row).is_err() {
-            // Then it cannot be anywhere else either.
-            return;
-        }
+        handled(ui.app.detach(row.row));
         pause();
         ui.set(row.check, PropertyId::Text, "Another text");
         pause();
         handled(ui.app.destroy(scene.list));
         pause();
-        if ui.app.kind(row.row).is_err() {
-            ui.settle();
-            assert!(parent(&item).is_none());
-            continue;
-        }
         handled(ui.app.append(scene.column, row.row));
         ui.settle();
         let content = ui.native(scene.window).contentView().unwrap();
