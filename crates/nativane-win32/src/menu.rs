@@ -288,7 +288,9 @@ impl Shared {
 
     /// Has a menu show other entries, and touches only those that change.
     fn splice(&self, menu: MenuHandle, has: &[Line], wanted: &[Line]) {
-        let is_same = |(a, b): &(&Line, &Line)| a.node == b.node;
+        // Windows shows no text of an entry that somebody else has drawn before.
+        let is_drawn = |line: &Line| line.entry.drawn_with.is_some();
+        let is_same = |(a, b): &(&Line, &Line)| a.node == b.node && is_drawn(a) == is_drawn(b);
         let start = has.iter().zip(wanted).take_while(is_same).count();
         let rest = has.len().min(wanted.len()) - start;
         let ends = has.iter().rev().zip(wanted.iter().rev()).take(rest);
