@@ -8,7 +8,7 @@ use nativane_core::{
     WidgetKind,
 };
 
-use crate::recording::Harness;
+use crate::recording::{Harness, Platform};
 
 /// A source with a text, as a host language keeps it.
 #[derive(Clone)]
@@ -447,10 +447,48 @@ fn a_node_is_scrolled_into_view_when_the_focus_has_settled() {
     // A handler that passes the focus on.
     let in_handler = app.clone();
     ask(Box::new(move || in_handler.focus(other).unwrap()));
-    assert_eq!(platform.shown.take(), []);
-    app.run_turn().unwrap();
     assert_eq!(platform.focus.take(), Some(other));
     assert_eq!(platform.shown.take(), [label]);
+
+    // One that asks for another node while it is scrolled to the first one.
+    let another = harness.child(column, WidgetKind::ScrollView);
+    let next = harness.child(another, WidgetKind::Label);
+    app.run_turn().unwrap();
+    let in_handler = app.clone();
+    *platform.during_call.borrow_mut() = Some(Box::new(move || {
+        in_handler.scroll_into_view(next).unwrap();
+    }));
+    app.scroll_into_view(label).unwrap();
+    app.run_turn().unwrap();
+    assert_eq!(platform.shown.take(), [label, next]);
+}
+
+/// Handlers of the platform that pass the focus back and forth end the turn as
+/// other endless work does.
+#[test]
+fn a_focus_that_is_passed_back_and_forth_does_not_settle() {
+    fn pass_on(platform: &Rc<Platform>, app: &Application, to: NodeId, next: NodeId) {
+        let (again, in_handler) = (Rc::clone(platform), app.clone());
+        *platform.during_call.borrow_mut() = Some(Box::new(move || {
+            in_handler.focus(to).unwrap();
+            pass_on(&again, &in_handler, next, to);
+        }));
+    }
+    let harness = Harness::new();
+    let app = &harness.app;
+    let window = harness.create(WidgetKind::Window);
+    let column = harness.child(window, WidgetKind::Column);
+    let [first, second] = [(); 2].map(|()| harness.child(column, WidgetKind::TextInput));
+    harness.turn();
+    pass_on(&harness.platform, app, second, first);
+    app.focus(first).unwrap();
+    harness.platform.take_turn_requests();
+    assert_eq!(app.run_turn(), Err(TurnError::Unsettled));
+    assert_eq!(harness.platform.take_turn_requests(), 0);
+    // The next turn goes on with it.
+    harness.platform.during_call.take();
+    app.run_turn().unwrap();
+    assert!(harness.platform.focus.take().is_some());
 }
 
 /// A turn that fails before its end leaves the focus to the next one.

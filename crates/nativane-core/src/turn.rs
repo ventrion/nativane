@@ -73,6 +73,11 @@ impl Inner {
         !self.shared.is_quitting() && !self.posted.borrow().is_empty()
     }
 
+    /// Whether the focus is still to be given, or a node to be scrolled into view.
+    fn has_last_steps(&self) -> bool {
+        self.focus.get().is_some() || !self.scroll.borrow().is_empty()
+    }
+
     /// The last steps of a turn that has settled: `focus` was called, or
     /// `scroll_into_view`. What the change of focus causes comes before the
     /// scrolling: an edit of the control that had it, or another call of `focus`,
@@ -182,8 +187,7 @@ impl Application {
             result,
             Err(TurnError::Input(_) | TurnError::Apply(_) | TurnError::InvalidSize { .. })
         );
-        let has_last_step = inner.focus.get().is_some() || !inner.scroll.borrow().is_empty();
-        if failed && (inner.has_work() || has_last_step) {
+        if failed && (inner.has_work() || inner.has_last_steps()) {
             inner.shared.request_turn();
         }
         result
@@ -293,8 +297,9 @@ impl Application {
             rounds_left -= 1;
             if !inner.has_work() && step != Step::Posted {
                 inner.give_focus(self);
-                // The control that lost the focus may have reported an edit.
-                if !inner.has_work() {
+                // The control that lost the focus may have reported an edit, or a handler
+                // may have asked for another focus or node.
+                if !inner.has_work() && !inner.has_last_steps() {
                     return Ok(());
                 }
             }

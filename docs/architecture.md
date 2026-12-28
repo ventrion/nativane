@@ -174,7 +174,7 @@ A turn runs these steps until nothing is pending:
 3. Send the collected ops as one batch.
 4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
 
-Then it gives the focus, if `focus` was called. Input and changes that this causes are handled in the same turn. When nothing is pending again, it scrolls, if `scroll_into_view` was called.
+Then it gives the focus, if `focus` was called. Input and changes that this causes are handled in the same turn. When nothing is pending again, it scrolls, if `scroll_into_view` was called. A call of either during these steps is carried out in the same turn too, so handlers that ask again each time are work without an end (see Limit).
 
 Posted callbacks that run one after the other share steps 3 and 4. Signals settle after each of them, but the ops are sent and the layout is computed only after several, once a certain number of nodes has changed (`SHARED_BATCH` in `nativane-core`) or no further one runs in the turn. This happens before anything else: before other work and its handlers, before the focus is given and before the turn ends. So a text that many of them change is measured once, and the backend learns only the last one, while a batch that many of them fill with new nodes stays small enough for the application to react.
 
