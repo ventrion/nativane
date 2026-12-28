@@ -65,6 +65,9 @@ mod imp {
     use super::cell::Texts;
     use super::{Column, Heard, Rows};
 
+    /// A row to scroll to, and the size at which that has been done already.
+    type Wanted = Option<(usize, Option<(i32, i32)>)>;
+
     pub struct Table {
         pub scrolled: gtk4::ScrolledWindow,
         pub view: gtk4::ColumnView,
@@ -72,9 +75,8 @@ mod imp {
         pub texts: Rc<Texts>,
         /// In their order, invisible ones too.
         pub columns: RefCell<Vec<Column>>,
-        /// The row to scroll to once GTK knows where it is, and the size at which that
-        /// has been done already.
-        pub wanted: Cell<Option<(usize, Option<(i32, i32)>)>>,
+        /// The row to scroll to once GTK knows where it is.
+        pub wanted: Cell<Wanted>,
         /// The rows in view that were told last.
         pub told: RefCell<Option<Range<usize>>>,
         /// Set while the control is written, so that nothing is heard of it.
