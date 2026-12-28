@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 use crate::backend::{Shared, Signal, all_backends};
 use crate::event_loop::{FLUSH, LOOK, TURN};
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, Area, Message, Pixels};
+use crate::sys::{self, Area, CheckState, Message, Pixels};
 
 /// What only a Window has. Sizes are of the content area, in physical pixels,
 /// unless something else is said.
@@ -110,6 +110,10 @@ impl Shared {
             // method also ends its work as its control leaves a window.
             Message::Notified(control, what) if self.notified(control, what) => {}
             Message::Colors(context, control) => return self.colors(context, control),
+            // A button also asks the window that it was made in.
+            Message::DrawCheck(control, context, area, state) => {
+                return self.draw_mark(control, context, area, state);
+            }
             // A tool may ask every window to close. Without this one, no other
             // thread could wake the loop.
             Message::CloseRequested => {}
@@ -202,35 +206,43 @@ impl Shared {
                 }
             }
             Message::Colors(context, control) => return self.colors(context, control),
-            Message::DrawCheck(control, context, area, state) => {
-                let theme = self.theme();
-                let kind = self.kind_of(control);
-                // Windows has no switch, so a Toggle is drawn here in every look.
-                // A Checkbox is only where Windows has not the right colours.
-                let is_toggle = kind == Some(WidgetKind::Toggle);
-                if !is_toggle && !(theme.is_dark && kind == Some(WidgetKind::Checkbox)) {
-                    return None;
-                }
-                let checkbox = self.control(self.node_of(control)?)?;
-                if state.is_disabled {
-                    theme.prepare_disabled(context, area);
-                } else {
-                    theme.erase(context, area);
-                    theme.color(context);
-                }
-                let (font, text) = (self.fonts(checkbox.dpi), checkbox.look.text);
-                if is_toggle {
-                    let dpi = checkbox.dpi;
-                    let font = &font.font;
-                    sys::draw_toggle(control, context, area, state, &text, font, &theme, dpi);
-                    return Some(sys::DRAWN);
-                }
-                let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
-                return is_drawn.then_some(sys::DRAWN);
-            }
             _ => return None,
         }
         Some(0)
+    }
+
+    /// Draws a Toggle, or a Checkbox where Windows has not the right colours.
+    /// `None` leaves it to Windows.
+    fn draw_mark(
+        &self,
+        control: HWND,
+        context: HDC,
+        area: Area,
+        state: CheckState,
+    ) -> Option<isize> {
+        let theme = self.theme();
+        let kind = self.kind_of(control);
+        // Windows has no switch, so a Toggle is drawn here in every look.
+        let is_toggle = kind == Some(WidgetKind::Toggle);
+        if !is_toggle && !(theme.is_dark && kind == Some(WidgetKind::Checkbox)) {
+            return None;
+        }
+        let checkbox = self.control(self.node_of(control)?)?;
+        if state.is_disabled {
+            theme.prepare_disabled(context, area);
+        } else {
+            theme.erase(context, area);
+            theme.color(context);
+        }
+        let (font, text) = (self.fonts(checkbox.dpi), checkbox.look.text);
+        if is_toggle {
+            let dpi = checkbox.dpi;
+            let font = &font.font;
+            sys::draw_toggle(control, context, area, state, &text, font, &theme, dpi);
+            return Some(sys::DRAWN);
+        }
+        let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
+        is_drawn.then_some(sys::DRAWN)
     }
 
     /// The answer to a control that asks for its colours.
