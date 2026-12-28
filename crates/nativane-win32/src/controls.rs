@@ -248,6 +248,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Table => Some(Sort::Table),
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn => None,
+        // Not yet built here: its place stays empty.
+        WidgetKind::RadioGroup => None,
         // The backend lays out what is in its window.
         WidgetKind::Message => None,
         WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
