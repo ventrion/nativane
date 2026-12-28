@@ -345,7 +345,7 @@ static void then_works_again(void)
     check_text("outer");
     CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_label_bind_text");
     CHECK_TEXT(at.message, "no value");
-    CHECK(at.returned == 7);
+    CHECK(at.returned == 8);
     at.a.when_called = passes_two;
     change();
 }

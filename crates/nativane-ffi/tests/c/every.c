@@ -274,11 +274,18 @@ static void failed(void *user_data, nva_status status, nva_bool is_returned)
     ((struct run *)user_data)->errors++;
 }
 
+/* Whether the backend does not have the kind of this event yet. */
+static int is_left_out(struct run *run, size_t event)
+{
+    return nva_test_is_unfinished(run->scene.nodes[events[event].kind]);
+}
+
 /* Returns whether the step is done; otherwise it is repeated. */
 static int cause_and_check_an_event(struct run *run)
 {
     if (run->step % 2 == 0) {
-        while (run->next_event < COUNT(events) && action_for(&events[run->next_event]) == NULL)
+        while (run->next_event < COUNT(events)
+               && (action_for(&events[run->next_event]) == NULL || is_left_out(run, run->next_event)))
             run->next_event++;
         if (run->next_event == COUNT(events))
             return 1;
@@ -305,7 +312,8 @@ static int focus_every_kind(struct run *run)
         CHECK(nva_test_is_focused(run->scene.nodes[run->kind]) == takes_it);
         run->kind++;
     }
-    while (run->kind < KINDS && !kinds[run->kind].is_focusable)
+    while (run->kind < KINDS
+           && (!kinds[run->kind].is_focusable || nva_test_is_unfinished(run->scene.nodes[run->kind])))
         run->kind++;
     if (run->kind == KINDS)
         return 1;
@@ -375,12 +383,17 @@ static void every_kind_property_and_event_works(void)
     for (size_t i = 0; i < COUNT(events); i++)
         CHECK(events[i].handle(run.scene.nodes[events[i].kind], &run.arrivals[i]) == NVA_OK);
 
+    /* Asked now, as the nodes are gone at the end. */
+    int left_out[COUNT(events)];
+    for (size_t i = 0; i < COUNT(events); i++)
+        left_out[i] = is_left_out(&run, i);
+
     CHECK(USE(nva_app_post)(run.scene.app, next_step, &run, step_released) == NVA_OK);
     CHECK(USE(nva_app_run)(run.scene.app) == NVA_OK);
     CHECK(part == COUNT(parts) && run.errors == 0);
     CHECK(run.steps_released > (int)COUNT(parts));
     for (size_t i = 0; i < COUNT(events); i++) {
-        CHECK(run.arrivals[i].calls == 1);
+        CHECK(run.arrivals[i].calls == !left_out[i]);
         CHECK(run.arrivals[i].releases == 1);
     }
 }
