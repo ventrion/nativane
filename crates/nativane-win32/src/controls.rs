@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use nativane_core::{
-    BackendError, MeasureRequest, PropertyId, Scale as Steps, Size, Strings, Value, WidgetKind,
-    progress_shown,
+    BackendError, MeasureRequest, PropertyId, Scale as Steps, ScrollAxis, Size, Strings, Value,
+    WidgetKind, progress_shown,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -23,6 +23,8 @@ pub(crate) struct Look {
     pub is_enabled: bool,
     /// Of a Slider or a ProgressBar.
     pub range: Range,
+    /// Of a ScrollView.
+    pub axis: ScrollAxis,
     pub label: String,
     pub description: String,
     /// Of a Select.
@@ -129,11 +131,13 @@ impl Range {
 #[derive(Clone, Debug)]
 pub(crate) struct Control {
     pub handle: HWND,
-    /// The window it is in.
+    /// The window it is in, or the control of a ScrollView.
     pub inside: HWND,
     /// The scale of its font.
     pub dpi: u32,
     pub place: Area,
+    /// Whether it is out of view in a ScrollView, and so only somewhere there.
+    pub is_beyond: bool,
     pub is_visible: bool,
     /// Of a ProgressBar that runs: its timer is going.
     pub runs: bool,
@@ -235,9 +239,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::TextInput => Some(Sort::TextInput),
         WidgetKind::Select => Some(Sort::Select),
         WidgetKind::NativeHost => Some(Sort::Host),
+        WidgetKind::ScrollView => Some(Sort::View),
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
-        // Not finished.
-        WidgetKind::ScrollView => None,
     }
 }
 
@@ -361,6 +364,7 @@ pub(crate) fn create(
     match kind {
         WidgetKind::Slider => show_slider(handle, &look.range, common.names),
         WidgetKind::ProgressBar => show_progress(handle, &look.range),
+        WidgetKind::ScrollView => sys::set_axis(handle, look.axis),
         _ => {}
     }
     if !look.text.is_empty() {
@@ -408,6 +412,8 @@ pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
     match kind {
         WidgetKind::Button => sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN)),
         WidgetKind::Slider => sys::set_thumb_length(handle, Scale::of(dpi).up(THUMB_LENGTH)),
+        // Its bar has another width.
+        WidgetKind::ScrollView => sys::frame_anew(handle),
         _ => {}
     }
 }
@@ -434,6 +440,9 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
             WidgetKind::ProgressBar => show_progress(handle, &new.range),
             _ => {}
         }
+    }
+    if old.axis != new.axis {
+        sys::set_axis(handle, new.axis);
     }
     if old.placeholder != new.placeholder {
         sys::set_placeholder(handle, &new.placeholder);

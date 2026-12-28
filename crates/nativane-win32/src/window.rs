@@ -89,6 +89,9 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     if shared.kind_of(window) == Some(WidgetKind::NativeHost) {
         return shared.handle_in_host(window, message);
     }
+    if shared.kind_of(window) == Some(WidgetKind::ScrollView) {
+        return shared.handle_in_view(node, window, message);
+    }
     shared.handle_in_window(node, window, message)
 }
 
@@ -129,7 +132,7 @@ impl Shared {
         Some(0)
     }
 
-    fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
+    pub fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
         match message {
             Message::Sized => self.sized(node),
             Message::Placing(place) => return self.limit(node, place),
@@ -557,6 +560,7 @@ impl Shared {
         if let Err(error) = self.busy(|| self.sync(node)) {
             self.report(nativane_core::TurnError::Apply(error));
         }
+        self.busy(|| self.settle_views());
     }
 
     // --------------------------------------------------- the drawing -----
@@ -631,6 +635,7 @@ impl Shared {
         let pixels = pixels.ok_or_else(|| failed("Windows gives no picture of the window"))?;
         let span =
             |start: i32, length: i32, end: i32| start.clamp(0, end)..(start + length).clamp(0, end);
+        let area = self.part_in_view(node, area);
         let columns = span(area.x, area.width, size.0);
         let lines = span(area.y, area.height, size.1);
         if columns.is_empty() || lines.is_empty() {

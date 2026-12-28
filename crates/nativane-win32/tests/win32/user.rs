@@ -164,6 +164,29 @@ pub fn drag(ui: &Ui, places: &[(i32, i32)], mut wait: impl FnMut(usize)) {
     ui.settle();
 }
 
+pub fn move_pointer(x: i32, y: i32) {
+    // SAFETY: takes numbers.
+    unsafe { wm::SetCursorPos(x, y) }.unwrap();
+}
+
+/// Presses the left button of the mouse where the pointer is, or lets it go.
+pub fn press_button(is_down: bool) {
+    let flags = if is_down {
+        MOUSEEVENTF_LEFTDOWN
+    } else {
+        MOUSEEVENTF_LEFTUP
+    };
+    inject(&[INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    }]);
+}
+
 /// A button below the pointer looks different.
 pub fn move_the_pointer_away() {
     // SAFETY: takes numbers.

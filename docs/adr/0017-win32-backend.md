@@ -4,7 +4,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 ## The controls of a window
 
-**All controls are children of the window itself. A Column or Row has no window of its own.** The core computes every frame anyway, so a container has nothing to do but to add its place, and to pass on whether it is visible and enabled.
+**All controls are children of the window itself, but for those in a ScrollView (below). A Column or Row has no window of its own.** The core computes every frame anyway, so a container has nothing to do but to add its place, and to pass on whether it is visible and enabled.
 
 - **Clipping:** Windows cuts a child window off at its parent, always. With a window for each container, `overflow: visible` of section 5 would not hold.
 - **Where they are made:** in the window that is never shown, from where they move into theirs. An `EDIT` tells the window that it was made in what the user does, not the one that it is in, so one that was made in a Window would be silent once it had left it and that Window was closed.
@@ -80,6 +80,18 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **`GetWindowSubclass` is missing** by name in the version of `comctl32.dll` with which a program without a manifest starts, although its three neighbours are there. A program that names it does not start.
 
+## ScrollView
+
+**A window of the backend with a scroll bar of Windows** (`WS_VSCROLL` or `WS_HSCROLL`) and with the style `WS_EX_CONTROLPARENT`, so that Tab goes into it. What it scrolls is in it, side by side as in a window, because Windows cuts that off at its edge. It has the procedure of a Window, so what its controls ask and tell, such as their colours and clicks, is answered there in the same way. Text fields, trackbars and check boxes tell the hidden window that they were made in, wherever they are.
+
+- **What is out of view is put just outside of it,** on the side where it is. Windows limits places to 16 bits, and the content may be far longer. Tab goes by the order of siblings and not by places, so it finds them. A step of the wheel moves only what is in view before or after it: with 1,000 check boxes that took 3 ms on GitHub's machine, and 5 ms with the drawing, in a build without optimization. The inspection computes where such a control really is. UI Automation has the place outside of the view, and does not say that the control is off the screen.
+- **All controls move in one step** (`DeferWindowPos`), and Windows copies what it has drawn of them. `ScrollWindowEx` would move every control, also those far away.
+- **Another parent:** Windows hides a control while it gets one (`SetParent`), and gives the focus to the old parent. So the backend gives it back, once the control is in its place. The caret, the selection and Undo are in the control and stay. What an input method composes ends, as with any loss of the focus. A drag ends, as the backend takes the mouse from the control first.
+- **The bar** is there also if there is nothing to scroll (`SIF_DISABLENOSCROLL`). Its dark look is that of the theme `DarkMode_Explorer`. While the user drags it, Windows runs a loop of its own, in which turns come with the timer. A view that is hidden, moved or destroyed meanwhile ends that. If the content gets longer during a drag, the way of the thumb is still that of the beginning, so the new end is reached with the next one.
+- **The wheel** moves by the lines that the user has set, a line being one of text, and never by more than a page. Parts of a step, as touchpads send them, add up. Shift and the wheel, and a wheel that tilts, scroll horizontally. A view that has no further to go leaves the wheel to the window around, as `DefWindowProc` does it.
+- **Keys:** the loop of the backend looks for them, as it does for Tab. A program with a loop of its own has neither. When a key has moved the focus, the view scrolls to it; a click does not scroll.
+- **A view that takes the focus itself** loses `WS_EX_CONTROLPARENT` and gets `WS_TABSTOP`. This is decided when Tab is pressed, as widgets of the application change when they like. The dotted line of the focus lies along its edge, below the controls there.
+
 ## Windows of the application
 
 **The application gives an `HWND`,** as this is what every library for Windows has to offer, from a control of Windows to a browser view. The contract is in section 6 of the architecture document.
@@ -121,6 +133,7 @@ The runner of GitHub has those of Windows, although none is switched on. The tes
 
 ## What was not tried
 
+- Scrolling with a finger or a touchpad: only the messages that a touchpad sends.
 - The input method for Japanese and others than these two, and the window with the words to choose from: where it opens was not looked at.
 - A screen reader (only what UI Automation tells of the controls), touch, and several monitors with different scales. The scale of a monitor was changed while an application was running.
 - The setting "Text size" of the accessibility settings. The value in the registry alone does not change the font that Windows gives for messages, and what else its settings do was not seen.

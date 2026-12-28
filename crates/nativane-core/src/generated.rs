@@ -776,7 +776,7 @@ impl WidgetKind {
             WidgetKind::Window => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
-            WidgetKind::ScrollView => &["win32", "appkit"],
+            WidgetKind::ScrollView => &["appkit"],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
