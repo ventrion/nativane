@@ -91,7 +91,7 @@ fn a_table_follows_a_change_to_dark_and_back() {
     window_of(&ui, files.node);
     ui.settle();
     let list = ui.handle(files.node);
-    let grounds =
+    let both =
         || [heading_area(list, 0), cell_area(list, 0, 0)].map(|area| read(&ui, &files, area).0);
     assert!(both().iter().all(|ground| luminance(*ground) < 0.2));
     ui.choose_dark(false);
