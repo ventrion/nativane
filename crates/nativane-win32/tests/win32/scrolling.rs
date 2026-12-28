@@ -794,7 +794,7 @@ fn drag_bar(ui: &Ui, view: HWND, during: impl FnOnce((i32, i32), i32) + Send + '
 
 /// Waits on another thread.
 #[track_caller]
-fn until(what: &str, is_done: impl Fn() -> bool) {
+pub fn until(what: &str, is_done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !is_done() {
         assert!(Instant::now() < deadline, "never: {what}");
@@ -803,7 +803,7 @@ fn until(what: &str, is_done: impl Fn() -> bool) {
 }
 
 /// What has the mouse in another thread.
-fn capture_of(thread: u32) -> HWND {
+pub fn capture_of(thread: u32) -> HWND {
     let mut info = wm::GUITHREADINFO {
         cbSize: size_of::<wm::GUITHREADINFO>() as u32,
         ..Default::default()

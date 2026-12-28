@@ -3,30 +3,47 @@
 use crate::common::scrolling::{bar_width, px, window_of};
 use crate::common::table::*;
 use std::cell::Cell;
+use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::time::Duration;
 
 use nativane_core::{
-    Action, EventKind, NodeId, PropertyId, SortOrder, Strings, TextAlign, Value, WidgetKind,
+    Action, Application, EventKind, NodeId, PropertyId, RecordSource, SortOrder, Strings,
+    TextAlign, Value, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT, RECT};
 use nativane_win32::windows::Win32::Graphics::Gdi::GetUpdateRect;
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use nativane_win32::windows::Win32::System::Memory::{
+    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
+    VirtualAlloc, VirtualFree, VirtualProtect,
+};
 use nativane_win32::windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationElement, TreeScope_Descendants,
     UIA_HeaderItemControlTypeId,
 };
 use nativane_win32::windows::Win32::UI::Controls::{
     HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, LVCF_FMT, LVCFMT_JUSTIFYMASK,
-    LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVM_GETCOLUMNW, LVM_GETITEMCOUNT, LVM_GETTOPINDEX,
-    LVS_OWNERDATA,
+    LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVM_GETCOLUMNW, LVM_GETITEMCOUNT, LVM_GETSELECTEDCOUNT,
+    LVM_GETTOPINDEX, LVN_COLUMNCLICK, LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODSTATECHANGED,
+    LVS_OWNERDATA, NM_CUSTOMDRAW, NM_DBLCLK, NMHDR,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_RETURN, VK_SHIFT, VK_UP,
+    GetCapture, ReleaseCapture, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_RETURN,
+    VK_SHIFT, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+use nativane_win32::{attach, control};
 
 use crate::layout::rescale;
-use crate::support::{Seen, Ui, client, handled, send};
-use crate::user::{bring_to_front, click_at, click_with, press, turn_wheel_over, type_text};
+use crate::scrolling::{capture_of, until};
+use crate::support::{Seen, Ui, client, handled, send, thread};
+use crate::user::{
+    bring_to_front, click_at, click_with, move_pointer, press, press_button, send_until,
+    turn_wheel_over, type_text,
+};
 
 fn keys(all: &[&str]) -> Strings {
     all.iter().copied().collect()
@@ -418,8 +435,8 @@ fn a_table_has_the_height_of_ten_rows_by_nature() {
 /// What the header gets as a user presses the edge at the right of the first heading and
 /// moves it to the left. Whether the column follows at once is a setting of the user, so
 /// a test could not see when a real mouse has arrived.
-fn press_edge(list: HWND, way: i32) -> impl Fn() {
-    let edge = heading_area(list, 0).right - 2;
+fn press_edge(list: HWND, column: usize, way: i32) -> impl Fn() {
+    let edge = heading_area(list, column).right - 2;
     let at = |x: i32| (10 << 16 | x) as isize;
     let header = header(list);
     send(header, wm::WM_LBUTTONDOWN, 1, at(edge));
@@ -438,7 +455,7 @@ fn a_user_drags_the_width_of_a_column() {
     window_of(&ui, files.node);
     ui.settle();
     let list = ui.handle(files.node);
-    press_edge(list, 60)();
+    press_edge(list, 0, 60)();
     ui.settle();
     let dragged = widths(list, 2);
     assert_eq!(dragged, [150, 90]);
@@ -461,7 +478,7 @@ fn a_drag_ends_when_the_table_is_disabled_hidden_or_gone() {
     ui.settle();
     let list = ui.handle(files.node);
     for property in [PropertyId::Enabled, PropertyId::Visible] {
-        let _release = press_edge(list, 20);
+        let _release = press_edge(list, 0, 20);
         ui.set(files.node, property, false);
         ui.settle();
         // SAFETY: takes nothing.
@@ -469,11 +486,270 @@ fn a_drag_ends_when_the_table_is_disabled_hidden_or_gone() {
         ui.set(files.node, property, true);
         ui.settle();
     }
-    let _release = press_edge(list, 20);
+    let _release = press_edge(list, 0, 20);
     handled(ui.app.destroy(files.node));
     ui.settle();
     // SAFETY: takes nothing.
     assert!(unsafe { GetCapture() }.is_invalid());
+}
+
+#[test]
+fn what_is_left_is_shared_when_an_edge_is_let_go() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    window_of(&ui, files.node);
+    ui.settle();
+    let list = ui.handle(files.node);
+    // Wider, which leaves less to the one that grows, and narrower, which leaves
+    // more.
+    for (way, dragged, shared) in [(-60, [210, 150], [150, 150]), (110, [150, 40], [260, 40])] {
+        let release = press_edge(list, 1, way);
+        ui.settle();
+        assert_eq!(widths(list, 2), dragged, "the edge stays under the pointer");
+        release();
+        ui.settle();
+        assert_eq!(widths(list, 2), shared);
+        assert!(!has_bar(list, wm::WS_HSCROLL));
+    }
+    // Also when the mouse is taken away, and nobody lets go.
+    let _release = press_edge(list, 1, -20);
+    // SAFETY: takes nothing.
+    unsafe { ReleaseCapture() }.unwrap();
+    ui.settle();
+    assert_eq!(widths(list, 2), [240, 60]);
+}
+
+#[test]
+fn columns_that_change_while_an_edge_is_held_have_their_widths() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    window_of(&ui, files.node);
+    ui.settle();
+    let list = ui.handle(files.node);
+    let release = press_edge(list, 0, 0);
+    ui.set(files.size, PropertyId::TextAlign, TextAlign::Center);
+    ui.settle();
+    assert_eq!(widths(list, 2), [210, 90]);
+    release();
+    ui.settle();
+
+    let release = press_edge(list, 0, 0);
+    handled(ui.app.insert(files.node, files.size, 0));
+    ui.settle();
+    assert_eq!(widths(list, 2), [90, 210]);
+    // SAFETY: takes nothing.
+    assert!(unsafe { GetCapture() }.is_invalid());
+    // The pointer that goes on moves no edge of the new columns.
+    send(header(list), wm::WM_MOUSEMOVE, 1, (10 << 16 | 150) as isize);
+    release();
+    ui.settle();
+    assert_eq!(widths(list, 2), [90, 210]);
+}
+
+#[test]
+fn a_table_can_be_destroyed_while_the_user_draws_a_frame_around_rows() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    ui.set(files.node, PropertyId::Multiple, true);
+    let window = window_of(&ui, files.node);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(files.node);
+    let last = cell_area(list, 2, 0);
+    let below = RECT {
+        top: last.bottom + 30,
+        bottom: last.bottom + 40,
+        ..last
+    };
+    let from = middle_of(list, below);
+    let to = middle_of(list, cell_area(list, 1, 0));
+    move_pointer(from.x, from.y);
+    let (raw, own, node) = (list.0 as isize, thread(), files.node);
+    let poster = ui.app.poster();
+    let is_over = Arc::new(AtomicBool::new(false));
+    let over = Arc::clone(&is_over);
+    let user = std::thread::spawn(move || {
+        let list = move || HWND(raw as *mut _);
+        // Else the test would not end.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let press = |is_again| {
+                if is_again {
+                    press_button(false);
+                    move_pointer(from.x, from.y);
+                }
+                press_button(true);
+            };
+            send_until("the press", press, || capture_of(own) == list());
+            let way = Cell::new(0);
+            until("rows are in the frame", || {
+                way.set((way.get() + 1) % 40);
+                move_pointer(to.x - way.get(), to.y);
+                send(list(), LVM_GETSELECTEDCOUNT, 0, 0) > 0
+            });
+            let (sender, done) = channel();
+            poster
+                .post(move |app| {
+                    // SAFETY: takes nothing.
+                    sender.send(unsafe { GetCapture() } == list()).unwrap();
+                    handled(app.destroy(node));
+                })
+                .unwrap();
+            let is_drawing = done.recv_timeout(Duration::from_secs(10));
+            assert_eq!(is_drawing, Ok(true), "the turn has waited for the user");
+            until("the Table is gone", || {
+                // SAFETY: takes a handle, valid or not.
+                !unsafe { wm::IsWindow(Some(list())) }.as_bool()
+            });
+            move_pointer(to.x, to.y);
+        }));
+        press_button(false);
+        over.store(true, Ordering::SeqCst);
+        result.unwrap();
+    });
+    ui.wait_for("the end of the drag", || {
+        // SAFETY: takes nothing.
+        is_over.load(Ordering::SeqCst) && unsafe { GetCapture() }.is_invalid()
+    });
+    user.join().unwrap();
+    ui.settle();
+}
+
+/// A header of a notification with nothing behind it that could be read.
+struct LastBytes(*mut u8);
+
+impl LastBytes {
+    const PAGE: usize = 0x1000;
+
+    fn new() -> LastBytes {
+        let kind = MEM_COMMIT | MEM_RESERVE;
+        let mut old = PAGE_PROTECTION_FLAGS::default();
+        // SAFETY: two new pages, of which the second is closed.
+        unsafe {
+            let pages = VirtualAlloc(None, 2 * Self::PAGE, kind, PAGE_READWRITE).cast::<u8>();
+            assert!(!pages.is_null());
+            let second = pages.add(Self::PAGE).cast();
+            VirtualProtect(second, Self::PAGE, PAGE_NOACCESS, &mut old).unwrap();
+            LastBytes(pages)
+        }
+    }
+
+    fn header(&self, header: NMHDR) -> isize {
+        // SAFETY: the end of the first page, where there is room for it.
+        unsafe {
+            let place = self.0.add(Self::PAGE - size_of::<NMHDR>()).cast::<NMHDR>();
+            place.write(header);
+            place as isize
+        }
+    }
+}
+
+impl Drop for LastBytes {
+    fn drop(&mut self) {
+        // SAFETY: the pages of `new`.
+        let _ = unsafe { VirtualFree(self.0.cast(), 0, MEM_RELEASE) };
+    }
+}
+
+/// A control of the application may use any code, and many send a header alone.
+#[test]
+fn what_a_control_of_the_application_says_is_not_read_as_that_of_another() {
+    let ui = Ui::new();
+    let host = ui.app.create(WidgetKind::NativeHost).unwrap();
+    let style = wm::WINDOW_STYLE::default();
+    let content = control("Static", "", style, 100.0, 40.0).unwrap();
+    handled(attach(&ui.app, host, content));
+    ui.window(&[host]);
+    ui.settle();
+    // SAFETY: takes a handle.
+    let parent = unsafe { wm::GetAncestor(content, wm::GA_PARENT) };
+    let memory = LastBytes::new();
+    let codes = [
+        NM_CUSTOMDRAW,
+        NM_DBLCLK,
+        LVN_GETDISPINFO,
+        LVN_ITEMCHANGED,
+        LVN_ODSTATECHANGED,
+        LVN_COLUMNCLICK,
+    ];
+    for code in codes {
+        let header = memory.header(NMHDR {
+            hwndFrom: content,
+            idFrom: 0,
+            code,
+        });
+        send(parent, wm::WM_NOTIFY, 0, header);
+    }
+    ui.settle();
+}
+
+/// A record for each number, which is its key and its texts.
+struct Numbers;
+
+impl RecordSource for Numbers {
+    fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+        rows.flat_map(|row| (0..columns).map(move |_| row.to_string()))
+            .collect()
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        rows.map(|row| row.to_string()).collect()
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        Some(keys.iter().map(|key| key.parse().ok()).collect())
+    }
+}
+
+/// At 192 dpi, the last of 100 million rows is further down than 31 bits count.
+#[test]
+fn a_table_with_the_most_rows_keeps_the_wheel_and_its_place() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    let below = ui.node(WidgetKind::Column, &[(PropertyId::Height, px(500.0))]);
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    for node in [files.node, below] {
+        handled(ui.app.append(column, node));
+    }
+    let view = ui.app.create(WidgetKind::ScrollView).unwrap();
+    handled(ui.app.append(view, column));
+    handled(ui.app.set_records(files.node, 100_000_000, Numbers));
+    let window = window_of(&ui, view);
+    ui.settle();
+    rescale(&ui, window, 192);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let list = ui.handle(files.node);
+    let place = || ui.observe(files.node).window_frame.y;
+    turn_wheel_over(list);
+    ui.wait_for("something scrolls", || top(list) > 0 || place() < 0.0);
+    ui.settle();
+    assert_eq!(place(), 0.0, "the rows scroll");
+
+    handled(ui.app.scroll_to_record(files.node, "90000000"));
+    ui.settle();
+    let first = top(list);
+    assert!((89_999_900..=90_000_000).contains(&first), "{first}");
+    turn_wheel_over(list);
+    ui.wait_for("something scrolls", || top(list) > first || place() < 0.0);
+    ui.settle();
+    assert_eq!(place(), 0.0, "the rows scroll on");
+    // Another scale and back: the rows have another height, the first one stays.
+    let first = top(list);
+    rescale(&ui, window, 96);
+    ui.settle();
+    assert_eq!(top(list), first);
+    rescale(&ui, window, 192);
+    ui.settle();
+    assert_eq!(top(list), first);
+
+    // At the end it keeps the wheel.
+    handled(ui.app.scroll_to_record(files.node, "99999999"));
+    ui.settle();
+    let end = top(list);
+    assert!(end > 99_999_900, "{end}");
+    turn_wheel_over(list);
+    ui.settle();
+    assert_eq!((top(list), place()), (end, 0.0));
 }
 
 #[test]
@@ -552,9 +828,12 @@ fn the_rows_in_a_frame_that_is_too_low_are_none() {
     ui.window(&[files.node]);
     ui.settle();
     let list = ui.handle(files.node);
+    let in_view = || ui.app.table_rows(files.node).unwrap().1;
     assert_eq!(client(list), (300 - bar_width(), 5));
+    assert_eq!(in_view(), 0..0);
     ui.length(files.node, PropertyId::Height, 200.0);
     ui.settle();
+    assert_eq!(in_view(), 0..3);
     let last = POINT {
         x: 5,
         y: cell_area(list, 2, 0).top,
