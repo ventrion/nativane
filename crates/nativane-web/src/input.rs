@@ -276,7 +276,9 @@ pub(crate) fn index_of(select: &HtmlSelectElement, text: &str) -> i32 {
         let option = option.and_then(|option| option.dyn_into::<HtmlOptionElement>().ok());
         option.is_some_and(|option| option.value() == text)
     });
-    found.and_then(|index| i32::try_from(index).ok()).unwrap_or(-1)
+    found
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(-1)
 }
 
 /// Chooses the option with this text, or none.
