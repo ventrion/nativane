@@ -91,6 +91,8 @@ pub(crate) enum Message<'a> {
     Reappearing,
     /// Another window gets the keyboard.
     Deactivating,
+    /// The window is the one with the keyboard now, or once the user comes back.
+    Activated,
     /// The window itself has got the focus, and not a control in it.
     Focused,
     /// A control tells something.
@@ -504,6 +506,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
                 Message::Reappearing
             }
             wm::WM_ACTIVATE if low == wm::WA_INACTIVE => Message::Deactivating,
+            wm::WM_ACTIVATE => Message::Activated,
             wm::WM_SETFOCUS => Message::Focused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
             wm::WM_HSCROLL if lparam.0 != 0 => Message::Scrolled(HWND(lparam.0 as *mut _)),

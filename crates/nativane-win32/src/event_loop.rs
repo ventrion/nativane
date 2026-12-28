@@ -30,6 +30,8 @@ pub(crate) const TURN: u32 = 0;
 pub(crate) const FLUSH: u32 = 1;
 /// Somebody waits for a window to be drawn.
 pub(crate) const LOOK: u32 = 2;
+/// A window has got the keyboard, and may be behind a Dialog.
+pub(crate) const COVER: u32 = 3;
 
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no

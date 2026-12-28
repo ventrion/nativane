@@ -624,9 +624,11 @@ fn a_dialog_that_comes_up_under_a_message_box_covers_its_window() {
             if let Ok(question) = question
                 && (is_up || Instant::now() > deadline)
             {
-                let ok = WPARAM(wm::IDOK.0 as usize);
+                // As its button in the title bar does. That of a box with one button
+                // does not have the number that says "OK".
                 // SAFETY: the message has no pointers.
-                unsafe { wm::PostMessageW(Some(question), wm::WM_COMMAND, ok, LPARAM(0)) }.unwrap();
+                unsafe { wm::PostMessageW(Some(question), wm::WM_CLOSE, WPARAM(0), LPARAM(0)) }
+                    .unwrap();
                 return is_up;
             }
             std::thread::sleep(Duration::from_millis(10));
