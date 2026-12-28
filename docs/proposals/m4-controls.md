@@ -925,31 +925,33 @@ The window is open 0.1 s after the records were given, and 0.18 s after the star
 
 With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one. How many, depends on what else the machine does: in one run beside other work, the wheel with 1000 steps a second drew 98 pictures in place of 138, and 27 of them had empty rows.
 
-**Measured in the browser** with the same Table of 800 by 600 pixels in headless Chromium, with [scripts/measure/table_web.rs](../../scripts/measure/table_web.rs) (`scripts/measure/run.sh table-web`) on the same machine, while other work ran. The times are those that the thread of the page works until nothing is left to do, with the turns, style and layout; Chromium draws in others. 1 ms of each is there without a change. The median and the longest of 15 runs:
+**Measured in the browser** with the same Table of 800 by 600 pixels in headless Chromium, with [scripts/measure/table_web.rs](../../scripts/measure/table_web.rs) (`scripts/measure/run.sh table-web`) on the same machine, with a load of about 1 on its 4 processors. The times are those that the thread of the page works until nothing is left to do, with the turns, style and layout; Chromium draws in others. 1 ms of each is there without a change. The median and the longest of 15 runs; beside other work the medians differed by 1 ms at most:
 
 | With 100,000 records | Median | Longest |
 |---|---|---|
-| opening, from the start of the page's script | 121 ms | 348 ms |
-| a step of the wheel | 5 ms | 12 ms |
-| the bar to another place | 22 ms | 28 ms |
-| one changed record | 4 ms | 7 ms |
-| a new record at the front | 12 ms | 36 ms |
-| Ctrl+A | 17 ms | 25 ms |
-| one selected after all | 16 ms | 21 ms |
-| sorting by a number | 27 ms | 67 ms |
-| sorting by a text | 15 ms | 88 ms |
-| sorting by a number, all selected | 60 ms | 100 ms |
+| opening, from the start of the page's script | 111 ms | 120 ms |
+| a step of the wheel | 3 ms | 5 ms |
+| the bar to another place | 10 ms | 16 ms |
+| one changed record | 2 ms | 4 ms |
+| a new record at the front | 6 ms | 13 ms |
+| Ctrl+A | 8 ms | 18 ms |
+| one selected after all | 7 ms | 14 ms |
+| sorting by a number | 11 ms | 35 ms |
+| sorting by a text | 11 ms | 79 ms |
+| sorting by a number, all selected | 29 ms | 50 ms |
 
-A jump of the bar to a place far away is above the target of 16 ms for all its pictures together, as every row is another one; dragged on, it kept up with nearly all pictures. No picture had a row in view without its texts, as the scroll event, the turn and the new rows come before the picture that they are for. The rows are scrolled in the page itself, 100 pixels for each picture and more:
+Scrolling and changes keep to the target of 16 ms, a jump of the bar just so. Sorting with everything selected is above it, and so is the longest run of each sort and of Ctrl+A.
 
-| | Pictures | With empty rows | Left out by the browser |
-|---|---|---|---|
-| 100 pixels a picture | 300 | 0 | 0 |
-| 1000 pixels a picture | 300 | 0 | 12 to 23 from run to run |
-| a page a picture | 300 | 0 | 0 to 2 |
-| the bar from top to bottom, 1000 rows a picture | 99 | 0 | 0 to 2 |
+The rows are then scrolled in the page itself, one step for each picture, and what is looked at is what each picture draws: the page after its scroll events, in the callback that the browser runs before drawing it. The next step comes in a task after that. A row is late if it is not where the position of the bar has it.
 
-This looks at the page before each picture. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
+| | Pictures | With empty rows | With late rows | Left out by the browser |
+|---|---|---|---|---|
+| 100 pixels a picture | 300 | 0 | 0 | 0 |
+| 1000 pixels a picture | 300 | 0 | 0 | 0 |
+| a page a picture | 300 | 0 | 0 | 0 |
+| the bar from top to bottom, 1000 rows a picture | 99 | 0 | 0 | 0 |
+
+Each picture had the rows of its position with their texts, as the scroll event, the turn, which is a microtask, and the new rows come before it is drawn. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
 
 ## 12. Left out
 

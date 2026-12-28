@@ -26,29 +26,39 @@ await frames(1);
 window.grid = root.querySelector('[role=grid]');
 window.opened = performance.now() - before;
 window.press = (text) => [...root.querySelectorAll('button')].find((b) => b.textContent === text).click();
-// The rows in view that have no text yet, at a picture.
-window.empty = () => {
+// Of the rows in view: how many have no text yet, and how many are not where the position
+// of the bar has them, as they have not followed it. Both rows are 28 px high and all rows
+// fit into the browser, so there the row n is 28 * n px below the header, less the position.
+window.look = () => {
   const { top, bottom } = grid.getBoundingClientRect();
-  const rows = [...grid.querySelectorAll('[role=rowgroup] [role=row]')].filter((row) => {
-    const box = row.getBoundingClientRect();
-    return box.bottom > top + 29 && box.top < bottom - 1;
-  });
-  const missing = Math.floor((bottom - top - 28) / 28) - rows.length;
-  return Math.max(0, missing) + rows.filter((row) => !row.firstChild.textContent).length;
+  const rows = [...grid.querySelectorAll('[role=rowgroup] [role=row]')]
+    .map((row) => [row, row.getBoundingClientRect()])
+    .filter(([, box]) => box.bottom > top + 29 && box.top < bottom - 1);
+  const missing = Math.max(0, Math.floor((bottom - top - 28) / 28) - rows.length);
+  const late = rows.filter(([row, box]) =>
+    Math.abs(box.top - top - 28 - ((row.ariaRowIndex - 2) * 28 - grid.scrollTop)) > 1);
+  return [missing + rows.filter(([row]) => !row.firstChild.textContent).length, late.length];
 };
-// Scrolls with each picture and looks at it. Returns how many there were, how many of them
-// had rows without texts, and how many the browser left out.
+// Scrolls once for each picture and looks at what is drawn. Returns how many pictures there
+// were, how many of them had rows without texts, how many had rows that were late, and how
+// many the browser left out.
 window.scroll = async (count, to) => {
-  let [bad, late, last] = [0, 0, performance.now()];
+  let [empty, late, leftOut, last] = [0, 0, 0, performance.now()];
   for (let n = 0; n < count; n++) {
     to(n);
-    const now = await new Promise((done) => requestAnimationFrame(done));
-    // The scroll event of this picture has come by now, and its turn has run.
-    if (empty() > 0) bad++;
-    if (n > 0 && now - last > 25) late++;
+    // The callback of a picture runs after its scroll events and just before it is drawn,
+    // so what is in view then is what is drawn. The next step is in a task after that:
+    // one from the callback itself would be in the same picture, ahead of its rows.
+    const [now, [missing, behind]] = await new Promise((done) => requestAnimationFrame((now) => {
+      const seen = look();
+      setTimeout(() => done([now, seen]));
+    }));
+    if (missing > 0) empty++;
+    if (behind > 0) late++;
+    if (n > 0 && now - last > 25) leftOut++;
     last = now;
   }
-  return [count, bad, late];
+  return [count, empty, late, leftOut];
 };
 </script>`;
 
@@ -108,7 +118,7 @@ async function main() {
     await measure('sorting by a text', press('text'));
     await tab.keyboard.press('Control+a');
     await measure('sorting by a number, all selected', press('number'));
-    console.log('pictures, with rows without texts, left out:');
+    console.log('pictures, with rows without texts, with late rows, left out:');
     for (const [name, code] of [
       ['a wheel of 100 px a picture', 'scroll(300, () => { grid.scrollTop += 100; })'],
       ['a wheel of 1000 px a picture', 'scroll(300, () => { grid.scrollTop += 1000; })'],
