@@ -285,7 +285,7 @@ A **ScrollView** shows one child, which may be larger than the view on its `axis
 - In a Row with `align` start, a ScrollView has the height of its content, like any child there. It scrolls with `stretch`, or with a height of its own.
 - **The room of the bar** is always kept where bars take room, also while there is nothing to scroll. Otherwise the bar would change the width, the width the height, and the height whether there is a bar. Bars that lie over the content take none.
 - What sticks out of the view is cut off. Across the axis nothing scrolls, so it cannot be reached there.
-- **Keys.** Page Up and Page Down, Home and End scroll the vertical ScrollView around the control with the focus, if that has no use for the key itself. On Windows and macOS, one that has no further to go leaves the key, and the wheel, to the one around it. A ScrollView with something to scroll in which nothing takes the focus takes it itself with Tab, so that the keys and the arrows scroll it; for the application and the inspection nobody has the focus then. On macOS that needs the setting "Keyboard navigation", as with a Button.
+- **Keys.** Tab and `scroll_into_view` bring a node into view. A ScrollView with something to scroll in which nothing takes the focus can be reached and scrolled with the keyboard, on macOS with the setting "Keyboard navigation", as a Button is. A control that uses a key keeps it. Which keys scroll a view is up to the platform.
 - The position stays when the content changes, as far as it still exists, and when the ScrollView is hidden or moved.
 
 A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
