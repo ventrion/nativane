@@ -55,8 +55,8 @@ pub(super) struct Way {
     pub gives_way: bool,
     /// The axis on which it scrolls, if it does.
     pub scrolls: Option<tf::FlexDirection>,
-    /// Its automatic height, if that is not the one of its content.
-    pub natural_height: Option<f32>,
+    /// Its automatic size on that axis, if that is not the one of its content.
+    pub natural: Option<f32>,
     /// What its control keeps for itself. It surrounds the children like a
     /// padding, but in its own container it does not count as one, just as what a
     /// leaf control has around its content.
@@ -67,6 +67,18 @@ struct Leaf {
     node: NodeId,
     /// Heights by width.
     heights: Vec<(f32, f32)>,
+}
+
+impl Way {
+    /// The automatic size on one axis, if it is not the one of the content.
+    fn natural_on(&self, axis: tf::FlexDirection) -> Option<f32> {
+        let least = match axis {
+            tf::FlexDirection::Column => self.insets.top() + self.insets.bottom(),
+            _ => self.insets.left() + self.insets.right(),
+        };
+        let natural = self.natural.filter(|_| self.scrolls == Some(axis))?;
+        Some(natural.max(least as f32))
+    }
 }
 
 impl FlexBox {
@@ -353,7 +365,9 @@ impl Solver<'_> {
             return width;
         }
         let leaf = entry.leaf.as_ref().map(|leaf| leaf.node);
-        let width = if !is_max && entry.way.scrolls == Some(tf::FlexDirection::Row) {
+        let width = if let Some(natural) = entry.way.natural_on(tf::FlexDirection::Row) {
+            natural
+        } else if !is_max && entry.way.scrolls == Some(tf::FlexDirection::Row) {
             // Of what scrolls horizontally any part can be shown.
             style::padding(&entry.container_style)[0]
         } else if let Some(leaf) = leaf {
@@ -599,11 +613,8 @@ impl LayoutPartialTree for Solver<'_> {
         let [least_width, least_height] = style::padding(&entry.style);
         let width = width.max(least_width);
         let known_height = known.height.map(|height| height.max(least_height));
-        let natural_height = entry.way.natural_height.map(|height| {
-            let [_, insets] = style::padding(&entry.container_style);
-            height.max(insets)
-        });
-        let known_height = known_height.or(natural_height);
+        let natural_height = || entry.way.natural_on(tf::FlexDirection::Column);
+        let known_height = known_height.or_else(natural_height);
         let inputs = LayoutInput {
             known_dimensions: tf::Size {
                 width: Some(width),

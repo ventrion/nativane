@@ -52,10 +52,10 @@ struct Node {
     /// asked. Only for a kind that [`has_insets`].
     insets: Option<Insets>,
     /// Whether it can get lower than its content, because a ScrollView that
-    /// scrolls vertically and does not [take what is left](Engine::fills) is in it, or it is
-    /// one.
+    /// scrolls vertically and does not [fill](Engine::fills) its container is in
+    /// it, or it is one.
     gives_way: bool,
-    /// Whether this is a ScrollView that [takes what is left](Engine::fills).
+    /// Whether this is a ScrollView that [fills](Engine::fills) its container.
     fills: bool,
     /// The style from the properties alone, see [`Engine::restyle`].
     style: tf::Style,
@@ -328,41 +328,39 @@ impl Engine {
         let is_horizontal = scrolls == Some(tf::FlexDirection::Row);
         if (entry.gives_way || is_vertical) && style.min_size.height.is_auto() {
             style.min_size.height = tf::LengthPercentageAuto::length(0.0);
-        } else if is_horizontal && style.min_size.width.is_auto() {
-            style.min_size.width = tf::LengthPercentageAuto::length(0.0);
         }
-        if entry.fills && is_horizontal && style.size.width.is_auto() {
-            style.size.width = tf::Dimension::length(FILLING_VIEW);
+        if is_horizontal && style.min_size.width.is_auto() {
+            style.min_size.width = tf::LengthPercentageAuto::length(0.0);
         }
         style::floor_at_padding(&mut style);
         let way = Way {
             gives_way: entry.gives_way,
             scrolls,
             // No size of the style, as `stretch` has no effect on that.
-            natural_height: (entry.fills && is_vertical).then_some(FILLING_VIEW),
+            natural: entry.fills.then_some(FILLING_VIEW),
             insets: entry.insets.unwrap_or_default(),
         };
         self.boxes.set_style(node, style, way);
     }
 
-    /// Whether this is a ScrollView with `grow` that takes what is left on its
-    /// axis, so that its content does not count for its size there. In a Row, the
-    /// `grow` of a vertical one is about its width, and it takes the height of the
-    /// Row only with `stretch`. That of a horizontal one in a Column is about its
-    /// height.
+    /// Whether this is a ScrollView that fills its container along its own axis, so
+    /// that its content does not count for its size there. Along the main axis of
+    /// the container `grow` decides, across it `stretch`.
     fn fills(&self, entry: &Node) -> bool {
-        let Some(axis) = scrolls(entry).filter(|_| entry.style.flex_grow > 0.0) else {
+        let parent = entry.parent.and_then(|parent| self.nodes.get(&parent));
+        let (Some(axis), Some(parent)) = (scrolls(entry), parent) else {
             return false;
         };
-        let Some(parent) = entry.parent.and_then(|parent| self.nodes.get(&parent)) else {
-            return false;
+        let main = match parent.kind {
+            WidgetKind::Column => tf::FlexDirection::Column,
+            WidgetKind::Row => tf::FlexDirection::Row,
+            _ => return false,
         };
-        let align = entry.style.align_self.unwrap_or(parent.style.align_items);
-        match (parent.kind, axis) {
-            (WidgetKind::Row, tf::FlexDirection::Column) => align == tf::AlignItems::STRETCH,
-            (WidgetKind::Row, _) | (WidgetKind::Column, tf::FlexDirection::Column) => true,
-            _ => false,
+        if axis == main {
+            return entry.style.flex_grow > 0.0;
         }
+        let align = entry.style.align_self.unwrap_or(parent.style.align_items);
+        align == tf::AlignItems::STRETCH
     }
 
     fn content_changed(&mut self, node: NodeId) {
@@ -431,7 +429,7 @@ impl Engine {
 
     /// Asks for the insets of the containers that are shown, and finds those
     /// that give way because something in them scrolls, and the ScrollViews that
-    /// take what is left.
+    /// fill theirs.
     fn settle_containers(&mut self, ask: &mut dyn FnMut(NodeId) -> Insets) {
         if !self.is_stale || self.with_insets == 0 && !self.has_way {
             return;
@@ -443,7 +441,7 @@ impl Engine {
     }
 
     /// Returns whether the node gives way. The tree is not deep. In a ScrollView
-    /// that takes what is left, no container does because of what is in it.
+    /// that fills its container, no container does because of what is in it.
     fn settle_container(
         &mut self,
         node: NodeId,
@@ -589,7 +587,7 @@ impl Engine {
 }
 
 /// The natural size, on its axis, of a ScrollView that
-/// [takes what is left](Engine::fills). So one in a window without a size, or in
+/// [fills](Engine::fills) its container. So one in a window without a size, or in
 /// the smallest one, can be seen.
 const FILLING_VIEW: f32 = 100.0;
 

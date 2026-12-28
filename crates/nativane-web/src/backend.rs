@@ -570,7 +570,7 @@ impl Page {
             | PropertyId::Wrap => restyle(nodes, node),
             PropertyId::Align => {
                 restyle(nodes, node);
-                // It says whether a ScrollView in a Row takes the height of that.
+                // It says whether a ScrollView fills it.
                 let children = node.children.iter().filter_map(|child| nodes.get(child));
                 for view in children.filter(|child| child.kind == WidgetKind::ScrollView) {
                     restyle(nodes, view);
@@ -985,15 +985,16 @@ fn insets(node: &Node) -> Insets {
 
 fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
     let parent = node.parent.and_then(|parent| nodes.get(&parent));
+    let stretches = parent.is_some_and(|parent| {
+        parent.properties.get(&PropertyId::Align) == Some(&Align::Stretch.into())
+    });
     let place = match parent {
         Some(parent) if parent.kind == WidgetKind::Window => Place::Window,
         Some(parent) if parent.kind == WidgetKind::ScrollView => {
             Place::ScrollView(style::axis(&parent.properties))
         }
-        Some(parent) if parent.kind == WidgetKind::Row => Place::Row {
-            stretches: parent.properties.get(&PropertyId::Align) == Some(&Align::Stretch.into()),
-        },
-        _ => Place::Column,
+        Some(parent) if parent.kind == WidgetKind::Row => Place::Row { stretches },
+        _ => Place::Column { stretches },
     };
     if node.kind == WidgetKind::ScrollView {
         let class = style::view_class(&node.properties, place);

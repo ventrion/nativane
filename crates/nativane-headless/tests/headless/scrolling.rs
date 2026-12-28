@@ -315,6 +315,94 @@ fn views_in_a_row_are_as_high_as_the_row() {
     assert_eq!(ui.frame(third), [0., 0., 400., 142.]);
 }
 
+/// A view at the side has a width and no `grow`, which would be about that. As it
+/// fills the height of the Row, its content does not count either.
+#[test]
+fn a_view_at_the_side_of_a_row_does_not_push_the_next_row_away() {
+    let ui = Ui::new();
+    let window = ui.window(640., 480.);
+    let column = ui.add(window, WidgetKind::Column, &[stretch()]);
+    ui.add(column, WidgetKind::Button, &[text("toolbar")]);
+    let panel = |lines_at_the_side| {
+        let row = ui.add(column, WidgetKind::Row, &[number(Grow, 1.), stretch()]);
+        let side = ui.add(row, WidgetKind::ScrollView, &[length(Width, 200.)]);
+        lines(&ui, side, lines_at_the_side);
+        let main = ui.add(row, WidgetKind::Column, &[number(Grow, 1.), stretch()]);
+        ui.add(main, WidgetKind::Label, &[text("title")]);
+        let view = ui.add(main, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+        lines(&ui, view, 50);
+        let button = ui.add(main, WidgetKind::Button, &[text("ok")]);
+        (row, side, view, button)
+    };
+    let panels = [panel(200), panel(5)];
+    let status = ui.add(column, WidgetKind::Label, &[text("status")]);
+    ui.run();
+    for (index, (row, side, view, button)) in panels.into_iter().enumerate() {
+        let top = 24. + 220. * index as f64;
+        assert_eq!(ui.frame(row), [0., top, 640., 220.]);
+        assert_eq!(ui.frame(side), [0., 0., 200., 220.]);
+        assert_eq!(ui.frame(view), [0., 16., 440., 180.]);
+        assert_eq!(ui.frame(button), [0., 196., 440., 24.]);
+    }
+    assert_eq!(ui.frame(status), [0., 464., 640., 16.]);
+    let min = ui.headless.control(window).unwrap().min_size;
+    assert_eq!(min.height, 24. + 2. * 140. + 16.);
+}
+
+/// Across the direction of its container `stretch` decides, from the container or
+/// the view, and also when it changes.
+#[test]
+fn a_view_that_is_stretched_on_its_axis_is_not_measured_by_its_content() {
+    let ui = Ui::new();
+    let window = ui.window(400., 300.);
+    let outer = ui.add(window, WidgetKind::Column, &[]);
+    let container = ui.add(outer, WidgetKind::Column, &[]);
+    let view = ui.add(container, WidgetKind::ScrollView, &[sideways()]);
+    let content = [length(Width, 5000.), length(Height, 50.)];
+    let content = ui.add(view, WidgetKind::Column, &content);
+    let min = || ui.headless.control(window).unwrap().min_size;
+    let check = |frame: [f64; 4], least: [f64; 2]| {
+        ui.run();
+        assert_eq!(ui.frame(view), frame);
+        assert_eq!(min(), size(least[0], least[1]));
+    };
+    let wide = ([0., 0., 400., 62.], [0., 62.]);
+    let fixed = ([0., 0., 100., 62.], [100., 62.]);
+    check(wide.0, wide.1);
+    ui.set(container, PropertyId::Align, Align::Stretch);
+    check(fixed.0, fixed.1);
+    ui.set(view, Own, AlignSelf::Start);
+    check(wide.0, wide.1);
+    ui.set(container, PropertyId::Align, Align::Start);
+    ui.set(view, Own, AlignSelf::Stretch);
+    check(fixed.0, fixed.1);
+    // Its width is not what `grow` is about here.
+    ui.set(view, Own, AlignSelf::Auto);
+    ui.set(view, Grow, 1.);
+    check(wide.0, wide.1);
+    // It fills a container that is wider, and its own width comes first.
+    ui.set(container, PropertyId::Align, Align::Stretch);
+    ui.set(container, Own, AlignSelf::Stretch);
+    check([0., 0., 400., 62.], [100., 62.]);
+    ui.set(view, Width, px(250.));
+    check([0., 0., 250., 62.], [250., 62.]);
+
+    // The same in a Row, for the height.
+    ui.set(view, Width, nativane_core::Length::AUTO);
+    ui.app.detach(view).unwrap();
+    let row = ui.add(outer, WidgetKind::Row, &[]);
+    ui.app.append(row, view).unwrap();
+    ui.app.destroy(container).unwrap();
+    ui.set(view, Axis, ScrollAxis::Vertical);
+    ui.set(content, Width, px(50.));
+    ui.set(content, Height, px(170.));
+    check([0., 0., 62., 170.], [62., 170.]);
+    ui.set(row, PropertyId::Align, Align::Stretch);
+    check([0., 0., 62., 100.], [62., 100.]);
+    ui.set(view, Own, AlignSelf::End);
+    check([0., 0., 62., 170.], [62., 170.]);
+}
+
 /// The same sideways, where `grow` is about the axis of the view only in a Row.
 #[test]
 fn a_horizontal_view_that_grows_leaves_the_others_their_width() {
@@ -347,6 +435,22 @@ fn a_horizontal_view_that_grows_leaves_the_others_their_width() {
     assert_eq!(ui.frame(view), [0., 0., 150., 100.]);
     assert_eq!(least(), 0.);
     assert!(ui.app.parent(content).is_err());
+}
+
+/// A horizontal view can get narrow, and with a vertical one in it low as well.
+#[test]
+fn a_view_with_one_for_the_other_axis_gives_way_on_both() {
+    let ui = Ui::new();
+    let window = ui.window(400., 300.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let row = ui.add(column, WidgetKind::Row, &[length(Width, 60.), stretch()]);
+    let outer = ui.add(row, WidgetKind::ScrollView, &[sideways(), number(Grow, 1.)]);
+    let inner = ui.add(outer, WidgetKind::ScrollView, &[]);
+    lines(&ui, inner, 100);
+    ui.run();
+    assert_eq!(ui.frame(row), [0., 0., 60., 300.]);
+    assert_eq!(ui.frame(outer), [0., 0., 60., 300.]);
+    assert_eq!(ui.frame(inner), [0., 0., 60., 288.]);
 }
 
 /// What is around a view that grows has the height it needs, whatever is in the

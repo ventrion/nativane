@@ -25,17 +25,21 @@ const JUSTIFY = { start: 'flex-start', center: 'center', end: 'flex-end', space_
 
 const px = (value) => `${value}px`;
 
-// The size on its axis of a ScrollView that takes what is left, whatever is in it.
+// The size on its axis of a ScrollView that fills its parent, whatever is in it.
 const FILLING = 100;
 
 // Around a tree is nothing.
 const NOTHING = ['', {}];
 
-/** Whether the tree is a ScrollView with `grow` that takes what is left on its axis in this parent. */
-const isFilling = ([kind, { grow = 0, axis = 'vertical', align_self = 'auto' }], [parent, { align }]) =>
-  kind === 'ScrollView' && grow > 0
-    && ((parent === 'Column' && axis === 'vertical')
-      || (parent === 'Row' && (axis === 'horizontal' || (align_self === 'auto' ? align : align_self) === 'stretch')));
+/**
+ * Whether the tree is a ScrollView that fills this parent along its own axis: by `grow`
+ * along the main axis of the parent, by `stretch` across it.
+ */
+const isFilling = ([kind, { grow = 0, axis = 'vertical', align_self = 'auto' }], [parent, { align }]) => {
+  if (kind !== 'ScrollView' || (parent !== 'Column' && parent !== 'Row')) return false;
+  if ((parent === 'Column') === (axis === 'vertical')) return grow > 0;
+  return (align_self === 'auto' ? align : align_self) === 'stretch';
+};
 
 /** The same for one that scrolls vertically. Around it nothing gives way. */
 const isFirm = (tree, parent) => isFilling(tree, parent) && tree[1].axis !== 'horizontal';
@@ -60,9 +64,9 @@ function cssOf(kind, properties, limp, fills) {
     css += `align-items:${ALIGN[align]};justify-content:${JUSTIFY[justify]};`;
   } else if (kind === 'ScrollView') {
     // The one column of the grid has no min-content width, and else that of its content.
-    css += properties.axis === 'horizontal'
+    css += properties.axis === 'horizontal' && !fills
       ? 'display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);'
-      : 'display:flex;flex-direction:column;';
+      : `display:flex;flex-direction:${properties.axis === 'horizontal' ? 'row' : 'column'};`;
   } else {
     css += 'display:block;';
   }
@@ -72,8 +76,7 @@ function cssOf(kind, properties, limp, fills) {
   const isView = kind === 'ScrollView';
   const isSideways = isView && properties.axis === 'horizontal';
   const sizes = {
-    width: width ?? (isSideways && fills ? FILLING : undefined),
-    height,
+    width, height,
     'min-width': min_width ?? (isSideways ? 0 : undefined),
     'min-height': min_height ?? (limp || (isView && !isSideways) ? 0 : undefined),
   };
@@ -123,6 +126,7 @@ function scroller(view, axis, fills) {
   const outer = view.appendChild(document.createElement('div'));
   const direction = `display:flex;flex-direction:${isVertical ? 'column' : 'row'};`;
   outer.style.cssText = `${EVERY_NODE}${direction}flex:1 1 ${isVertical && fills ? px(FILLING) : 'auto'};min-width:0;min-height:0;`
+    + (!isVertical && fills ? `contain:inline-size;contain-intrinsic-width:${px(FILLING)};` : '')
     + (isVertical ? 'overflow:hidden auto;scrollbar-gutter:stable;' : 'overflow:scroll hidden;');
   const inner = outer.appendChild(document.createElement('div'));
   inner.style.cssText = `${EVERY_NODE}${direction}flex:1 0 auto;align-items:stretch;`
@@ -438,6 +442,7 @@ function node(r, depth, budget) {
   }
   if (r.chance(0.2)) {
     if (r.chance(0.3)) properties.grow = r.of([0.5, 1, 2]);
+    if (r.chance(0.3)) properties.align_self = 'stretch';
     if (r.chance(0.4)) properties.axis = 'horizontal';
     if (budget.nodes-- <= 0 || r.chance(0.05)) return ['ScrollView', properties];
     return ['ScrollView', properties, node(r, depth + 1, budget)];

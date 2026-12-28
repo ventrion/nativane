@@ -212,6 +212,10 @@ test('a view in a Row is as high as the Row, and turned as wide as is left', asy
   await set(page, 'row', 'align', 'stretch');
   expectFrame(await observe(page, 'row'), [0, 0, 400, 284]);
   expectFrame(await observe(page, 'view'), [50, 0, 350, 284]);
+  // `grow` has nothing to say about its height.
+  await set(page, 'view', 'grow', 0);
+  expect((await observe(page, 'view')).frame[3]).toBe(284);
+  await set(page, 'view', 'grow', 1);
   // Its width does not come from what is in it, but `grow` still fills the Row.
   await set(page, 'view', 'axis', 'horizontal');
   await set(page, 'content', 'width', 5000);
@@ -220,4 +224,25 @@ test('a view in a Row is as high as the Row, and turned as wide as is left', asy
   await set(page, 'side', 'width', 330);
   expectFrame(await observe(page, 'side'), [0, 0, 330, 284]);
   expect((await observe(page, 'view')).frame[2]).toBe(70);
+});
+
+test('a stretched view follows its container and not its content, also when that changes', async ({ page }) => {
+  await load(page);
+  await page.setViewportSize({ width: 400, height: 300 });
+  await mount(page, ['Window', {}, ['Column', {}, ['Column', { name: 'around' },
+    ['ScrollView', { name: 'view', axis: 'horizontal' }, ['Column', { name: 'content', width: 5000, height: 50 }]]]]]);
+  const width = async () => (await observe(page, 'view')).frame[2];
+  expect(await width()).toBe(400);
+  await set(page, 'around', 'align', 'stretch');
+  expect(await width()).toBe(100);
+  await set(page, 'view', 'align_self', 'start');
+  expect(await width()).toBe(400);
+  await set(page, 'view', 'align_self', 'auto');
+  expect(await width()).toBe(100);
+  await set(page, 'around', 'align_self', 'stretch');
+  expect(await width()).toBe(400);
+  await set(page, 'view', 'width', 250);
+  expect(await width()).toBe(250);
+  // It still scrolls to the end of what is in it.
+  expect(await scroller(page).evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(4750);
 });

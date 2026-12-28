@@ -8,10 +8,6 @@ use nativane_core::{AlignSelf, EnumValue, PropertyId, ScrollAxis, Value, WidgetK
 /// The longest length, in pixels. Larger ones count as this (section 5).
 const MAX_LENGTH: f64 = 33_554_432.0;
 
-/// The natural size, on its axis, of a ScrollView that [`fills`]. For a vertical
-/// one the style sheet says it.
-const FILLING_VIEW: &str = "100px";
-
 /// The rules that hold for every node whatever its properties, adopted by the
 /// shadow root. What depends on a property is written on the element itself.
 ///
@@ -31,9 +27,10 @@ const FILLING_VIEW: &str = "100px";
 /// scrolled there, by the focus or a script, and the user could not scroll back.
 ///
 /// The `:has` rule is the one of section 5 for the containers around a ScrollView
-/// that does not take what is left, `nv-fills`. One that does has its natural height
-/// from the second element and not as its own `height`, on which `stretch` would have
-/// no effect.
+/// that does not fill its container on its axis, `nv-fills`. One that does has its
+/// natural size there from the second element and not as a `width` or `height` of its
+/// own, on which `stretch` would have no effect. For a width that takes `contain`:
+/// the content width of a flexbox does not follow from `flex-basis`.
 ///
 /// The element in a NativeHost gets the frame of the node, and the node the
 /// natural size of the element. Only as an item along the main axis does an
@@ -52,14 +49,16 @@ label { display: block; border: 0; padding: 0; }
 .nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
 .nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
 .nv-column, .nv-row, .nv-horizontal { min-height: auto; }
-:is(.nv-column, .nv-row, .nv-horizontal):has(.nv-vertical:not(.nv-fills, .nv-fills *, [hidden], [hidden] *)) {
+:is(.nv-column, .nv-row, .nv-horizontal):has(.nv-vertical:not(.nv-fills, .nv-vertical.nv-fills *, [hidden], [hidden] *)) {
     min-height: 0; }
 .nv-vertical { display: flex; flex-direction: column; min-height: 0; }
 .nv-horizontal { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
 .nv-scroller { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-anchor: none; }
 .nv-vertical > .nv-scroller { flex-direction: column; overflow: hidden auto;
     scrollbar-gutter: stable; }
-.nv-fills > .nv-scroller { flex-basis: 100px; }
+.nv-vertical.nv-fills > .nv-scroller { flex-basis: 100px; }
+.nv-horizontal.nv-fills { display: flex; flex-direction: row; }
+.nv-horizontal.nv-fills > .nv-scroller { contain: inline-size; contain-intrinsic-width: 100px; }
 .nv-horizontal > .nv-scroller { flex-direction: row; overflow: scroll hidden; }
 .nv-scrolled { display: flex; flex: 1 0 auto; align-items: stretch; }
 .nv-vertical > * > .nv-scrolled { flex-direction: column; overflow: clip visible; }
@@ -114,9 +113,10 @@ button { white-space: pre; }
 /// What a node is in, as far as its style depends on that.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Place {
-    /// Anything whose children are ordinary items below each other, or nothing.
-    Column,
-    /// The same next to each other, and whether `align` stretches them.
+    /// Anything whose children are ordinary items below each other, or nothing. And
+    /// whether `align` stretches them.
+    Column { stretches: bool },
+    /// The same next to each other.
     Row { stretches: bool },
     /// A Window, which its child fills.
     Window,
@@ -132,34 +132,31 @@ pub(crate) fn axis(properties: &HashMap<PropertyId, Value>) -> ScrollAxis {
     }
 }
 
-/// Whether a ScrollView with `grow` takes what is left on its axis, so that its
-/// content does not count for its size there. In a Row, the `grow` of a vertical one
-/// is about its width, and it takes the height of the Row only with `stretch`. That
-/// of a horizontal one in a Column is about its height.
+/// Whether a ScrollView fills its container along its own axis, so that its content
+/// does not count for its size there. Along the main axis of the container `grow`
+/// decides, across it `stretch`.
 fn fills(properties: &HashMap<PropertyId, Value>, place: Place) -> bool {
-    let has_grow =
-        matches!(properties.get(&PropertyId::Grow), Some(Value::F64(grow)) if *grow > 0.0);
-    has_grow
-        && match (place, axis(properties)) {
-            (Place::Row { stretches }, ScrollAxis::Vertical) => {
-                match properties.get(&PropertyId::AlignSelf) {
-                    Some(Value::Enum(EnumValue::AlignSelf(AlignSelf::Auto))) | None => stretches,
-                    Some(value) => *value == AlignSelf::Stretch.into(),
-                }
-            }
-            (Place::Row { .. }, ScrollAxis::Horizontal) | (Place::Column, ScrollAxis::Vertical) => {
-                true
-            }
-            _ => false,
-        }
+    let (main, stretches) = match place {
+        Place::Column { stretches } => (ScrollAxis::Vertical, stretches),
+        Place::Row { stretches } => (ScrollAxis::Horizontal, stretches),
+        Place::Window | Place::ScrollView(_) => return false,
+    };
+    if axis(properties) == main {
+        return matches!(properties.get(&PropertyId::Grow), Some(Value::F64(grow)) if *grow > 0.0);
+    }
+    match properties.get(&PropertyId::AlignSelf) {
+        Some(Value::Enum(EnumValue::AlignSelf(AlignSelf::Auto))) | None => stretches,
+        Some(value) => *value == AlignSelf::Stretch.into(),
+    }
 }
 
 /// The classes of the outer element of a ScrollView.
 pub(crate) fn view_class(properties: &HashMap<PropertyId, Value>, place: Place) -> &'static str {
-    match axis(properties) {
-        ScrollAxis::Vertical if fills(properties, place) => "nv-vertical nv-fills",
-        ScrollAxis::Vertical => "nv-vertical",
-        ScrollAxis::Horizontal => "nv-horizontal",
+    match (axis(properties), fills(properties, place)) {
+        (ScrollAxis::Vertical, false) => "nv-vertical",
+        (ScrollAxis::Vertical, true) => "nv-vertical nv-fills",
+        (ScrollAxis::Horizontal, false) => "nv-horizontal",
+        (ScrollAxis::Horizontal, true) => "nv-horizontal nv-fills",
     }
 }
 
@@ -201,11 +198,7 @@ pub(crate) fn inline_style(
         ("max-width", PropertyId::MaxWidth, "none"),
         ("max-height", PropertyId::MaxHeight, "none"),
     ] {
-        let is_open = property == PropertyId::Width
-            && kind == WidgetKind::ScrollView
-            && axis(properties) == ScrollAxis::Horizontal
-            && fills(properties, place);
-        let length = length(property, if is_open { FILLING_VIEW } else { auto });
+        let length = length(property, auto);
         // The style sheet says what the automatic minimum is.
         if length == auto && matches!(css_name, "min-width" | "min-height") {
             continue;
@@ -229,7 +222,7 @@ pub(crate) fn inline_style(
         }
         Place::ScrollView(ScrollAxis::Vertical) => (fills(PropertyId::Height), 0.0, auto_align),
         Place::ScrollView(ScrollAxis::Horizontal) => (fills(PropertyId::Width), 0.0, auto_align),
-        Place::Column | Place::Row { .. } => (
+        Place::Column { .. } | Place::Row { .. } => (
             number(PropertyId::Grow),
             number(PropertyId::Shrink),
             match name(PropertyId::AlignSelf) {
@@ -303,14 +296,18 @@ mod tests {
         let properties = length
             .map(|length| HashMap::from([(PropertyId::Width, length)]))
             .unwrap_or_default();
-        let css = inline_style(WidgetKind::Label, &properties, Place::Column);
+        let css = inline_style(
+            WidgetKind::Label,
+            &properties,
+            Place::Column { stretches: false },
+        );
         assert!(css.starts_with("width:33554432px;height:auto;"), "{css}");
     }
 
     #[test]
     fn a_separator_is_stretched_unless_it_says_otherwise() {
         for place in [
-            Place::Column,
+            Place::Column { stretches: false },
             Place::Row { stretches: false },
             Place::Window,
             Place::ScrollView(ScrollAxis::Vertical),
