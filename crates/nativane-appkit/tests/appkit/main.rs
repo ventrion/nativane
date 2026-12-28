@@ -25,6 +25,7 @@ mod scale;
 mod support;
 #[cfg(target_os = "macos")]
 mod text_input;
+#[cfg(target_os = "macos")]
 mod toggle;
 
 #[cfg(not(target_os = "macos"))]
