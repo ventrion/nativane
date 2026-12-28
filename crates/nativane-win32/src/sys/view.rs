@@ -290,7 +290,8 @@ pub(crate) fn scroll_all_in(view: HWND, way: i32) -> bool {
 /// Lays the line of the focus over the edge of a List. The window has a hole.
 pub(crate) fn place_ring(ring: HWND, list: HWND) {
     let (width, height) = client_size(list);
-    if client_size(ring) == (width, height) {
+    let place = super::place_in(list, ring);
+    if (place.x, place.y, place.width, place.height) == (0, 0, width, height) {
         return;
     }
     // SAFETY: takes numbers, and handles, valid or not. The window owns the region that it

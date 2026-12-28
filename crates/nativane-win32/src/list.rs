@@ -233,9 +233,12 @@ impl Shared {
             items.filter(|item| focused(*item)).collect()
         };
         let ring = self.nodes.borrow().get(&list).and_then(|e| e.list.ring);
-        // It would move too.
-        let has_ring = ring.is_some_and(sys::is_visible);
-        let is_scrolled = way != 0 && !has_ring && sys::scroll_all_in(control.handle, way);
+        // It would move too, and leave its line in what is copied.
+        let hidden_ring = ring.filter(|ring| way != 0 && sys::is_visible(*ring));
+        hidden_ring
+            .into_iter()
+            .for_each(|ring| sys::show_ring(ring, false));
+        let is_scrolled = way != 0 && sys::scroll_all_in(control.handle, way);
         let (moves, told) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(port) = self.port(&nodes, list) else {
@@ -300,6 +303,9 @@ impl Shared {
         if let Some(ring) = ring {
             sys::place_ring(ring, control.handle);
         }
+        hidden_ring
+            .into_iter()
+            .for_each(|ring| sys::show_ring(ring, true));
     }
 
     /// Tells the core which rows of a List are in view, if that has changed.

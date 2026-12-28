@@ -1037,6 +1037,19 @@ All rows of the place before went in the first turn, up to 200 with 40 in view. 
 
 So a jump shows empty rows for one picture, or two with 40 in view: the first turn runs before the browser draws, but builds only 16 of these rows. Two thirds of the time went where nobody had looked: in the browser each question for the position lays out the page if something has changed, so it is asked before a batch and after it, but not within; the styles of a node were written again with each of its properties; and all of the rows that go were measured for the focus.
 
+**Measured on Windows** Server 2025 on GitHub's machines, which have no graphics card, with `cargo test --release -p nativane-win32 --test win32 -- --ignored --nocapture times_of_a_list` ([list_times.rs](../../crates/nativane-win32/tests/win32/list_times.rs)): the same rows, 18 pixels high, so that 40 are in view on that screen. A turn is one with all controls that it makes and destroys, a move what the wheel or the bar does before it, a picture all that is drawn at once. The median of 15 runs and the longest, in ms. Opening takes 74 ms with 25 rows in view and 86 with 40. The process has 178 and 338 windows then, and at most 800 while the List is scrolled.
+
+| | 25 in view: move | Turns | Longest turn | Picture | 40 in view: move | Turns | Longest turn | Picture |
+|---|---|---|---|---|---|---|---|---|
+| a step of the wheel by three lines | 1.1, 1.3 | 1, two in 15 | 8.9 | 0.9, 1.4 | 1.2, 1.8 | 2, one in 15 | 9.0 | 0.8, 1.5 |
+| Page Down | 4.0, 4.9 | 2 | 9.8, 14 | 6.5, 9.6 | 6.1, 7.0 | 3 | 9.9, 11 | 10, 15 |
+| sorting | | 4 | 11, 12 | 4.0, 4.8 | | 5 | 11, 12 | 4.0, 5.2 |
+| the bar to another place | 0.7, 0.9 | 5 | 11, 15 | 4.1, 5.6 | 1.0, 1.2 | 8 | 11, 13 | 3.9, 4.8 |
+
+GitHub's machines differ: on another one all took twice as long, so a turn 20 ms and Page Down more than a picture. There the first version had turns of 45 ms, and what made it faster is in [ADR 0017](../adr/0017-win32-backend.md#list). No row was empty with the wheel at 1 or 3 steps every 16 ms, nor with Page Down four times a second; at 25 times a second 21 of 40 pages were painted with an empty row with 40 in view, and none with 25. With 10 steps of the wheel every 16 ms, a jump and the bar, the rows are empty for a picture or more, as with GTK4.
+
+**What a store would give on Windows:** of 0.54 ms that a row of three controls takes, 0.31 are for making its four windows and 0.07 for destroying them. So a store would save up to two thirds of a turn, more than with GTK4, but a theme, a font, a subclass and the state of each control would have to be as new.
+
 **A store of unused controls is not built.** It would save making and destroying, but not measuring with the new text, so a third of what a control costs at most, and the rows of a jump would still be empty for one picture or two. For that each backend would have to put every property, handler and state of a control back to what it was when it was new. It can still come without a change of the API.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.

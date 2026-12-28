@@ -123,10 +123,13 @@ With our own window all rules of the Dialog hold without another line, and dark 
 
 ## List
 
-**The same window with a bar, and in it a window around each row that there is.** That one cuts the row off, which Windows does for a child window by itself, and tells screen readers its place. With it a row moves in one piece: a step of the wheel moves 40 windows and not 160.
+**The same window with a bar, and in it a window around each row that there is.** That one cuts the row off, which Windows does for a child window by itself, and tells screen readers its place. With it a row moves in one piece.
 
 - **Only the rows in view are shown.** The margin that the core keeps is hidden, so Tab and UI Automation pass over it without more work, and Windows draws nothing of it. A row with the focus stays shown, just outside of the view if it is far away, as Windows takes the focus from what is hidden. Once the focus has left it, it is hidden.
-- **A row that leaves the List** goes into the hidden window of the backend with all its controls, and is destroyed from there when the core says so. An open list in it closes, and a drag ends.
+- **A step of the wheel** is one call of `ScrollWindowEx`, and the rows that come into view are shown after it. `DeferWindowPos`, as in a ScrollView, had all controls in view draw themselves again: 9 ms for the moves and 21 for the drawing with 40 rows on GitHub's machine, in place of 2 and 2.
+- **A row that leaves the List** is hidden where it is, with all its controls, and destroyed when the core says so. An open list in it closes, and a drag ends.
+- **Its controls are made in the window around the row,** and not in the hidden window of the backend as all others: what they tell the window that they were made in arrives there as long as they live, as they go with their row. That saves a `SetParent` for each, half as much as making it.
+- **What Windows says of the size of a text** is remembered for each scale, as the rows have the same buttons and the core asks for each size up to three times. This took a quarter of the time of a row.
 - **Tab:** the dialogs of Windows stop at a window or go into it, by its styles, and a List needs both. So before each press of Tab the backend chooses: going forwards they stop at the List, going backwards from behind they go into it. From the List to its first control and back, and around in a window with nothing else in it, the backend moves the focus itself, as the dialogs do it: a TextInput selects its text, and the focus is shown.
 - **The line of the focus** is a window with a hole that lies over the rows, since these cover all of the List. It is there while the List itself has the focus and Windows shows it. The mouse goes through it.
 - **For UI Automation** Dynamic Annotation says that the window is a list and what is around a row an item of it, with its place and the number of all, as for the buttons of a RadioGroup. A row is told when it is shown.
