@@ -123,8 +123,8 @@ fn a_view_is_as_large_as_its_content_and_gives_way() {
     assert_eq!(ui.frame(button), [0., 176., 32., 24.]);
 }
 
-/// Without a word about it by the application, a ScrollView scrolls however deep
-/// it is in Columns and Rows, and does not make the window larger.
+/// Also without `grow`, a ScrollView scrolls however deep it is in Columns and
+/// Rows, and does not make the window larger.
 #[test]
 fn the_containers_around_a_view_give_way_with_it() {
     let ui = Ui::new();
@@ -134,7 +134,7 @@ fn the_containers_around_a_view_give_way_with_it() {
     let row = ui.add(column, WidgetKind::Row, &[number(Grow, 1.), stretch()]);
     ui.add(row, WidgetKind::Label, &[text("side")]);
     let inner = ui.add(row, WidgetKind::Column, &[number(Grow, 1.), stretch()]);
-    let view = ui.add(inner, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+    let view = ui.add(inner, WidgetKind::ScrollView, &[]);
     let button = ui.add(inner, WidgetKind::Button, &[text("ok")]);
     lines(&ui, view, 100);
     ui.run();
@@ -174,6 +174,201 @@ fn the_containers_around_a_view_give_way_with_it() {
         ui.headless.control(window).unwrap().min_size,
         size(64., 40.)
     );
+}
+
+/// Two panels in one Column, of which one has much more to show: each keeps its
+/// title and its button, and the views share what is left.
+#[test]
+fn views_that_grow_share_the_room_whatever_is_in_them() {
+    let ui = Ui::new();
+    let window = ui.window(640., 480.);
+    let column = ui.add(window, WidgetKind::Column, &[stretch()]);
+    ui.add(column, WidgetKind::Button, &[text("toolbar")]);
+    let panel = |lines_in_it| {
+        let panel = ui.add(column, WidgetKind::Column, &[number(Grow, 1.), stretch()]);
+        ui.add(panel, WidgetKind::Label, &[text("title")]);
+        let view = ui.add(panel, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+        let (content, _) = lines(&ui, view, lines_in_it);
+        (panel, view, content)
+    };
+    let (top, top_view, content) = panel(200);
+    let (log, log_view, _) = panel(5);
+    let button = ui.add(log, WidgetKind::Button, &[text("clear")]);
+    let status = ui.add(column, WidgetKind::Label, &[text("status")]);
+    ui.run();
+    // 24 + 16 for the ends, 16 + 100 and 16 + 100 + 24 for the panels: 184 are left.
+    let check = || {
+        assert_eq!(ui.frame(window), [0., 0., 640., 480.]);
+        assert_eq!(ui.frame(top), [0., 24., 640., 208.]);
+        assert_eq!(ui.frame(log), [0., 232., 640., 232.]);
+        assert_eq!(ui.frame(top_view), [0., 16., 640., 192.]);
+        assert_eq!(ui.frame(log_view), [0., 16., 640., 192.]);
+        assert_eq!(ui.frame(button), [0., 208., 640., 24.]);
+        assert_eq!(ui.frame(status), [0., 464., 640., 16.]);
+        let min = ui.headless.control(window).unwrap().min_size;
+        assert_eq!(min.height, 296.);
+    };
+    check();
+    ui.set(content, Height, px(4_000_000.));
+    ui.run();
+    check();
+
+    // At the smallest height nothing sticks out, and there is something to see.
+    ui.headless.resize(window, size(640., 10.)).unwrap();
+    ui.run();
+    assert_eq!(ui.frame(window), [0., 0., 640., 296.]);
+    assert_eq!(ui.frame(top_view), [0., 16., 640., 100.]);
+    assert_eq!(ui.frame(log_view), [0., 16., 640., 100.]);
+    assert_eq!(ui.frame(status), [0., 280., 640., 16.]);
+}
+
+/// Between a toolbar and buttons, a view takes what is left with `grow`, and
+/// without it what it needs of that.
+#[test]
+fn a_view_between_others_takes_what_they_leave() {
+    let ui = Ui::new();
+    let window = ui.window(200., 300.);
+    let column = ui.add(window, WidgetKind::Column, &[stretch()]);
+    ui.add(column, WidgetKind::Button, &[text("toolbar")]);
+    let view = ui.add(column, WidgetKind::ScrollView, &[]);
+    let buttons = ui.add(column, WidgetKind::Button, &[text("ok")]);
+    let (content, _) = lines(&ui, view, 2);
+    let least = || ui.headless.control(window).unwrap().min_size.height;
+
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 24., 200., 32.]);
+    assert_eq!(ui.frame(buttons), [0., 56., 200., 24.]);
+    assert_eq!(least(), 48.);
+    ui.set(view, Grow, 1.);
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 24., 200., 252.]);
+    assert_eq!(least(), 148.);
+    ui.set(content, Height, px(5000.));
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 24., 200., 252.]);
+    assert_eq!(ui.frame(buttons), [0., 276., 200., 24.]);
+    assert_eq!(least(), 148.);
+    ui.set(view, Grow, 0.);
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 24., 200., 252.]);
+    assert_eq!(least(), 48.);
+
+    // Its own height and limits come first, and it still gets lower than that
+    // in a container that is.
+    ui.set(view, Grow, 1.);
+    ui.set(view, MinHeight, px(130.));
+    ui.run();
+    assert_eq!(least(), 178.);
+    ui.set(view, MinHeight, nativane_core::Length::AUTO);
+    ui.set(view, Height, px(40.));
+    ui.run();
+    assert_eq!(least(), 88.);
+    ui.set(view, Height, nativane_core::Length::AUTO);
+    ui.set(column, Height, px(60.));
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 24., 200., 12.]);
+}
+
+/// In a Row, `grow` is about the width, and `stretch` makes a view as high as the
+/// Row. How much is in it says nothing about how high that is.
+#[test]
+fn views_in_a_row_are_as_high_as_the_row() {
+    let ui = Ui::new();
+    let window = ui.window(400., 300.);
+    let column = ui.add(window, WidgetKind::Column, &[stretch()]);
+    let row = ui.add(column, WidgetKind::Row, &[number(Grow, 1.), stretch()]);
+    let side = ui.add(row, WidgetKind::Column, &[]);
+    ui.add(side, WidgetKind::Label, &[text("side")]);
+    let view = ui.add(row, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+    lines(&ui, view, 100);
+    let status = ui.add(column, WidgetKind::Label, &[text("status")]);
+    let least = || ui.headless.control(window).unwrap().min_size.height;
+    ui.run();
+    assert_eq!(ui.frame(row), [0., 0., 400., 284.]);
+    assert_eq!(ui.frame(view), [32., 0., 368., 284.]);
+    assert_eq!(ui.frame(status), [0., 284., 400., 16.]);
+    assert_eq!(least(), 116.);
+
+    // Two next to each other, and the same below them.
+    let other = ui.add(row, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+    lines(&ui, other, 3);
+    let below = ui.add(column, WidgetKind::Row, &[number(Grow, 1.), stretch()]);
+    let third = ui.add(below, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+    lines(&ui, third, 1);
+    ui.run();
+    assert_eq!(ui.frame(view), [32., 0., 184., 142.]);
+    assert_eq!(ui.frame(other), [216., 0., 184., 142.]);
+    assert_eq!(ui.frame(third), [0., 0., 400., 142.]);
+    assert_eq!(least(), 216.);
+
+    // Without `stretch` it does not take the height of the Row, and is as high as
+    // its content like any other child.
+    ui.set(third, Own, AlignSelf::Start);
+    ui.run();
+    assert_eq!(ui.frame(third), [0., 0., 400., 16.]);
+    ui.set(third, Own, AlignSelf::Auto);
+    ui.set(below, PropertyId::Align, Align::Start);
+    ui.run();
+    assert_eq!(ui.frame(third), [0., 0., 400., 16.]);
+    ui.set(below, PropertyId::Align, Align::Stretch);
+    ui.run();
+    assert_eq!(ui.frame(third), [0., 0., 400., 142.]);
+}
+
+/// The same sideways, where `grow` is about the axis of the view only in a Row.
+#[test]
+fn a_horizontal_view_that_grows_leaves_the_others_their_width() {
+    let ui = Ui::new();
+    let window = ui.window(400., 100.);
+    let row = ui.add(window, WidgetKind::Row, &[]);
+    let label = ui.add(row, WidgetKind::Label, &[text("aaaa bbbb")]);
+    let view = ui.add(row, WidgetKind::ScrollView, &[sideways(), number(Grow, 1.)]);
+    let content = ui.add(view, WidgetKind::Column, &[length(Width, 5000.)]);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 72., 16.]);
+    assert_eq!(ui.frame(view), [72., 0., 328., 12.]);
+    let least = || ui.headless.control(window).unwrap().min_size.width;
+    assert_eq!(least(), 32. + 100.);
+
+    // In a Column its width does not follow from `grow`, and is that of its
+    // content, as far as there is room.
+    ui.app.destroy(row).unwrap();
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let view = ui.add(
+        column,
+        WidgetKind::ScrollView,
+        &[sideways(), number(Grow, 1.)],
+    );
+    let content_2 = ui.add(view, WidgetKind::Column, &[length(Width, 5000.)]);
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 0., 400., 100.]);
+    ui.set(content_2, Width, px(150.));
+    ui.run();
+    assert_eq!(ui.frame(view), [0., 0., 150., 100.]);
+    assert_eq!(least(), 0.);
+    assert!(ui.app.parent(content).is_err());
+}
+
+/// What is around a view that grows has the height it needs, whatever is in the
+/// view: also another view, which does not grow.
+#[test]
+fn a_view_in_one_that_grows_changes_nothing_around_that() {
+    let ui = Ui::new();
+    let window = ui.window(200., 1000.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let panel = ui.add(column, WidgetKind::Column, &[]);
+    ui.add(panel, WidgetKind::Label, &[text("title")]);
+    let view = ui.add(panel, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+    let content = ui.add(view, WidgetKind::Column, &[]);
+    let inner = ui.add(content, WidgetKind::ScrollView, &[]);
+    lines(&ui, inner, 100);
+    ui.set(column, Height, px(50.));
+    ui.run();
+    assert_eq!(ui.frame(panel)[3], 116.);
+    // It can be as low as nothing only while it does not grow.
+    ui.set(view, Grow, 0.);
+    ui.run();
+    assert_eq!(ui.frame(panel)[3], 50.);
 }
 
 #[test]
@@ -334,6 +529,26 @@ fn an_action_scrolls_to_its_node_first() {
         ui.app.perform(view, &Action::ScrollTo),
         Err(ActionError::Unsupported)
     );
+    // Nor what the control does not have.
+    let input = ui.add(column, WidgetKind::TextInput, &[]);
+    ui.run();
+    for (node, action) in [
+        (labels[19], Action::Click),
+        (labels[19], Action::Focus),
+        (labels[19], Action::SetValue("a".into())),
+        (input, Action::Toggle),
+        (input, Action::Close),
+    ] {
+        let refused = ui.app.perform(node, &action);
+        assert_eq!(
+            (refused, position()),
+            (Err(ActionError::Unsupported), 0.),
+            "{action:?}"
+        );
+    }
+    let refused = ui.app.perform(input, &Action::SetValue(true.into()));
+    assert!(matches!(refused, Err(ActionError::Failed(_))));
+    assert_eq!(position(), 0.);
     assert!(matches!(
         ui.app.capture(button),
         Err(CaptureError::Failed(_))

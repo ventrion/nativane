@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Around, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect,
-    ScrollAxis, Size, Value, View, WidgetKind, positions_to_show,
+    Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
+    CaptureError, Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
+    PropertyId, Rect, ScrollAxis, Size, Value, View, WidgetKind, positions_to_show,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -181,15 +181,6 @@ fn around(document: &Document, control: &HtmlElement) -> Result<HtmlElement, Bac
     let element = create_element(document, "div")?;
     element.append_child(control).map_err(failed)?;
     Ok(element)
-}
-
-/// Shows on which axis a ScrollView scrolls.
-fn set_axis(node: &Node) {
-    let class = match style::axis(&node.properties) {
-        ScrollAxis::Vertical => "nv-vertical",
-        ScrollAxis::Horizontal => "nv-horizontal",
-    };
-    node.element.set_class_name(class);
 }
 
 fn position(scroller: &HtmlElement, axis: ScrollAxis) -> f64 {
@@ -526,7 +517,7 @@ impl Page {
                 set_name(node)?;
             }
             PropertyId::Axis => {
-                set_axis(node);
+                restyle(nodes, node);
                 node.position.set(0.0);
                 if let Some((scroller, _)) = node.scroller() {
                     scroller.set_scroll_top(0);
@@ -575,9 +566,16 @@ impl Page {
             | PropertyId::AlignSelf
             | PropertyId::Gap
             | PropertyId::Padding
-            | PropertyId::Align
             | PropertyId::Justify
             | PropertyId::Wrap => restyle(nodes, node),
+            PropertyId::Align => {
+                restyle(nodes, node);
+                // It says whether a ScrollView in a Row takes the height of that.
+                let children = node.children.iter().filter_map(|child| nodes.get(child));
+                for view in children.filter(|child| child.kind == WidgetKind::ScrollView) {
+                    restyle(nodes, view);
+                }
+            }
         }
         Ok(())
     }
@@ -992,8 +990,15 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         Some(parent) if parent.kind == WidgetKind::ScrollView => {
             Place::ScrollView(style::axis(&parent.properties))
         }
-        _ => Place::Container,
+        Some(parent) if parent.kind == WidgetKind::Row => Place::Row {
+            stretches: parent.properties.get(&PropertyId::Align) == Some(&Align::Stretch.into()),
+        },
+        _ => Place::Column,
     };
+    if node.kind == WidgetKind::ScrollView {
+        let class = style::view_class(&node.properties, place);
+        node.element.set_class_name(class);
+    }
     let css = style::inline_style(node.kind, &node.properties, place);
     // Set through the object model, which a content security policy allows.
     node.element.style().set_css_text(&css);

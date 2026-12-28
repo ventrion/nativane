@@ -4,9 +4,16 @@ The contract is in sections 3, 5 and 7 of the architecture document. Tabs, Table
 
 ## The layout
 
-**A ScrollView has a smallest size of 0 along its axis, and the containers around a vertical one too.** The first is what CSS does with `min-height: auto` where something scrolls. It does not do the second, so a scrolling list in a Column in a Column makes both as high as all of its content, and nothing scrolls until somebody writes `min-height: 0` in the right places. Every web developer meets this once, and a coding agent would meet it each time. So each node with a vertical ScrollView in it counts as one that can get lower. On the web that is one rule with `:has()`.
+**A ScrollView with `grow` is not measured by its content.** Along its axis its natural size is 100 pixels, and `grow` shares the rest. Flexbox shares what is missing by the size of the content, so of two panels in a window of 640 x 480, one with 200 lines and one with 5, the second got 16 pixels where its title and its button need 40, and next to a list of 4,000,000 pixels every neighbour gets nothing. With a fixed size the containers around need no exception: their own smallest size counts the title, the button and these 100 pixels, in CSS as in the core. Now both views in that window are 192 pixels high, whatever is in them.
 
-- **What it costs:** where there is too little room for everything, such a container may get lower than its other children need, and these stick out. In a window this does not happen, as its smallest height counts them. That height is a computation of our own, in which what scrolls needs nothing, because CSS has no `min-content` height.
+- **100 and not 0,** so that a view can be seen in a window without a height and in the smallest one.
+- **Not as an explicit `height`** in CSS, which would switch off `stretch` in a Row: what scrolls in the view has the `flex-basis` of 100 pixels.
+- **In a Row, a vertical one needs `stretch` too,** because `grow` is about its width there. Without it nothing gives the view a height, and it is as high as its content, like any child in such a Row.
+- **What stays open:** a view with a fixed `width` and no `grow` at the side of a stretched Row is measured by its content. One such Row in a window is laid out well; of two below each other, the one with less in it gets too low. `min_height` on the Row helps.
+
+**Without `grow`, a ScrollView has a smallest size of 0 along its axis, and the containers around a vertical one too.** The first is what CSS does with `min-height: auto` where something scrolls. It does not do the second, so a scrolling list in a Column in a Column makes both as high as all of its content, and nothing scrolls until somebody writes `min-height: 0` in the right places. Every web developer meets this once, and a coding agent would meet it each time. So each node with a vertical ScrollView in it counts as one that can get lower. On the web that is one rule with `:has()`.
+
+- **What it costs:** where several such containers share a height, one may get lower than its other children need, and these stick out over its neighbours. The smallest height of the window does not prevent that: it is a total, and `shrink` shares by the size of the content. It is still better than a window as high as all that scrolls. That height is a computation of our own, in which what scrolls needs nothing, because CSS has no `min-content` height.
 - **A precise smallest height** for these containers, which the core could compute, was the alternative. No CSS says it, so the browser would lay out differently.
 
 **A horizontal one has the `min-content` width 0.** Otherwise it would be as wide as its content in a Column with `align` start, which is the default, and never scroll. CSS has no word for that either; a grid with the column `minmax(0, 1fr)` has this width and keeps the natural one.
@@ -15,13 +22,13 @@ The contract is in sections 3, 5 and 7 of the architecture document. Tabs, Table
 
 **`insets(node)`** is what the control of a container keeps for itself at its edges. It is a question of its own and not a part of `measure`, which is about leaves, and it does not depend on the size of the node or its content, so no layout has to run twice. For Tabs it will be the row of tabs at the top.
 
-**Checked** with the random trees of `compare.js`, which have ScrollViews in both directions and at any depth now, with bars of 12 pixels: 12,000 trees agree in Chromium, the smallest size of the window included, and 6,000 in Firefox, there with a padding in place of the bar, as its bars take no room under test.
+**Checked** with the random trees of `compare.js`, which have ScrollViews in both directions, with and without `grow`, and at any depth, with bars of 12 pixels: 12,000 trees agree in Chromium, the smallest size of the window included, and 6,000 in Firefox, there with a padding in place of the bar, as its bars take no room under test.
 
 ## The position
 
 **`scroll_into_view()` on every node that can be in a ScrollView.** It covers what programs do: show the field with the mistake, or the last line of a log. The position as a property was the alternative. It would cause a turn for each step of the wheel, and what the application sets would fight with what the user does.
 
-- **At the end of the turn, after the focus,** so that a node can be shown as soon as it is made, and an explicit wish wins over what the focus shows.
+- **At the end of the turn, after the focus and what that causes,** so that a node can be shown as soon as it is made, and an explicit wish wins over what the focus shows.
 - **No further than needed,** as `block: "nearest"` in a browser. One function in the core computes it for all backends (`positions_to_show`), from the frames, because GTK has not allocated them yet at the end of a turn.
 - **Without an animation:** an agent would otherwise see frames on their way.
 - **The position is a number of pixels** that stays when the content changes. Browsers move it to hold what is in view in its place (`overflow-anchor`), and forget it when an element is hidden or moved; the web backend switches the first off and restores the second.

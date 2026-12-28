@@ -25,11 +25,29 @@ const JUSTIFY = { start: 'flex-start', center: 'center', end: 'flex-end', space_
 
 const px = (value) => `${value}px`;
 
-/** Whether a ScrollView that scrolls vertically is shown in the tree, or is it. */
-const isLimp = ([kind, { visible = true, axis = 'vertical' }, ...children]) =>
-  visible && ((kind === 'ScrollView' && axis === 'vertical') || children.some(isLimp));
+// The size on its axis of a ScrollView that takes what is left, whatever is in it.
+const FILLING = 100;
 
-function cssOf(kind, properties, limp) {
+// Around a tree is nothing.
+const NOTHING = ['', {}];
+
+/** Whether the tree is a ScrollView with `grow` that takes what is left on its axis in this parent. */
+const isFilling = ([kind, { grow = 0, axis = 'vertical', align_self = 'auto' }], [parent, { align }]) =>
+  kind === 'ScrollView' && grow > 0
+    && ((parent === 'Column' && axis === 'vertical')
+      || (parent === 'Row' && (axis === 'horizontal' || (align_self === 'auto' ? align : align_self) === 'stretch')));
+
+/** The same for one that scrolls vertically. Around it nothing gives way. */
+const isFirm = (tree, parent) => isFilling(tree, parent) && tree[1].axis !== 'horizontal';
+
+/** Whether a ScrollView that scrolls vertically, but does not do that, is shown in the tree, or is it. */
+const isLimp = (tree, parent) => {
+  const [kind, { visible = true, axis = 'vertical' }, ...children] = tree;
+  return visible && !isFirm(tree, parent)
+    && ((kind === 'ScrollView' && axis === 'vertical') || children.some((child) => isLimp(child, tree)));
+};
+
+function cssOf(kind, properties, limp, fills) {
   let css = EVERY_NODE;
   const {
     width, height, min_width, min_height, max_width, max_height,
@@ -51,10 +69,13 @@ function cssOf(kind, properties, limp) {
   // A Separator has no length unless it is stretched.
   const own = kind === 'Separator' && align_self === 'auto' ? 'stretch' : ALIGN_SELF[align_self];
   css += `flex-grow:${grow};flex-shrink:${shrink};flex-basis:auto;align-self:${own};`;
+  const isView = kind === 'ScrollView';
+  const isSideways = isView && properties.axis === 'horizontal';
   const sizes = {
-    width, height,
-    'min-width': min_width ?? (properties.axis === 'horizontal' ? 0 : undefined),
-    'min-height': min_height ?? (limp ? 0 : undefined),
+    width: width ?? (isSideways && fills ? FILLING : undefined),
+    height,
+    'min-width': min_width ?? (isSideways ? 0 : undefined),
+    'min-height': min_height ?? (limp || (isView && !isSideways) ? 0 : undefined),
   };
   for (const [name, value] of Object.entries(sizes)) css += `${name}:${value === undefined ? 'auto' : px(value)};`;
   for (const [name, value] of Object.entries({ 'max-width': max_width, 'max-height': max_height })) {
@@ -97,11 +118,11 @@ const BAR = document.createElement('style');
 BAR.textContent = '::-webkit-scrollbar { width: 12px; height: 12px; }';
 
 /** What scrolls in a ScrollView, and in it what cuts off the content across the axis. */
-function scroller(view, axis) {
+function scroller(view, axis, fills) {
   const isVertical = axis === 'vertical';
   const outer = view.appendChild(document.createElement('div'));
   const direction = `display:flex;flex-direction:${isVertical ? 'column' : 'row'};`;
-  outer.style.cssText = `${EVERY_NODE}${direction}flex:1 1 auto;min-width:0;min-height:0;`
+  outer.style.cssText = `${EVERY_NODE}${direction}flex:1 1 ${isVertical && fills ? px(FILLING) : 'auto'};min-width:0;min-height:0;`
     + (isVertical ? 'overflow:hidden auto;scrollbar-gutter:stable;' : 'overflow:scroll hidden;');
   const inner = outer.appendChild(document.createElement('div'));
   inner.style.cssText = `${EVERY_NODE}${direction}flex:1 0 auto;align-items:stretch;`
@@ -117,15 +138,17 @@ function fill(node, size, shrinks) {
   node.style.flexShrink = shrinks ? fills : 0;
 }
 
-function element(tree) {
+function element(tree, parent, isInside = false) {
   const [kind, properties, ...children] = tree;
   const node = document.createElement('div');
-  node.style.cssText = cssOf(kind, properties, isLimp(tree));
+  const fills = isFilling(tree, parent);
+  isInside ||= isFirm(tree, parent);
+  node.style.cssText = cssOf(kind, properties, !isInside && isLimp(tree, parent), fills);
   if (kind === 'ScrollView') {
     const { axis = 'vertical' } = properties;
-    node.inner = scroller(node, axis);
+    node.inner = scroller(node, axis, fills);
     for (const child of children) {
-      const content = node.inner.appendChild(element(child));
+      const content = node.inner.appendChild(element(child, tree, isInside));
       fill(content, axis === 'vertical' ? child[1].height : child[1].width, false);
     }
     return node;
@@ -159,7 +182,7 @@ function element(tree) {
     const content = control.appendChild(document.createElement('div'));
     content.style.cssText = `width:${px(width)};height:${px(height)}`;
   }
-  node.append(...children.map(element));
+  node.append(...children.map((child) => element(child, tree, isInside)));
   return node;
 }
 
@@ -169,12 +192,13 @@ const same = (a, b) =>
   a === null || b === null ? a === b : a.every((value, i) => Math.abs(value - b[i]) <= TOLERANCE);
 
 /** The content area of a Window with its child, and the nodes in the order of the tree. */
-function area([, , ...children]) {
+function area(tree) {
+  const [, , ...children] = tree;
   const box = document.createElement('div');
   box.style.cssText = `${EVERY_NODE}position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;`;
   const nodes = [box];
   for (const child of children) {
-    const node = element(child);
+    const node = element(child, tree);
     fill(node, child[1].height, true);
     box.append(node);
     const collect = (of) => {
@@ -199,8 +223,9 @@ function mark(node, [, , ...children]) {
  * The contents of the ScrollViews that do not count for the least height of a Window:
  * those that can be flat, as everything around them can get lower with them.
  */
-function flat(node, [kind, properties, ...children], isFree = true) {
-  if (!isFree || properties.visible === false) return [];
+function flat(node, tree, isFree = true, parent = NOTHING) {
+  const [kind, properties, ...children] = tree;
+  if (!isFree || isFirm(tree, parent) || properties.visible === false) return [];
   const { axis = 'vertical', align = 'start' } = properties;
   if (kind === 'ScrollView' && axis === 'vertical') return [node.inner];
   const all = [...(node.inner ?? node).children].filter((inner) => inner.dataset.node);
@@ -209,7 +234,7 @@ function flat(node, [kind, properties, ...children], isFree = true) {
     const placed = align_self === 'auto' ? align : align_self;
     const isLoose = kind === 'Window' || kind === 'Root' || kind === 'ScrollView'
       || (kind === 'Row' ? placed === 'stretch' : shrink > 0);
-    return flat(all[index], child, height === undefined && isLoose);
+    return flat(all[index], child, height === undefined && isLoose, tree);
   });
 }
 
@@ -412,6 +437,7 @@ function node(r, depth, budget) {
     return [kind, properties];
   }
   if (r.chance(0.2)) {
+    if (r.chance(0.3)) properties.grow = r.of([0.5, 1, 2]);
     if (r.chance(0.4)) properties.axis = 'horizontal';
     if (budget.nodes-- <= 0 || r.chance(0.05)) return ['ScrollView', properties];
     return ['ScrollView', properties, node(r, depth + 1, budget)];

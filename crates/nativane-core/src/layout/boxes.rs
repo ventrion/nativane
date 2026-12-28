@@ -55,6 +55,8 @@ pub(super) struct Way {
     pub gives_way: bool,
     /// The axis on which it scrolls, if it does.
     pub scrolls: Option<tf::FlexDirection>,
+    /// Its automatic height, if that is not the one of its content.
+    pub natural_height: Option<f32>,
     /// What its control keeps for itself. It surrounds the children like a
     /// padding, but in its own container it does not count as one, just as what a
     /// leaf control has around its content.
@@ -597,6 +599,11 @@ impl LayoutPartialTree for Solver<'_> {
         let [least_width, least_height] = style::padding(&entry.style);
         let width = width.max(least_width);
         let known_height = known.height.map(|height| height.max(least_height));
+        let natural_height = entry.way.natural_height.map(|height| {
+            let [_, insets] = style::padding(&entry.container_style);
+            height.max(insets)
+        });
+        let known_height = known_height.or(natural_height);
         let inputs = LayoutInput {
             known_dimensions: tf::Size {
                 width: Some(width),

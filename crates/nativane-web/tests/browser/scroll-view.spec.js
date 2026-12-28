@@ -164,3 +164,60 @@ test('a view fills a Window around several containers and leaves room for the re
   await set(page, 'end', 'height', 500);
   expect((await observe(page, 'row')).frame[3]).toBe(500);
 });
+
+// Two panels in one Column, of which one has much more to show. The numbers are
+// those of the test of the core, without its texts.
+test('views that grow share the room whatever is in them', async ({ page }) => {
+  await load(page);
+  await page.setViewportSize({ width: 640, height: 480 });
+  const line = (name, height) => ['Column', { name, height, shrink: 0 }];
+  const panel = (name, content, ...more) => ['Column', { name, grow: 1, align: 'stretch' },
+    line(`${name}-title`, 16),
+    ['ScrollView', { name: `${name}-view`, grow: 1 }, ['Column', { name: `${name}-content`, height: content }]],
+    ...more];
+  await mount(page, ['Window', {}, ['Column', { name: 'all', align: 'stretch' },
+    line('toolbar', 24), panel('top', 3200), panel('log', 80, line('clear', 24)), line('status', 16)]]);
+  const check = async () => {
+    expectFrame(await observe(page, 'top'), [0, 24, 640, 208]);
+    expectFrame(await observe(page, 'log'), [0, 232, 640, 232]);
+    expectFrame(await observe(page, 'top-view'), [0, 16, 640, 192]);
+    expectFrame(await observe(page, 'log-view'), [0, 16, 640, 192]);
+    expectFrame(await observe(page, 'clear'), [0, 208, 640, 24]);
+    expectFrame(await observe(page, 'status'), [0, 464, 640, 16]);
+  };
+  await check();
+  await set(page, 'top-content', 'height', 4_000_000);
+  await check();
+  await page.setViewportSize({ width: 640, height: 296 });
+  expectFrame(await observe(page, 'top-view'), [0, 16, 640, 100]);
+  expectFrame(await observe(page, 'log-view'), [0, 16, 640, 100]);
+  expectFrame(await observe(page, 'status'), [0, 280, 640, 16]);
+});
+
+test('a view in a Row is as high as the Row, and turned as wide as is left', async ({ page }) => {
+  await load(page);
+  await page.setViewportSize({ width: 400, height: 300 });
+  await mount(page, ['Window', {}, ['Column', { align: 'stretch' },
+    ['Row', { name: 'row', grow: 1, align: 'stretch' },
+      ['Column', { name: 'side', width: 50, shrink: 0 }],
+      ['ScrollView', { name: 'view', grow: 1 }, ['Column', { name: 'content', width: 70, height: 5000 }]]],
+    ['Column', { name: 'status', height: 16, shrink: 0 }]]]);
+  expectFrame(await observe(page, 'row'), [0, 0, 400, 284]);
+  expectFrame(await observe(page, 'view'), [50, 0, 350, 284]);
+  await set(page, 'view', 'align_self', 'start');
+  expect((await observe(page, 'view')).frame[3]).toBe(5000);
+  await set(page, 'view', 'align_self', 'auto');
+  await set(page, 'row', 'align', 'start');
+  expect((await observe(page, 'view')).frame[3]).toBe(5000);
+  await set(page, 'row', 'align', 'stretch');
+  expectFrame(await observe(page, 'row'), [0, 0, 400, 284]);
+  expectFrame(await observe(page, 'view'), [50, 0, 350, 284]);
+  // Its width does not come from what is in it, but `grow` still fills the Row.
+  await set(page, 'view', 'axis', 'horizontal');
+  await set(page, 'content', 'width', 5000);
+  await set(page, 'content', 'height', 30);
+  expect((await observe(page, 'view')).frame[2]).toBe(350);
+  await set(page, 'side', 'width', 330);
+  expectFrame(await observe(page, 'side'), [0, 0, 330, 284]);
+  expect((await observe(page, 'view')).frame[2]).toBe(70);
+});
