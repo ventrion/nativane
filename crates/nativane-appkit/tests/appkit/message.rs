@@ -1,7 +1,8 @@
 //! Messages as sheets of AppKit: what is in them, their size, and what answers them.
 
 use nativane_appkit::objc2_app_kit::{
-    NSAccessibility, NSButton, NSEventModifierFlags, NSEventType, NSImageView, NSScreen,
+    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSButton, NSEventModifierFlags, NSEventType, NSImageView, NSScreen,
     NSScrollView, NSTextField, NSView, NSWindow, NSWindowStyleMask,
 };
 use nativane_core::{Action, Answer, EventKind, NodeId, PropertyId, WidgetKind};
@@ -9,7 +10,8 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSPoint, NSRect};
 
 use crate::support::{
-    ESCAPE, Key, RETURN, SPACE, TAB, Ui, click_event, handled, main_thread, platform,
+    Buttons, ESCAPE, Front, Key, RETURN, SPACE, TAB, Ui, click_event, handled, main_thread,
+    platform,
 };
 
 crate::tests![
@@ -20,6 +22,7 @@ crate::tests![
     a_key_that_is_held_down_answers_nothing,
     a_message_that_is_open_shows_every_change,
     a_button_that_goes_hands_its_keys_to_nobody,
+    a_long_text_can_be_read_in_dark_mode,
     the_buttons_of_a_long_message_are_on_the_screen,
     a_message_over_a_window_low_on_the_screen_is_in_reach,
     messages_keep_the_order_of_sheets,
@@ -310,6 +313,9 @@ fn a_key_that_is_held_down_answers_nothing() {
     expect(&ui, below, EventKind::Click);
     let message = ask(&ui, window, &ALL);
     let native = ui.native(message);
+    // As in a window that has the keyboard, in which a button takes Space.
+    let _front = Front::new(&ui, window);
+    let watched = Buttons::new(&button(&ui, message, "Cancel"));
     // With the focus where it is at first, too.
     let keys = [RETURN, SPACE, ESCAPE];
     keys.into_iter().for_each(|key| ui.hold(message, key, 3));
@@ -320,10 +326,20 @@ fn a_key_that_is_held_down_answers_nothing() {
     native.makeFirstResponder(None);
     keys.into_iter().for_each(|key| ui.hold(message, key, 3));
     expect_none(&ui);
+    assert_eq!(watched.take_spaces(), 0);
     ui.press(message, NONE, RETURN);
     expect(&ui, message, EventKind::Confirm);
     ui.settle();
     assert!(ui.is_focused(below));
+    // A first Space is not held down, and the button gets it. Whether macOS then
+    // presses it is for macOS to say, which does not on a locked screen.
+    let message = ask(&ui, window, &ALL);
+    let reject = button(&ui, message, "Don't save");
+    ui.native(message).makeFirstResponder(Some(&reject));
+    ui.hold(message, SPACE, 3);
+    assert_eq!(watched.take_spaces(), 0);
+    ui.press(message, NONE, SPACE);
+    assert_eq!(watched.take_spaces(), 1);
 }
 
 fn a_message_that_is_open_shows_every_change() {
@@ -369,6 +385,10 @@ fn a_button_that_goes_hands_its_keys_to_nobody() {
     let (window, _) = owner(&ui);
     let message = ask(&ui, window, &ALL);
     let native = ui.native(message);
+    let _front = Front::new(&ui, window);
+    // With "Keyboard navigation", AppKit hands the focus of what is hidden to the
+    // next button.
+    let watched = Buttons::new(&button(&ui, message, "Cancel"));
     native.makeFirstResponder(Some(&button(&ui, message, "Don't save")));
     // One that changes keeps it.
     ui.set(message, PropertyId::Reject, "Don't (3)");
@@ -380,6 +400,62 @@ fn a_button_that_goes_hands_its_keys_to_nobody() {
     expect_none(&ui);
     ui.press(message, NONE, RETURN);
     expect(&ui, message, EventKind::Confirm);
+
+    // The same for a text that scrolls, and no longer needs to.
+    let long = "A long line of words. ".repeat(2000);
+    let message = ask(&ui, window, &ALL);
+    ui.set(message, PropertyId::Text, long.as_str());
+    ui.settle();
+    let native = ui.native(message);
+    let field = parts::<NSScrollView>(&native).remove(0);
+    let inside = field.documentView().unwrap();
+    assert!(native.makeFirstResponder(Some(&inside)));
+    ui.set(message, PropertyId::Text, "short");
+    ui.settle();
+    let focus = native.firstResponder().unwrap();
+    assert!(std::ptr::addr_eq(&*focus, &*native), "{focus:?}");
+    ui.press(message, NONE, SPACE);
+    assert_eq!(watched.take_spaces(), 0);
+    expect_none(&ui);
+    ui.press(message, NONE, RETURN);
+    expect(&ui, message, EventKind::Confirm);
+}
+
+fn a_long_text_can_be_read_in_dark_mode() {
+    let ui = Ui::new();
+    let (window, _) = owner(&ui);
+    let text = "A long line of words. ".repeat(2000);
+    let message = ask(&ui, window, &ALL);
+    ui.set(message, PropertyId::Text, text.as_str());
+    ui.settle();
+    let native = ui.native(message);
+    // SAFETY: constants of the system.
+    let names = unsafe { [NSAppearanceNameAqua, NSAppearanceNameDarkAqua] };
+    for (name, is_dark) in names.into_iter().zip([false, true]) {
+        let appearance = NSAppearance::appearanceNamed(name);
+        native.setAppearance(appearance.as_deref());
+        ui.settle();
+        let field = parts::<NSScrollView>(&native).remove(0);
+        let place = field.frame();
+        let picture = ui.picture(message);
+        // Pixels for a point.
+        let scale = picture.len() as f64 / native.contentView().unwrap().frame().size.height;
+        let pixel = |length: f64| (length * scale) as usize;
+        let rows = pixel(place.origin.y + 2.0)..pixel(bottom(place) - 2.0);
+        let columns = pixel(place.origin.x + 2.0)..pixel(place.origin.x + place.size.width - 30.0);
+        let light = |pixel: &[u8; 3]| pixel.iter().map(|part| u16::from(*part)).sum::<u16>() / 3;
+        let inside: Vec<u16> = picture[rows]
+            .iter()
+            .flat_map(|row| row[columns.clone()].iter().map(light))
+            .collect();
+        // Most of it is between the letters.
+        let mut all = inside.clone();
+        all.sort_unstable();
+        let ground = all[all.len() / 2];
+        assert_eq!(ground < 100, is_dark, "{ground}");
+        let contrast = inside.iter().map(|light| light.abs_diff(ground)).max();
+        assert!(contrast > Some(120), "{is_dark}: {contrast:?}");
+    }
 }
 
 fn the_buttons_of_a_long_message_are_on_the_screen() {

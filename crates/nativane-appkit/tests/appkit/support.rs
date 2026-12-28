@@ -5,12 +5,13 @@ use std::ffi::c_void;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow,
+    NSApplication, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
+    NSWindow,
 };
 use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
@@ -581,6 +582,81 @@ impl Front {
 impl Drop for Front {
     fn drop(&mut self) {
         IS_IN_FRONT.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Whether the buttons say that Tab leads to them.
+static HAS_NAVIGATION: AtomicBool = AtomicBool::new(false);
+/// How many times a Space has gone down on a button.
+static SPACES: AtomicUsize = AtomicUsize::new(0);
+/// What macOS has for a key that goes down on a button.
+static KEY_DOWN: OnceLock<Imp> = OnceLock::new();
+
+/// Has the buttons of the backend behave as with the setting "Keyboard navigation", as far
+/// as Tab goes, and counts the Spaces that reach one, for as long as this is there. Whether
+/// macOS then presses it is for macOS to say: on a locked screen it does not.
+pub struct Buttons(());
+
+impl Buttons {
+    pub fn new(button: &NSButton) -> Buttons {
+        extern "C-unwind" fn can_become_key_view(view: *mut AnyObject, _: Sel) -> Bool {
+            // SAFETY: the method is that of a class of buttons.
+            let button = unsafe { &*view.cast::<NSButton>() };
+            let is_there = !button.isHiddenOrHasHiddenAncestor() && button.isEnabled();
+            Bool::new(HAS_NAVIGATION.load(Ordering::Relaxed) && is_there)
+        }
+        extern "C-unwind" fn key_down(view: *mut AnyObject, name: Sel, event: *mut NSEvent) {
+            // SAFETY: the method is that of a class of buttons, and gets an event.
+            let is_space = unsafe { &*event }.keyCode() == SPACE.1;
+            if is_space {
+                SPACES.fetch_add(1, Ordering::Relaxed);
+            }
+            // SAFETY: the method that was there before, with what this was called with.
+            unsafe {
+                let own: extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent) =
+                    std::mem::transmute(*KEY_DOWN.get().unwrap());
+                own(view, name, event);
+            }
+        }
+        KEY_DOWN.get_or_init(|| {
+            let class = button.class();
+            let own = class.instance_method(sel!(keyDown:)).unwrap();
+            let own = own.implementation();
+            // SAFETY: the methods have these signatures, and the class is one of this
+            // process.
+            unsafe {
+                let class = std::ptr::from_ref(class).cast_mut();
+                let new = can_become_key_view as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+                let new = std::mem::transmute::<
+                    extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,
+                    Imp,
+                >(new);
+                let name = sel!(canBecomeKeyView);
+                objc2::ffi::class_replaceMethod(class, name, new, c"B@:".as_ptr());
+                let new = key_down as extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent);
+                let new = std::mem::transmute::<
+                    extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent),
+                    Imp,
+                >(new);
+                let name = sel!(keyDown:);
+                objc2::ffi::class_replaceMethod(class, name, new, c"v@:@".as_ptr());
+            }
+            own
+        });
+        HAS_NAVIGATION.store(true, Ordering::Relaxed);
+        SPACES.store(0, Ordering::Relaxed);
+        Buttons(())
+    }
+
+    /// How many Spaces have reached a button since the last call.
+    pub fn take_spaces(&self) -> usize {
+        SPACES.swap(0, Ordering::Relaxed)
+    }
+}
+
+impl Drop for Buttons {
+    fn drop(&mut self) {
+        HAS_NAVIGATION.store(false, Ordering::Relaxed);
     }
 }
 

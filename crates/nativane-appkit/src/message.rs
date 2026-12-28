@@ -277,6 +277,17 @@ impl Question {
             self.give_fonts();
         }
         if let Some(field) = &self.field {
+            // AppKit would hand the focus of a text that goes to a button, which
+            // would then take the key that the user means for the text.
+            let window = content.window().filter(|_| !is_field);
+            let has_focus = |window: &NSWindow| {
+                let focus = window.firstResponder();
+                let view = focus.and_then(|focus| focus.downcast::<NSView>().ok());
+                view.is_some_and(|view| view.isDescendantOf(field))
+            };
+            if let Some(window) = window.filter(|window| has_focus(window)) {
+                window.makeFirstResponder(None);
+            }
             field.setHidden(!is_field);
             field.setFrame(places[1]);
             let shown = sys::text_in(field).filter(|_| is_field);
