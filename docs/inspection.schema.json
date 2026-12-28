@@ -30,7 +30,7 @@
           "const": "toggle"
         },
         {
-          "description": "Confirm the input, like the Enter key.",
+          "description": "Confirm the input or the selected rows, like the Enter key.",
           "type": "string",
           "const": "submit"
         },
@@ -40,7 +40,7 @@
           "const": "focus"
         },
         {
-          "description": "Scroll the ScrollViews that it is in until it is in view.",
+          "description": "Scroll the ScrollViews that it is in until it is in view, or a Table until the\nrecord with the key in `value` is.",
           "type": "string",
           "const": "scroll_to"
         },
@@ -69,10 +69,10 @@
           "type": "string"
         },
         "value": {
-          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). No other action\ntakes one.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table: the key of the record to scroll to. No other action takes one.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Scalar"
+              "$ref": "#/$defs/Argument"
             },
             {
               "type": "null"
@@ -82,9 +82,25 @@
       },
       "additionalProperties": false,
       "else": {
-        "properties": {
-          "value": {
-            "type": "null"
+        "if": {
+          "not": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "scroll_to"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        },
+        "then": {
+          "properties": {
+            "value": {
+              "type": "null"
+            }
           }
         }
       },
@@ -143,6 +159,31 @@
       },
       "required": [
         "node"
+      ]
+    },
+    "Argument": {
+      "description": "A value to set.",
+      "anyOf": [
+        {
+          "description": "A truth value.",
+          "type": "boolean"
+        },
+        {
+          "description": "A number.",
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "description": "A text, for a Table the key of a record.",
+          "type": "string"
+        },
+        {
+          "description": "Keys of the records to select in a Table.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       ]
     },
     "Error": {
@@ -673,6 +714,17 @@
             "$ref": "#/$defs/PropertyValue"
           }
         },
+        "rows": {
+          "description": "The rows of a Table: those in view, or those that `node` was asked for. They are\nno nodes. Left out for every other kind.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rows"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "visible": {
           "description": "Whether the node and all its ancestors are visible.",
           "type": "boolean"
@@ -707,6 +759,13 @@
       "description": "Parameters of `node`.",
       "type": "object",
       "properties": {
+        "rows": {
+          "description": "For a Table: tell of these rows, and not of those in view, without scrolling.\nThe first and the last one, counted from 0, such as `500-599`, or one alone;\nat most 1000.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "target": {
           "description": "The id or the path of a node.",
           "type": "string"
@@ -937,22 +996,59 @@
         "id"
       ]
     },
-    "Scalar": {
-      "description": "A value to set.",
-      "anyOf": [
-        {
-          "description": "A truth value.",
-          "type": "boolean"
+    "Row": {
+      "description": "A row of a Table.",
+      "type": "object",
+      "properties": {
+        "cells": {
+          "description": "The texts, one for each TableColumn, also for those that are hidden. Empty if\nthey are missing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
-        {
-          "description": "A number.",
-          "type": "number",
-          "format": "double"
-        },
-        {
-          "description": "A text.",
+        "key": {
+          "description": "The key of the record, by which `selection` and actions name it.",
           "type": "string"
+        },
+        "selected": {
+          "description": "Whether it is selected. Left out if it is not.",
+          "type": "boolean"
         }
+      },
+      "required": [
+        "key",
+        "cells"
+      ]
+    },
+    "Rows": {
+      "description": "Rows of a Table.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many the Table has.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first": {
+          "description": "The place of the first one in `shown`, counted from 0.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "shown": {
+          "description": "These rows.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Row"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "first",
+        "shown"
       ]
     },
     "Screenshot": {

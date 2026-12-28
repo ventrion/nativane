@@ -819,6 +819,59 @@ fn a_slider_takes_a_number() {
 }
 
 #[test]
+fn a_table_is_shown_with_its_rows_and_takes_keys() {
+    let place = Place::new();
+    let table = |first: usize| {
+        let mut node = button("files", "r/table[0]");
+        node["kind"] = json!("Table");
+        node["properties"] = json!({ "selection": ["src/a", "b"] });
+        node["rows"] = json!({ "count": 100000, "first": first, "shown": [
+            { "key": "src/a", "cells": ["a", "4 \u{200b}kB"], "selected": true },
+            { "key": "c", "cells": [] },
+        ] });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| {
+        let params = &request["params"];
+        match (request["method"].as_str(), params["action"].as_str()) {
+            (Some("node"), _) if params["rows"] == "500-501" => Ok(table(500)),
+            (_, Some("set_value")) => {
+                let keys = &params["value"];
+                assert!(
+                    *keys == json!(["b"]) || *keys == json!(["b", "c"]),
+                    "{keys}"
+                );
+                Ok(json!({ "node": table(0) }))
+            }
+            (_, Some("scroll_to")) => {
+                assert!(params["value"] == "-c" || params.get("value").is_none());
+                Ok(json!({ "node": table(0) }))
+            }
+            (Some("node"), _) => Ok(table(0)),
+            _ => Ok(json!({ "backend": "fake", "roots": [table(0)] })),
+        }
+    });
+    let output = place.run(&["tree"]);
+    let tree = out(&output);
+    let lines: Vec<_> = tree.lines().collect();
+    assert!(lines[0].contains(r#"selection=["src/a","b"]  100000 rows, 0-1 shown"#));
+    assert_eq!(lines[1], r#"  row "src/a": "a", "4 \u{200b}kB"  selected"#);
+    assert_eq!(lines[2], r#"  row "c""#);
+    let output = place.run(&["node", "files", "--rows", "500-501"]);
+    assert!(out(&output).contains("500-501 shown"), "{}", out(&output));
+    assert_eq!(code(&place.run(&["node", "files", "--rows", "5-4"])), 2);
+    for arguments in [
+        &["set-value", "files", "b"][..],
+        &["set-value", "files", "b", "c", "--json"],
+        &["scroll-to", "files", "--json"],
+        &["scroll-to", "files", "--", "-c"],
+    ] {
+        let output = place.run(arguments);
+        assert_eq!(code(&output), 0, "{arguments:?}: {}", err(&output));
+    }
+}
+
+#[test]
 fn a_toggle_takes_a_truth_value() {
     let place = Place::new();
     let toggle = |checked: bool| {

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Defect, FoundIssue, Issues, Node, NodeParams,
-    PropertyValue, Scalar,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Defect, FoundIssue, Issues, Node,
+    NodeParams, PropertyValue,
 };
 
 /// The variable that says where the directory of the sockets is.
@@ -71,7 +71,7 @@ impl Example {
         }
     }
 
-    fn act(&mut self, target: &str, action: ActionKind, value: Option<Scalar>) -> Option<Node> {
+    fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>) -> Option<Node> {
         let target = target.into();
         let action = Call::Action(ActionParams {
             target,
@@ -86,6 +86,7 @@ impl Example {
     fn node(&mut self, target: &str) -> Node {
         let target = NodeParams {
             target: target.into(),
+            rows: None,
         };
         self.client
             .call(Call::Node(target))
@@ -155,7 +156,7 @@ fn the_form_greets_whoever_accepts_the_terms() {
     let place = tempfile::tempdir().unwrap();
     let mut form = Example::start("form", place.path());
     assert!(form.node("name").focused);
-    let name = Scalar::String(" Ada ".into());
+    let name = Argument::String(" Ada ".into());
     form.act("name", ActionKind::SetValue, Some(name));
     // Enter does nothing yet, and the button cannot be clicked.
     form.act("name", ActionKind::Submit, None);
@@ -165,7 +166,7 @@ fn the_form_greets_whoever_accepts_the_terms() {
     form.act("terms", ActionKind::Toggle, None);
     form.act("submit", ActionKind::Click, None);
     assert_eq!(form.text("result"), "Welcome, Ada!");
-    let name = Scalar::String("Grace".into());
+    let name = Argument::String("Grace".into());
     form.act("name", ActionKind::SetValue, Some(name));
     form.act("name", ActionKind::Submit, None);
     assert_eq!(form.text("result"), "Welcome, Grace!");
@@ -183,7 +184,7 @@ fn the_tasks_are_added_ticked_off_and_removed() {
     tasks.act("new", ActionKind::Submit, None);
     assert_eq!(tasks.text("count"), "0 open");
 
-    let title = |text: &str| Some(Scalar::String(text.into()));
+    let title = |text: &str| Some(Argument::String(text.into()));
     tasks.act("new", ActionKind::SetValue, title(" Buy milk "));
     tasks.act("new", ActionKind::Submit, None);
     assert_eq!(tasks.text("done-1"), "Buy milk");

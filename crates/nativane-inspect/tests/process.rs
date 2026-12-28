@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, PropertyValue, Scalar,
+    ActionKind, ActionParams, ActionResult, Argument, Call, PropertyValue,
 };
 use nativane_inspect::{client, limits};
 
@@ -113,7 +113,7 @@ fn another_process_operates_the_application() {
             let reply = client.call(Call::Action(params)).unwrap();
             reply.read::<ActionResult>().unwrap().node
         };
-        let name = Scalar::String("Ada".into());
+        let name = Argument::String("Ada".into());
         act("name", ActionKind::SetValue, Some(name)).unwrap();
         act("terms", ActionKind::Toggle, None).unwrap();
         act("submit", ActionKind::Click, None).unwrap();

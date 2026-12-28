@@ -6,6 +6,7 @@ mod actions;
 mod drawing;
 mod format;
 mod issues;
+mod rows;
 mod scrolling;
 mod settling;
 mod support;

@@ -92,27 +92,41 @@ enum Command {
     Tree,
     /// One node with its subtree and all their properties
     #[command(after_help = TREE_HELP)]
-    Node { target: String },
+    Node {
+        target: String,
+        /// Of a Table these rows instead of those in view, counted from 0: `500-599`,
+        /// at most 1000
+        #[arg(long, value_name = "FIRST-LAST", value_parser = rows)]
+        rows: Option<String>,
+    },
     /// The defects the application finds in itself; exit code 1 if there are any
     Issues,
     /// Click a control
     Click { target: String },
     /// Replace the content of a control; one of the options for a Select, `true` or `false`
-    /// for a Checkbox or Toggle, a number for a Slider
+    /// for a Checkbox or Toggle, a number for a Slider, the keys of the rows to select for a
+    /// Table
     #[command(after_help = SET_VALUE_HELP)]
     SetValue {
         target: String,
-        #[arg(allow_hyphen_values = true)]
-        value: String,
+        /// Always there on a command line. A tool can also select nothing.
+        #[arg(allow_hyphen_values = true, required = true)]
+        value: Option<String>,
+        /// For a Table that takes several keys
+        more: Vec<String>,
     },
     /// Change a check mark to the other state
     Toggle { target: String },
-    /// Confirm an input, like the Enter key
+    /// Confirm an input or the selected rows, like the Enter key
     Submit { target: String },
     /// Give a node the keyboard focus
     Focus { target: String },
-    /// Scroll until a node is in view
-    ScrollTo { target: String },
+    /// Scroll until a node is in view, or the row of a Table with this key
+    ScrollTo {
+        target: String,
+        /// Of a record, as `tree` prints it
+        key: Option<String>,
+    },
     /// Ask a window to close, like its close button
     Close { target: String },
     /// Change the size of a window, like dragging its border
@@ -206,6 +220,13 @@ fn size(value: &str) -> Result<String, &'static str> {
     nativane_inspect::protocol::parse_size(value)
         .map(|_| value.to_owned())
         .ok_or("a size is `400x300`, `400x` or `x300`, in logical pixels above 0")
+}
+
+/// Rows as `node` takes them, as they are sent to the application.
+fn rows(value: &str) -> Result<String, &'static str> {
+    nativane_inspect::protocol::parse_rows(value)
+        .map(|_| value.to_owned())
+        .ok_or("rows are `500-599` or `500`, counted from 0, and at most 1000")
 }
 
 fn main() -> ExitCode {

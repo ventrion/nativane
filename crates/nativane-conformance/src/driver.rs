@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use nativane::untyped::{Capability, PropertyId, ScrollAxis, Value, ValueType, WidgetKind};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Defect, Error, Frame, Issue, Issues, Node,
-    NodeParams, PropertyValue, Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Defect, Error, Frame, Issue, Issues,
+    Node, NodeParams, PropertyValue, Refusal, Screenshot, ScreenshotParams, Tree, codes,
 };
 use serde_json::json;
 
@@ -143,21 +143,21 @@ impl Driver {
     /// Replaces the content of a text input.
     #[track_caller]
     pub fn set_value(&mut self, target: &str, value: &str, events: &[&str]) {
-        let value = Scalar::String(value.into());
+        let value = Argument::String(value.into());
         self.act(target, ActionKind::SetValue, Some(value), events);
     }
 
     /// Moves a slider to a number.
     #[track_caller]
     pub fn set_number(&mut self, target: &str, number: f64, events: &[&str]) {
-        let value = Scalar::Number(number);
+        let value = Argument::Number(number);
         self.act(target, ActionKind::SetValue, Some(value), events);
     }
 
     /// Expects that a slider refuses to be moved to a number, and stays.
     #[track_caller]
     pub fn refuse_number(&mut self, target: &str, number: f64) {
-        let value = Some(Scalar::Number(number));
+        let value = Some(Argument::Number(number));
         let call = action_call(target, ActionKind::SetValue, value);
         let error = match self.request(call) {
             Ok(_) => self.fail(format!("set_value {number} on {target}: it was performed")),
@@ -201,7 +201,7 @@ impl Driver {
     /// `x300`. Which size it gets shows in its frame.
     #[track_caller]
     pub fn resize(&mut self, target: &str, size: &str) {
-        let value = Some(Scalar::String(size.into()));
+        let value = Some(Argument::String(size.into()));
         self.act(target, ActionKind::Resize, value, &[]);
     }
 
@@ -239,10 +239,10 @@ impl Driver {
             // A number that no slider allows by default, so that one that is
             // refused for no other reason is refused for its limits.
             ActionKind::SetValue if self.node(target).kind == WidgetKind::Slider.name() => {
-                Some(Scalar::Number(1000.0))
+                Some(Argument::Number(1000.0))
             }
-            ActionKind::SetValue => Some(Scalar::String("refused".into())),
-            ActionKind::Resize => Some(Scalar::String("400x300".into())),
+            ActionKind::SetValue => Some(Argument::String("refused".into())),
+            ActionKind::Resize => Some(Argument::String("400x300".into())),
             _ => None,
         };
         let error = match self.request(action_call(target, action, value)) {
@@ -257,7 +257,7 @@ impl Driver {
     }
 
     #[track_caller]
-    fn act(&mut self, target: &str, action: ActionKind, value: Option<Scalar>, events: &[&str]) {
+    fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>, events: &[&str]) {
         self.perform(target, action, value);
         let caused = self.expect_events(events);
         for line in caused {
@@ -272,7 +272,12 @@ impl Driver {
 
     /// Performs an action, which must succeed.
     #[track_caller]
-    fn perform(&mut self, target: &str, action: ActionKind, value: Option<Scalar>) -> ActionResult {
+    fn perform(
+        &mut self,
+        target: &str,
+        action: ActionKind,
+        value: Option<Argument>,
+    ) -> ActionResult {
         let kind = self.node(target).kind;
         let result: ActionResult = self.call(action_call(target, action, value));
         if let Some(error) = &result.turn_error {
@@ -503,6 +508,7 @@ impl Driver {
     pub fn expect_gone(&mut self, target: &str) {
         let node = NodeParams {
             target: target.into(),
+            rows: None,
         };
         match self.request(Call::Node(node)) {
             Err(error) if error.code == codes::TARGET_NOT_FOUND => {}
@@ -643,6 +649,7 @@ impl Driver {
     fn node(&mut self, target: &str) -> Node {
         let params = NodeParams {
             target: target.into(),
+            rows: None,
         };
         let node = self.look(Call::Node(params), |node: &Node| node.outdated);
         self.learn(&node);
@@ -741,7 +748,7 @@ fn issue_line(id: &str, path: &str, issue: &Issue) -> String {
     format!("{target}: {}", defect["type"].as_str().unwrap_or("?"))
 }
 
-fn action_call(target: &str, action: ActionKind, value: Option<Scalar>) -> Call {
+fn action_call(target: &str, action: ActionKind, value: Option<Argument>) -> Call {
     Call::Action(ActionParams {
         target: target.into(),
         action,

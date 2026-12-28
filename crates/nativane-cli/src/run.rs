@@ -10,8 +10,8 @@ use serde::de::DeserializeOwned;
 use nativane_inspect::Directory;
 use nativane_inspect::client::{self, App, Client, ClientError, Reply};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Error, Issues, Node, NodeParams, PropertyValue,
-    Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Error, Issues, Node, NodeParams,
+    PropertyValue, Refusal, Screenshot, ScreenshotParams, Tree, codes,
 };
 
 use crate::text::{self, Targets};
@@ -20,14 +20,22 @@ use crate::{Cli, Command, Done, Failure, Front, ISSUES_FOUND};
 pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
     match &cli.command {
         Command::Tree => tree(cli),
-        Command::Node { target } => node(cli, target),
+        Command::Node { target, rows } => node(cli, target, rows.as_deref()),
         Command::Issues => issues(cli),
         Command::Click { target } => act(cli, target, ActionKind::Click),
-        Command::SetValue { target, value } => set_value(cli, target, value),
+        Command::SetValue {
+            target,
+            value,
+            more,
+        } => set_value(cli, target, value.iter().chain(more).cloned().collect()),
         Command::Toggle { target } => act(cli, target, ActionKind::Toggle),
         Command::Submit { target } => act(cli, target, ActionKind::Submit),
         Command::Focus { target } => act(cli, target, ActionKind::Focus),
-        Command::ScrollTo { target } => act(cli, target, ActionKind::ScrollTo),
+        Command::ScrollTo {
+            target,
+            key: Some(key),
+        } => scroll_to(cli, target, key),
+        Command::ScrollTo { target, key: None } => act(cli, target, ActionKind::ScrollTo),
         Command::Close { target } => act(cli, target, ActionKind::Close),
         Command::Resize { target, size } => resize(cli, target, size),
         Command::Screenshot {
@@ -125,10 +133,11 @@ fn outdated_note(shown: &str) -> String {
     )
 }
 
-fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
+fn node(cli: &Cli, target: &str, rows: Option<&str>) -> Result<Done, Failure> {
     let mut client = connect(cli)?;
     let params = NodeParams {
         target: target.into(),
+        rows: rows.map(Into::into),
     };
     let reply = call(cli.front, &mut client, Call::Node(params))?;
     if cli.json {
@@ -173,24 +182,45 @@ fn issues(cli: &Cli) -> Result<Done, Failure> {
     Ok(done)
 }
 
+fn scroll_to(cli: &Cli, target: &str, key: &str) -> Result<Done, Failure> {
+    let value = Some(Argument::String(key.into()));
+    let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::ScrollTo, value)?;
+    Ok(done)
+}
+
 fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
     let (done, _) = perform(cli, &mut connect(cli)?, target, action, None)?;
     Ok(done)
 }
 
 fn resize(cli: &Cli, target: &str, size: &str) -> Result<Done, Failure> {
-    let value = Some(Scalar::String(size.into()));
+    let value = Some(Argument::String(size.into()));
     let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::Resize, value)?;
     Ok(done)
 }
 
-fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
+/// `values` are several only for a Table, and none only from a tool.
+fn set_value(cli: &Cli, target: &str, values: Vec<String>) -> Result<Done, Failure> {
     let mut client = connect(cli)?;
     let params = NodeParams {
         target: target.into(),
+        rows: None,
     };
     let reply = call(cli.front, &mut client, Call::Node(params))?;
     let node: Node = read(cli.front, &reply)?;
+    let value = match &values[..] {
+        _ if node.kind == "Table" => {
+            let value = Some(Argument::Strings(values));
+            return Ok(perform(cli, &mut client, target, ActionKind::SetValue, value)?.0);
+        }
+        [value] => value,
+        _ => {
+            return Err(Failure::usage(format!(
+                "a {} takes one value",
+                text::visible(&node.kind)
+            )));
+        }
+    };
     if node.kind == "Checkbox" || node.kind == "Toggle" {
         return set_checked(cli, &mut client, target, value, &node, &reply);
     }
@@ -202,9 +232,9 @@ fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
                 text::quoted(value)
             )));
         };
-        Some(Scalar::Number(number))
+        Some(Argument::Number(number))
     } else {
-        Some(Scalar::String(value.into()))
+        Some(Argument::String(value.into()))
     };
     let (done, _) = perform(cli, &mut client, target, ActionKind::SetValue, value)?;
     Ok(done)
@@ -267,7 +297,7 @@ fn perform(
     client: &mut Client,
     target: &str,
     action: ActionKind,
-    value: Option<Scalar>,
+    value: Option<Argument>,
 ) -> Result<(Done, Option<Node>), Failure> {
     let params = ActionParams {
         target: target.into(),
