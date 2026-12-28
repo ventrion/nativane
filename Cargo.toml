@@ -30,3 +30,7 @@ unwrap_used = "warn"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Nobody steps through the libraries of others, and each test program has a copy.
+[profile.dev.package."*"]
+debug = false
