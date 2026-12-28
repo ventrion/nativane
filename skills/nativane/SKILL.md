@@ -22,7 +22,7 @@ The kinds of node are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`
 Do not search for these, they do not exist yet:
 
 - No other controls: no drop-down list, radio button, slider, progress bar, table, list view, tabs, image or text field with several lines. A list is a Column with a Row for each entry. For the rest, put a widget of the platform into a NativeHost.
-- No scrolling, menus, dialogs, tooltips, timers or drag and drop.
+- No menus, dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust. Applications in C++, Python and Go run on Linux, Windows and macOS.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
@@ -46,9 +46,10 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** give `grow` 1 to the child that takes the rest of a Row or Column, such as the TextInput next to a Button. **Don't** expect `grow` or `justify` to do anything in a Row that is only as wide as its children: it has no free space. Stretch the Row, with `align` of the Column around it or its own `align_self`.
 - **Do** leave the height of a Label to the layout. **Don't** set `height` on a text that may wrap: what does not fit is cut off (`text_clipped`).
 - **Do** read `width` and `height` of a Window as the first size of its content. **Don't** rely on them as a limit: a window is never smaller than its content needs, it grows when content is added, and the user can resize it. In a browser the page gives the window its size.
-- **Don't** make long lists or large windows. Nothing scrolls, so what does not fit on the screen cannot be reached.
+- **Do** put what may not fit into a ScrollView, with `grow` 1 where it takes the rest of the window, or a `height`. Its one child is usually a Column. **Don't** put it into a Row without `align` `stretch`: there it is as high as its content, sticks out, and does not scroll. Call `scroll_into_view` on a node to show it.
+- **Don't** make lists of thousands of nodes. Every node has a control, also one that is out of view.
 - **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
-- **Don't** put a second child into a Window. Put a Column into it.
+- **Don't** put a second child into a Window or a ScrollView. Put a Column into it.
 
 ## The loop: start, look, operate, correct
 
@@ -78,7 +79,7 @@ new  missing_accessible_name  The TextInput has no name for assistive technology
 'main/column[0]/row[0]/button[0]'  duplicate_id  The id "remove" belongs to 2 nodes: give each of them its own id (main/column[0]/row[0]/button[0], main/column[0]/row[1]/button[0]).
 ```
 
-A line of the tree is: id (or path, for a node without an id), kind, text or value, `x,y widthxheight` relative to the parent, and states such as `focused`, `disabled`, `hidden` or `checked`. Without an id a node has a path, which you pass quoted.
+A line of the tree is: id (or path, for a node without an id), kind, text or value, `x,y widthxheight` relative to the parent, and states such as `focused`, `disabled`, `hidden`, `checked` or `out-of-view`, for what the user has to scroll to. Without an id a node has a path, which you pass quoted.
 
 Correct the source, stop the application, start it again, and ask again. Then operate it and check what it shows. Here is the finished list of tasks, as in every reference:
 
@@ -116,20 +117,21 @@ nativane: main is gone
 
 Then try a narrow and a wide window, as most faults of a layout show only there: `resize <target> 400x600`, look at `tree` and `issues`, then `resize <target> 1200x`. A part left out, as here the height, keeps what there is. It does what a user does with the border, so no source and no property changes, and the line it prints has the size that the window got: it is never smaller than its content needs.
 
-The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit` (Enter in a TextInput), `focus`, `close`, `resize <target> <width>x<height>` and `screenshot [target] --output <file>`. `--json` prints an answer as JSON. With several applications running, `--pid` chooses. Exit codes: 0 success, 1 `issues` found some, 2 wrong usage, 3 failed (no application, no such node, a refused action, an error of the application).
+The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit` (Enter in a TextInput), `focus`, `scroll-to`, `close`, `resize <target> <width>x<height>` and `screenshot [target] --output <file>`. `--json` prints an answer as JSON. With several applications running, `--pid` chooses. Exit codes: 0 success, 1 `issues` found some, 2 wrong usage, 3 failed (no application, no such node, a refused action, an error of the application).
 
 What is not obvious about the actions:
 
 - `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
 - `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text.
 - `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.
+- An action on a node that is out of view in a ScrollView scrolls there first. `scroll-to` does only that, for example before a screenshot.
 - `resize` is refused in a browser, where the page decides the size: change the viewport or the element with the application there, for example with `setViewportSize` of Playwright.
 
 | Issue | What to do |
 |---|---|
 | `text_clipped` | Remove the fixed `height` or `width`, shorten the text, or make the node larger. |
 | `overflow` | A node sticks out of its parent: remove a fixed size of the parent, or give the child less. |
-| `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height. |
+| `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height; a ScrollView needs `grow` or `min_height` where the others leave it nothing. |
 | `duplicate_id` | Give each node its own id. |
 | `missing_accessible_name` | Set `text`, or `accessible_label`. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |

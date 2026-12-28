@@ -394,6 +394,28 @@ fn a_window_is_never_smaller_than_its_content_and_grows_with_it() {
 }
 
 #[test]
+fn a_scroll_view_takes_the_rest_of_the_window_but_not_of_a_row() {
+    let build = |ui: Ui, align: Align| {
+        let lines = |count| {
+            let label = |_| ui.label().text("Line");
+            ui.column().children((0..count).map(label))
+        };
+        let view = ui.scroll_view().grow(1).child(lines(100));
+        ui.window().height(300).child(
+            ui.column()
+                .align(Align::Stretch)
+                .child(ui.label().text("Top"))
+                .child(ui.row().grow(1).align(align).child(view)),
+        );
+        view
+    };
+    let (view, _app, headless) = start(|ui| build(ui, Align::Stretch));
+    assert!(frame(&headless, view.node_id()).height < 300.0);
+    let (view, _app, headless) = start(|ui| build(ui, Align::Start));
+    assert!(frame(&headless, view.node_id()).height > 1000.0);
+}
+
+#[test]
 fn an_invisible_node_takes_no_space_and_no_gap() {
     let (column, _app, headless) = start(|ui| {
         let column = ui

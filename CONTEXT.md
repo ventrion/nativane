@@ -92,6 +92,10 @@ _Avoid_: Bounds, geometry
 What the platform draws of a root at one time. A platform may lay out only with it, so after the turn that has made the change. A root is current when its last picture shows the last change, and outdated until then.
 _Avoid_: Frame, repaint
 
+**Out of view**:
+A node that is shown, but of which the user sees nothing without scrolling. It is not invisible: `visible` is about what the application wants.
+_Avoid_: Hidden, offscreen, clipped
+
 ### Interoperability
 
 **API spec**:

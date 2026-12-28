@@ -273,13 +273,14 @@ ui.Tabs().Grow(1).Children(
 **Layout.** Across the scrolling axis, the child fills the view, like the child of a Window. Along it, the child has its natural size, but at least that of the view, so that `grow` inside works.
 
 - In CSS this is `overflow: auto` with `flex: 1 0 auto` on the child. Taffy knows a container that scrolls, too.
+- **What is around it gives way too:** every node with a vertical ScrollView in it has the smallest height 0 where none is set. CSS alone does not do that, and a list in a Column in a Column would make both as high as all of it. This was found when the slice was built ([ADR 0019](../adr/0019-containers-that-scroll.md)).
 - The smallest size along the axis is 0, [as in CSS](https://www.w3.org/TR/css-flexbox-1/#min-size-auto). So a ScrollView shrinks where a Column would push the window larger. Without a `height` or `grow` it is as high as its content.
-- **The room of the scroll bar** is always kept free where bars take room, as on Windows. Otherwise the bar changes the width, the width changes the height, and the height decides whether there is a bar. In CSS this is [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/scrollbar-gutter). Bars that lie over the content, as mostly on macOS and GTK, take none.
+- **The room of the scroll bar** is always kept free where bars take room, as on Windows. Otherwise the bar changes the width, the width changes the height, and the height decides whether there is a bar. In CSS this is [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/scrollbar-gutter), and for a horizontal bar, which that does not cover, `overflow-x: scroll`. Bars that lie over the content, as mostly on macOS and GTK, take none.
 - The core asks the backend for this room with a new method, `insets(node)`: what a control keeps for itself at each edge. Tabs need the same for their row of tabs.
 
 **Both axes at once** are left out. A large Image would want it, a form never. It can be added as a value of the enum.
 
-**Position.** The application neither reads nor sets it, but every node of the group `item` gets a method: `node.scroll_into_view()`. It works at the end of the turn, like `focus`. It covers what programs do: show the field with the mistake, or the last line of a log. The position as a property was the alternative. It would cause a turn for each step of the wheel, and what the application sets would fight with what the user does.
+**Position.** The application neither reads nor sets it, but every node of the group `item` gets a method: `node.scroll_into_view()`. It works at the end of the turn, like `focus`. It covers what programs do: show the field with the mistake, or the last line of a log. In each ScrollView the last call counts, and `focus` comes first. The position as a property was the alternative. It would cause a turn for each step of the wheel, and what the application sets would fight with what the user does.
 
 **Focus.** Tab into something out of view scrolls it into view. The web and [GTK](https://docs.gtk.org/gtk4/property.Viewport.scroll-to-focus.html) do this by themselves; the backends do it on Windows and macOS.
 
@@ -289,7 +290,7 @@ ui.Tabs().Grow(1).Children(
 
 - A node that moves into or out of a ScrollView would lose the focus, and the backend has to give it back.
 - Windows places nothing beyond 32,768 pixels. So the backend puts what is far away just outside the view, where Tab still finds it.
-- GTK gives no control more than 8,192 pixels today. The content of a ScrollView needs an exception.
+- GTK gives no control more than 8,192 pixels. In a ScrollView, Column, Row and Label have an exception, up to 16 million pixels and for a Label 1 million.
 
 **Inspection.** `frame` of a node inside is relative to its parent and does not change by scrolling. `window_frame` is where the node really is, so it may lie outside the window. `visible` stays `true`. A node that is wholly out of view has the new member `out_of_view: true`. Actions scroll there first, as a user would. `overflow` is not reported along the axis.
 
@@ -869,7 +870,7 @@ One kind changes about 18 generated files before a line is written by hand. The 
 
 With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are not among them.
 
-**Half a kind.** Slices 4, 5, 9 and 18, and the first ticket of 11, end with a kind that some platforms do not have yet. The conformance suite would fail there. I propose a list of such kinds for each backend, on the branch of the milestone only: the backend shows an empty place, and the suite leaves the kind out. The list has to be empty before the milestone is merged.
+**Half a kind.** Slices 4, 5, 9 and 18, and the first ticket of 11, end with a kind that some platforms do not have yet. The conformance suite would fail there. The API spec names the backends that lack a kind (`unfinished`), on the branch of the milestone only: the backend shows an empty place, and the suites leave the kind out. `cargo xtask finished` has to succeed before the milestone is merged; the checks run it for `main`.
 
 **At the same time.** Three people can work next to each other: one on 1, 2, 3, 6, 9, 11 and 12 (values and rows), one on 4, 10, 7, 8 and 13 (layout), one on 14, 15, 16, 18, 19 and 20 (windows and menus). They wait for the first one in four places: 13 for 12, 16 for 3, 18 for 1, and 20 for 11. 5, 17 and 21 fit in anywhere. All change `spec/nativane.toml` and the generated files, so they land one after the other, and each runs `cargo xtask gen` again after its rebase.
 
@@ -900,7 +901,7 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 
 Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal, except for the comparison of grids in section 3. Open are:
 
-- **GTK:** whether the content of a `GtkViewport` can be higher than 8,192 pixels without the X11 error that the limit prevents; how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
+- **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
 - **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether a TextInput keeps an input method while its ScrollView moves. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.

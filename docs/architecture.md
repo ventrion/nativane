@@ -46,6 +46,8 @@ A kind is marked `focusable` if its control can take the keyboard focus: Button,
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
+While a milestone is built, a kind may name the backends that do not have it yet: `unfinished = ["win32"]`. Such a backend leaves the place of the node empty, with the size that the layout gives it, and shows nothing of what is in it. The suites of section 9 leave the kind out there. `cargo xtask finished` fails as long as there is one, and `scripts/check.sh core` runs it for `main`.
+
 ### First widget set
 
 Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window also has `enabled` (true) and the item properties of section 5.
@@ -54,6 +56,7 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 |---|---|---|---|
 | Window | exactly one | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
+| ScrollView | one | `axis` (vertical; or horizontal) | |
 | Label | none | `text` (""), `wrap` (true) | |
 | Button | none | `text` ("") | `click` |
 | TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
@@ -78,6 +81,7 @@ pub trait Backend {
     fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync>;
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError>;
     fn measure(&mut self, node: NodeId, request: MeasureRequest) -> Size;
+    fn insets(&self, node: NodeId) -> Insets;      // what a container keeps for itself, section 5
     fn observe(&self, node: NodeId) -> Option<Observed>;
     fn is_current(&self, root: NodeId) -> bool;    // whether the platform shows the last batch
     fn request_drawing(&mut self, root: NodeId);   // calls InputSink::drawn when it does
@@ -153,6 +157,8 @@ A handle consists of a slot and its generation, of 22 bits each. A slot whose ge
 
 **Focus.** `focus(node)` gives a node the keyboard focus as the last step of the current or next turn, when its control shows every change, through the same `perform` that inspection uses. The last call before that counts. A kind that is not `focusable` is an error; a node that is gone, not shown or not enabled by then is not, and nothing happens. Nor is it one if the platform refuses the focus.
 
+**Into view.** `scroll_into_view(node)` scrolls the ScrollViews around a node, from the inner to the outer ones, no further than needed to show it: as a step after the focus, with the same rules. In each ScrollView the last call before that counts. A node that is in none, or not shown by then, is no error, and nothing happens; one that is disabled can be shown. Only a Window, which is never in one, is refused. The application can neither read nor set the position otherwise. `focus` shows its node too, and so does the user who reaches a control with Tab, but not the focus that a node keeps when it moves.
+
 A node that moves within its window keeps the focus. One that is destroyed, detached, hidden or disabled, itself or with a node around it, loses it, and nobody inherits it: no other control may get what the user types next. An application that knows a better place calls `focus`. A platform may remember the focus of a window that is hidden as a whole.
 
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. The application is finished when the last root is gone; one that never had a root is not.
@@ -168,7 +174,7 @@ A turn runs these steps until nothing is pending:
 3. Send the collected ops as one batch.
 4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
 
-Then it gives the focus, if `focus` was called. Input that this causes is handled in the same turn.
+Then it gives the focus, if `focus` was called, and after that scrolls, if `scroll_into_view` was. Input that this causes is handled in the same turn.
 
 Posted callbacks that run one after the other share steps 3 and 4. Signals settle after each of them, but the ops are sent and the layout is computed only after several, once a certain number of nodes has changed (`SHARED_BATCH` in `nativane-core`) or no further one runs in the turn. This happens before anything else: before other work and its handlers, before the focus is given and before the turn ends. So a text that many of them change is measured once, and the backend learns only the last one, while a batch that many of them fill with new nodes stays small enough for the application to react.
 
@@ -241,9 +247,19 @@ Item properties: `width`, `height`, `min_width`, `min_height`, `max_width`, `max
 
 Defaults are Nativane's, not the platform's: `align` is `start`, so a button keeps its natural size. Each backend writes every default explicitly. An invisible node takes no space, and no gap. Units are logical pixels, one CSS pixel each. Backends convert to physical pixels. Frames are not rounded by the core.
 
+A **ScrollView** shows one child, which may be larger than the view on its `axis` ([ADR 0019](adr/0019-containers-that-scroll.md)):
+
+- Across the axis the child fills the view, like the child of a Window. Along it, it has its natural size, but at least that of the view, so `grow` inside works. Its own `grow`, `shrink` and `align_self` have no effect; its size and limits apply.
+- Without a size or `grow` a ScrollView is as large as its content. The smallest size `auto` is 0 along the axis, as for what scrolls in CSS, and that of its content across it.
+- **The containers around a vertical one give way with it:** every node that has one in it, at any depth, has the smallest height 0 as well where `min_height` is `auto`. In CSS alone, a Column in a Column would keep the height of all that scrolls, and nothing would scroll. For a horizontal one that needs no rule, as its `min-content` width is 0.
+- In a Row with `align` start, a ScrollView has the height of its content, like any child there. It scrolls with `stretch`, or with a height of its own.
+- **The room of the bar** is always kept where bars take room, also while there is nothing to scroll. Otherwise the bar would change the width, the width the height, and the height whether there is a bar. Bars that lie over the content take none.
+- What sticks out of the view is cut off. Across the axis nothing scrolls, so it cannot be reached there.
+- The position stays when the content changes, as far as it still exists, and when the ScrollView is hidden or moved.
+
 A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
 
-**The largest size of GTK4.** The GTK4 backend gives GTK no width or height above 8,192 logical pixels, neither as the size or the minimum size of a window nor to a control. The frames of the core stay as they are: a control with a larger frame keeps its left and top edge and is cut off where the limit ends, and a window asked to be larger reports the size it gets. GTK does not check what X11 can take, and an X11 error ends the process: a window addresses at most 65,535 device pixels, cairo 32,767, and the pixels of a window that is large in both directions need more memory than the server gives. 8,192 is wider than an 8K screen, and a window of that size in both directions can still be drawn at scale 2.
+**The largest size of GTK4.** The GTK4 backend gives GTK no width or height above 8,192 logical pixels, neither as the size or the minimum size of a window nor to a control. The frames of the core stay as they are: a control with a larger frame keeps its left and top edge and is cut off where the limit ends, and a window asked to be larger reports the size it gets. GTK does not check what X11 can take, and an X11 error ends the process: a window addresses at most 65,535 device pixels, cairo 32,767, and the pixels of a window that is large in both directions need more memory than the server gives. In a ScrollView, a Column or Row may be 16,777,216 pixels wide and high, up to where GTK's positions have whole pixels, and a Label 1,048,576: GTK draws only what is in view, and the X server and cairo never see the size of the content. A control that draws itself, such as a Button or a NativeHost, has the limit there too. 8,192 is wider than an 8K screen, and a window of that size in both directions can still be drawn at scale 2.
 
 **The largest size of Win32.** The Win32 backend gives Windows no width or height above 16,384 physical pixels, the largest picture that most graphics cards take, and Windows places no control further than 32,768 physical pixels from the corner of its window. As with GTK4, the frames of the core stay as they are, and a window reports the size it gets.
 
@@ -262,6 +278,8 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | `grow`, `shrink` | `flex-grow`, `flex-shrink`; `flex-basis: auto` |
 | `width`, `height`, `min_*`, `max_*` | the property of the same name; `auto` is `auto`, and `none` for `max_*` |
 | `visible` false | `display: none` |
+| vertical ScrollView | `min-height: 0` where `auto`, also on every element that has one in it; in it `overflow: hidden auto; scrollbar-gutter: stable`, with a column whose one item has `flex: 1 0 auto` |
+| horizontal ScrollView | `display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0`, which has no `min-content` width; in it `overflow: scroll hidden`, with a row whose one item has `flex: 1 0 auto` |
 | `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
 
 **Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text and a Toggle its switch right of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves, and the AppKit backend sets it on each control. One control of GTK differs: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and an empty one that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
@@ -280,7 +298,7 @@ The minimum size `auto` is that of CSS: in the direction of the main axis a node
 - A word that is too long for the line is not broken but overflows. The longest word is the `min-content` width.
 - An empty Label is one line high and has no width. A browser gives no height to an empty text, nor to the last line of a text that ends in `\n`, so the web backend adds a zero-width space (U+200B) in both cases.
 
-**Clipping.** `overflow: visible` holds for the containers of every backend: what sticks out of a Row or Column is shown. A control of Win32 is cut off at its own frame, also a Label, whose text the other backends show beyond it; the inspection reports `text_clipped` in all of them. In a Label of AppKit that is narrower than its longest word, the other lines may be as wide as that word, too.
+**Clipping.** A ScrollView cuts off what is in it at its edge. `overflow: visible` holds for the containers of every backend: what sticks out of a Row or Column is shown. A control of Win32 is cut off at its own frame, also a Label, whose text the other backends show beyond it; the inspection reports `text_clipped` in all of them. In a Label of AppKit that is narrower than its longest word, the other lines may be as wide as that word, too.
 
 **Rounding.** The core computes in `f32`, a browser in steps of about 1/64 px, so their frames agree to within a tenth of a pixel, not to the bit. Only where a size lies within a few such steps of a threshold may the two come down on different sides of it and differ by more:
 
@@ -303,9 +321,10 @@ On the web an application is an element in the page, and that element decides th
 ### Core layout
 
 - The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Nothing invisible is measured, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
+- **What a container keeps for itself** at each edge, such as the room of a scroll bar, the backend says with `insets(node)`. The children get what is left, and it counts in the size of the container, but not in that from which `shrink` counts, as with the border of a control. A frame stays relative to the outer edge of the parent. The answer depends neither on the size nor on the content of the node. It is kept like a measurement, until the property `axis` changes. Asked are only ScrollViews.
 - The frames follow from the tree and the sizes of the roots alone, not from what was shown before. A test resizes random trees there and back.
 - `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
-- `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. The height holds for the width it was computed at: where the platform resizes to a greater width in one step, the backend does not apply it there and, if the root ends up lower than the height of the last `SetMinSize` after the layout at that width, changed or not, asks the platform for that height once. It is sent only when it changes, and is zero until then.
+- `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. For that height, what scrolls vertically needs no more than its `min_height`, if it and all around it can get lower.  Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. The height holds for the width it was computed at: where the platform resizes to a greater width in one step, the backend does not apply it there and, if the root ends up lower than the height of the last `SetMinSize` after the layout at that width, changed or not, asks the platform for that height once. It is sent only when it changes, and is zero until then.
 - The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back, except as the first frame. A root that is no Window and is not as large as its area gets its own frame again after such a report, also if the size is the one it had. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
 
 ## 6. Native hosting
@@ -321,6 +340,7 @@ A NativeHost is a leaf in the layout and contains at most one platform widget. A
 - **Size:** the widget's own natural size, unless item properties say otherwise. It is measured like every other leaf: the `min-content` width, the `max-content` width, and the height at a width. A widget whose width depends on its height is not supported. It receives its frame like any other node. An empty host has the size zero.
 - **Changes of the size:** when the widget asks for another size, the layout follows without the application. GTK tells the backend, which asks for a turn; a browser lays out by itself. The AppKit backend asks the view whenever the loop is about to sleep, and gives it what it wants with the next turn: AppKit tells nobody. The natural size, also the least one, is that of its constraints or its `intrinsicContentSize`, and in a direction in which a view knows none the size that it had when it was attached. A window of Win32 cannot say what size it needs. Its natural size, also the least one, is the size that it has when it is attached, and from then on each that anybody but the backend gives it (`SetWindowPos`): it does not get that size, the layout does.
 - **Limits:** the largest size of GTK4 (section 5) limits the control of the host, not what the widget does inside it. GTK gives no widget less than its minimum size, so a widget in a smaller frame sticks out of it. So does a view of AppKit whose constraints need more, and what a view draws beyond its frame, such as the ring around a text field with the focus, is seen.
+- **In a ScrollView** the host moves with the content and is cut off at the edge. The wheel goes to the widget first, and to the ScrollView if the widget does nothing with it. Tab scrolls to what gets the focus in the widget, not only to the host.
 - **Direction:** the widget has the direction of the platform or the page, not the left-to-right rule of section 5.
 - **Styles:** on the web the element stays in the document of the page and is shown through a slot, so the page's style sheets apply to it. What it inherits, such as the font, comes from Nativane. With Win32 a control without a font of its own gets that of Nativane's controls for as long as it is attached, and a control that asks for the colours of a text gets those of the window. A height in a style sheet, or that of its content, is its natural height and gives way to the frame, unless it is a `min-height` or a `max-height`; a width in a style sheet is its natural width, and stays. An absolute position is one in the frame.
 - **Hidden, disabled, moved:** the host keeps its widget. With `enabled` false, on the host or above it, the user cannot reach the widget with the pointer or the keyboard: GTK makes it insensitive, which also changes how its controls look, and the web makes it `inert`, which does not. Neither does Win32, where the window around it is disabled, nor AppKit, which has no disabled views: there mouse and keyboard do not reach the view. Moving does not take the widget out of the host, so a page in it stays; a browser loads an `<iframe>` anew when it is detached and attached again.
@@ -364,6 +384,8 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 }
 ```
 
+In a ScrollView, `frame` does not change by scrolling, and `window_frame` is where the node really is, so it may lie outside the window. A node of which nothing is in view has the member `out_of_view`: `true`; its `visible` stays `true`.
+
 A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
 
 `visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
@@ -374,7 +396,9 @@ A picture may not come, because the window is minimized or on another workspace.
 
 **Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
-**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
+
+`scroll_to` scrolls the ScrollViews around a node as `scroll_into_view` does; for a node that is in none it is `unsupported`. Any other action on a node that is out of view scrolls there first, as a user would have to. `screenshot` of a node that is partly in view shows that part, and refuses one that is out of view: a picture must not change what is shown.
 
 `resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every Window on the web, where the page decides the size. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
 
@@ -404,8 +428,8 @@ The errors also reach the platform's loop. It has those of the turns that it run
 | Type | When |
 |---|---|
 | `text_clipped` | the content of a Label, Button, TextInput, Checkbox or Toggle is more than one pixel larger than its frame |
-| `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out |
-| `zero_size` | a control (Button, TextInput, Checkbox, Toggle), a Label with a text or a NativeHost is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
+| `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out, and so is what sticks out of a ScrollView along its axis, where the user can scroll to it |
+| `zero_size` | a control (Button, TextInput, Checkbox, Toggle), a Label with a text, a NativeHost or a ScrollView with something in it is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
@@ -438,11 +462,12 @@ The transport has a thread for each connection, which hands requests to the UI t
 
 ### The command
 
-`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `close`, `resize <target> <width>x<height>` and `screenshot [target] [--output <file>]`; `mcp` serves [the same as tools](#the-tools). It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
+`nativane` is the client for a terminal, made for coding agents as much as for people: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <value>`, `toggle`, `submit`, `focus`, `scroll-to`, `close`, `resize <target> <width>x<height>` and `screenshot [target] [--output <file>]`; `mcp` serves [the same as tools](#the-tools). It speaks only the protocol above. Results go to stdout, everything else to stderr, and it never prompts.
 
 - With one running application it uses that one. With several it lists them and `--pid <pid>` chooses.
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
 - A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back. The quotes are those of a POSIX shell, also on Windows, where Git has one.
+- A node that is out of view has the state `out-of-view`.
 - A Window whose frame is not as wide or high as it asks for has the state `sized-by-platform` if the backend is without `multiple_windows`: the platform decides that size (section 5), and it is no defect.
 - An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
@@ -469,7 +494,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 | `node` | `target`, `pid?` | `node` |
 | `issues` | `pid?` | `issues` |
 | `screenshot` | `target?`, `pid?` | the picture, as an image |
-| `action` | `target`, `action`, `value?`, `pid?` | `click`, `set-value`, `toggle`, `submit`, `focus`, `close`, `resize` |
+| `action` | `target`, `action`, `value?`, `pid?` | `click`, `set-value`, `toggle`, `submit`, `focus`, `scroll-to`, `close`, `resize` |
 
 All but `action` are annotated as read-only. The actions are one tool with the names of the protocol, because a tool for each would repeat the same arguments in every conversation; the list of the tools is kept below 3000 bytes.
 
@@ -630,11 +655,11 @@ The suite is the crate `nativane-conformance`. A scenario has a name, the capabi
 |---|---|
 | property | a check has read a value that is not the default |
 | event | the handler has run after an action |
-| action | it was performed |
+| action | it was performed, `scroll_to` on a node of any kind |
 | capability | a scenario that needs it has passed |
 | value of an enum, other than the default, once for each property | a check has read it |
 
-A new entry of the spec fails the suite until a scenario covers it. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there. The action `focus` of a NativeHost counts only with `native_host`, as it needs a widget.
+A new entry of the spec fails the suite until a scenario covers it. On a backend that does not have a kind yet (`unfinished`, section 2), the scenarios with that kind are left out, and what only this kind has need not be covered. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there. The action `focus` of a NativeHost counts only with `native_host`, as it needs a widget.
 
 **Effects.** Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, the focus or an event. The suite makes sure of it: when all scenarios have passed on the headless backend, it breaks that backend for each covered property of each kind in turn, in two ways: it ignores the property, or it applies it only as it creates the control and ignores every later change. Either way at least one scenario that has read the property must fail. So a property needs a scenario that changes it; all properties can change at runtime. For each covered value of an enum it also breaks the backend so that it ignores a change to this value, which some scenario that has read it must notice. This backend does the layout itself, like the web, so that neither a right frame nor a `frame_mismatch` of the core gives the defect away. A property without an effect that inspection shows on the headless backend is in the list `NO_EFFECT` with the reason, and fails if a scenario notices it after all. An event needs no such test: it is covered only by a line in the `Log` that its handler has written.
 
@@ -651,7 +676,7 @@ A second test of the crate, `bindings`, tells whether a binding does what that o
 **Connecting a language** takes a program with these interfaces:
 
 - `every`, written by a generator of the binding from the spec: one node of each kind, each property set through its method, each event with a handler, each value of each enum. The nodes and the values come from `nativane_bindgen::samples`, from which the driver derives what it expects, so that both agree. `nativane_bindgen::rust_every` is the generator for Rust, `cpp_every` that for C++, and `go_every` that for Go.
-- The others, written by hand like those in Rust: `signals`, `children`, `windows`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, `flood`, in which a handler posts work for many turns, and then threads post more than the application gets done until it quits, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
+- The others, written by hand like those in Rust: `signals`, `children`, `windows`, `scrolling`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, `flood`, in which a handler posts work for many turns, and then threads post more than the application gets done until it quits, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
 
 Then run the test with its command line, against the library with the backend that the test is built for:
 
