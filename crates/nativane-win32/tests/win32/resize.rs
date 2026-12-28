@@ -137,6 +137,7 @@ fn waiting_work(
 fn a_waiting_turn_runs_while_the_user_drags_the_border() {
     let ui = Ui::new();
     let (window, _, _) = wrapping(&ui);
+    bring_to_front(&ui, window);
     let own = thread();
     let (has_run, was_inside) = waiting_work(&ui, move || is_dragging(own));
     let ran = Arc::clone(&has_run);
@@ -237,6 +238,7 @@ fn a_waiting_turn_runs_in_a_loop_of_somebody_else() {
 fn a_panic_in_the_loop_of_windows_leaves_run() {
     let ui = Ui::new();
     let (window, _, _) = wrapping(&ui);
+    bring_to_front(&ui, window);
     let poster = ui.app.poster();
     drag(&ui, window, move |_| {
         let _ = poster.post(|_| panic!("on purpose"));

@@ -2,6 +2,7 @@
 
 use crate::common::resize::*;
 use crate::support::{Ui, client, is_dragging, outer, thread};
+use crate::user::bring_to_front;
 use nativane_core::Application;
 use nativane_win32::windows::Win32::Foundation::HWND;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_RIGHT;
@@ -46,6 +47,7 @@ fn the_interface_goes_on_while_the_user_drags_the_border() {
     let ui = Ui::new();
     let _full = FullDrag::new();
     let (window, label, _) = wrapping(&ui);
+    bring_to_front(&ui, window);
     let before = outer(ui.handle(window));
     let (own, handle, poster) = (thread(), ui.handle(window).0 as isize, ui.app.poster());
     let is_over = Arc::new(AtomicBool::new(false));
