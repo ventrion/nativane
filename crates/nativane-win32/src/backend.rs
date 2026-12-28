@@ -35,7 +35,9 @@ use crate::menu::{ItemIds, MenuEntry};
 use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
-use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Popup, Sort, Styles, Theme};
+use crate::sys::{
+    self, Area, Class, Colors, Composition, FontKey, Move, Names, Popup, Sort, Styles, Theme,
+};
 use crate::table::{Column, Table};
 use crate::window::Window;
 
@@ -178,6 +180,9 @@ pub(crate) struct Shared {
     has_failed: Cell<bool>,
     /// The room of the scroll bars, at the scale of 96 dpi.
     bars: Cell<(i32, i32)>,
+    /// The font of the menus and the height of a line of a bar, as the windows have
+    /// been sized for them.
+    pub menu_font: Cell<(FontKey, i32)>,
     pub styles: Styles,
     pub names: Names,
 }
@@ -289,6 +294,7 @@ impl Win32Backend {
             on_error: RefCell::default(),
             has_failed: Cell::new(false),
             bars: Cell::new(sys::bar_sizes(96)),
+            menu_font: Cell::new(sys::menu_font()),
             styles,
             names: Names::new(),
         });
@@ -314,7 +320,7 @@ impl Drop for Win32Backend {
         for node in shared.nodes.take().into_values() {
             shared.forget_names(&node);
             if let Some(window) = node.window {
-                window.bar.iter().for_each(|bar| bar.clear());
+                window.bar.iter().for_each(|bar| shared.forget_bar(bar));
                 sys::destroy(window.handle);
             }
         }
@@ -820,6 +826,8 @@ impl Shared {
 
     /// The user has changed the font, the colours or something else.
     pub fn settings_changed(&self, is_remeasured: bool) {
+        // Before anything sizes a window for the content that it has now.
+        self.keep_contents();
         let theme = self.theme();
         let is_dark = is_dark();
         let has_new_look = is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors;
@@ -931,7 +939,7 @@ impl Shared {
                     self.forget_names(&entry);
                     batch.popups.extend(self.forget_entry(entry.entry));
                     let bar = entry.window.as_ref().and_then(|window| window.bar.as_ref());
-                    bar.into_iter().for_each(|bar| bar.clear());
+                    bar.into_iter().for_each(|bar| self.forget_bar(bar));
                     let window = entry.window.map(|window| window.handle);
                     let control = entry.control.map(|control| control.handle);
                     batch.destroyed.extend(window.or(control));

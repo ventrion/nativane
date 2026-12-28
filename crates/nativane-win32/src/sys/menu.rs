@@ -30,7 +30,8 @@ use super::looks::Theme;
 use super::switch::draw_separator;
 use super::text::{Font, FontKey, draw_line, line_height, text_size};
 use super::{
-    Area, Taken, client_size, contains, is_maximized, is_minimized, place_on_screen, wide,
+    Area, Taken, client_size, contains, is_maximized, is_minimized, place_on_screen,
+    place_when_restored, wide,
 };
 
 /// A menu by its handle, which may be that of one that is gone: Windows refuses it.
@@ -217,16 +218,8 @@ pub(crate) fn bar_height(window: HWND, class: Class, dpi: u32, width: i32) -> i3
 
 /// Has a window that is minimized or maximized be so much higher once it is restored.
 pub(crate) fn grow_when_restored(window: HWND, height: i32) {
-    let mut placement = wm::WINDOWPLACEMENT {
-        length: size_of::<wm::WINDOWPLACEMENT>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: `placement` says how large it is, and is there for the calls.
-    unsafe {
-        if wm::GetWindowPlacement(window, &mut placement).is_ok() {
-            placement.rcNormalPosition.bottom += height;
-            let _ = wm::SetWindowPlacement(window, &placement);
-        }
+    if height != 0 {
+        place_when_restored(window, |normal| normal.bottom += height);
     }
 }
 
@@ -678,13 +671,14 @@ impl Taken {
         })
     }
 
-    /// Tells Windows alone of a key that was used with Alt: when that is let go, it
-    /// would open the menu if it knew of no other key.
+    /// Tells Windows of a key that was used with Alt: when that is let go, it would open
+    /// the menu if it knew of no other key. Not which one it was: Windows would close the
+    /// window for F4, and open the menu as F10 is let go.
     pub fn note_with_alt(&self, window: HWND) {
         let message = &self.0;
         if message.message == wm::WM_SYSKEYDOWN {
             // SAFETY: the message has no pointers.
-            unsafe { wm::DefWindowProcW(window, message.message, message.wParam, message.lParam) };
+            unsafe { wm::DefWindowProcW(window, message.message, WPARAM(0), message.lParam) };
         }
     }
 }

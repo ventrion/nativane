@@ -447,10 +447,11 @@ pub fn the_bar_at_another_scale(scene: impl Fn() -> Scene) {
         let handle = scene.handle();
         rescale(ui, scene.window, dpi);
         ui.settle();
-        // The frame stays that of the true scale, so the content has the difference.
+        // The frame stays that of the true scale, so the content has the difference in
+        // its width. Its height has not, as the backend asks the window about the bar.
         let (to, from) = (frame_of(handle, dpi), frame_of(handle, 96));
         let pixels = |length: i32| length * dpi as i32 / 96;
-        let wanted = (pixels(300) + to.0 - from.0, pixels(200) + to.1 - from.1);
+        let wanted = (pixels(300) + to.0 - from.0, pixels(200));
         assert_eq!(client(handle), wanted, "{dpi}");
         // SAFETY: takes a handle.
         assert_eq!(unsafe { wm::GetMenu(handle) }.0 as isize, scene.bar().0);

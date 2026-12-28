@@ -246,10 +246,16 @@ fn choose_metrics(metrics: &NONCLIENTMETRICSW) {
     written.unwrap();
 }
 
+/// Windows makes the window as much higher as one line grows, but not for more lines,
+/// nor what a maximized window goes back to.
 #[test]
 fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
-    for is_dark in [false, true] {
+    for (is_dark, more) in [(false, 9), (false, 0), (true, 9), (true, 0)] {
         let scene = Scene::with(if is_dark { Ui::dark() } else { Ui::new() });
+        for n in 0..more {
+            let title = titled(&format!("Menu {n}"));
+            scene.add(scene.window, WidgetKind::Menu, &[title]);
+        }
         let ui = &scene.ui;
         ui.settle();
         let handle = scene.handle();
@@ -263,21 +269,27 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
             (client(handle), (frame.width, frame.height))
         };
         let kept = ((300, 200), (300.0, 200.0));
-        {
-            let _menus = LargerMenus::new();
-            ui.settle();
-            assert!(height() > before, "dark {is_dark}: the bar is as it was");
-            assert_eq!(inside(), kept, "dark {is_dark}");
-        }
+        let what = format!("dark: {is_dark}, {more} more Menus");
+        assert_eq!(inside(), kept, "{what}");
+        let menus = LargerMenus::new();
         ui.settle();
-        assert_eq!(inside(), kept, "dark {is_dark}");
-        assert_eq!(height(), before, "dark {is_dark}");
+        assert!(height() > before, "{what}: the bar is as it was");
+        assert_eq!(inside(), kept, "{what}");
+        drop(menus);
+        ui.settle();
+        assert_eq!(inside(), kept, "{what}, as before");
+        assert_eq!(height(), before, "{what}, as before");
 
         // The same while the window fills the screen.
         show_as(ui, handle, wm::SW_MAXIMIZE);
-        let _menus = LargerMenus::new();
+        let menus = LargerMenus::new();
         ui.settle();
         show_as(ui, handle, wm::SW_RESTORE);
-        assert_eq!(inside(), kept, "dark {is_dark}, maximized");
+        assert_eq!(inside(), kept, "{what}, maximized");
+        show_as(ui, handle, wm::SW_MAXIMIZE);
+        drop(menus);
+        ui.settle();
+        show_as(ui, handle, wm::SW_RESTORE);
+        assert_eq!(inside(), kept, "{what}, maximized, as before");
     }
 }
