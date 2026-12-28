@@ -69,9 +69,9 @@ pub(crate) use select::{
 };
 pub(crate) use switch::{draw_separator, draw_slider_part, draw_toggle, toggle_size};
 pub(crate) use table::{
-    ASK_FOR_HEADINGS, HEADING_MARGIN, HeaderPart, Heading, NOT_FOUND, Notice, click_heading,
-    color_table, draw_behind_headings, draw_heading, dress_table, has_selection, header,
-    heading_area, is_heading_dragged, is_selected, prepare_table, quietly, redraw_row,
+    ASK_FOR_HEADINGS, ASK_FOR_ROWS, HEADING_MARGIN, HeaderPart, Heading, NOT_FOUND, Notice,
+    click_heading, color_table, draw_behind_headings, draw_heading, dress_table, has_selection,
+    header, heading_area, is_heading_dragged, is_selected, prepare_table, quietly, redraw_row,
     rows_in_view, select_rows, selected_rows, set_column_width, set_columns, set_heading,
     set_multiple, set_row_count, show_row, table_heights,
 };

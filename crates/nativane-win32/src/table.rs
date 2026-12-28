@@ -369,6 +369,14 @@ impl Shared {
             }
             Notice::Scrolled => self.report_rows(node),
             Notice::Search => return Some(sys::NOT_FOUND),
+            // Where it is dark, Windows has a light ground for one that is disabled,
+            // whatever colours it was given.
+            Notice::Draw(context, area) if self.theme().is_dark && !sys::is_enabled(list) => {
+                self.theme().erase(context, area);
+                return Some(sys::ASK_FOR_ROWS);
+            }
+            Notice::Draw(..) => return None,
+            Notice::DrawRow(colors) => colors.disable(&self.theme()),
         }
         Some(0)
     }

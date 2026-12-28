@@ -486,6 +486,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
                 Message::Colors(context, HWND(lparam.0 as *mut _))
             }
             wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
+            wm::WM_NOTIFY if let Some(notice) = table::notice(lparam) => notice,
             wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
                 let state = CheckState::of(draw.uItemState);
@@ -504,7 +505,6 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
                     _ => return None,
                 }
             }
-            wm::WM_NOTIFY => table::notice(lparam)?,
             wm::WM_SETTINGCHANGE => Message::Settings,
             wm::WM_THEMECHANGED | wm::WM_SYSCOLORCHANGE => Message::Theme,
             wm::WM_TIMER => Message::Timer,

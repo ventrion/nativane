@@ -346,9 +346,7 @@ pub(crate) fn create(
     inside: HWND,
     common: &Common,
 ) -> Result<HWND, BackendError> {
-    // A list view is not to be disabled from the start, see its procedure.
-    let is_enabled = look.is_enabled || kind == WidgetKind::Table;
-    let handle = sys::create_control(common.styles, inside, sort, is_enabled);
+    let handle = sys::create_control(common.styles, inside, sort, look.is_enabled);
     let handle = handle.map_err(|error| {
         let name = kind.name();
         BackendError::new(format!(
@@ -357,7 +355,6 @@ pub(crate) fn create(
     })?;
     if kind == WidgetKind::Table {
         sys::prepare_table(handle);
-        sys::enable(handle, look.is_enabled);
     }
     if common.theme.is_dark || kind == WidgetKind::Table {
         dress(handle, kind, common.theme);

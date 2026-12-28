@@ -9,13 +9,13 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
 use nativane_core::{SortOrder, TextAlign};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{HDC, MapWindowPoints};
 use windows::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT,
-    HDF_SORTDOWN, HDF_SORTUP, HDHITTESTINFO, HDI_FORMAT, HDI_WIDTH, HDITEMW, HDLAYOUT, HDM_GETITEM,
-    HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_HITTEST, HDM_LAYOUT, HDM_SETITEM, HDN_ITEMCHANGEDA,
-    HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HDS_FULLDRAG, HHT_ONHEADER, LIST_VIEW_ITEM_STATE_FLAGS,
+    CLR_NONE, HDF_SORTDOWN, HDF_SORTUP, HDHITTESTINFO, HDI_FORMAT, HDI_WIDTH, HDITEMW, HDLAYOUT,
+    HDM_GETITEM, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_HITTEST, HDM_LAYOUT, HDM_SETITEM,
+    HDN_ITEMCHANGEDA, HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HHT_ONHEADER, LIST_VIEW_ITEM_STATE_FLAGS,
     LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW,
     LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW,
     LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
@@ -26,7 +26,8 @@ use windows::Win32::UI::Controls::{
     LVN_COLUMNCLICK, LVN_ENDSCROLL, LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODCACHEHINT,
     LVN_ODFINDITEM, LVN_ODSTATECHANGED, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER,
     LVS_EX_FULLROWSELECT, LVS_SINGLESEL, LVSICF_NOSCROLL, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW,
-    NMHDR, NMHEADERW, NMLISTVIEW, NMLVDISPINFOW, NMLVODSTATECHANGE, SetWindowTheme, WM_MOUSELEAVE,
+    NMHDR, NMHEADERW, NMLISTVIEW, NMLVCUSTOMDRAW, NMLVDISPINFOW, NMLVODSTATECHANGE, SetWindowTheme,
+    WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
@@ -55,7 +56,17 @@ pub(crate) enum Notice<'a> {
     Scrolled,
     /// It looks for the row that begins with what the user has typed.
     Search,
+    /// It is about to draw its rows, here, on the ground that it has drawn. The answer
+    /// [`ASK_FOR_ROWS`] has it ask for each.
+    Draw(HDC, Area),
+    /// It is about to draw a row.
+    DrawRow(RowColors<'a>),
 }
+
+pub(crate) const ASK_FOR_ROWS: isize = CDRF_NOTIFYITEMDRAW as isize;
+
+/// The colours of a row that is about to be drawn.
+pub(crate) struct RowColors<'a>(&'a mut NMLVCUSTOMDRAW);
 
 /// The answer to [`Notice::Search`] that there is none.
 pub(crate) const NOT_FOUND: isize = -1;
@@ -72,6 +83,14 @@ thread_local! {
     static IS_QUIET: Cell<bool> = const { Cell::new(false) };
     /// The last texts that were answered, and which is the next to be given up.
     static ANSWERED: RefCell<([Vec<u16>; TEXTS], usize)> = RefCell::default();
+}
+
+impl RowColors<'_> {
+    /// Leaves what is behind the row as it is, and has its texts look disabled.
+    pub fn disable(self, theme: &Theme) {
+        self.0.clrText = theme.colors.table(false).1;
+        self.0.clrTextBk = COLORREF(CLR_NONE.cast_unsigned());
+    }
 }
 
 impl Asked<'_> {
@@ -110,6 +129,23 @@ pub(super) unsafe fn notice<'a>(lparam: LPARAM) -> Option<Message<'a>> {
     unsafe {
         let header = (lparam.0 as *const NMHDR).as_ref()?;
         let notice = match header.code {
+            // What another control says with this is shorter.
+            NM_CUSTOMDRAW if super::class_name(header.hwndFrom) == "SysListView32" => {
+                let draw = (lparam.0 as *mut NMLVCUSTOMDRAW).as_mut()?;
+                match draw.nmcd.dwDrawStage {
+                    CDDS_PREPAINT => {
+                        let (width, height) = client_size(header.hwndFrom);
+                        let all = Area {
+                            width,
+                            height,
+                            ..Area::default()
+                        };
+                        Notice::Draw(draw.nmcd.hdc, all)
+                    }
+                    CDDS_ITEMPREPAINT => Notice::DrawRow(RowColors(draw)),
+                    _ => return None,
+                }
+            }
             LVN_GETDISPINFO => {
                 let item = &mut (lparam.0 as *mut NMLVDISPINFOW).as_mut()?.item;
                 if !item.mask.contains(LVIF_TEXT) {
@@ -180,9 +216,6 @@ pub(crate) fn prepare_table(list: HWND) {
         // the header goes, which does so with the list view.
         unsafe {
             let _ = SetWindowSubclass(header, Some(header_procedure), 1, list.0 as usize);
-            // A column follows the pointer as it is dragged.
-            let style = wm::GetWindowLongPtrW(header, wm::GWL_STYLE);
-            wm::SetWindowLongPtrW(header, wm::GWL_STYLE, style | HDS_FULLDRAG as isize);
         }
     }
     send(list, LVM_DELETECOLUMN, 0, 0);
@@ -215,14 +248,10 @@ pub(crate) fn dress_table(list: HWND, theme: &Theme) {
 /// Gives the list view the colours alone. It takes those of its look whenever it is told
 /// that this is another one, which may be later.
 pub(crate) fn color_table(list: HWND, theme: &Theme) {
-    let is_enabled = super::is_enabled(list);
-    let (ground, text) = theme.colors.table(is_enabled);
-    // While it is disabled, it only notes what it is to have once it is enabled.
-    super::enable(list, true);
+    let (ground, text) = theme.colors.table(super::is_enabled(list));
     send(list, LVM_SETBKCOLOR, 0, ground.0 as isize);
     send(list, LVM_SETTEXTBKCOLOR, 0, ground.0 as isize);
     send(list, LVM_SETTEXTCOLOR, 0, text.0 as isize);
-    super::enable(list, is_enabled);
     super::repaint_all(list);
 }
 
@@ -739,9 +768,6 @@ pub(super) unsafe extern "system" fn table_procedure(
                 }
             }
             wm::WM_CHAR => return LRESULT(0),
-            // One that knows that it is disabled has a light background in every look.
-            // What the user does does not reach it in any case.
-            wm::WM_ENABLE => return LRESULT(0),
             // Sideways and in parts of a row, the list view does it itself.
             wm::WM_MOUSEWHEEL => {
                 let (is_there, can_scroll) = has_rows_left(list, wparam);

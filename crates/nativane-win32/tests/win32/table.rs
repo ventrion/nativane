@@ -429,10 +429,19 @@ fn edge(list: HWND) -> (i32, i32) {
     (place.x, place.y)
 }
 
+/// Waits until the header has the mouse, or else has seen where it is by now. Whether the
+/// column follows it at once is a setting of the user.
 #[track_caller]
-fn wait_for_the_drag(ui: &Ui) {
-    // SAFETY: takes nothing.
-    ui.wait_for("the drag", || !unsafe { GetCapture() }.is_invalid());
+fn wait_for_the_drag(ui: &Ui, step: usize) {
+    ui.wait_for("the drag", || {
+        // SAFETY: take nothing, or a constant.
+        let (capture, waiting) = unsafe { (GetCapture(), wm::GetQueueStatus(wm::QS_MOUSEMOVE)) };
+        if step == 0 {
+            !capture.is_invalid()
+        } else {
+            (waiting >> 16) & wm::QS_MOUSEMOVE.0 == 0
+        }
+    });
 }
 
 #[test]
@@ -444,15 +453,9 @@ fn a_user_drags_the_width_of_a_column() {
     bring_to_front(&ui, window);
     let list = ui.handle(files.node);
     let (x, y) = edge(list);
-    drag(
-        &ui,
-        &[(x, y), (x - 20, y), (x - 60, y)],
-        |step| match step {
-            0 => wait_for_the_drag(&ui),
-            1 => ui.wait_for("a smaller width", || widths(list, 2)[0] < 200),
-            _ => ui.wait_for("a small width", || widths(list, 2)[0] < 160),
-        },
-    );
+    drag(&ui, &[(x, y), (x - 20, y), (x - 60, y)], |step| {
+        wait_for_the_drag(&ui, step);
+    });
     let dragged = widths(list, 2);
     assert!((145..=155).contains(&dragged[0]), "{dragged:?}");
     // It stays until the program says something else.
@@ -468,9 +471,8 @@ fn a_user_drags_the_width_of_a_column() {
     // A drag ends when the Table is disabled, hidden or gone.
     let (x, y) = edge(list);
     drag(&ui, &[(x, y), (x - 20, y)], |step| {
-        if step == 0 {
-            wait_for_the_drag(&ui);
-        } else {
+        wait_for_the_drag(&ui, step);
+        if step == 1 {
             ui.set(files.node, PropertyId::Enabled, false);
             ui.settle();
             // SAFETY: takes nothing.
@@ -481,9 +483,8 @@ fn a_user_drags_the_width_of_a_column() {
     ui.settle();
     let (x, y) = edge(list);
     drag(&ui, &[(x, y), (x - 20, y)], |step| {
-        if step == 0 {
-            wait_for_the_drag(&ui);
-        } else {
+        wait_for_the_drag(&ui, step);
+        if step == 1 {
             handled(ui.app.destroy(files.node));
             ui.settle();
         }
