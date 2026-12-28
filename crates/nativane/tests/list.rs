@@ -438,6 +438,35 @@ fn an_open_dialog_keeps_the_last_value_of_the_row_that_made_it() {
     }
 }
 
+/// `task` is computed from the signal of the row, so what follows it is not bound to that
+/// signal itself: it goes on to follow a signal that does not change any more.
+#[test]
+fn an_edit_of_what_follows_a_row_that_is_gone_is_taken_back() {
+    let made = Rc::new(Cell::new(None));
+    let to = Rc::clone(&made);
+    let scene = scene_with(10, Rc::default(), move |ui, tasks, list| {
+        list.row_height(20).records(tasks, move |task| {
+            if task.get().key == "0" && to.get().is_none() {
+                let input = ui.text_input().value(task.map(|task| task.title.clone()));
+                let dialog = ui.dialog().child(input);
+                to.set(Some((dialog, input)));
+            }
+            ui.label().text(task.map(|task| task.title.clone()))
+        });
+    });
+    let (dialog, input) = made.get().unwrap();
+    dialog.open(scene.window);
+    scene.headless.run().unwrap();
+    assert!(scene.tasks.remove("0"));
+    scene.headless.run().unwrap();
+    let input = input.node_id().unwrap();
+    let edit = Action::SetValue("typed".into());
+    scene.app.perform(input, &edit).unwrap();
+    scene.headless.run().unwrap();
+    let value = scene.app.property(input, PropertyId::Value).unwrap();
+    assert_eq!(value, "Task 0".into());
+}
+
 #[test]
 fn an_open_dialog_of_a_row_ends_with_its_window_and_with_quit() {
     for quits in [true, false] {

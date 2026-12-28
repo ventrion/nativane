@@ -208,7 +208,7 @@ mod gtk {
     /// What was seen of the pictures of the window.
     #[derive(Default)]
     struct Pictures {
-        began: Cell<Duration>,
+        began: Cell<Option<Instant>>,
         longest: Cell<Duration>,
         count: Cell<usize>,
         /// How many had an empty row in view, how many of these came one after the other at
@@ -396,7 +396,7 @@ mod gtk {
                 let view = find(window.upcast_ref()).unwrap();
                 let pictures = Rc::new(Pictures::default());
                 let seen = Rc::clone(&pictures);
-                clock.connect_before_paint(move |_| seen.began.set(busy()));
+                clock.connect_before_paint(move |_| seen.began.set(Some(Instant::now())));
                 let seen = Rc::clone(&pictures);
                 let opened = Cell::new(false);
                 let (shown, of) = (view.clone(), app.clone());
@@ -408,7 +408,11 @@ mod gtk {
                             ms(opening.elapsed() + ready),
                         );
                     }
-                    let took = busy() - seen.began.get();
+                    // By the clock: `busy` is too coarse for one picture.
+                    let took = seen
+                        .began
+                        .get()
+                        .map_or(Duration::ZERO, |began| began.elapsed());
                     seen.longest.set(seen.longest.get().max(took));
                     seen.count.set(seen.count.get() + 1);
                     let place = shown.vadjustment();
