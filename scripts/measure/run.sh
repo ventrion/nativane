@@ -5,9 +5,13 @@
 #   scripts/measure/run.sh gtk [<project of a baseline application>]
 #   scripts/measure/run.sh web
 #   scripts/measure/run.sh bindings [<project of a baseline application>]
+#   scripts/measure/run.sh table
 #
 # `bindings` compares the counter in Rust, C++, Python and Go with GTK4, all
 # release builds with inspection.
+#
+# `table` measures a Table with 100,000 records on GTK4, for section 11 of
+# docs/proposals/m4-controls.md: scripts/measure/table.rs.
 #
 # The baseline is a cargo project outside the repository with a binary named
 # `baseline`: a GTK4 application that shows an empty window and prints a line
@@ -29,7 +33,7 @@ small=(CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=fat
 
 usage() {
     echo "usage: scripts/measure/run.sh gtk [<baseline project>] | web |" \
-        "bindings [<baseline project>]" >&2
+        "bindings [<baseline project>] | table" >&2
     exit 2
 }
 
@@ -125,6 +129,19 @@ gtk_measure() {
         python3 scripts/measure/gtk.py "${flags[@]}" "target/measure/$kind"
 }
 
+table() {
+    local image options
+    measure_container
+    if [[ $what == *build* ]]; then
+        podman run "${options[@]}" --env CARGO_TARGET_DIR=/measure/release "$image" \
+            cargo build -q --locked --release -p nativane --example measure-table
+    fi
+    [[ $what == *run* ]] || return 0
+    podman run "${options[@]}" "$image" dbus-run-session -- \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
+        /measure/release/release/examples/measure-table
+}
+
 web() {
     local variant inspect environment target version bindgen part=web
     logs=$out
@@ -157,6 +174,7 @@ case ${1:-} in
     __build_gtk) build_gtk_inside ;;
     __build_bindings) build_bindings_inside ;;
     gtk | bindings) gtk_measure "$1" "${2:-}" ;;
+    table) table ;;
     web) web ;;
     *) usage ;;
 esac

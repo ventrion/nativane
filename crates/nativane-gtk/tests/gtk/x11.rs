@@ -26,8 +26,11 @@ pub const SPACE: u32 = 0x20;
 pub const DOWN: u32 = 0xff54;
 pub const BACKSPACE: u32 = 0xff08;
 pub const LEFT: u32 = 0xff51;
+pub const DOWN: u32 = 0xff54;
+pub const PAGE_DOWN: u32 = 0xff56;
 pub const DEAD_ACUTE: u32 = 0xfe51;
-const SHIFT: u32 = 0xffe1;
+pub const SHIFT: u32 = 0xffe1;
+pub const CONTROL: u32 = 0xffe3;
 
 const KEY_PRESS: u8 = 2;
 const KEY_RELEASE: u8 = 3;
@@ -259,11 +262,16 @@ impl User {
         }
     }
 
+    /// Does something while a key is held.
+    pub fn while_held<T>(&self, symbol: u32, during: impl FnOnce() -> T) -> T {
+        self.hold(symbol);
+        let result = during();
+        self.release(symbol);
+        result
+    }
+
     pub fn shift_press(&self, symbol: u32) {
-        let shift = self.key(SHIFT).0;
-        self.send(KEY_PRESS, shift, 0, 0);
-        self.press(symbol);
-        self.send(KEY_RELEASE, shift, 0, 0);
+        self.while_held(SHIFT, || self.press(symbol));
     }
 
     /// Types ASCII text.
