@@ -493,7 +493,7 @@ A key is a text, not empty, and must be unique; two equal ones are an error. `up
 - **The width of a column** is 120 pixels unless `width` or `grow` says otherwise. The user may drag it, and the application does not learn of that.
 - **The natural height of a Table** is ten rows.
 - **All rows of a List have the same height:** `row_height`, or that of the first row that the List ever makes. Sorting or a new width does not change it; a row that needs more is cut off, so rows with texts that wrap need `row_height`. So the scroll bar is exact, and no row has to be made to know where another one is. Different heights are left out; a chat with a few hundred entries is a Column in a ScrollView.
-- **`table.scroll_to(key)`** and the same on a List bring a row into view.
+- **`table.scroll_to(key)`** and the same on a List bring a row into view. A platform that lays out with its next picture, as GTK does, may show it and report it only with that; GTK scrolls at once where the Table has its size.
 - **A List and the keyboard:** the List takes the focus itself, and then the arrows, Page Up and Down, Home and End scroll it. Tab goes on through the controls of the rows in view and then leaves the List, so nobody has to pass 100,000 rows. Shift+Tab from behind enters at the last control in view.
 - **A List and screen readers:** each row says its place, "500 of 100,000", in a browser with [`aria-posinset` and `aria-setsize`](https://www.w3.org/TR/wai-aria-1.2/#aria-posinset). GTK has [the same two](https://docs.gtk.org/gtk4/enum.AccessibleRelation.html).
 - **The limit:** a List with rows of 40 pixels ends at about 800,000 rows, as layout knows no more than 33,554,432 pixels. In Firefox, elements can be [about half as high](https://meyerweb.com/eric/thoughts/2025/08/07/infinite-pixels/) or less.
@@ -508,16 +508,16 @@ A key is a text, not empty, and must be unique; two equal ones are an error. `up
 
 So no application code runs while the platform draws or while `apply` runs, and rule 2 of section 3 stays as it is.
 
-- **The margin** is as many rows as are in view, above and below, and at least 20 in a Table. So the wheel and Page Down reach rows that are there, and each turn asks only for a few new ones. A Table with 40 rows in view holds the texts of 120. The first 40 rows come with the records, so that a window opens filled.
-- **Dragging the bar from top to bottom:** with 100,000 rows on 400 pixels, each pixel is 250 rows. So the rows are empty while the bar moves, with the header and the lines of the platform, and have their texts one picture after it rests.
-- **The texts are kept** while their row is in view or in the margin. Whoever scrolls back asks again.
+- **The margin** is as many rows as are in view, above and below, and at least 20 in a Table. In the direction in which the user scrolls it is three times that. So the wheel and Page Down reach rows that are there, and each turn asks only for a few new ones. It is filled up when less than half of it is left. The first 40 rows come with the records, so that a window opens filled.
+- **Dragging the bar from top to bottom:** with 100,000 rows on 400 pixels, each pixel is 250 rows. So rows may be empty while the bar moves, with the header and the lines of the platform, and have their texts one picture after it rests.
+- **The texts are kept** while their row is no further from the view than three times the margin, on either side. So a view that moves back and forth, by a row or by a page, asks once in each direction and then no more. A Table with 40 rows in view holds the texts of 120 after a jump, and of at most 280 while it is scrolled.
 - **When the records have changed,** the core asks again for the whole range, once in a turn. A range that was reported before counts by position: the core cuts it to the number that there is now, and asks for what is there now. So the function never gets an old index. The new number and the texts are in one batch; if the view moves by it, the backend reports again.
 - **A click that waits** while the records change means the row that the user saw: the core has its key. Rows that it does not hold, as after Ctrl+A, count by position.
 - **The function only computes,** like that of `map`, and sees only the record. If it reads a state, such as a unit, a change of that does not run it again: the handler that sets the unit calls `table.records(...)` again, which keeps selection and position. If the function fails, the rows that were asked for with it stay empty, and the error goes to the error handler. In Rust such a function fails only with a panic; what it may not do, such as a change of the records, is an error for the handler, and the rows are shown all the same.
 
 **The alternative is the direct call:** the platform asks the function when it draws a row, and no row is ever empty. Against it: GTK makes rows [while it is told of a change](https://github.com/GNOME/gtk/blob/4.18.0/gtk/gtklistitemmanager.c#L1582), so inside `apply`. Between a change of the records and the turn, the platform asks with old indexes. And in Python each cell would need the global interpreter lock, for which it may wait a [switch interval](https://docs.python.org/3/library/sys.html#sys.setswitchinterval), 5 ms by default, if another thread is busy; a range needs it once.
 
-Slice 9 measures whether empty rows are seen when scrolling with the wheel. If so, the margin grows in the direction of the movement. If that is not enough, the direct call is decided anew, with the numbers. The API for the application is the same in both.
+Slice 9 has measured whether empty rows are seen when scrolling (section 11): not with the wheel or Page Down at the speed of a hand, once the margin was larger in the direction of the movement. So the texts come in this way, and the direct call is not needed.
 
 **A row of a List belongs to one record:** it is destroyed when it leaves the margin, and built again later. The row with the focus stays. What only the row holds, such as a text that is not bound, is lost, so what has to last belongs into the record. For the same reason `ui.state` is an error in the function that builds a row; in Rust, each scrolling would also leave states behind for ever (ADR 0010).
 
@@ -628,6 +628,8 @@ All four are of the group `common` and have the method `open(window)`.
 **Three named buttons, not a list of texts.** A handler for each button cannot be confused by a mistyped or translated text. And the platforms place their buttons differently: Windows wants [the confirming one first and Cancel last](https://learn.microsoft.com/en-us/windows/win32/uxguide/win-dialog-box), macOS has the confirming one at the right. With names, the backend can do that. Enter confirms. Escape cancels if there is a `cancel`. With `confirm` alone it does the same as that, and with `confirm` and `reject` alone nothing, as the user has to choose. Four or more buttons are a Dialog.
 
 **While it is open,** the user cannot operate the window below, and everything else goes on: turns, posted work, other windows. A node that has been answered is destroyed after its handler, like a window that was closed. If the window below is destroyed, the question goes without an answer. Opening one that is open already is an error.
+
+**Decided while the Dialog was built** ([ADR 0024](../adr/0024-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button, and so does a Table with one while something is selected.
 
 **On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 
@@ -788,7 +790,7 @@ main Window "Files" 0,0 640x480
 
 - **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
-- **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused, and the message names what is in front of it.
+- **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused with the reason `covered`, and the message names what is in front of it; only `scroll_to` works there.
 
 **File dialogs are answered beside the platform.** The dialog of macOS is drawn by [another process](https://developer.apple.com/documentation/appkit/nsopenpanel), so nothing in the application can operate it. The backend closes it and reports the path as if the user had chosen it. This is the one place where an action does not go through the control (section 7). A Message is operated through its real button where the platform allows it.
 
@@ -824,7 +826,7 @@ typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
 ```
 
 - **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
-- **The records stay in the program.** The library knows their number and asks in a turn, with one call for a range: for texts only in view and margin, for keys also where the user selects beyond that. So 100,000 records cost no more than 120 do. The type for records is written by hand in each binding, like signals.
+- **The records stay in the program.** The library knows their number and asks in a turn, with one call for a range: for texts only in view and margin, for keys also where the user selects beyond that. So 100,000 records cost no more than 280 do. The type for records is written by hand in each binding, like signals.
 - **The selected keys** are looked up again only after `nva_node_reset_records`, in one call of `find`. This grows with the selection: after Ctrl+A, each sorting looks up 100,000 keys. `find` may be NULL; the library then asks for all keys and searches itself. This is for programs in C.
 - Another number of texts than asked for is an error, `NVA_ERROR_VALUE`.
 - The three callbacks share their user data and may do what `recompute` may. They return nothing, as ADR 0011 wants it: `find` writes into memory of the library, which is a new type of argument.
@@ -893,6 +895,35 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 **To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting, also with everything selected. In Rust and in Python, as Python is the slowest, there also with a second thread that computes all the time. The target: open in less than half a second, no step longer than one picture (16 ms).
 
 **Measured in slice 9** in Rust without a screen, with [scripts/measure/records.rs](../../scripts/measure/records.rs) on an Ampere Neoverse-N1, while other work ran. So this is the share of the library, and what a platform takes to draw comes on top. The median of 15 runs with 100,000 records: opening 12 ms, one changed record 0.004 ms, a new one at the front 0.8 ms, scrolling to another place 0.05 ms, selecting all 6 to 11 ms from run to run, selecting one after all 4 ms. Sorting by a number takes 17 ms and by a text 40 to 46 ms, with all selected 33 and about 50 ms. So every sort of all records is above the target. A record costs about 200 bytes with its content, and as much once more while all are replaced.
+
+**Measured with GTK4** and the real control, a Table of three columns in a window of 800 by 600 pixels, with [scripts/measure/table.rs](../../scripts/measure/table.rs) (`scripts/measure/run.sh table`) on the same machine. The times are those that the processor works for the UI thread until nothing is left to do, with the turns and all pictures, which the processor draws too; the median and the longest of 15 runs, and the longest single picture.
+
+| With 100,000 records | Median | Longest | A picture |
+|---|---|---|---|
+| a step of the wheel | 4 ms | 5 ms | 4 ms |
+| the bar to another place | 7 ms | 11 ms | 5 ms |
+| one changed record | 1.3 ms | 1.7 ms | 1.6 ms |
+| a new record at the front | 5 ms | 8 ms | 5 ms |
+| Ctrl+A | 22 ms | 26 ms | 13 ms |
+| one selected after all | 18 ms | 18 ms | 13 ms |
+| sorting by a number | 21 ms | 23 ms | 7 ms |
+| sorting by a text | 44 ms | 51 ms | 6 ms |
+| sorting by a number, all selected | 37 ms | 42 ms | 7 ms |
+
+The window is open 0.1 s after the records were given, and 0.18 s after the start of the program. Scrolling and changes are far below the target of 16 ms. Ctrl+A is above it, divided between a turn, which makes the 100,000 keys for `change`, and a picture. Sorting is above it, nearly all of it in the library.
+
+**Empty rows.** Of all pictures drawn while something scrolls without a rest, these had a row in view without its texts:
+
+| | Pictures | With empty rows |
+|---|---|---|
+| the wheel, 100 steps a second | 180 | 0 |
+| the wheel, 300 steps a second | 170 | 0 |
+| the wheel, 1000 steps a second | 138 | 1, with one row |
+| Page Down held, 25 a second | 130 | 0 |
+| the bar from top to bottom in 1.6 s, 1000 rows a step | 95 | 5 to 15 from run to run, all rows |
+| the bar, a page a step, 60 a second | 95 | 0 |
+
+With the same margin on both sides, it was 1 of 503 pictures with 300 steps and 5 to 10 of 140 with 1000. Nobody turns a wheel that fast; the margin is there for a slower machine or language. Even most pictures of a dragged bar have their texts, as a turn fits in before the next one. How many, depends on what else the machine does: in one run beside other work, the wheel with 1000 steps a second drew 98 pictures in place of 138, and 27 of them had empty rows.
 
 ## 12. Left out
 

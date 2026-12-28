@@ -197,6 +197,8 @@ pub struct Kind {
     pub only_in: Option<String>,
     /// Whether its control can take the keyboard focus.
     pub focusable: bool,
+    /// Whether it is shown over another window, by opening it.
+    pub owned: bool,
     /// The backends that do not have it yet, each one of [`BACKENDS`]. Empty for
     /// every kind once a milestone is done.
     pub unfinished: Vec<String>,

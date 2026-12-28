@@ -188,6 +188,37 @@ nativane::toggle toggle(nativane::ui ui)
     return dark;
 }
 
+nativane::button dialog(nativane::ui ui, nativane::window window)
+{
+    // snippet: Dialog
+    auto name = ui.state("notes.txt");
+    auto rename = [=] {
+        auto text = ui.state(name.get());
+        auto dialog = ui.dialog().title("Rename");
+        auto cancel = ui.button().text("Cancel").on_click([=] { dialog.close(); });
+        // Enter presses it, also in the text input.
+        auto confirm = ui.button().text("Rename").primary(true).on_click([=] {
+            name.set(text.get());
+            dialog.close();
+        });
+        dialog.child(ui.column()
+                .padding(16)
+                .gap(12)
+                .align(nativane::align::stretch)
+                .child(ui.text_input().accessible_label("Name").value(text).on_change(
+                    [=](const std::string& value) { text.set(value); }))
+                .child(ui.row()
+                        .gap(8)
+                        .justify(nativane::justify::end)
+                        .children({cancel, confirm})));
+        // Returns at once. Until the dialog is closed, the user cannot operate `window`.
+        dialog.open(window);
+    };
+    auto button = ui.button().id("rename").text("Rename").on_click(rename);
+    // end: Dialog
+    return button;
+}
+
 nativane::select select(nativane::ui ui)
 {
     // snippet: Select
@@ -299,7 +330,8 @@ void every_kind_of_node_runs()
     });
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
-        ui.window().child(ui.column().children({column(ui), row(ui), scroll_view(ui), label(ui),
+        auto window = ui.window();
+        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
             select(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
         ui.post([=] { ui.quit(); });

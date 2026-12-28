@@ -94,6 +94,7 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .text("text of Button é🙂")
+        .primary(true)
         .on_click([=] { log.event("button", "click"); }));
     all.child(ui.text_input().id("text_input")
         .accessible_label("accessible_label of TextInput é🙂")
@@ -153,10 +154,10 @@ inline void every(nativane::ui ui)
         .grow(13)
         .shrink(14)
         .align_self(nativane::align_self::start)
-        .value(28)
-        .minimum(29)
-        .maximum(30)
-        .step(31)
+        .value(29)
+        .minimum(30)
+        .maximum(31)
+        .step(32)
         .on_change([=](double value) { log.event("slider", "change", value); }));
     all.child(ui.progress_bar().id("progress_bar")
         .accessible_label("accessible_label of ProgressBar é🙂")
@@ -170,8 +171,8 @@ inline void every(nativane::ui ui)
         .grow(13)
         .shrink(14)
         .align_self(nativane::align_self::start)
-        .value(28)
-        .maximum(30)
+        .value(29)
+        .maximum(31)
         .indeterminate(true));
     all.child(ui.select().id("select")
         .accessible_label("accessible_label of Select é🙂")
@@ -317,6 +318,21 @@ inline void every(nativane::ui ui)
         .max_height(nativane::length::auto_));
     all.child(ui.column().id("insets_uniform")
         .padding(18));
+    const auto owner = ui.window().id("owner");
+    ui.dialog().id("dialog")
+        .accessible_label("accessible_label of Dialog é🙂")
+        .accessible_description("accessible_description of Dialog é🙂")
+        .title("title of Dialog é🙂")
+        .width(105)
+        .height(106)
+        .on_close_requested([=] { log.event("dialog", "close_requested"); })
+        .open(owner);
+    ui.dialog().id("dialog_visible")
+        .visible(false)
+        .open(owner);
+    ui.dialog().id("dialog_closed")
+        .on_closed([=] { log.event("dialog_closed", "closed"); })
+        .open(owner);
     all.child(log.label());
 }
 

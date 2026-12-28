@@ -123,6 +123,7 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         WidgetKind::Slider => SLIDER,
         WidgetKind::ProgressBar => PROGRESS_BAR,
         WidgetKind::Window
+        | WidgetKind::Dialog
         | WidgetKind::Column
         | WidgetKind::Row
         | WidgetKind::ScrollView

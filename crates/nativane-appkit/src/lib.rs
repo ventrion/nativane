@@ -25,6 +25,7 @@ nativane_appkit::run(|app| {
 | Kind | Control |
 |---|---|
 | Window | `NSWindow` with a title bar |
+| Dialog | a sheet of the one that is in front of its window, or of that, with its `title` in bold above its child |
 | Column, Row | none: the controls in it are in the content view of the window |
 | Label | `NSTextField`, not editable |
 | Button | `NSButton` |
@@ -57,10 +58,17 @@ no control is wider or higher than 10,000 points. What a ScrollView scrolls may 
 
 Tab reaches every TextInput, but a Button, Checkbox, Toggle, Slider or Select only
 with the setting "Keyboard navigation" of macOS, and Space presses the one that has
-the focus. [`focus`](nativane_core::Application::focus)
+the focus. Return does so too, which is the backend's doing: elsewhere on macOS it
+presses the default button. [`focus`](nativane_core::Application::focus)
 works with and without the setting. With it, Tab also stops at a ScrollView in which
 nothing takes the focus. Page Up and Down, Home, End and the arrows scroll the ScrollView
 around a control that has no use for them.
+
+A sheet has no title bar. AppKit shows one sheet of a window at a time, so a Dialog
+that is opened while another one is there is a sheet of that, and is put up again on
+the window when the first one goes. A primary Button has the key equivalent Return,
+which gives it its colour, in the window that has the keyboard only. It never answers
+to it, as the core says which Button Return presses.
 
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
 of other applications and never take the keyboard from them, for tests and tools.
@@ -73,6 +81,7 @@ window has no API yet.
 
 mod backend;
 mod controls;
+mod dialog;
 mod event_loop;
 mod groups;
 mod host;

@@ -229,6 +229,13 @@ extern "C" fn nva_node_close(node: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn nva_node_open(node: u64, owner: u64) -> i32 {
+    export(c"nva_node_open", node, move || {
+        by_hand::node_open(node, owner)
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn nva_table_set_records(
     table: u64,
     count: usize,
@@ -765,6 +772,349 @@ unsafe extern "C" fn nva_window_on_closed(
     };
     export(c"nva_window_on_closed", node, move || {
         node::on_event(WidgetKind::Window, EventKind::Closed, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_dialog_new(app: u64) -> u64 {
+    export(c"nva_dialog_new", app, move || {
+        node::create(app, WidgetKind::Dialog)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_dialog_set_id", node, move || {
+        node::set_string(WidgetKind::Dialog, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_id", node, move || {
+        node::bind(WidgetKind::Dialog, PropertyId::Id, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_dialog_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_dialog_set_visible", node, move || {
+        node::set_bool(WidgetKind::Dialog, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_visible", node, move || {
+        node::bind(
+            WidgetKind::Dialog,
+            PropertyId::Visible,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_dialog_set_accessible_label", node, move || {
+        node::set_string(WidgetKind::Dialog, PropertyId::AccessibleLabel, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::Dialog,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_dialog_set_accessible_description", node, move || {
+        node::set_string(
+            WidgetKind::Dialog,
+            PropertyId::AccessibleDescription,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_accessible_description", node, move || {
+        node::bind(
+            WidgetKind::Dialog,
+            PropertyId::AccessibleDescription,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_set_title(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_dialog_set_title", node, move || {
+        node::set_string(WidgetKind::Dialog, PropertyId::Title, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_title(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_title",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_title", node, move || {
+        node::bind(WidgetKind::Dialog, PropertyId::Title, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_dialog_set_width(node: u64, value: f64) -> i32 {
+    export(c"nva_dialog_set_width", node, move || {
+        node::set_length(WidgetKind::Dialog, PropertyId::Width, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_width(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_width",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_width", node, move || {
+        node::bind(WidgetKind::Dialog, PropertyId::Width, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_dialog_set_height(node: u64, value: f64) -> i32 {
+    export(c"nva_dialog_set_height", node, move || {
+        node::set_length(WidgetKind::Dialog, PropertyId::Height, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_bind_height(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_bind_height",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_bind_height", node, move || {
+        node::bind(WidgetKind::Dialog, PropertyId::Height, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_on_close_requested(
+    node: u64,
+    handler: Option<callback::EventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_on_close_requested",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_on_close_requested", node, move || {
+        node::on_event(WidgetKind::Dialog, EventKind::CloseRequested, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_dialog_on_closed(
+    node: u64,
+    handler: Option<callback::EventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_dialog_on_closed",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_dialog_on_closed", node, move || {
+        node::on_event(WidgetKind::Dialog, EventKind::Closed, node, handler)
     })
 }
 
@@ -4066,6 +4416,47 @@ unsafe extern "C" fn nva_button_bind_text(
     };
     export(c"nva_button_bind_text", node, move || {
         node::bind(WidgetKind::Button, PropertyId::Text, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_button_set_primary(node: u64, value: i32) -> i32 {
+    export(c"nva_button_set_primary", node, move || {
+        node::set_bool(WidgetKind::Button, PropertyId::Primary, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_button_bind_primary(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_button_bind_primary",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_button_bind_primary", node, move || {
+        node::bind(
+            WidgetKind::Button,
+            PropertyId::Primary,
+            node,
+            signals,
+            value,
+        )
     })
 }
 

@@ -218,7 +218,7 @@ pub use generated::*;
 pub use nativane_core::{
     ApplicationGone, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
 };
-pub use node::Child;
+pub use node::{Child, Owner};
 pub use property::{IntoProperty, IntoValue};
 pub use records::Records;
 pub use sender::Sender;

@@ -255,6 +255,51 @@ mod composing {
         println!("japanese: ok");
         korean(&desk);
         println!("korean: ok");
+        let mut desk = desk;
+        dialog(&mut desk);
+        println!("dialog: ok");
+    }
+
+    /// While an input method composes, Return and Escape are its own, not those of the
+    /// Dialog around the text.
+    fn dialog(desk: &mut Desk) {
+        let [n, enter, escape] = [45, 36, 53];
+        let window = desk.window;
+        desk.window = desk.app.create(WidgetKind::Dialog).unwrap();
+        desk.input = desk.app.create(WidgetKind::TextInput).unwrap();
+        desk.app.append(desk.window, desk.input).unwrap();
+        for (node, kind) in [
+            (desk.input, EventKind::Change),
+            (desk.input, EventKind::Submit),
+            (desk.window, EventKind::Closed),
+        ] {
+            let own = Rc::clone(&desk.told);
+            let note = move |event: &Event| {
+                own.borrow_mut().push(match (&event.value, event.kind) {
+                    (Some(Value::String(text)), _) => text.clone(),
+                    (_, EventKind::Closed) => "closed".into(),
+                    _ => "Return".into(),
+                });
+            };
+            desk.app.set_handler(node, kind, note).unwrap();
+        }
+        desk.app.open(desk.window, window).unwrap();
+        desk.app.focus(desk.input).unwrap();
+        let native = desk.settle_and(|desk| desk.appkit.window(desk.window).unwrap());
+        assert!(desk.wait(|| native.isKeyWindow()), "it is not in front");
+        desk.told.take();
+        desk.switch(PINYIN, n, |shown| shown == "[n]");
+        desk.type_until(n, "[n]");
+        desk.type_until(escape, "");
+        desk.expect_told(&[]);
+        desk.type_until(n, "[n]");
+        desk.type_until(enter, "n");
+        desk.expect_told(&["n"]);
+        // Without it they are the Dialog's.
+        Desk::press(enter);
+        desk.expect_told(&["Return"]);
+        Desk::press(escape);
+        desk.expect_told(&["closed"]);
     }
 
     fn chinese(desk: &Desk) {

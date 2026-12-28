@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod dialogs;
 mod frames;
 mod native_host;
 mod properties;

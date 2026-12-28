@@ -7,7 +7,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Write as _;
+use std::ops::Range;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gtk4::prelude::*;
@@ -21,10 +23,12 @@ use nativane_core::{
 
 use crate::container::{Container, Role};
 use crate::controls;
+use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
 use crate::select::{self, Select};
 use crate::slider::Slider;
+use crate::table::{self, Column, Table};
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -59,18 +63,23 @@ pub(crate) enum Signal {
     Change,
     Click,
     Submit,
+    /// Enter in a window, with no control that takes the key.
+    Enter,
     Close,
 }
 
 pub(crate) struct Node {
-    kind: WidgetKind,
+    pub kind: WidgetKind,
     pub widget: gtk4::Widget,
     /// Where the children go; for a Window its content area.
     pub host: Option<Container>,
     pub parent: Option<NodeId>,
-    children: Vec<NodeId>,
+    pub children: Vec<NodeId>,
     pub frame: Rect,
-    has_frame: bool,
+    pub has_frame: bool,
+    /// The `visible` property of a Dialog, whose window follows it and its
+    /// owner.
+    pub is_visible: bool,
     min_size: Size,
     padding: [f64; 4],
     /// The direction in which a ScrollView scrolls.
@@ -82,6 +91,8 @@ pub(crate) struct Node {
     /// The editable value that the core knows: what it last sent or was told.
     /// A change signal for this value is an echo, however late it comes.
     known: Option<Value>,
+    /// The same for the selected rows of a Table.
+    known_rows: Arc<[Range<usize>]>,
     /// For a Window, the size of the content area last given to the core.
     reported: Option<(i32, i32)>,
     /// For a Window, whether GTK has drawn it.
@@ -116,6 +127,11 @@ pub(crate) struct Shared {
     /// Ends the loop of [`run`](crate::run).
     quit: RefCell<Option<Rc<dyn Fn()>>>,
     application: RefCell<Option<glib::WeakRef<gtk4::Application>>>,
+    /// The Dialogs in the order in which they were opened.
+    pub opened: RefCell<Vec<Opened>>,
+    /// The Windows whose Dialogs are to be put into order.
+    pub changes: RefCell<Vec<Change>>,
+    pub keys: RefCell<Keys>,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
 
@@ -206,6 +222,9 @@ impl GtkBackend {
             is_loop_over: Cell::new(false),
             quit: RefCell::default(),
             application: RefCell::default(),
+            opened: RefCell::default(),
+            changes: RefCell::default(),
+            keys: RefCell::default(),
             settings: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
@@ -488,7 +507,7 @@ impl Shared {
 
     /// Gives the focus to the content of a NativeHost, unless it is inside it
     /// already. It waits for a widget that GTK does not have yet.
-    fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
+    pub fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
         if host.content().is_none() {
             return Err(ActionError::Failed("the NativeHost is empty".into()));
         }
@@ -684,6 +703,15 @@ impl Shared {
                 return;
             };
             match signal {
+                Signal::Change if entry.kind == WidgetKind::Table => {
+                    let table = entry.widget.downcast_ref::<Table>();
+                    let rows = table.map(Table::selected).unwrap_or_default();
+                    if rows == entry.known_rows {
+                        return;
+                    }
+                    entry.known_rows = Arc::clone(&rows);
+                    InputEvent::SelectRows { node, rows }
+                }
                 Signal::Change => {
                     // The content the control has by now.
                     let value = controls::content(&entry.widget);
@@ -698,6 +726,7 @@ impl Shared {
                 }
                 Signal::Click => InputEvent::Click { node },
                 Signal::Submit => InputEvent::Submit { node },
+                Signal::Enter => InputEvent::Enter { node },
                 Signal::Close => InputEvent::CloseRequested { node },
             }
         };
@@ -731,6 +760,14 @@ impl Shared {
 
     pub fn fonts_changed(&self) {
         self.outdate_all();
+        table::forget_sizes();
+        let tables: Vec<Table> = {
+            let nodes = self.nodes.borrow();
+            let widgets = nodes.values().map(|entry| entry.widget.clone());
+            widgets.filter_map(|w| w.downcast().ok()).collect()
+        };
+        // How many rows GTK can count follows from their height.
+        self.busy(|| tables.iter().for_each(Table::sizes_changed));
         self.sink.invalidate_measurements();
     }
 
@@ -738,9 +775,13 @@ impl Shared {
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
 
-    fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
+    pub fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
         let nodes = self.nodes.borrow();
         nodes.get(&node).map(|entry| entry.widget.clone())
+    }
+
+    pub fn gtk_window(&self, node: NodeId) -> Option<gtk4::Window> {
+        self.widget(node).and_downcast()
     }
 
     fn host(&self, node: NodeId) -> Option<Container> {
@@ -996,6 +1037,9 @@ impl Shared {
                     }
                     previous.and_then(|before| nodes.get(&before).map(|e| e.widget.clone()))
                 };
+                if let Some((table, column)) = self.in_table(parent, child) {
+                    table.insert(index, &column);
+                }
                 if let (Some(host), Some(widget)) = (self.host(parent), self.widget(child)) {
                     if let Some(kind) = self.kind(parent) {
                         controls::lie_across(&widget, kind);
@@ -1004,12 +1048,14 @@ impl Shared {
                     self.reallocate(child);
                 }
             }
+            Op::Open { node, owner } => self.open(node, owner),
             Op::Remove { child, .. } => self.unlink(child),
             Op::Destroy { node } => {
                 if let Some(host) = self.content_host(node) {
                     self.release(&host);
                 }
                 self.unlink(node);
+                self.forget_dialog(node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry
                     && let Some(window) = entry.widget.downcast_ref::<gtk4::Window>()
@@ -1031,8 +1077,40 @@ impl Shared {
                     host.queue_resize();
                 }
             }
-            // Of a kind that is not finished.
-            Op::SetRows { .. } | Op::SetClickable { .. } => {}
+            Op::SetRows { node, ref rows } => {
+                let table = {
+                    let mut nodes = self.nodes.borrow_mut();
+                    let Some(entry) = nodes.get_mut(&node) else {
+                        return;
+                    };
+                    entry.known_rows = Arc::clone(&rows.selected);
+                    entry.widget.clone().downcast::<Table>()
+                };
+                if let Ok(table) = table {
+                    table.show(rows.clone());
+                }
+            }
+            Op::SetClickable { node, is_clickable } => {
+                if let Some(column) = self.widget(node).and_downcast::<Column>() {
+                    column.set_clickable(is_clickable);
+                }
+            }
+        }
+    }
+
+    /// The controls of a Table and of a TableColumn in it, if they are such.
+    fn in_table(&self, parent: NodeId, child: NodeId) -> Option<(Table, Column)> {
+        let table = self.widget(parent).and_downcast::<Table>();
+        table.zip(self.widget(child).and_downcast::<Column>())
+    }
+
+    /// What is on the screen of a node: of a TableColumn its header, and of any other
+    /// its control.
+    fn shown_widget(&self, node: NodeId) -> Option<gtk4::Widget> {
+        let widget = self.widget(node)?;
+        match widget.downcast_ref::<Column>() {
+            Some(column) => column.header(),
+            None => Some(widget),
         }
     }
 
@@ -1066,14 +1144,16 @@ impl Shared {
             children: Vec::new(),
             frame: Rect::default(),
             has_frame: false,
+            is_visible: true,
             min_size: Size::default(),
             padding: [0.0; 4],
             axis: ScrollAxis::Vertical,
             label: String::new(),
             description: String::new(),
             text: None,
+            known_rows: Arc::default(),
             reported: None,
-            drawing: (kind == WidgetKind::Window).then(Drawing::default),
+            drawing: kind.is_window().then(Drawing::default),
         };
         self.nodes.borrow_mut().insert(node, entry);
     }
@@ -1086,6 +1166,7 @@ impl Shared {
             };
             match (property, value) {
                 (PropertyId::Text, _) => entry.text = Some(controls::text(value)),
+                (PropertyId::Visible, _) => entry.is_visible = *value == Value::Bool(true),
                 (PropertyId::Padding, Value::Insets(p)) => {
                     entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
                 }
@@ -1107,6 +1188,10 @@ impl Shared {
             }
             (entry.widget.clone(), entry.kind)
         };
+        // Shown by `follow_dialogs`.
+        if kind == WidgetKind::Dialog && property == PropertyId::Visible {
+            return;
+        }
         // A window is shown with its first frame, not before.
         let waits_for_frame = kind == WidgetKind::Window
             && property == PropertyId::Visible
@@ -1176,6 +1261,9 @@ impl Shared {
             }
             (widget, parent)
         };
+        if let Some((table, column)) = self.in_table(parent, child) {
+            table.remove(&column);
+        }
         widget.unparent();
         self.reallocate(parent);
     }
@@ -1242,8 +1330,9 @@ impl Shared {
             self.ask(node, window, size, default);
             content.queue_allocate();
         }
-        // A window that the application keeps invisible gets no frame.
-        if is_first {
+        // A window that the application keeps invisible gets no frame. A
+        // Dialog is shown once its owner is, see `follow_dialogs`.
+        if is_first && self.kind(node) == Some(WidgetKind::Window) {
             window.present();
         }
     }
@@ -1296,7 +1385,8 @@ impl Shared {
     }
 
     fn observed(&self, node: NodeId) -> Option<Observed> {
-        let (kind, widget, host, parent, padding, children) = {
+        let widget = self.shown_widget(node)?;
+        let (kind, host, parent, padding, children) = {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node)?;
             let parent = entry.parent.and_then(|parent| nodes.get(&parent));
@@ -1304,9 +1394,11 @@ impl Shared {
             let children = children.filter_map(|c| nodes.get(c).map(|e| e.widget.clone()));
             (
                 entry.kind,
-                entry.widget.clone(),
                 entry.host.clone(),
-                parent.and_then(|parent| parent.host.clone()),
+                parent.and_then(|parent| match &parent.host {
+                    Some(host) => Some(host.clone().upcast()),
+                    None => parent.widget.is::<Table>().then(|| parent.widget.clone()),
+                }),
                 entry.padding,
                 children.collect::<Vec<_>>(),
             )
@@ -1321,12 +1413,16 @@ impl Shared {
             Some(host) => host.shown(),
             None => Some(widget.clone()),
         };
-        let focused = kind != WidgetKind::Window
+        // The keyboard does not reach what is behind a Dialog, though its
+        // window keeps the focus inside it.
+        let is_covered = self.top(node).is_some_and(|top| self.is_covered(top));
+        let focused = !kind.is_window()
+            && !is_covered
             && host.is_none()
             && gtk4::prelude::GtkWindowExt::focus(&window)
                 .zip(focusable)
                 .is_some_and(|(focus, widget)| focus == widget || focus.is_ancestor(&widget));
-        if kind == WidgetKind::Window {
+        if kind.is_window() {
             let frame = Rect {
                 x: 0.0,
                 y: 0.0,
@@ -1341,7 +1437,7 @@ impl Shared {
                 focused,
             });
         }
-        let parent: gtk4::Widget = parent?.upcast();
+        let parent: gtk4::Widget = parent?;
         let frame = bounds(&widget, &parent)?;
         let window_frame = bounds(&widget, &content)?;
         let content_size = match &host {
@@ -1362,7 +1458,7 @@ impl Shared {
             }
             Some(_) => self.extent(&children, &widget, padding),
             // Scrolls its content.
-            None if kind == WidgetKind::TextInput => Size {
+            None if matches!(kind, WidgetKind::TextInput | WidgetKind::Table) => Size {
                 width: frame.width,
                 height: frame.height,
             },
@@ -1483,6 +1579,16 @@ impl Shared {
             WidgetKind::NativeHost => self.widget(node).and_then(|host| bounds(&focus, &host)),
             // Has it itself if nothing in it takes it.
             WidgetKind::ScrollView => return,
+            // As it is once GTK has scrolled to the row, which it does after this.
+            WidgetKind::Table => self.widget(node).and_then(|table| {
+                let part = table.downcast_ref::<Table>()?.focused_part(&focus);
+                part.map(|(y, height)| Rect {
+                    x: 0.0,
+                    y,
+                    width: table.width().into(),
+                    height,
+                })
+            }),
             _ => None,
         };
         self.scroll_to(node, part);
@@ -1497,6 +1603,8 @@ impl Shared {
         let select = widget.downcast_ref::<Select>();
         let slider = widget.downcast_ref::<Slider>();
         let window = widget.downcast_ref::<gtk4::Window>();
+        let table = widget.downcast_ref::<Table>();
+        let column = widget.downcast_ref::<Column>();
         match action {
             Action::SetValue(value) if slider.is_some() => {
                 let allowed = PropertyId::Number.check(value);
@@ -1534,6 +1642,26 @@ impl Shared {
             Action::SetValue(Value::String(value)) if select.is_some() => {
                 select.into_iter().for_each(|select| select.choose(value));
             }
+            Action::SelectRows(rows) if table.is_some() => {
+                table
+                    .into_iter()
+                    .for_each(|table| table.choose(Arc::clone(rows)));
+            }
+            &Action::ScrollToRow(row) if table.is_some() => {
+                table.into_iter().for_each(|table| table.scroll_to(row));
+            }
+            Action::Submit if table.is_some() => self.signal(node, Signal::Enter),
+            Action::Click if column.is_some() => {
+                let table = {
+                    let nodes = self.nodes.borrow();
+                    let parent = nodes.get(&node).and_then(|entry| entry.parent);
+                    let parent = parent.and_then(|parent| nodes.get(&parent));
+                    parent.and_then(|parent| parent.widget.clone().downcast::<Table>().ok())
+                };
+                if let Some((table, column)) = table.zip(column) {
+                    table.click(column);
+                }
+            }
             Action::Submit if entry.is_some() => {
                 entry.into_iter().for_each(|entry| {
                     entry.emit_activate();
@@ -1542,6 +1670,11 @@ impl Shared {
             Action::Focus if widget.is::<Host>() => {
                 if let Some(host) = widget.downcast_ref::<Host>() {
                     self.focus_host(node, host)?;
+                }
+            }
+            Action::Focus if table.is_some() => {
+                if !table.is_some_and(Table::take_focus) {
+                    return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }
             }
             Action::Focus
@@ -1596,6 +1729,7 @@ impl Shared {
 
     fn picture(&self, node: NodeId) -> Result<Image, CaptureError> {
         let widget = self.widget(node).ok_or(CaptureError::StaleNode(node))?;
+        let widget = self.shown_widget(node).unwrap_or(widget);
         let failed = |reason: &str| CaptureError::Failed(reason.into());
         if !widget.is_mapped() {
             return Err(failed("the node is not shown"));
@@ -1631,6 +1765,7 @@ fn node_of(op: &Op) -> NodeId {
         Op::Create { node, .. }
         | Op::Set { node, .. }
         | Op::Destroy { node }
+        | Op::Open { node, .. }
         | Op::SetFrame { node, .. }
         | Op::SetMinSize { node, .. }
         | Op::SetRows { node, .. }
@@ -1684,6 +1819,7 @@ impl Backend for GtkBackend {
                 shared.apply_op(op);
                 shared.outdate(node_of(op));
             }
+            shared.follow_dialogs();
             for (window, focus) in had_focus {
                 // It has only moved, unless it has left the window or the user
                 // can no longer reach it.

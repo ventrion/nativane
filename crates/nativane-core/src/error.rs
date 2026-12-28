@@ -58,9 +58,27 @@ pub enum UsageError {
     /// A node with a parent cannot be a root.
     #[error("the node has a parent, so it cannot be a root")]
     HasParent,
-    /// This kind is a root for as long as it exists.
-    #[error("a {} is always a root", .0.name())]
+    /// This kind has a window of its own, and so is never in another node.
+    #[error("a {} has a window of its own and is in no other node", .0.name())]
     AlwaysRoot(WidgetKind),
+    /// This kind is shown by [`open`](crate::Application::open) alone.
+    #[error("a {} is shown by opening it over a window", .0.name())]
+    NeedsOwner(WidgetKind),
+    /// Only a Dialog is opened over a window.
+    #[error("a {} cannot be opened", .0.name())]
+    NotOpened(WidgetKind),
+    /// A Dialog is opened over a Window or another Dialog.
+    #[error("nothing can be opened over a {}", .0.name())]
+    InvalidOwner(WidgetKind),
+    /// A Dialog can only be over one that is open itself.
+    #[error("the {} over which it is to be opened is not open", .0.name())]
+    OwnerNotOpen(WidgetKind),
+    /// It is open until it is closed or destroyed.
+    #[error("the {} is open already", .0.name())]
+    AlreadyOpen(WidgetKind),
+    /// [`close`](crate::Application::close) was called for it.
+    #[error("the {} is closing", .0.name())]
+    Closing(WidgetKind),
     /// The control of this kind never takes the keyboard focus.
     #[error("a {} cannot take the keyboard focus", .0.name())]
     NotFocusable(WidgetKind),

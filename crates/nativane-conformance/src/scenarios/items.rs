@@ -323,7 +323,7 @@ items!(
     traits: Traits { text: true, operated: Some(("enabled", ActionKind::Click)), is_line: false },
     make: |ui| ui.button().text("x"),
     more: |column, boxed, changed| column
-        .child(boxed("text").child(ui.button().id("text").text(longer(changed))))
+        .child(boxed("text").child(ui.button().id("text").primary(true).text(longer(changed))))
         .child(boxed("enabled").child(
             ui.button().id("enabled").text("x").enabled(enabled(changed)),
         ))

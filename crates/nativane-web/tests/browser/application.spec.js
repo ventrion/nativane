@@ -62,12 +62,13 @@ test('destroyed nodes and unmounted applications leave no listener', async ({ pa
     ['Button'],
   ]]);
   const listeners = () => page.evaluate(() => listenersOfNativane());
-  // click; input, keydown, blur and two of a composition; change; the other click.
-  expect(await listeners()).toBe(8);
+  // click and keydown; input, keydown, blur and two of a composition; change;
+  // the two of the other button.
+  expect(await listeners()).toBe(10);
   await call(page, 'detach', '@row');
-  expect(await listeners()).toBe(8);
+  expect(await listeners()).toBe(10);
   await call(page, 'destroy', '@row');
-  expect(await listeners()).toBe(1);
+  expect(await listeners()).toBe(2);
   await call(page, 'unmount');
   expect(await listeners()).toBe(0);
   expect(await call(page, 'finished')).toBe(true);

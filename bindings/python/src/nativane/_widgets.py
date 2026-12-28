@@ -14,6 +14,7 @@ from ._node import (
     Child,
     Closable,
     Focusable,
+    Openable,
     TakesChild,
     TakesChildren,
     create,
@@ -30,6 +31,7 @@ __all__ = [
     "Button",
     "Checkbox",
     "Column",
+    "Dialog",
     "Justify",
     "Label",
     "NativeHost",
@@ -230,7 +232,7 @@ class Window(TakesChild, Closable):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Window:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -245,7 +247,7 @@ class Window(TakesChild, Closable):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Window:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -279,6 +281,144 @@ class Window(TakesChild, Closable):
         It replaces the handler set before.
         """
         set_handler(self, "on_closed", run_event, library.nva_window_on_closed, handler)
+        return self
+
+
+class Dialog(TakesChild, Openable):
+    """A small window over another one, which the user cannot operate meanwhile.
+
+    Made by ``Ui.dialog``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Dialog:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_dialog_set_id,
+            library.nva_dialog_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Dialog:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_dialog_set_visible,
+            library.nva_dialog_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Dialog:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_dialog_set_accessible_label,
+            library.nva_dialog_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Dialog:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_dialog_set_accessible_description,
+            library.nva_dialog_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> Dialog:
+        """Title of the window.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_dialog_set_title,
+            library.nva_dialog_bind_title,
+            title,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Dialog:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_dialog_set_width,
+            library.nva_dialog_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Dialog:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_dialog_set_height,
+            library.nva_dialog_bind_height,
+            height,
+        )
+        return self
+
+    def on_close_requested(self, handler: Callable[[], object]) -> Dialog:
+        """The user asked to close the window; with a handler the window stays open.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_close_requested",
+            run_event,
+            library.nva_dialog_on_close_requested,
+            handler,
+        )
+        return self
+
+    def on_closed(self, handler: Callable[[], object]) -> Dialog:
+        """The window was closed.
+
+        It replaces the handler set before.
+        """
+        set_handler(self, "on_closed", run_event, library.nva_dialog_on_closed, handler)
         return self
 
 
@@ -368,7 +508,7 @@ class Column(TakesChildren, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Column:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -383,7 +523,7 @@ class Column(TakesChildren, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Column:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -644,7 +784,7 @@ class Row(TakesChildren, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Row:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -659,7 +799,7 @@ class Row(TakesChildren, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Row:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -915,7 +1055,7 @@ class ScrollView(TakesChild, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> ScrollView:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -930,7 +1070,7 @@ class ScrollView(TakesChild, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> ScrollView:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1146,7 +1286,7 @@ class Label(Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Label:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1161,7 +1301,7 @@ class Label(Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Label:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1397,7 +1537,7 @@ class Button(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Button:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1412,7 +1552,7 @@ class Button(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Button:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1546,6 +1686,22 @@ class Button(Focusable, Child):
         )
         return self
 
+    def primary(self, primary: bool | Signal[bool]) -> Button:
+        """Whether Enter presses this button in its window, unless the control with the
+        focus takes the key.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "primary",
+            BOOL,
+            library.nva_button_set_primary,
+            library.nva_button_bind_primary,
+            primary,
+        )
+        return self
+
     def on_click(self, handler: Callable[[], object]) -> Button:
         """The user activated the button, or the header of a column.
 
@@ -1641,7 +1797,7 @@ class TextInput(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> TextInput:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1656,7 +1812,7 @@ class TextInput(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> TextInput:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1920,7 +2076,7 @@ class Checkbox(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Checkbox:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1935,7 +2091,7 @@ class Checkbox(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Checkbox:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -2182,7 +2338,7 @@ class Toggle(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Toggle:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -2197,7 +2353,7 @@ class Toggle(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Toggle:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -2444,7 +2600,7 @@ class Slider(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Slider:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -2459,7 +2615,7 @@ class Slider(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Slider:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -2738,7 +2894,7 @@ class ProgressBar(Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> ProgressBar:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -2753,7 +2909,7 @@ class ProgressBar(Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> ProgressBar:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -3006,7 +3162,7 @@ class Select(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Select:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -3021,7 +3177,7 @@ class Select(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Select:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -3267,7 +3423,7 @@ class Table(TakesChildren, Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Table:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -3282,7 +3438,7 @@ class Table(TakesChildren, Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Table:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -3539,7 +3695,7 @@ class TableColumn(Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> TableColumn:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -3696,7 +3852,7 @@ class Separator(Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Separator:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -3711,7 +3867,7 @@ class Separator(Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Separator:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -3917,7 +4073,7 @@ class NativeHost(HostContent, Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> NativeHost:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -3932,7 +4088,7 @@ class NativeHost(HostContent, Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> NativeHost:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -4066,6 +4222,15 @@ class Ui(UiBase):
         It is shown when the function that makes it has returned.
         """
         return Window(self, create(self, "window", library.nva_window_new))
+
+    def dialog(self) -> Dialog:
+        """Makes a ``Dialog``. A small window over another one, which the user cannot
+        operate meanwhile.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is closed or the application ends.
+        """
+        return Dialog(self, create(self, "dialog", library.nva_dialog_new))
 
     def column(self) -> Column:
         """Makes a ``Column``. Lays out its children from top to bottom.

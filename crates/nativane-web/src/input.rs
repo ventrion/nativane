@@ -5,9 +5,12 @@ use std::mem;
 use std::rc::Rc;
 
 use nativane_core::{InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
-use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{Event, EventTarget, HtmlInputElement, HtmlSelectElement, KeyboardEvent};
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{
+    Element, Event, EventTarget, HtmlButtonElement, HtmlInputElement, HtmlSelectElement,
+    HtmlSlotElement, KeyboardEvent,
+};
 
 use crate::schedule;
 
@@ -24,6 +27,9 @@ pub(crate) struct Input {
 enum Held {
     Click(NodeId),
     Submit(NodeId),
+    /// Enter in a window, with no control that takes the key.
+    Enter(NodeId),
+    Close(NodeId),
     Text(NodeId, HtmlInputElement),
     Checked(NodeId, HtmlInputElement),
     /// With the text: new options may have come before it is read.
@@ -111,6 +117,8 @@ impl Input {
         self.sink.push(match held {
             Held::Click(node) => InputEvent::Click { node },
             Held::Submit(node) => InputEvent::Submit { node },
+            Held::Enter(node) => InputEvent::Enter { node },
+            Held::Close(node) => InputEvent::CloseRequested { node },
             Held::Text(node, control) => InputEvent::Edit {
                 node,
                 value: Value::String(control.value()),
@@ -135,10 +143,68 @@ impl Input {
         self.sink.push(InputEvent::CloseRequested { node });
     }
 
+    /// See [`InputSink::initial_focus`].
+    pub fn initial_focus(&self, first: NodeId) -> NodeId {
+        self.sink.initial_focus(first)
+    }
+
+    /// Enter and Escape in the Window or Dialog that `element` stands for.
+    pub fn keys(
+        self: &Rc<Self>,
+        root: NodeId,
+        is_dialog: bool,
+        element: &EventTarget,
+    ) -> Vec<Listener> {
+        let input = Rc::clone(self);
+        let keys = Listener::new(element, "keydown", move |event| {
+            input.key(root, is_dialog, &event);
+        });
+        keys.into_iter().collect()
+    }
+
+    /// A key that has come up to a Window or Dialog, or to the page while
+    /// nothing has the focus.
+    pub fn key(self: &Rc<Self>, root: NodeId, is_dialog: bool, event: &Event) {
+        let Some(key) = event.dyn_ref::<KeyboardEvent>() else {
+            return;
+        };
+        let is_escape = is_dialog && key.key() == "Escape";
+        // Whoever has taken the key says so.
+        if !(is_escape || key.key() == "Enter") || event.default_prevented() {
+            return;
+        }
+        let is_composing = key.is_composing() || key.key_code() == 229;
+        let has_modifier = key.ctrl_key() || key.alt_key() || key.meta_key() || key.shift_key();
+        if is_escape {
+            // Else the browser closes the dialog, on the second Escape also
+            // one that the application keeps open.
+            event.prevent_default();
+            if !is_composing && !has_modifier && !key.repeat() {
+                self.report(Held::Close(root));
+            }
+        } else if !is_composing && !has_modifier && !keeps_enter(event) {
+            event.prevent_default();
+            if !key.repeat() {
+                self.report(Held::Enter(root));
+            }
+        }
+    }
+
     pub fn button(self: &Rc<Self>, node: NodeId, button: &EventTarget) -> Vec<Listener> {
         let input = Rc::clone(self);
         let click = Listener::new(button, "click", move |_| input.report(Held::Click(node)));
-        click.into_iter().collect()
+        // A key that is held down does not press it again, nor the button that
+        // the focus has gone to meanwhile. The browser would click with each
+        // repeat of Enter, and when Space comes up after a repeat.
+        let repeat = Listener::new(button, "keydown", |event| {
+            let is_repeat = event
+                .dyn_ref::<KeyboardEvent>()
+                .is_some_and(|key| key.repeat() && matches!(key.key().as_str(), "Enter" | " "));
+            if is_repeat {
+                event.prevent_default();
+            }
+        });
+        [click, repeat].into_iter().flatten().collect()
     }
 
     pub fn checkbox(self: &Rc<Self>, node: NodeId, control: &HtmlInputElement) -> Vec<Listener> {
@@ -254,9 +320,13 @@ impl Input {
             if key.key() != "Enter" || flag.get() || key.is_composing() || key.key_code() == 229 {
                 return;
             }
-            // A page around the application must not take it as well.
+            // A page around the application must not take it as well, nor
+            // the window of the node.
             event.prevent_default();
-            input.report(Held::Submit(node));
+            // A key that is held down submits once.
+            if !key.repeat() {
+                input.report(Held::Submit(node));
+            }
         });
         let flag = Rc::clone(composing);
         let start = Listener::new(control, "compositionstart", move |_| flag.set(true));
@@ -273,6 +343,28 @@ impl Input {
     }
 }
 
+/// Whether what a key has gone to does something with Enter itself: a button
+/// of the application presses itself, and the content of a NativeHost, which
+/// comes up through a slot, keeps the key.
+fn keeps_enter(event: &Event) -> bool {
+    let path = event.composed_path();
+    let is_button = path.get(0).dyn_ref::<HtmlButtonElement>().is_some();
+    // A slot of the page around the application is further up.
+    let is_in_slot = path
+        .iter()
+        .take_while(|above| !is_root(above))
+        .any(|above| above.dyn_ref::<HtmlSlotElement>().is_some());
+    is_button || is_in_slot
+}
+
+/// Whether this is the element of a Window or Dialog.
+fn is_root(above: &JsValue) -> bool {
+    above.dyn_ref::<Element>().is_some_and(|element| {
+        let classes = element.class_name();
+        classes == "nv-window" || classes == "nv-dialog"
+    })
+}
+
 /// An event listener that is removed when this is dropped.
 pub(crate) struct Listener {
     target: EventTarget,
@@ -282,7 +374,7 @@ pub(crate) struct Listener {
 }
 
 impl Listener {
-    fn new(
+    pub fn new(
         target: &EventTarget,
         kind: &'static str,
         callback: impl Fn(Event) + 'static,

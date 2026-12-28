@@ -18,15 +18,15 @@ use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilitySortDirection, NSApplication, NSBorderType, NSColor,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType,
-    NSImage, NSLineBreakMode, NSScrollView, NSScroller, NSTableCellView, NSTableColumn,
-    NSTableHeaderView, NSTableRowView, NSTableView, NSTableViewColumnAutoresizingStyle,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
-    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
+    NSControlTextEditingDelegate, NSEvent, NSEventPhase, NSEventType, NSImage, NSLineBreakMode,
+    NSScrollView, NSScroller, NSTableCellView, NSTableColumn, NSTableHeaderView, NSTableRowView,
+    NSTableView, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewStyle, NSTextAlignment, NSTextField, NSUserInterfaceItemIdentification, NSView,
+    NSViewBoundsDidChangeNotification,
 };
 use objc2_foundation::{
-    NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSNotificationCenter, NSPoint,
-    NSRange, NSRect, NSSize, NSString,
+    NSEdgeInsets, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSNotificationCenter,
+    NSPoint, NSRange, NSRect, NSSize, NSString,
 };
 
 use super::classes::{Listener, guard};
@@ -338,32 +338,6 @@ define_class!(
             unsafe { msg_send![super(self), mouseDown: event] }
         }
 
-        /// Return and Enter are for the application.
-        #[unsafe(method(keyDown:))]
-        fn key_down(&self, event: &NSEvent) {
-            let is_taken = guard(|| {
-                let held = NSEventModifierFlags::Command
-                    | NSEventModifierFlags::Control
-                    | NSEventModifierFlags::Option
-                    | NSEventModifierFlags::Shift;
-                let keys = event.charactersIgnoringModifiers();
-                let key = keys.and_then(|keys| keys.to_string().chars().next());
-                let is_enter = matches!(key, Some('\r' | '\u{3}'));
-                if !is_enter || event.modifierFlags().intersects(held) {
-                    return false;
-                }
-                // One that is held is one.
-                if !event.isARepeat() {
-                    self.submit();
-                }
-                true
-            });
-            if !is_taken {
-                // SAFETY: with what this method was called with.
-                unsafe { msg_send![super(self), keyDown: event] }
-            }
-        }
-
         /// A double click, also on a header or below the last row.
         #[unsafe(method(opened:))]
         fn opened(&self, _: Option<&AnyObject>) {
@@ -657,8 +631,8 @@ impl TableView {
         self.tell(|shared, node| shared.signal(node, Signal::Change));
     }
 
-    /// Return, or a double click. Without anything selected, it does nothing.
-    pub fn submit(&self) {
+    /// A double click. Return goes to `Shared::is_key_taken`, before the table sees it.
+    fn submit(&self) {
         if self.isEnabled() && self.numberOfSelectedRows() > 0 {
             self.tell(|shared, node| shared.signal(node, Signal::Submit));
         }
@@ -902,15 +876,19 @@ impl TableFrame {
         (header, self.table().rowHeight())
     }
 
-    /// How much of the view with the rows the headers cover.
-    fn covered(&self) -> f64 {
-        (self.heights().0 - self.contentView().frame().origin.y).max(0.0)
+    /// What lies over the edges of the view with the rows: the headers, and bars that take
+    /// room, for which AppKit makes the view smaller in other cases.
+    fn covered(&self) -> NSEdgeInsets {
+        self.contentView().contentInsets()
     }
 
     /// The part of the rows that is in view.
     pub fn page(&self) -> NSSize {
-        let page = self.contentView().bounds().size;
-        NSSize::new(page.width, (page.height - self.covered()).max(0.0))
+        let (page, covered) = (self.contentView().bounds().size, self.covered());
+        NSSize::new(
+            (page.width - covered.left - covered.right).max(0.0),
+            (page.height - covered.top - covered.bottom).max(0.0),
+        )
     }
 
     /// How far it can be scrolled.
@@ -929,17 +907,18 @@ impl TableFrame {
     /// already.
     fn position(&self) -> NSPoint {
         let (at, last) = (self.contentView().bounds().origin, self.last());
+        let covered = self.covered();
         NSPoint::new(
-            at.x.clamp(0.0, last.x),
-            (at.y + self.covered()).clamp(0.0, last.y),
+            (at.x + covered.left).clamp(0.0, last.x),
+            (at.y + covered.top).clamp(0.0, last.y),
         )
     }
 
     fn scroll_to(&self, position: NSPoint) {
-        let last = self.last();
+        let (last, covered) = (self.last(), self.covered());
         let place = NSPoint::new(
-            position.x.clamp(0.0, last.x),
-            position.y.clamp(0.0, last.y) - self.covered(),
+            position.x.clamp(0.0, last.x) - covered.left,
+            position.y.clamp(0.0, last.y) - covered.top,
         );
         let clip = self.contentView();
         if clip.bounds().origin != place {
@@ -954,7 +933,7 @@ impl TableFrame {
     pub fn settle(&self) {
         self.table().tile();
         self.tile();
-        // Shows or hides the bars, for which `tile` alone does not see to it.
+        // Shows or hides the bars.
         self.reflectScrolledClipView(&self.contentView());
         self.scroll_to(self.position());
     }

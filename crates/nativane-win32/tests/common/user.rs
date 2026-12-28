@@ -120,6 +120,18 @@ fn stroke(held: &[VIRTUAL_KEY], key: VIRTUAL_KEY) {
     inject(&down.chain(own).chain(up).collect::<Vec<_>>());
 }
 
+/// Presses a key that stays down, so many times, as the keyboard repeats it. Not sent
+/// again if it gets lost, as a second one would be one of those.
+#[track_caller]
+pub fn hold(key: VIRTUAL_KEY, times: usize) {
+    wait_for_the_front();
+    inject(&vec![keyboard(key, false); times]);
+}
+
+pub fn release(key: VIRTUAL_KEY) {
+    inject(&[keyboard(key, true)]);
+}
+
 /// Types a text, whatever the keyboard has keys for.
 #[track_caller]
 pub fn type_text(text: &str) {

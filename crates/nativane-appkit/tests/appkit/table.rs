@@ -21,7 +21,9 @@ use objc2_foundation::{NSArray, NSPoint, NSString};
 
 use crate::scrolling::Bars;
 use crate::slider::Around;
-use crate::support::{Front, Key, RETURN, Seen, Ui, click_event, handled, is_tracking, wheel};
+use crate::support::{
+    Front, Key, RETURN, Seen, Ui, click_event, handled, is_tracking, key_events, wheel,
+};
 
 crate::tests![
     the_control_knows_the_number_of_the_rows_and_has_views_for_a_few,
@@ -243,7 +245,10 @@ fn with_each_bar(test: impl Fn()) {
 /// A bar that takes room, if the user wants such.
 fn bar(files: &Files, ui: &Ui) -> f64 {
     let frame = files.frame(ui);
-    frame.frame().size.width - frame.contentView().frame().size.width
+    let clip = frame.contentView();
+    // AppKit makes the view with the rows smaller, or lays the bar over it.
+    let beside = frame.frame().size.width - clip.frame().size.width;
+    beside + clip.contentInsets().right
 }
 
 const SHIFT: NSEventModifierFlags = NSEventModifierFlags::Shift;
@@ -377,7 +382,7 @@ fn a_user_selects_rows_with_the_keyboard() {
 fn return_submits_once_and_only_a_selection() {
     let ui = Ui::new();
     let files = files(&ui, 5, 300.0, 200.0);
-    let (node, table) = (files.node, files.table(&ui));
+    let node = files.node;
     ui.press(files.window, NONE, RETURN);
     ui.pass();
     assert_eq!(ui.take_events(), []);
@@ -388,8 +393,10 @@ fn return_submits_once_and_only_a_selection() {
     ui.press(files.window, NONE, Key("\u{3}", 76));
     assert_eq!(ui.events(1), [submitted(node)]);
     // A key that is held, also since before the Table had the focus.
-    let number = ui.native(files.window).windowNumber();
-    table.keyDown(&crate::support::held_key(number, RETURN));
+    let native = ui.native(files.window);
+    for event in key_events(native.windowNumber(), NONE, RETURN, true) {
+        native.sendEvent(&event);
+    }
     ui.pass();
     assert_eq!(ui.take_events(), []);
     ui.set(node, PropertyId::Enabled, false);

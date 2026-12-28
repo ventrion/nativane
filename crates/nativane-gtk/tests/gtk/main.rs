@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod appearance;
+mod dialog;
 mod direction;
 mod drawing;
 mod input;
@@ -16,5 +17,6 @@ mod scrolling;
 mod select;
 mod slider;
 mod support;
+mod table;
 mod toggle;
 mod x11;

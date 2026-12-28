@@ -132,6 +132,9 @@ impl FaultyBackend {
                 let (parent, child) = (self.copy(parent)?, self.copy(child)?);
                 self.layout.insert(parent, child, index)?;
             }
+            Op::Open { node, owner } => {
+                self.layout.open(self.copy(node)?, self.copy(owner)?)?;
+            }
             Op::Remove { child, .. } => self.layout.detach(self.copy(child)?)?,
             Op::Destroy { node } => {
                 self.layout.destroy(self.copy(node)?)?;

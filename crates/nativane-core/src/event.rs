@@ -53,15 +53,27 @@ pub enum InputEvent {
         /// The button.
         node: NodeId,
     },
-    /// The user confirmed a TextInput, usually with the Enter key, or the
-    /// selected rows of a Table, with that key or a double click. A row that is
-    /// not selected yet is selected first, with a `SelectRows` before this.
+    /// The user confirmed a TextInput, usually with the Enter key. Without a handler
+    /// for `submit` the core presses the primary Button of the root instead. For a
+    /// Table it is a double click on a row, and never that. A row that is not selected
+    /// yet is selected first, with a `SelectRows` before this.
     Submit {
-        /// The text input.
+        /// The text input or table.
         node: NodeId,
     },
-    /// The user asked to close a Window. The platform must leave the window
-    /// open: the core sends `Destroy` if it is to go.
+    /// The user pressed Enter in a root, and no control took the key: the focus is
+    /// neither on a Button, nor on a TextInput, which reports `Submit`, nor in a
+    /// NativeHost, nor in anything that is open, such as a list. The core presses the
+    /// primary Button, if there is one.
+    ///
+    /// With the focus in a Table, it names that, whatever is selected and whether or
+    /// not anybody hears `submit`: the core knows whether the Table has a use for it.
+    Enter {
+        /// The root, or the table.
+        node: NodeId,
+    },
+    /// The user asked to close a Window or Dialog, a Dialog also with Escape. The
+    /// platform must leave it open: the core sends `Destroy` if it is to go.
     CloseRequested {
         /// The window.
         node: NodeId,
@@ -76,6 +88,7 @@ impl InputEvent {
             | InputEvent::SelectRows { node, .. }
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
+            | InputEvent::Enter { node }
             | InputEvent::CloseRequested { node } => *node,
         }
     }
@@ -91,6 +104,7 @@ impl InputEvent {
             }
             InputEvent::Click { .. } => kind.event(EventKind::Click),
             InputEvent::Submit { .. } => kind.event(EventKind::Submit),
+            InputEvent::Enter { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
         }
     }
@@ -220,6 +234,17 @@ impl InputSink {
             WidgetKind::NativeHost => Ok(()),
             kind => Err(UsageError::NotAHost(kind)),
         }
+    }
+
+    /// Which control gets the focus when a Dialog comes up, given `first`, the first
+    /// control in it that takes the focus, in the platform's own order of Tab.
+    ///
+    /// A Button with the focus presses itself on Enter, so where `first` is a Button, it
+    /// is the primary Button of the Dialog, if there is one that can be pressed. Else it
+    /// is `first`. It may be called during a call to the backend.
+    pub fn initial_focus(&self, first: NodeId) -> NodeId {
+        self.application()
+            .map_or(first, |app| app.inner.tree.borrow().initial_focus(first))
     }
 
     /// Whether this is the sink of an application. So a function that is given

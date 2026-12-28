@@ -24,6 +24,7 @@
 //! | Kind | Control |
 //! |---|---|
 //! | Window | `gtk::Window` with one container for its content |
+//! | Dialog | a modal `gtk::Window`, transient for that of its owner |
 //! | Column, Row | a container with Nativane's layout manager |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
@@ -33,12 +34,19 @@
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
+//! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
+//! | TableColumn | a `gtk::ColumnViewColumn` |
 //! | Separator | a `gtk::Separator` in a box, with the line in its middle |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
 //! Tab moves the focus in the order of the tree, not by position as GTK
 //! otherwise does. A window that the user closes stays open and reports the
 //! request.
+//!
+//! A Dialog is in a `gtk::WindowGroup` with its Window, so that it blocks
+//! only that one. Enter is taken on its way to the focus, before GTK toggles
+//! a CheckButton or activates a default widget, and Escape after the controls
+//! have had it. A window manager draws the title of a Dialog, as of a Window.
 //!
 //! GTK allocates whole logical pixels. The edges of a frame are rounded, not
 //! its size, so neighbours neither overlap nor drift apart. A control that
@@ -60,12 +68,14 @@
 mod backend;
 mod container;
 mod controls;
+mod dialog;
 mod drawing;
 mod host;
 mod progress;
 mod select;
 mod separator;
 mod slider;
+mod table;
 mod toggle;
 
 use std::cell::RefCell;

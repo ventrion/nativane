@@ -4,7 +4,7 @@
 use std::rc::Weak;
 
 use gtk4::prelude::*;
-use gtk4::{Adjustment, accessible, glib, pango};
+use gtk4::{Adjustment, accessible, gdk, glib, pango};
 use nativane_core::{
     EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
 };
@@ -16,11 +16,52 @@ use crate::progress::Progress;
 use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
+use crate::table::{Column, Heard, Table};
 use crate::toggle::Toggle;
 
 /// The natural width of a Slider and of a ProgressBar, in logical pixels, as
 /// on every platform. GTK's own are narrow or follow the theme.
 const BAR_WIDTH: i32 = 160;
+
+/// Enter before the controls, and Escape after them, see [`crate::dialog`].
+fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+    let before = gtk4::EventControllerKey::new();
+    before.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let pressed = shared.clone();
+    before.connect_key_pressed(move |keys, key, code, modifiers| {
+        // Shift and the like do not repeat, nor stop another key from it.
+        let event = keys.current_event();
+        let event = event.and_then(|event| event.downcast::<gdk::KeyEvent>().ok());
+        if event.is_some_and(|event| event.is_modifier()) {
+            return glib::Propagation::Proceed;
+        }
+        let window = keys.widget().and_downcast::<gtk4::Window>();
+        match (pressed.upgrade(), window) {
+            (Some(shared), Some(window)) => {
+                let time = keys.current_event_time();
+                shared.key_pressed(node, &window, key, code, time, modifiers)
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    let released = shared.clone();
+    before.connect_key_released(move |_, _, code, _| {
+        if let Some(shared) = released.upgrade() {
+            shared.key_released(code);
+        }
+    });
+    window.add_controller(before);
+    // Escape never closes a Window.
+    if kind == WidgetKind::Dialog {
+        let after = gtk4::EventControllerKey::new();
+        let shared = shared.clone();
+        after.connect_key_pressed(move |_, key, _, modifiers| match shared.upgrade() {
+            Some(shared) => shared.key_left_over(node, key, modifiers),
+            None => glib::Propagation::Proceed,
+        });
+        window.add_controller(after);
+    }
+}
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
@@ -45,9 +86,17 @@ pub(crate) fn create(
         }
     };
     let (widget, children): (gtk4::Widget, _) = match kind {
-        WidgetKind::Window => {
-            let window = gtk4::Window::new();
+        WidgetKind::Window | WidgetKind::Dialog => {
+            let window = if kind == WidgetKind::Dialog {
+                let builder = gtk4::Window::builder();
+                builder
+                    .accessible_role(gtk4::AccessibleRole::Dialog)
+                    .build()
+            } else {
+                gtk4::Window::new()
+            };
             window.set_title(Some(""));
+            listen_to_keys(&shared, node, kind, &window);
             let content = container(true);
             keep_left_to_right(content.upcast_ref());
             // The theme paints the background of a window behind it; with the
@@ -97,18 +146,22 @@ pub(crate) fn create(
             }
             (view.upcast(), Some(content))
         }
-        // Not finished: an empty place, in which the columns are not seen.
         WidgetKind::Table => {
-            let place = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-            let columns = container(false);
-            columns.set_visible(false);
-            place.append(&columns);
-            (place.upcast(), Some(columns))
+            let shared = shared.clone();
+            let table = Table::new(move |heard| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                match heard {
+                    Heard::Choice => shared.signal(node, Signal::Change),
+                    Heard::Submit => shared.signal(node, Signal::Submit),
+                    Heard::Scroll => shared.outdate(node),
+                    Heard::View(rows) => shared.sink.rows_in_view(node, rows),
+                }
+            });
+            (table.upcast(), None)
         }
-        WidgetKind::TableColumn => {
-            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-            (column.upcast(), None)
-        }
+        WidgetKind::TableColumn => (Column::new(report(Signal::Click)).upcast(), None),
         WidgetKind::NativeHost => (Host::new(shared.clone(), node).upcast(), None),
         WidgetKind::Label => {
             let label = gtk4::Label::new(None);
@@ -156,7 +209,7 @@ pub(crate) fn create(
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.
-    if kind != WidgetKind::Window {
+    if !kind.is_window() {
         keep_left_to_right(&widget);
     }
     (widget, children)
@@ -320,6 +373,11 @@ pub(crate) fn move_caret(widget: &gtk4::Widget, position: i32) {
 /// Writes a property into its control. The layout properties are the core's
 /// business and have no effect here.
 pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+    // It is not on the screen itself.
+    if let Some(column) = widget.downcast_ref::<Column>() {
+        column.set(property, value);
+        return;
+    }
     let is_on = *value == Value::Bool(true);
     match property {
         PropertyId::Visible => {
@@ -389,6 +447,8 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 select.set_options(options);
             }
         }
+        PropertyId::Primary if is_on => widget.add_css_class("suggested-action"),
+        PropertyId::Primary => widget.remove_css_class("suggested-action"),
         PropertyId::Placeholder => {
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
                 let plain = self::text(value);
@@ -412,6 +472,11 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 slider.set_number(property, number);
             } else if let Some(progress) = widget.downcast_ref::<Progress>() {
                 progress.set_property_of_node(property, value);
+            }
+        }
+        PropertyId::Multiple => {
+            if let Some(table) = widget.downcast_ref::<Table>() {
+                table.set_multiple(is_on);
             }
         }
         PropertyId::Checked => {
@@ -476,6 +541,14 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         }
         return;
     }
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        describe_one(table.view().upcast_ref(), label, description);
+        return;
+    }
+    // Names its header itself.
+    if widget.is::<Column>() {
+        return;
+    }
     if let Some(progress) = widget.downcast_ref::<Progress>() {
         describe_one(progress.bar().upcast_ref(), label, description);
         return;
@@ -524,7 +597,7 @@ fn describe_toggle(toggle: &Toggle, label: &str, description: &str, text: Option
     }
 }
 
-fn describe_one(widget: &gtk4::Widget, label: &str, description: &str) {
+pub(crate) fn describe_one(widget: &gtk4::Widget, label: &str, description: &str) {
     if label.is_empty() {
         widget.reset_property(gtk4::AccessibleProperty::Label);
     } else {
@@ -581,6 +654,15 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 
 /// The answer to the core's question about a leaf.
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        let (width, height) = table.natural_size();
+        // It scrolls sideways, so the layout may make it narrower.
+        let is_least = request == MeasureRequest::MinContent;
+        return Size {
+            width: if is_least { 0 } else { width }.into(),
+            height: height.into(),
+        };
+    }
     let is_bar = widget.is::<Slider>() || widget.is::<Progress>();
     let (width, height) = match request {
         MeasureRequest::MinContent | MeasureRequest::MaxContent if is_bar => (BAR_WIDTH, 0),

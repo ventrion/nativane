@@ -183,11 +183,17 @@ fn the_spec_holds_the_first_widget_set() {
             "title width height",
             "close_requested closed",
         ),
+        (
+            "Dialog",
+            common,
+            "title width height",
+            "close_requested closed",
+        ),
         ("Column", &widget, "gap padding align justify", ""),
         ("Row", &widget, "gap padding align justify", ""),
         ("ScrollView", &widget, "axis", ""),
         ("Label", &widget, "text wrap", ""),
-        ("Button", &widget, "text", "click"),
+        ("Button", &widget, "text primary", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
         ("Checkbox", &widget, "text checked", "change"),
         ("Toggle", &widget, "text checked", "change"),
@@ -253,6 +259,7 @@ fn the_spec_holds_the_first_widget_set() {
             value("axis", "vertical"),
             text("text"),
             yes("wrap"),
+            ("primary", Default::Bool(false), None),
             text("value"),
             text("placeholder"),
             ("options", Default::Strings(Vec::new()), None),
@@ -885,8 +892,13 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
          on_close_requested on_closed child close node_id"
     );
     assert_eq!(
+        methods(NATIVANE, "Dialog"),
+        "id visible accessible_label accessible_description title width height \
+         on_close_requested on_closed child close open node_id"
+    );
+    assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window column row scroll_view label button text_input checkbox toggle slider \
+        "window dialog column row scroll_view label button text_input checkbox toggle slider \
          progress_bar select table table_column separator native_host"
     );
     // It is not in the group `item`, but can be in a Table.

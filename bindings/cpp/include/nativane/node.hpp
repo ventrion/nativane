@@ -108,14 +108,27 @@ void handle(nva_node node, nva_status (*on)(nva_node, Run, void*, nva_release_fn
 } // namespace detail
 
 /// A node that can be in another one, of whatever kind: every kind but a
-/// `window` converts to it. A function that makes a part of an interface can
+/// `window` or a `dialog` converts to it. A function that makes a part of an interface can
 /// return it.
 class child : public detail::node {
 protected:
     explicit child(nva_node handle) noexcept : node(handle) {}
 };
 
+/// What a `dialog` can be opened over: a `window` or another `dialog` converts to
+/// it.
+class owner : public detail::node {
+protected:
+    explicit owner(nva_node handle) noexcept : node(handle) {}
+};
+
 namespace detail {
+
+inline void open(nva_node dialog, const owner& owner, const call& from)
+{
+    if (dialog != 0 && owner.handle() != 0)
+        check(nva_node_open(dialog, owner.handle()), from);
+}
 
 inline void append(nva_node parent, const child& child, const call& from)
 {

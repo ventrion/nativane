@@ -195,6 +195,9 @@ static void nothing(void)
 
 static void the_first_rows_have_come(void)
 {
+    /* The platform says which rows are in view when it has laid them out. */
+    if (!shown_by_now(strstr(nva_test_rows(at.table), "r0=r0!|1") != NULL))
+        return;
     CHECK(at.records.cells >= 1 && at.records.columns == 2);
     CHECK(shows("1000 rows, 0-", "in view, r0=r0!|1, r1=r1!|1"));
     at.records.cells = 0;
@@ -235,7 +238,8 @@ static void the_order_has_changed(void)
 
 static void the_last_is_in_view(void)
 {
-    CHECK(strstr(nva_test_rows(at.table), ", r999=r999?|1") != NULL);
+    if (!shown_by_now(strstr(nva_test_rows(at.table), ", r999=r999?|1") != NULL))
+        return;
     /* Fewer records and another view in the same turn. */
     at.records.count = 2;
     CHECK(nva_node_reset_records(at.table, 2) == NVA_OK);
@@ -325,6 +329,9 @@ static void a_function_only_computes(void)
 
 static void others_have_taken_their_place(void)
 {
+    /* One row more, which the platform sees when it lays out. */
+    if (!shown_by_now(strstr(nva_test_rows(at.table), "3 rows, 0-3 in view") != NULL))
+        return;
     CHECK(at.records.counts.releases == 1);
     CHECK_TEXT(nva_test_rows(at.table), "3 rows, 0-3 in view, r0=r0!|1, *r1=r1!|1, r2=r2!|1");
     /* Without a function that finds keys, the library looks through all. */

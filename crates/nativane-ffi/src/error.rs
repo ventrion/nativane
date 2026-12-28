@@ -63,6 +63,8 @@ impl From<UsageError> for Failure {
             }
             UsageError::NoSuchProperty { .. }
             | UsageError::NoSuchEvent { .. }
+            | UsageError::NotOpened(_)
+            | UsageError::InvalidOwner(_)
             | UsageError::NotFocusable(_)
             | UsageError::NotAHost(_)
             | UsageError::TakesNoRecords(_)
@@ -81,7 +83,11 @@ impl From<UsageError> for Failure {
             | UsageError::TooDeep
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
-            | UsageError::AlwaysRoot(_) => status::TREE,
+            | UsageError::AlwaysRoot(_)
+            | UsageError::NeedsOwner(_)
+            | UsageError::OwnerNotOpen(_)
+            | UsageError::AlreadyOpen(_)
+            | UsageError::Closing(_) => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
             UsageError::TooManyNodes
             | UsageError::TooManySignals

@@ -90,14 +90,14 @@ const (
 //
 // It is shown when the function that makes it has returned.
 func (ui UI) Window() Window {
-	return Window{ui.make(C.nativane_go_make_fn(C.nva_window_new), "Window")}
+	return Window{window{ui.make(C.nativane_go_make_fn(C.nva_window_new), "Window")}}
 }
 
 // Window is a handle of a node: a top-level window of the application.
 //
 // [UI.Window] makes it. Copies stand for the same node, and every method changes it at
 // once, while the interface is built and later.
-type Window struct{ node }
+type Window struct{ window }
 
 // ID sets a property: application-chosen name of the node for tests and agents; empty means none.
 //
@@ -174,7 +174,7 @@ func (n Window) BindTitle(value Signal[string]) Window {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Window) Width(value Length) Window {
@@ -189,7 +189,7 @@ func (n Window) BindWidth(value Signal[Length]) Window {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Window) Height(value Length) Window {
@@ -232,6 +232,162 @@ func (n Window) Child(child Child) Window {
 func (n Window) Close() {
 	n.change(C.nativane_go_node_fn(C.nva_node_close), "Window", "Close")
 }
+
+// Dialog makes a node of the kind [Dialog]: a small window over another one, which the user cannot operate meanwhile.
+//
+// It is not shown until its method Open. One that never is stays, with its handlers,
+// until it is closed or the application ends.
+func (ui UI) Dialog() Dialog {
+	return Dialog{window{ui.make(C.nativane_go_make_fn(C.nva_dialog_new), "Dialog")}}
+}
+
+// Dialog is a handle of a node: a small window over another one, which the user cannot operate meanwhile.
+//
+// [UI.Dialog] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Dialog struct{ window }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Dialog) ID(value string) Dialog {
+	n.setString(C.nativane_go_string_fn(C.nva_dialog_set_id), "Dialog", "ID", value)
+	return n
+}
+
+// BindID has the property of [Dialog.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindID(value Signal[string]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_id), "Dialog", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Dialog) Visible(value bool) Dialog {
+	n.setBool(C.nativane_go_bool_fn(C.nva_dialog_set_visible), "Dialog", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Dialog.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindVisible(value Signal[bool]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_visible), "Dialog", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Dialog) AccessibleLabel(value string) Dialog {
+	n.setString(C.nativane_go_string_fn(C.nva_dialog_set_accessible_label), "Dialog", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Dialog.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindAccessibleLabel(value Signal[string]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_accessible_label), "Dialog", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Dialog) AccessibleDescription(value string) Dialog {
+	n.setString(C.nativane_go_string_fn(C.nva_dialog_set_accessible_description), "Dialog", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Dialog.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindAccessibleDescription(value Signal[string]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_accessible_description), "Dialog", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Title sets a property: title of the window.
+//
+// Default: "".
+func (n Dialog) Title(value string) Dialog {
+	n.setString(C.nativane_go_string_fn(C.nva_dialog_set_title), "Dialog", "Title", value)
+	return n
+}
+
+// BindTitle has the property of [Dialog.Title] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindTitle(value Signal[string]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_title), "Dialog", "BindTitle", value, passString)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n Dialog) Width(value Length) Dialog {
+	n.setNumber(C.nativane_go_number_fn(C.nva_dialog_set_width), "Dialog", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Dialog.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindWidth(value Signal[Length]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_width), "Dialog", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n Dialog) Height(value Length) Dialog {
+	n.setNumber(C.nativane_go_number_fn(C.nva_dialog_set_height), "Dialog", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Dialog.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Dialog) BindHeight(value Signal[Length]) Dialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_dialog_bind_height), "Dialog", "BindHeight", value, passLength)
+	return n
+}
+
+// OnCloseRequested sets the handler of an event: the user asked to close the window; with a handler the window stays open.
+//
+// It replaces the handler set before.
+func (n Dialog) OnCloseRequested(handler func()) Dialog {
+	n.onEvent(C.nativane_go_event_fn(C.nva_dialog_on_close_requested), "Dialog", "OnCloseRequested", handler)
+	return n
+}
+
+// OnClosed sets the handler of an event: the window was closed.
+//
+// It replaces the handler set before.
+func (n Dialog) OnClosed(handler func()) Dialog {
+	n.onEvent(C.nativane_go_event_fn(C.nva_dialog_on_closed), "Dialog", "OnClosed", handler)
+	return n
+}
+
+// Child puts a node into it. It takes only one, so take the present one out first with
+// its method Destroy or Detach.
+func (n Dialog) Child(child Child) Dialog {
+	n.append("Dialog", "Child", child)
+	return n
+}
+
+// Close closes it: runs the handler of [Dialog.OnClosed], and then destroys it with all
+// that is in it. Closing it again does nothing until then, and is an error later.
+func (n Dialog) Close() {
+	n.change(C.nativane_go_node_fn(C.nva_node_close), "Dialog", "Close")
+}
+
+// Open shows it over owner, a [Window] or another [Dialog], and does not wait for it to
+// be closed. While it is shown, the user cannot operate the windows that it is in front
+// of, and everything else goes on.
+//
+// It is open until it is closed, by Close or with owner. Opening it again is an error:
+// make a new one.
+func (n Dialog) Open(owner Owner) { n.open("Dialog", "Open", owner) }
 
 // Column makes a node of the kind [Column]: lays out its children from top to bottom.
 //
@@ -322,7 +478,7 @@ func (n Column) BindEnabled(value Signal[bool]) Column {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Column) Width(value Length) Column {
@@ -337,7 +493,7 @@ func (n Column) BindWidth(value Signal[Length]) Column {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Column) Height(value Length) Column {
@@ -662,7 +818,7 @@ func (n Row) BindEnabled(value Signal[bool]) Row {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Row) Width(value Length) Row {
@@ -677,7 +833,7 @@ func (n Row) BindWidth(value Signal[Length]) Row {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Row) Height(value Length) Row {
@@ -1002,7 +1158,7 @@ func (n ScrollView) BindEnabled(value Signal[bool]) ScrollView {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n ScrollView) Width(value Length) ScrollView {
@@ -1017,7 +1173,7 @@ func (n ScrollView) BindWidth(value Signal[Length]) ScrollView {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n ScrollView) Height(value Length) ScrollView {
@@ -1270,7 +1426,7 @@ func (n Label) BindEnabled(value Signal[bool]) Label {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Label) Width(value Length) Label {
@@ -1285,7 +1441,7 @@ func (n Label) BindWidth(value Signal[Length]) Label {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Label) Height(value Length) Label {
@@ -1546,7 +1702,7 @@ func (n Button) BindEnabled(value Signal[bool]) Button {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Button) Width(value Length) Button {
@@ -1561,7 +1717,7 @@ func (n Button) BindWidth(value Signal[Length]) Button {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Button) Height(value Length) Button {
@@ -1696,6 +1852,21 @@ func (n Button) BindText(value Signal[string]) Button {
 	return n
 }
 
+// Primary sets a property: whether Enter presses this button in its window, unless the control with the focus takes the key.
+//
+// Default: false.
+func (n Button) Primary(value bool) Button {
+	n.setBool(C.nativane_go_bool_fn(C.nva_button_set_primary), "Button", "Primary", value)
+	return n
+}
+
+// BindPrimary has the property of [Button.Primary] follow a signal, until that is called or
+// another signal is bound.
+func (n Button) BindPrimary(value Signal[bool]) Button {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_button_bind_primary), "Button", "BindPrimary", value, passBool)
+	return n
+}
+
 // OnClick sets the handler of an event: the user activated the button, or the header of a column.
 //
 // It replaces the handler set before.
@@ -1822,7 +1993,7 @@ func (n TextInput) BindEnabled(value Signal[bool]) TextInput {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n TextInput) Width(value Length) TextInput {
@@ -1837,7 +2008,7 @@ func (n TextInput) BindWidth(value Signal[Length]) TextInput {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n TextInput) Height(value Length) TextInput {
@@ -2121,7 +2292,7 @@ func (n Checkbox) BindEnabled(value Signal[bool]) Checkbox {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Checkbox) Width(value Length) Checkbox {
@@ -2136,7 +2307,7 @@ func (n Checkbox) BindWidth(value Signal[Length]) Checkbox {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Checkbox) Height(value Length) Checkbox {
@@ -2412,7 +2583,7 @@ func (n Toggle) BindEnabled(value Signal[bool]) Toggle {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Toggle) Width(value Length) Toggle {
@@ -2427,7 +2598,7 @@ func (n Toggle) BindWidth(value Signal[Length]) Toggle {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Toggle) Height(value Length) Toggle {
@@ -2703,7 +2874,7 @@ func (n Slider) BindEnabled(value Signal[bool]) Slider {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Slider) Width(value Length) Slider {
@@ -2718,7 +2889,7 @@ func (n Slider) BindWidth(value Signal[Length]) Slider {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Slider) Height(value Length) Slider {
@@ -3024,7 +3195,7 @@ func (n ProgressBar) BindEnabled(value Signal[bool]) ProgressBar {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n ProgressBar) Width(value Length) ProgressBar {
@@ -3039,7 +3210,7 @@ func (n ProgressBar) BindWidth(value Signal[Length]) ProgressBar {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n ProgressBar) Height(value Length) ProgressBar {
@@ -3315,7 +3486,7 @@ func (n Select) BindEnabled(value Signal[bool]) Select {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Select) Width(value Length) Select {
@@ -3330,7 +3501,7 @@ func (n Select) BindWidth(value Signal[Length]) Select {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Select) Height(value Length) Select {
@@ -3606,7 +3777,7 @@ func (n Table) BindEnabled(value Signal[bool]) Table {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Table) Width(value Length) Table {
@@ -3621,7 +3792,7 @@ func (n Table) BindWidth(value Signal[Length]) Table {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Table) Height(value Length) Table {
@@ -3932,7 +4103,7 @@ func (n TableColumn) BindText(value Signal[string]) TableColumn {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n TableColumn) Width(value Length) TableColumn {
@@ -4103,7 +4274,7 @@ func (n Separator) BindEnabled(value Signal[bool]) Separator {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n Separator) Width(value Length) Separator {
@@ -4118,7 +4289,7 @@ func (n Separator) BindWidth(value Signal[Length]) Separator {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n Separator) Height(value Length) Separator {
@@ -4349,7 +4520,7 @@ func (n NativeHost) BindEnabled(value Signal[bool]) NativeHost {
 	return n
 }
 
-// Width sets a property: width in logical pixels; for a Window, the initial content width.
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
 //
 // Default: [Auto].
 func (n NativeHost) Width(value Length) NativeHost {
@@ -4364,7 +4535,7 @@ func (n NativeHost) BindWidth(value Signal[Length]) NativeHost {
 	return n
 }
 
-// Height sets a property: height in logical pixels; for a Window, the initial content height.
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
 //
 // Default: [Auto].
 func (n NativeHost) Height(value Length) NativeHost {

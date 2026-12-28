@@ -13,6 +13,7 @@
 /* KIND(kind, name in Rust, how many children it takes, whether it takes the focus) */
 #define EVERY_KIND(KIND) \
     KIND(window, Window, 1, 0) \
+    KIND(dialog, Dialog, 1, 0) \
     KIND(column, Column, SIZE_MAX, 0) \
     KIND(row, Row, SIZE_MAX, 0) \
     KIND(scroll_view, ScrollView, 1, 0) \
@@ -38,6 +39,13 @@
     STRING(window, title) \
     LENGTH(window, width) \
     LENGTH(window, height) \
+    STRING(dialog, id) \
+    BOOL(dialog, visible) \
+    STRING(dialog, accessible_label) \
+    STRING(dialog, accessible_description) \
+    STRING(dialog, title) \
+    LENGTH(dialog, width) \
+    LENGTH(dialog, height) \
     STRING(column, id) \
     BOOL(column, visible) \
     STRING(column, accessible_label) \
@@ -120,6 +128,7 @@
     F64(button, shrink, 0.0) \
     ENUM(button, align_self, AlignSelf) \
     STRING(button, text) \
+    BOOL(button, primary) \
     STRING(text_input, id) \
     BOOL(text_input, visible) \
     STRING(text_input, accessible_label) \
@@ -277,6 +286,8 @@
 #define EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS) \
     PLAIN(window, close_requested, "") \
     PLAIN(window, closed, "") \
+    PLAIN(dialog, close_requested, "") \
+    PLAIN(dialog, closed, "") \
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
@@ -337,6 +348,7 @@
     FUNCTION(nva_node_focus) \
     FUNCTION(nva_node_scroll_into_view) \
     FUNCTION(nva_node_close) \
+    FUNCTION(nva_node_open) \
     FUNCTION(nva_table_set_records) \
     FUNCTION(nva_node_reset_records) \
     FUNCTION(nva_node_update_record) \
@@ -372,6 +384,23 @@
     FUNCTION(nva_window_bind_height) \
     FUNCTION(nva_window_on_close_requested) \
     FUNCTION(nva_window_on_closed) \
+    FUNCTION(nva_dialog_new) \
+    FUNCTION(nva_dialog_set_id) \
+    FUNCTION(nva_dialog_bind_id) \
+    FUNCTION(nva_dialog_set_visible) \
+    FUNCTION(nva_dialog_bind_visible) \
+    FUNCTION(nva_dialog_set_accessible_label) \
+    FUNCTION(nva_dialog_bind_accessible_label) \
+    FUNCTION(nva_dialog_set_accessible_description) \
+    FUNCTION(nva_dialog_bind_accessible_description) \
+    FUNCTION(nva_dialog_set_title) \
+    FUNCTION(nva_dialog_bind_title) \
+    FUNCTION(nva_dialog_set_width) \
+    FUNCTION(nva_dialog_bind_width) \
+    FUNCTION(nva_dialog_set_height) \
+    FUNCTION(nva_dialog_bind_height) \
+    FUNCTION(nva_dialog_on_close_requested) \
+    FUNCTION(nva_dialog_on_closed) \
     FUNCTION(nva_column_new) \
     FUNCTION(nva_column_set_id) \
     FUNCTION(nva_column_bind_id) \
@@ -541,6 +570,8 @@
     FUNCTION(nva_button_bind_align_self) \
     FUNCTION(nva_button_set_text) \
     FUNCTION(nva_button_bind_text) \
+    FUNCTION(nva_button_set_primary) \
+    FUNCTION(nva_button_bind_primary) \
     FUNCTION(nva_button_on_click) \
     FUNCTION(nva_text_input_new) \
     FUNCTION(nva_text_input_set_id) \

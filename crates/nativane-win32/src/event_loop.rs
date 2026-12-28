@@ -30,6 +30,8 @@ pub(crate) const TURN: u32 = 0;
 pub(crate) const FLUSH: u32 = 1;
 /// Somebody waits for a window to be drawn.
 pub(crate) const LOOK: u32 = 2;
+/// A window has got the keyboard, and may be behind a Dialog.
+pub(crate) const COVER: u32 = 3;
 
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
@@ -164,14 +166,7 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
         return false;
     };
-    // In a dialog Enter presses the button that has the focus. This window is
-    // none, for which Windows would do something else.
-    if let Some(is_first) = message.is_enter()
-        && shared.is_button(target)
-    {
-        if is_first {
-            sys::click(target);
-        }
+    if shared.is_key_handled(message, target, window) {
         return true;
     }
     if let Some(key) = message.scroll_key()

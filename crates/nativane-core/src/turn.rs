@@ -9,6 +9,7 @@ use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
 use crate::post::Budget;
 use crate::rows::Seen;
+use crate::tree::Obstacle;
 use crate::{
     Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment, NodeId,
     PropertyId, TurnError, Value, WidgetKind,
@@ -48,7 +49,7 @@ pub(crate) enum Work {
         echo: bool,
         seen: Option<Rc<Seen>>,
     },
-    /// `close` was called for the window.
+    /// `close` was called for the window. Those over it close with it.
     Closed(NodeId),
 }
 
@@ -342,9 +343,9 @@ impl Application {
         match work {
             Work::Input { event, echo, seen } => self.handle_input(event, echo, seen)?,
             Work::Closed(window) => {
-                self.emit(window, EventKind::Closed, None);
-                // Fails if the handler has destroyed the window itself.
-                let _ = self.destroy(window);
+                let mut windows = self.inner.tree.borrow().roots_over(window);
+                windows.push(window);
+                self.close_in_order(windows);
             }
         }
         Ok(())
@@ -355,16 +356,30 @@ impl Application {
     fn close_windows(&self) {
         // Also when a panic of a handler unwinds that a binding catches.
         let _done = OnDrop(|| self.inner.has_quit.set(true));
-        let roots = self.roots();
-        for &root in &roots {
-            // So that `close` does nothing in the handlers. Fails for a root that
-            // is no Window.
-            let _ = self.change(|tree| tree.start_closing(root));
+        let mut roots = Vec::new();
+        {
+            let tree = self.inner.tree.borrow();
+            for &root in tree.roots() {
+                if tree.owner(root).is_none() {
+                    roots.extend(tree.roots_over(root));
+                    roots.push(root);
+                }
+            }
         }
-        for root in roots {
-            // Nothing if the handler of another window has destroyed it.
-            self.emit(root, EventKind::Closed, None);
-            let _ = self.destroy(root);
+        self.close_in_order(roots);
+    }
+
+    /// Closes windows one after the other, in one piece.
+    fn close_in_order(&self, windows: Vec<NodeId>) {
+        for &window in &windows {
+            // So that `close` does nothing in the handlers. Fails for a root that
+            // is no window.
+            let _ = self.change(|tree| tree.start_closing(window));
+        }
+        for window in windows {
+            // Nothing if a handler has destroyed it, also its own.
+            self.emit(window, EventKind::Closed, None);
+            let _ = self.destroy(window);
         }
     }
 
@@ -435,6 +450,30 @@ impl Application {
         if echo {
             return Err(InputError::Echo { event });
         }
+        // What the user does to a window that is closing comes too late, as the second
+        // click of a double click on "OK". What was typed or selected is stored all the
+        // same.
+        let is_edit = matches!(
+            event,
+            InputEvent::Edit { .. } | InputEvent::SelectRows { .. }
+        );
+        if !is_edit && self.is_closing(node) {
+            return Ok(());
+        }
+        if let InputEvent::Enter { .. } = event {
+            if kind == WidgetKind::Table {
+                let is_used = !self.is_operable(node)
+                    || self.has_selected(node) && self.emit(node, EventKind::Submit, None);
+                if !is_used {
+                    self.press_primary_around(node);
+                }
+            } else if self.parent(node) == Ok(None) {
+                self.press_primary(node);
+            } else {
+                return Err(InputError::WrongKind { event, kind });
+            }
+            return Ok(());
+        }
         let Some(signature) = event.signature(kind) else {
             return Err(InputError::WrongKind { event, kind });
         };
@@ -459,19 +498,50 @@ impl Application {
             }
             InputEvent::Submit { .. } if kind == WidgetKind::Table && !self.has_selected(node) => {}
             InputEvent::Click { .. } | InputEvent::Submit { .. } => {
-                let is_operable = self.inner.tree.borrow().obstacle(node).is_none();
-                if is_operable {
-                    self.emit(node, signature.kind, None);
+                let is_handled = !self.is_operable(node) || self.emit(node, signature.kind, None);
+                // Enter in a text input that does nothing with it. For a Table this is a
+                // double click, which is no Enter.
+                if kind == WidgetKind::TextInput && !is_handled {
+                    self.press_primary_around(node);
                 }
             }
+            InputEvent::Enter { .. } => {}
             InputEvent::CloseRequested { .. } => {
-                if !self.emit(node, signature.kind, None) {
+                let obstacle = self.inner.tree.borrow().obstacle(node);
+                if matches!(obstacle, Some(Obstacle::Covered(_))) {
+                    // The platform has let the user reach a window behind another.
+                } else if !self.emit(node, signature.kind, None) {
                     // Cannot fail, the node exists and has the event.
                     let _ = self.close(node);
                 }
             }
         }
         Ok(())
+    }
+
+    /// Whether the window that a node is in is about to be destroyed.
+    fn is_closing(&self, node: NodeId) -> bool {
+        let tree = self.inner.tree.borrow();
+        tree.top(node).is_some_and(|root| tree.is_closing(root))
+    }
+
+    /// Whether nothing keeps the user from operating a node.
+    fn is_operable(&self, node: NodeId) -> bool {
+        self.inner.tree.borrow().obstacle(node).is_none()
+    }
+
+    /// Enter in a control that has no use for the key.
+    fn press_primary_around(&self, node: NodeId) {
+        let root = self.inner.tree.borrow().top(node);
+        root.into_iter().for_each(|root| self.press_primary(root));
+    }
+
+    /// Enter in a root, with no control that takes the key.
+    fn press_primary(&self, root: NodeId) {
+        let button = self.inner.tree.borrow().primary_button(root);
+        if let Some(button) = button.filter(|button| self.is_operable(*button)) {
+            self.emit(button, EventKind::Click, None);
+        }
     }
 
     /// Tells of a value that the user has changed, if it is another one.

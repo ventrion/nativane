@@ -1,7 +1,7 @@
 //! The classes of the backend's own windows, and what arrives in them.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
@@ -19,7 +19,7 @@ use windows::Win32::UI::Controls::{
     TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
-use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN, VK_SPACE};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SUBCLASSPROC, SetWindowSubclass,
 };
@@ -30,9 +30,21 @@ use super::{Area, CheckState, Styles, Way, edit, is_themed, range, select, view,
 
 /// The styles of a window: a frame to resize it with, a title bar and its
 /// buttons. It does not draw where its controls are.
-pub(super) const WINDOW_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
+const WINDOW_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
     wm::WINDOW_STYLE(wm::WS_OVERLAPPEDWINDOW.0 | wm::WS_CLIPCHILDREN.0),
     wm::WINDOW_EX_STYLE(0),
+);
+
+/// Those of a Dialog: only the button that closes it, and no icon.
+const DIALOG_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
+    wm::WINDOW_STYLE(
+        wm::WS_POPUP.0
+            | wm::WS_CAPTION.0
+            | wm::WS_SYSMENU.0
+            | wm::WS_THICKFRAME.0
+            | wm::WS_CLIPCHILDREN.0,
+    ),
+    wm::WS_EX_DLGMODALFRAME,
 );
 
 /// The bits of the style of a Label that say what kind of `STATIC` it is.
@@ -75,8 +87,12 @@ pub(crate) enum Message<'a> {
     /// How large the window wants to be with another scale.
     Rescaling(u32, &'a mut SIZE),
     CloseRequested,
+    /// Windows is about to show the window again that it has hidden with its owner.
+    Reappearing,
     /// Another window gets the keyboard.
     Deactivating,
+    /// The window is the one with the keyboard now, or once the user comes back.
+    Activated,
     /// The window itself has got the focus, and not a control in it.
     Focused,
     /// A control tells something.
@@ -130,6 +146,9 @@ pub(crate) enum Message<'a> {
     Posted(u32),
     Timer,
 }
+
+/// What a window is told that is shown because its owner is.
+const SHOWN_WITH_OWNER: isize = wm::SW_PARENTOPENING.0 as isize;
 
 /// The first number for a message of an application.
 pub(super) const POSTED: u32 = wm::WM_APP;
@@ -239,9 +258,34 @@ unsafe extern "system" fn separator_procedure(
     }
 }
 
+thread_local! {
+    static IS_MARKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Gives a push button the mark of the one that Enter presses, or takes it away.
+pub(crate) fn mark_as_default(button: HWND, is_default: bool) {
+    let kind = if is_default {
+        wm::BS_DEFPUSHBUTTON
+    } else {
+        wm::BS_PUSHBUTTON
+    };
+    let (kind, is_drawn) = (WPARAM(kind as usize), LPARAM(1));
+    let before = IS_MARKING.replace(true);
+    // SAFETY: the message has no pointers. It changes nothing else of the style.
+    unsafe { wm::SendMessageW(button, wm::BM_SETSTYLE, Some(kind), Some(is_drawn)) };
+    IS_MARKING.set(before);
+}
+
 /// Windows takes the second of two fast clicks for a double click. A button with
 /// `BS_NOTIFY`, which it needs to tell of the focus, only reports that one, and no
 /// click follows. So it is a click like any other.
+///
+/// Space presses a button when it is let go. One that was held already when the
+/// button got the focus was meant for another, and does not press this one.
+///
+/// Which button is marked as the default is the backend's to say, see
+/// [`mark_as_default`]. Windows takes the mark from every button but the one that Tab
+/// leads to.
 unsafe extern "system" fn button_procedure(
     button: HWND,
     message: u32,
@@ -250,14 +294,22 @@ unsafe extern "system" fn button_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    const SPACE: usize = VK_SPACE.0 as usize;
     let message = match message {
         wm::WM_LBUTTONDBLCLK => wm::WM_LBUTTONDOWN,
         _ => message,
     };
     // SAFETY: the calls get what this function was called with.
     unsafe {
-        if message == wm::WM_NCDESTROY {
-            let _ = RemoveWindowSubclass(button, Some(button_procedure), id);
+        match message {
+            wm::WM_KEYDOWN if wparam.0 == SPACE && lparam.0 & (1 << 30) != 0 => {
+                return LRESULT(0);
+            }
+            wm::BM_SETSTYLE if !IS_MARKING.get() => return LRESULT(0),
+            wm::WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(button, Some(button_procedure), id);
+            }
+            _ => {}
         }
         DefSubclassProc(button, message, wparam, lparam)
     }
@@ -458,7 +510,11 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             }
             wm::WM_GETDPISCALEDSIZE => Message::Rescaling(low, (lparam.0 as *mut SIZE).as_mut()?),
             wm::WM_CLOSE => Message::CloseRequested,
+            wm::WM_SHOWWINDOW if wparam.0 != 0 && lparam.0 == SHOWN_WITH_OWNER => {
+                Message::Reappearing
+            }
             wm::WM_ACTIVATE if low == wm::WA_INACTIVE => Message::Deactivating,
+            wm::WM_ACTIVATE => Message::Activated,
             wm::WM_SETFOCUS => Message::Focused,
             wm::WM_KILLFOCUS => Message::Unfocused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
@@ -504,12 +560,22 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
 }
 
 /// The classes of the backend's own windows.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Class {
-    /// A Window.
     Window,
+    Dialog,
     /// The window that nobody sees: see [`hub`](crate::backend::Shared::hub).
     Hub,
+}
+
+impl Class {
+    pub(super) fn styles(self) -> (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) {
+        match self {
+            Class::Window => WINDOW_STYLES,
+            Class::Dialog => DIALOG_STYLES,
+            Class::Hub => (wm::WS_POPUP, wm::WS_EX_TOOLWINDOW),
+        }
+    }
 }
 
 /// The module that this code is in, which may be a library.
@@ -571,14 +637,11 @@ pub(super) fn register() -> Result<()> {
 /// knows it.
 pub(crate) fn create_window(class: Class) -> Result<HWND> {
     register()?;
-    let (style, extended) = match class {
-        Class::Window => WINDOW_STYLES,
-        Class::Hub => (wm::WS_POPUP, wm::WS_EX_TOOLWINDOW),
-    };
+    let (style, extended) = class.styles();
     let place = wm::CW_USEDEFAULT;
     let (x, size) = match class {
         Class::Window => (place, place),
-        Class::Hub => (0, 0),
+        Class::Dialog | Class::Hub => (0, 0),
     };
     // SAFETY: the class is registered, and its name and the title are static.
     let window = unsafe {

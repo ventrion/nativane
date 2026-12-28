@@ -343,7 +343,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -354,8 +354,8 @@ A top-level window of the application.
 | Property | Default | What it is |
 |---|---|---|
 | `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window. |
-| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window, the initial content width. |
-| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window, the initial content height. |
+| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
 Shared properties: [common](#shared-common).
 
@@ -381,6 +381,48 @@ window.OnCloseRequested(func() {
 })
 // Runs when the window is closed. The application ends with its last one.
 window.OnClosed(func() { fmt.Println("closed") })
+```
+
+### Dialog
+
+A small window over another one, which the user cannot operate meanwhile.
+
+`ui.Dialog()` makes one, a `nativane.Dialog`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window. |
+| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnCloseRequested(handler)` | `func()` | The user asked to close the window; with a handler the window stays open. |
+| `OnClosed(handler)` | `func()` | The window was closed. |
+
+[Other methods](#other-methods): `Child(node)`, `Open(window)`, `Close()`.
+
+```go
+name := nativane.NewState(ui, "notes.txt")
+rename := func() {
+	text := nativane.NewState(ui, name.Get())
+	dialog := ui.Dialog().Title("Rename")
+	cancel := ui.Button().Text("Cancel").OnClick(dialog.Close)
+	// Enter presses it, also in the text input.
+	confirm := ui.Button().Text("Rename").Primary(true).OnClick(func() {
+		name.Set(text.Get())
+		dialog.Close()
+	})
+	dialog.Child(ui.Column().Padding(16).Gap(12).Align(nativane.AlignStretch).Children(
+		ui.TextInput().AccessibleLabel("Name").BindValue(text).OnChange(text.Set),
+		ui.Row().Gap(8).Justify(nativane.JustifyEnd).Children(cancel, confirm),
+	))
+	// Returns at once. Until the dialog is closed, the user cannot operate window.
+	dialog.Open(window)
+}
+button := ui.Button().ID("rename").Text("Rename").OnClick(rename)
 ```
 
 ### Column
@@ -495,6 +537,7 @@ A push button.
 | Property | Default | What it is |
 |---|---|---|
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Primary(value bool)`<br>`BindPrimary(value Signal[bool])` | `false` | Whether Enter presses this button in its window, unless the control with the focus takes the key. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -739,7 +782,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` has these.
+Every kind except `Window` and `Dialog` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -747,12 +790,12 @@ Every kind except `Window` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` has these.
 
 | Property | Default | What it is |
 |---|---|---|
-| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window, the initial content width. |
-| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window, the initial content height. |
+| `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 | `MinWidth(value Length)`<br>`BindMinWidth(value Signal[Length])` | `Auto` | Smallest width the layout may give the node. |
 | `MinHeight(value Length)`<br>`BindMinHeight(value Signal[Length])` | `Auto` | Smallest height the layout may give the node. |
 | `MaxWidth(value Length)`<br>`BindMaxWidth(value Signal[Length])` | `Auto` | Largest width the layout may give the node. |
@@ -765,15 +808,16 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `Child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
+| `Child(node)` | Window, Dialog, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
 | `Children(first, second)` | Column, Row | Adds several nodes, as `child` does. |
 | `Insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `Clear()` | Column, Row | Destroys all children. |
 | `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `ScrollIntoView()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `Close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
-| `Detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `Open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
+| `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
+| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

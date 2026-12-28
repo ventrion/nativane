@@ -345,7 +345,7 @@ Any `NSView` that is in no other view will do. The host retains it, so compile w
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
 
 ### Window
 
@@ -356,8 +356,8 @@ A top-level window of the application.
 | Property | Default | What it is |
 |---|---|---|
 | `title(const property<std::string>& title)` | `""` | Title of the window. |
-| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window, the initial content width. |
-| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window, the initial content height. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
 Shared properties: [common](#shared-common).
 
@@ -382,6 +382,54 @@ window
     })
     // Runs when the window is closed. The application ends with its last one.
     .on_closed([] { std::cout << "closed\n"; });
+```
+
+### Dialog
+
+A small window over another one, which the user cannot operate meanwhile.
+
+`ui.dialog()` makes one, a `nativane::dialog`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_close_requested(handler)` | `void()` | The user asked to close the window; with a handler the window stays open. |
+| `on_closed(handler)` | `void()` | The window was closed. |
+
+[Other methods](#other-methods): `child(node)`, `open(window)`, `close()`.
+
+```cpp
+auto name = ui.state("notes.txt");
+auto rename = [=] {
+    auto text = ui.state(name.get());
+    auto dialog = ui.dialog().title("Rename");
+    auto cancel = ui.button().text("Cancel").on_click([=] { dialog.close(); });
+    // Enter presses it, also in the text input.
+    auto confirm = ui.button().text("Rename").primary(true).on_click([=] {
+        name.set(text.get());
+        dialog.close();
+    });
+    dialog.child(ui.column()
+            .padding(16)
+            .gap(12)
+            .align(nativane::align::stretch)
+            .child(ui.text_input().accessible_label("Name").value(text).on_change(
+                [=](const std::string& value) { text.set(value); }))
+            .child(ui.row()
+                    .gap(8)
+                    .justify(nativane::justify::end)
+                    .children({cancel, confirm})));
+    // Returns at once. Until the dialog is closed, the user cannot operate `window`.
+    dialog.open(window);
+};
+auto button = ui.button().id("rename").text("Rename").on_click(rename);
 ```
 
 ### Column
@@ -495,6 +543,7 @@ A push button.
 | Property | Default | What it is |
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `primary(const property<bool>& primary)` | `false` | Whether Enter presses this button in its window, unless the control with the focus takes the key. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -742,7 +791,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` has these.
+Every kind except `Window` and `Dialog` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -750,12 +799,12 @@ Every kind except `Window` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` has these.
 
 | Property | Default | What it is |
 |---|---|---|
-| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window, the initial content width. |
-| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window, the initial content height. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 | `min_width(const property<nativane::length>& min_width)` | `length::auto_` | Smallest width the layout may give the node. |
 | `min_height(const property<nativane::length>& min_height)` | `length::auto_` | Smallest height the layout may give the node. |
 | `max_width(const property<nativane::length>& max_width)` | `length::auto_` | Largest width the layout may give the node. |
@@ -768,15 +817,16 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
+| `child(node)` | Window, Dialog, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
 | `children({first, second})` | Column, Row | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
-| `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
+| `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
+| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

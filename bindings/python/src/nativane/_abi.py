@@ -63,6 +63,7 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_focus": "Status(Node)",
     "nva_node_scroll_into_view": "Status(Node)",
     "nva_node_close": "Status(Node)",
+    "nva_node_open": "Status(Node, Node)",
     "nva_table_set_records": (
         "Status(Node, Size, nva_cells_fn, nva_keys_fn, nva_find_fn, UserData, nva_release_fn)"
     ),
@@ -120,6 +121,39 @@ FUNCTIONS: Final[dict[str, str]] = {
         "Status(Node, nva_event_fn, UserData, nva_release_fn)"
     ),
     "nva_window_on_closed": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_dialog_new": "Node(App)",
+    "nva_dialog_set_id": "Status(Node, Text, Size)",
+    "nva_dialog_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_set_visible": "Status(Node, Bool)",
+    "nva_dialog_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_dialog_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_dialog_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_set_title": "Status(Node, Text, Size)",
+    "nva_dialog_bind_title": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_set_width": "Status(Node, F64)",
+    "nva_dialog_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_set_height": "Status(Node, F64)",
+    "nva_dialog_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_on_close_requested": (
+        "Status(Node, nva_event_fn, UserData, nva_release_fn)"
+    ),
+    "nva_dialog_on_closed": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
     "nva_column_new": "Node(App)",
     "nva_column_set_id": "Status(Node, Text, Size)",
     "nva_column_bind_id": (
@@ -451,6 +485,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_button_set_text": "Status(Node, Text, Size)",
     "nva_button_bind_text": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_button_set_primary": "Status(Node, Bool)",
+    "nva_button_bind_primary": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_button_on_click": "Status(Node, nva_event_fn, UserData, nva_release_fn)",

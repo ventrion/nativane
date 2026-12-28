@@ -25,6 +25,7 @@ const NAMES: &[&str] = &[
     "Auto",
     "BuildError",
     "Child",
+    "Owner",
     "Combine",
     "Error",
     "Insets",
@@ -201,6 +202,10 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     };
     let ty = &methods.ty;
     let shown = match kind.is_child() {
+        _ if kind.owned => {
+            "It is not shown until its method Open. One that never is stays, with its handlers,\n\
+             until it is closed or the application ends."
+        }
         true => {
             "It is not shown until it is the child of another node. One that never is stays,\n\
              with its handlers, until it is destroyed or the application ends."
@@ -220,7 +225,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     );
     let value = match kind.is_child() {
         true => format!("{ty}{{item{{{made}}}}}"),
-        false => format!("{ty}{{{made}}}"),
+        false => format!("{ty}{{window{{{made}}}}}"),
     };
     let _ = writeln!(out, "func (ui UI) {ty}() {ty} {{\n\treturn {value}\n}}");
     comment(
@@ -232,7 +237,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             lower_first(&kind.doc)
         ),
     );
-    let base = if kind.is_child() { "item" } else { "node" };
+    let base = if kind.is_child() { "item" } else { "window" };
     let _ = writeln!(out, "type {ty} struct{{ {base} }}");
 
     // `Spec::parse` only accepts names of properties that exist.
@@ -273,6 +278,21 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
                 "Close closes it: runs the handler of [{ty}.OnClosed], and then destroys it with all\n\
                  that is in it. Closing it again does nothing until then, and is an error later."
             ),
+        );
+    }
+    if kind.owned {
+        let doc = "Open shows it over owner, a [Window] or another [Dialog], and does not wait for it to\n\
+             be closed. While it is shown, the user cannot operate the windows that it is in front\n\
+             of, and everything else goes on.\n\n\
+             It is open until it is closed, by Close or with owner. Opening it again is an error:\n\
+             make a new one.";
+        out.push('\n');
+        for line in doc.lines() {
+            let _ = writeln!(out, "{}", format!("// {line}").trim_end());
+        }
+        let _ = writeln!(
+            out,
+            "func (n {ty}) Open(owner Owner) {{ n.open(\"{ty}\", \"Open\", owner) }}"
         );
     }
     if kind.is_child() {

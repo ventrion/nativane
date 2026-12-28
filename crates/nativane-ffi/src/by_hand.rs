@@ -152,6 +152,10 @@ pub(crate) fn node_insert(parent: u64, child: u64, index: usize) -> Outcome<()> 
     })
 }
 
+pub(crate) fn node_open(node: u64, owner: u64) -> Outcome<()> {
+    with_child(node, owner, Application::open)
+}
+
 fn with_child(
     parent: u64,
     child: u64,

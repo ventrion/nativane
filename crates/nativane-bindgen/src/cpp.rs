@@ -236,6 +236,10 @@ fn ui(out: &mut String, spec: &Spec) {
     );
     for kind in &spec.kinds {
         let shown = match kind.is_child() {
+            _ if kind.owned => {
+                "It is not shown until its method `open`. One that never is stays, with its\n    \
+                 /// handlers, until it is closed or the application ends."
+            }
             true => {
                 "It is not shown until it is the child of another node. One that never is\n    \
                  /// stays, with its handlers, until it is destroyed or the application ends."
@@ -295,7 +299,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     let base = if kind.is_child() {
         "nativane::child"
     } else {
-        "detail::node"
+        "nativane::owner"
     };
     let _ = writeln!(
         out,
@@ -352,6 +356,23 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
             "close",
             "Closes it: runs the handler of `on_closed`, and then destroys it with all that\n\
              is in it. Closing it again does nothing until then, and is an error later.",
+        );
+    }
+    if kind.owned {
+        let doc = "Shows it over `below`, a `window` or another `dialog`, and does not wait for it\n\
+             to be closed. While it is shown, the user cannot operate the windows that it is\n\
+             in front of, and everything else goes on.\n\n\
+             It is open until it is closed, by `close` or with `below`. Opening it again is an\n\
+             error: make a new one.";
+        for line in doc.lines() {
+            let line = format!("    /// {line}");
+            let _ = writeln!(out, "{}", line.trim_end());
+        }
+        let _ = writeln!(
+            out,
+            "    void open(const nativane::owner& below,\n        {WHERE}) const\n    {{\n        \
+             detail::open(handle(), below, {});\n    }}\n",
+            class.call("open")
         );
     }
     if kind.is_child() {

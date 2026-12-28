@@ -264,6 +264,19 @@ pub enum Op {
         /// Its position, counted from 0.
         index: usize,
     },
+    /// Show a Dialog over its owner, a root that is open. From now on it is a root, and
+    /// stays one until its `Destroy`, which comes before that of the owner.
+    ///
+    /// It is shown while it and all that it is over are visible, once it has its first
+    /// frame. While it is, the user can operate nothing of the owner, and, as several can
+    /// be open over one Window, directly or over each other, only the last of them that
+    /// was opened and is shown. It gets the focus, and what had it before gets it back.
+    Open {
+        /// The Dialog.
+        node: NodeId,
+        /// The Window or Dialog that it is over.
+        owner: NodeId,
+    },
     /// Take `child` away from its parent, and keep its control and its whole
     /// subtree: it is inserted elsewhere later in the batch, or in a later
     /// one, or destroyed without having been inserted again.
@@ -479,7 +492,7 @@ impl Action {
             Action::ScrollToKey(_) => kind == WidgetKind::Table,
             // The core makes them itself.
             Action::ScrollToRow(_) | Action::SelectRows(_) => false,
-            Action::Close | Action::Resize { .. } => kind == WidgetKind::Window,
+            Action::Close | Action::Resize { .. } => kind.is_window(),
         };
         if !is_there {
             return Err(ActionError::Unsupported);
@@ -513,6 +526,9 @@ pub enum ActionError {
     /// On the web also if the page has made the application inert.
     #[error("the node is not shown")]
     Hidden,
+    /// The window that the node is in is behind this one, a Dialog.
+    #[error("a Dialog is in front of the window that the node is in")]
+    Covered(NodeId),
     /// The node or an ancestor is disabled.
     #[error("the node is disabled")]
     Disabled,

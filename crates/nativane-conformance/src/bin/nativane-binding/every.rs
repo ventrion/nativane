@@ -105,6 +105,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .text("text of Button é🙂")
+            .primary(true)
             .on_click(move || log.event("button", "click")),
     );
     all.child(
@@ -176,10 +177,10 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(28)
-            .minimum(29)
-            .maximum(30)
-            .step(31)
+            .value(29)
+            .minimum(30)
+            .maximum(31)
+            .step(32)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -196,8 +197,8 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(28)
-            .maximum(30)
+            .value(29)
+            .maximum(31)
             .indeterminate(true),
     );
     all.child(
@@ -354,5 +355,20 @@ pub(crate) fn every(ui: Ui) {
             .max_height(Length::AUTO),
     );
     all.child(ui.column().id("insets_uniform").padding(18));
+    let owner = ui.window().id("owner");
+    ui.dialog()
+        .id("dialog")
+        .accessible_label("accessible_label of Dialog é🙂")
+        .accessible_description("accessible_description of Dialog é🙂")
+        .title("title of Dialog é🙂")
+        .width(105)
+        .height(106)
+        .on_close_requested(move || log.event("dialog", "close_requested"))
+        .open(owner);
+    ui.dialog().id("dialog_visible").visible(false).open(owner);
+    ui.dialog()
+        .id("dialog_closed")
+        .on_closed(move || log.event("dialog_closed", "closed"))
+        .open(owner);
     all.child(log.label());
 }

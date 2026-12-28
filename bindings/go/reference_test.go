@@ -165,6 +165,30 @@ func exampleToggle(ui nativane.UI) nativane.Child {
 	return dark
 }
 
+func exampleDialog(ui nativane.UI, window nativane.Window) nativane.Child {
+	// snippet: Dialog
+	name := nativane.NewState(ui, "notes.txt")
+	rename := func() {
+		text := nativane.NewState(ui, name.Get())
+		dialog := ui.Dialog().Title("Rename")
+		cancel := ui.Button().Text("Cancel").OnClick(dialog.Close)
+		// Enter presses it, also in the text input.
+		confirm := ui.Button().Text("Rename").Primary(true).OnClick(func() {
+			name.Set(text.Get())
+			dialog.Close()
+		})
+		dialog.Child(ui.Column().Padding(16).Gap(12).Align(nativane.AlignStretch).Children(
+			ui.TextInput().AccessibleLabel("Name").BindValue(text).OnChange(text.Set),
+			ui.Row().Gap(8).Justify(nativane.JustifyEnd).Children(cancel, confirm),
+		))
+		// Returns at once. Until the dialog is closed, the user cannot operate window.
+		dialog.Open(window)
+	}
+	button := ui.Button().ID("rename").Text("Rename").OnClick(rename)
+	// end: Dialog
+	return button
+}
+
 func exampleSelect(ui nativane.UI) nativane.Child {
 	// snippet: Select
 	paper := nativane.NewState(ui, "A4")
@@ -262,6 +286,8 @@ func exampleChildren(ui nativane.UI) nativane.Child {
 func TestReferenceKinds(t *testing.T) {
 	told := run(t, func(ui nativane.UI) []func() {
 		settingsWindow(ui)
+		below := ui.Window()
+		below.Child(exampleDialog(ui, below))
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),

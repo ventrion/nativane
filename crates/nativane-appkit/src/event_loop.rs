@@ -81,12 +81,10 @@ impl Shared {
 pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut() -> bool) {
     let is_over = RefCell::new(is_over);
     let is_done = Cell::new(false);
+    let has_ended_it = Cell::new(false);
     let look = || {
-        // Not from within itself, as with a loop in a handler. And not again: what was so
-        // when the loop was stopped may not be so any more when that has happened.
-        if !is_done.get()
-            && let Ok(mut is_over) = is_over.try_borrow_mut()
-        {
+        // Not from within itself, as with a loop in a handler.
+        if let Ok(mut is_over) = is_over.try_borrow_mut() {
             is_done.set(is_over());
         }
         is_done.get()
@@ -98,18 +96,22 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
             app.quit();
         }
         if look() {
+            has_ended_it.set(true);
             end_loop(&platform);
         }
     };
     let panic = autoreleasepool(|_| {
         let panic = Observer::during(main, LAST, &stop, || {
             while !look() {
+                has_ended_it.set(false);
                 platform.run();
                 if let Some(panic) = sys::take_panic() {
                     return Some(panic);
                 }
-                // Somebody else has stopped it, a library for example.
-                if !look() {
+                // Somebody else has stopped it, a library for example. Not if the
+                // loop did that itself, and what is asked holds no more: AppKit runs
+                // the loop while a sheet slides, in the middle of what is under way.
+                if !has_ended_it.get() && !look() {
                     app.quit();
                 }
             }

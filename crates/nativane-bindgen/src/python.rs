@@ -29,6 +29,7 @@ const TYPES: &[&str] = &[
     "Error",
     "False",
     "Focusable",
+    "Openable",
     "HostContent",
     "Insets",
     "Texts",
@@ -62,6 +63,7 @@ const HANDLE_METHODS: &[&str] = &[
     "focus",
     "insert",
     "node_id",
+    "open",
     "remove_content",
     "scroll_into_view",
 ];
@@ -198,7 +200,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._callbacks import {}\n\
          from ._host import HostContent\n\
          from ._library import library\n\
-         from ._node import (\n    Child,\n    Closable,\n    Focusable,\n    TakesChild,\n    \
+         from ._node import (\n    Child,\n    Closable,\n    Focusable,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
@@ -274,7 +276,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
         bases.push("Focusable");
     }
     if kind.events.iter().any(|event| event.name == CLOSED) {
-        bases.push("Closable");
+        bases.push(if kind.owned { "Openable" } else { "Closable" });
     }
     if kind.is_child() {
         bases.push("Child");
@@ -445,6 +447,10 @@ fn ui(out: &mut String, spec: &Spec) {
         let name = &kind.name;
         let method = method(name);
         let shown = match kind.is_child() {
+            _ if kind.owned => {
+                "It is not shown until its method ``open``. One that never is stays, with its \
+                 handlers, until it is closed or the application ends."
+            }
             true => {
                 "It is not shown until it is the child of another node. One that never is \
                  stays, with its handlers, until it is destroyed or the application ends."

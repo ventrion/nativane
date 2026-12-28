@@ -1,5 +1,5 @@
 //! The user edits a text and confirms it, and a handler rewrites what was
-//! entered.
+//! entered. Without a handler for that, it presses the primary button.
 
 use nativane::Ui;
 use nativane::untyped::PropertyId;
@@ -38,6 +38,14 @@ fn build(ui: Ui) {
             .padding(16)
             .gap(8)
             .child(input)
+            .child(ui.text_input().id("other").accessible_label("Other"))
+            .child(
+                ui.button()
+                    .id("go")
+                    .text("Go")
+                    .primary(true)
+                    .on_click(move || log.event("go", "click")),
+            )
             .child(ui.label().id("sent").text(sent))
             .child(log.label()),
     );
@@ -66,6 +74,9 @@ fn check(ui: &mut Driver) {
 
     ui.submit("code", &["code.submit"]);
     ui.expect("sent", PropertyId::Text, "GRÜSSE 🙂");
+    // Without a handler for it, Enter presses the primary button.
+    ui.expect("go", PropertyId::Primary, true);
+    ui.submit("other", &["go.click"]);
     ui.expect_layout(|at| at.at_least("width of the text", at.width("sent"), 30.0));
     ui.expect("code", PropertyId::Value, "");
     ui.submit("code", &["code.submit"]);

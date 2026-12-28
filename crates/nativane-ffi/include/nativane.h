@@ -355,7 +355,8 @@ int32_t nva_app_has(nva_app app, nva_capability capability);
    application is destroyed. */
 
 /* Puts a node into another one, after its other children. A child of another
-   node is moved. A Window takes one child, a Column or Row any number. */
+   node is moved. A Window or Dialog takes one child, a Column or Row any
+   number. */
 nva_status nva_node_append(nva_node parent, nva_node child);
 
 /* The same, but the child is at `index` afterwards, counted from 0. */
@@ -379,12 +380,19 @@ nva_status nva_node_focus(nva_node node);
 /* Scrolls every ScrollView that a node is in, as far as needed to show the
    node, when all changes made so far are shown. In each ScrollView the last
    call before that counts. Without effect if the node is not shown by then. A
-   Window, which is never in one, is NVA_ERROR_TREE. */
+   Window or Dialog, which is never in one, is NVA_ERROR_TREE. */
 nva_status nva_node_scroll_into_view(nva_node node);
 
-/* Closes a Window: its handler for `closed` runs, and then it is destroyed with
-   all that is in it. */
+/* Closes a Window or Dialog: its handler for `closed` runs, and then it is
+   destroyed with all that is in it. The Dialogs over it are closed before
+   it. */
 nva_status nva_node_close(nva_node node);
+
+/* Shows a Dialog over a Window or another Dialog, and does not wait for it to
+   be closed. While it is shown, the user cannot operate the windows that it is
+   in front of, and everything else goes on. Opening one that is open already,
+   or over a Dialog that is not, is NVA_ERROR_TREE. */
+nva_status nva_node_open(nva_node node, nva_node owner);
 
 /* ---- Records -------------------------------------------------------------- */
 
@@ -418,7 +426,8 @@ nva_status nva_node_update_record(nva_node node, size_t index);
 
 /* Scrolls a Table, as far as needed to show the record with this key, when all
    changes made so far are shown. The last call before that counts. Without
-   effect if there is no such record then, or the Table is not shown. */
+   effect if there is no such record then, or the Table is not shown. A platform
+   that has not laid the Table out scrolls with its next picture. */
 nva_status nva_node_scroll_to(nva_node node, const char *key, size_t key_len);
 
 /* ---- Signals -------------------------------------------------------------- */
@@ -556,8 +565,8 @@ nva_status nva_window_bind_title(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_window_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -566,8 +575,8 @@ nva_status nva_window_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_window_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -582,6 +591,91 @@ nva_status nva_window_on_close_requested(nva_node node, nva_event_fn handler,
 
 /* The window was closed. */
 nva_status nva_window_on_closed(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- Dialog --------------------------------------------------------------- */
+
+/* A small window over another one, which the user cannot operate meanwhile. */
+
+/* Makes a Dialog. Returns 0 if it fails. */
+nva_node nva_dialog_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_dialog_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_dialog_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_dialog_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_dialog_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_dialog_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_dialog_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_dialog_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_dialog_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Title of the window. Default: "". */
+nva_status nva_dialog_set_title(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `title` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_dialog_bind_title(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
+nva_status nva_dialog_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_dialog_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
+nva_status nva_dialog_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_dialog_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user asked to close the window; with a handler the window stays open. */
+nva_status nva_dialog_on_close_requested(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* The window was closed. */
+nva_status nva_dialog_on_closed(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- Column --------------------------------------------------------------- */
@@ -640,8 +734,8 @@ nva_status nva_column_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_column_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -650,8 +744,8 @@ nva_status nva_column_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_column_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -820,8 +914,8 @@ nva_status nva_row_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_row_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -830,8 +924,8 @@ nva_status nva_row_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_row_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1002,8 +1096,8 @@ nva_status nva_scroll_view_bind_enabled(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_scroll_view_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1012,8 +1106,8 @@ nva_status nva_scroll_view_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_scroll_view_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1153,8 +1247,8 @@ nva_status nva_label_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_label_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1163,8 +1257,8 @@ nva_status nva_label_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_label_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1315,8 +1409,8 @@ nva_status nva_button_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_button_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1325,8 +1419,8 @@ nva_status nva_button_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_button_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1411,6 +1505,16 @@ nva_status nva_button_bind_text(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
+/* Whether Enter presses this button in its window, unless the control with the
+   focus takes the key. Default: 0. */
+nva_status nva_button_set_primary(nva_node node, nva_bool value);
+
+/* Has `primary` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_button_bind_primary(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
 /* The user activated the button, or the header of a column. */
 nva_status nva_button_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
@@ -1471,8 +1575,8 @@ nva_status nva_text_input_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_text_input_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1481,8 +1585,8 @@ nva_status nva_text_input_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_text_input_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1646,8 +1750,8 @@ nva_status nva_checkbox_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_checkbox_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1656,8 +1760,8 @@ nva_status nva_checkbox_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_checkbox_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1812,8 +1916,8 @@ nva_status nva_toggle_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_toggle_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1822,8 +1926,8 @@ nva_status nva_toggle_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_toggle_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -1978,8 +2082,8 @@ nva_status nva_slider_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_slider_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -1988,8 +2092,8 @@ nva_status nva_slider_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_slider_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -2164,8 +2268,8 @@ nva_status nva_progress_bar_bind_enabled(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_progress_bar_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -2174,8 +2278,8 @@ nva_status nva_progress_bar_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_progress_bar_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -2336,8 +2440,8 @@ nva_status nva_select_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_select_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -2346,8 +2450,8 @@ nva_status nva_select_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_select_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -2507,8 +2611,8 @@ nva_status nva_table_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_table_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -2517,8 +2621,8 @@ nva_status nva_table_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_table_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -2680,8 +2784,8 @@ nva_status nva_table_column_bind_text(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_table_column_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -2780,8 +2884,8 @@ nva_status nva_separator_bind_enabled(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_separator_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -2790,8 +2894,8 @@ nva_status nva_separator_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_separator_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
@@ -2922,8 +3026,8 @@ nva_status nva_native_host_bind_enabled(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Width in logical pixels; for a Window, the initial content width. Default:
-   NVA_AUTO. */
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
 nva_status nva_native_host_set_width(nva_node node, double value);
 
 /* Has `width` follow signals, through nva_value_set_length, until it is set or
@@ -2932,8 +3036,8 @@ nva_status nva_native_host_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Height in logical pixels; for a Window, the initial content height. Default:
-   NVA_AUTO. */
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
 nva_status nva_native_host_set_height(nva_node node, double value);
 
 /* Has `height` follow signals, through nva_value_set_length, until it is set or
