@@ -149,6 +149,22 @@ With our own window all rules of the Dialog hold as they are. What it costs is t
 
 **The menu** has what every application has, for itself and for its windows, in English. Command and W closes a window. A program that has a menu, a delegate or a bundle keeps its own.
 
+## Menus
+
+What holds is in [Menus](../architecture.md#menus) and [ADR 0026](0026-menus-belong-to-a-window.md). Here is how the one bar of macOS keeps it.
+
+**Each node in a Menu is an `NSMenuItem`,** which stays the same one while the tree changes. AppKit puts entries of its own into some menus ("Close All" into "Window", those for the full screen into "View"), so the backend finds its entries by themselves and never by their place.
+
+**The Window in front** is the one that AppKit tells of last (`NSWindowDidBecomeMainNotification`), and the owner while a sheet is over it. If it is hidden, minimized or gone, the one before it counts. For a window that is not of a backend the bar has no Menus. A program that has made a bar itself gets it back whenever no Window with Menus is in front. "Edit" of macOS is behind the first Menu, which is "File" as a rule.
+
+**Keys.** AppKit asks the window in front (`performKeyEquivalent:`), then the bar, and then sends the key to what has the focus; keys that type something, such as Delete, come there at once. So the window of the backend looks for a shortcut in both ways, before the bar does, and gives the key to the control if that keeps it or an input method composes. The key equivalents in the bar are for the eye, and for what the backend does not find, such as a digit without Shift on a French keyboard, which AppKit chooses itself. That goes through the same rules. A key that has chosen an item is remembered by its number until another one goes down, as AppKit does not tell when one is let go that was held with Command.
+
+- **A view of the application** gets a key with Command by its own `performKeyEquivalent:`, as it does everywhere, and each other key by `keyDown:`. What it gives on chooses an item. An `NSTextView` gives on what is no command for it.
+- **AppKit goes no further than to the first entry with a key,** also if that is disabled. And of several entries with a key that call different methods, it leaves the key to one, for as long as they are in the bar. So "Close" of macOS has no key while an item of the application has Command and W.
+- **The editing keys:** where a Menu is in the place of "Edit", a hidden one with these six comes before all others. AppKit does what is in it all the same. So they work in every text, also in a Dialog or in a panel of macOS, whatever the application says of its items.
+
+**The editing roles** call the method of AppKit (`copy:` and so on) in what has the focus or is around it, and ask it whether it can (`validateMenuItem:`, `validateUserInterfaceItem:`), with an entry that nobody sees: for Undo, `NSWindow` would write "Undo Typing" over the text of the application. They are asked when a menu opens, as nothing tells of a change. The automatic enabling of AppKit is off, but for the menu of the application, whose other entries are those of macOS.
+
 ## Pictures
 
 The views draw themselves into the picture (`cacheDisplayInRect`), so nobody has to be asked for the permission to record the screen, and it does not matter whether the window is covered, minimized or behind others. The background belongs to the view around the content view, so that one is asked for its part, and the round corners are filled. As with Win32, a window is therefore never outdated: a control is where it was put when the call returns. 
@@ -162,7 +178,9 @@ The tests of the crate, the conformance suite and the examples were also run on 
 
 ## What was not tried
 
-- VoiceOver itself: only what the controls and groups tell of themselves.
+- VoiceOver itself: only what the controls, the groups and the entries of the menus tell of themselves.
+- The bar with the mouse, and before macOS 27. The tests of the crate open a Menu over a window, and ask window and bar for the keys in the order of AppKit, as an application behind others gets none. A test that comes to the front, and one with an input method, run where `CI` is set.
+- A shortcut with a digit on a French keyboard, which is left to AppKit without Shift.
 - A Message before macOS 27, and a double click of a real mouse whose first click opens a Dialog or a Message: the tests send the events with their count.
 - Page Up and Down, Home and End in a Table: AppKit scrolls with an animation, which stands still while the screen is locked. Nor a click on a header in a window that is in front, which the tests hand to the header itself.
 - Scrolling with the wheel or the fingers on a real screen: an `NSScrollView` does not scroll while the screen is locked. The tests look at which view gets the events.

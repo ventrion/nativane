@@ -8,7 +8,7 @@ A Window can have a menu bar. The three platforms with menus disagree about near
 
 **What macOS has of its own** stays: the menu of the application, "Edit" and "Window". There,
 
-- `about`, `settings` and `quit` go into the menu of the application, wherever the application has put them, in place of the entries there; a Menu that is left empty by that is not shown, and neither is a Separator that is left at an edge;
+- `about`, `settings` and `quit` go into the menu of the application, wherever the application has put them, in place of the entries there; a Menu that is left empty by that is not shown, and neither is a Separator that is left at an edge or behind another one;
 - a Menu with an item of the role `copy` takes the place of "Edit". The keys for editing work in a text field only through the items there, so the backend sends them to the field itself when no enabled item does: a Menu without "Select All", or with "Copy" disabled, must not take Cmd+A or Cmd+C from the user;
 - a shortcut of the application comes before the same one in these menus, such as `Ctrl+W` or `Ctrl+M`;
 - behind a Dialog, the items of the application do nothing, as everywhere. The editing roles go on, as they act on the text field in the Dialog, whose keys work through them.

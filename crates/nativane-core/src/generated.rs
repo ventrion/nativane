@@ -1220,8 +1220,8 @@ impl WidgetKind {
             WidgetKind::Table => &[],
             WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
-            WidgetKind::Menu => &["appkit"],
-            WidgetKind::MenuItem => &["appkit"],
+            WidgetKind::Menu => &[],
+            WidgetKind::MenuItem => &[],
             WidgetKind::NativeHost => &[],
         }
     }

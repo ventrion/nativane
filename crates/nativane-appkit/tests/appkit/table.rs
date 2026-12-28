@@ -92,9 +92,9 @@ impl RecordSource for Records {
 /// A Table in a window, with the columns "Name", which grows, and "Size", 90 wide with
 /// its texts at the right. The record n has the key `kn` and the texts `File n` and
 /// `n kB`.
-struct Files {
-    node: NodeId,
-    window: NodeId,
+pub struct Files {
+    pub node: NodeId,
+    pub window: NodeId,
     name: NodeId,
     size: NodeId,
     records: Records,
@@ -107,7 +107,7 @@ fn record(n: usize) -> Record {
     )
 }
 
-fn files(ui: &Ui, count: usize, width: f64, height: f64) -> Files {
+pub fn files(ui: &Ui, count: usize, width: f64, height: f64) -> Files {
     let node = ui.node(WidgetKind::Table, &[]);
     ui.length(node, PropertyId::Width, width);
     ui.length(node, PropertyId::Height, height);
@@ -155,7 +155,7 @@ fn keys(all: &[&str]) -> Strings {
     all.iter().copied().collect()
 }
 
-fn changed(node: NodeId, all: &[&str]) -> Seen {
+pub fn changed(node: NodeId, all: &[&str]) -> Seen {
     (node, EventKind::Change, Some(keys(all).into()))
 }
 

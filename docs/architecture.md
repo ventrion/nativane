@@ -149,7 +149,7 @@ The Menus of a Window are its menu bar, in their order among its children ([ADR 
 - **An item is chosen** with the pointer, the keys of the platform or its shortcut, and `click` comes once. An item without a handler does nothing. What is disabled, itself or with a Menu around it, hidden, or in a window behind a Dialog or a Message, does nothing either. On macOS, where the bar stays when a Dialog is in front, its editing roles go on for the text field in the Dialog.
 - **Texts are shown as they are:** no letter is underlined, a `_` or `&` is itself, and a line break is a space.
 - **`checked`** shows a mark while it is true. Only the application sets it: `click` tells that the item was chosen, and changes nothing by itself. It has no effect together with a `role`.
-- **A Separator** in a Menu divides its items. One that has nothing before or after it, or follows another one, looks as the platform has it: GTK4 shows none there. One that is left at an edge because macOS has moved an item with a role elsewhere is not shown. Its item properties and `enabled` have no effect in a Menu.
+- **A Separator** in a Menu divides its items. One that has nothing before or after it, or follows another one, looks as the platform has it: GTK4 shows none there. One that is left at an edge, or behind another one, because macOS has moved an item with a role elsewhere is not shown. Its item properties and `enabled` have no effect in a Menu.
 - **Changes show at once,** also in a Menu that is open. The platform may close it then.
 
 **Roles.** An item with a `role` has the text and the shortcut that the platform has for it, and one that the application sets takes their place.
