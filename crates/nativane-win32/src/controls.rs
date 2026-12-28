@@ -250,7 +250,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::TableColumn => None,
         // The backend lays out what is in its window.
         WidgetKind::Message => None,
-        // They are for the menu of the window, which is not built yet.
+        // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
         WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
     }

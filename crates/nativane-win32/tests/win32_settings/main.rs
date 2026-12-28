@@ -11,6 +11,7 @@ use common::{support, user};
 
 mod dialog;
 mod looks;
+mod menu;
 mod message;
 mod resize;
 mod scrolling;

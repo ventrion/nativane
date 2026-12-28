@@ -3,6 +3,7 @@
 
 pub mod layout;
 pub mod looks;
+pub mod menu;
 pub mod message;
 pub mod resize;
 pub mod scrolling;

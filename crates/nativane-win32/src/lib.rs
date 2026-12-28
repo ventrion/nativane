@@ -79,6 +79,7 @@ mod controls;
 mod dialog;
 mod event_loop;
 mod host;
+mod menu;
 mod message;
 mod ranges;
 mod scale;

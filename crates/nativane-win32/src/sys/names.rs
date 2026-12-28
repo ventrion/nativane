@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{GUID, PCWSTR};
 
 use super::automation::{Numbers, Slider};
-use super::wide;
+use super::{MenuHandle, wide};
 
 /// Windows names a control by its text. This gives it another name, or a
 /// description, with Dynamic Annotation, which UI Automation reads too.
@@ -129,6 +129,30 @@ impl Names {
         self.set_child(header, child, &[PROPID_ACC_NAME], name);
         let properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_child(header, child, &properties, description);
+    }
+
+    /// The same for the entry at this place in a menu.
+    pub fn set_entry(&self, menu: MenuHandle, place: usize, name: &str, description: &str) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let child = place as u32 + 1;
+        for (property, text) in [
+            (PROPID_ACC_NAME, name),
+            (PROPID_ACC_DESCRIPTION, description),
+            (FullDescription_Property_GUID, description),
+        ] {
+            let wide = wide(text);
+            // SAFETY: the text ends with a zero and lives until the call returns.
+            // Windows refuses a handle that is none.
+            let _ = unsafe {
+                if text.is_empty() {
+                    services.ClearHmenuProps(menu, child, &[property])
+                } else {
+                    services.SetHmenuPropStr(menu, child, property, PCWSTR(wide.as_ptr()))
+                }
+            };
+        }
     }
 
     fn set_one(&self, window: HWND, properties: &[GUID], text: &str) {

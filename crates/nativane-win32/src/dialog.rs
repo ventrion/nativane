@@ -226,7 +226,10 @@ impl Shared {
             // What the user has begun there does not go on.
             for node in behind() {
                 self.close_lists_in(node);
-                self.window(node).into_iter().for_each(sys::end_drag_in);
+                if let Some(handle) = self.window(node) {
+                    sys::end_drag_in(handle);
+                    sys::close_menu_in(handle);
+                }
             }
             for (node, _) in group.shown.iter().filter(|(_, is_up)| !is_up) {
                 let first = self.first_focus(*node);

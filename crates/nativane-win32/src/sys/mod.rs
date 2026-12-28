@@ -15,6 +15,7 @@ mod class;
 mod edit;
 mod host;
 mod looks;
+mod menu;
 mod names;
 mod picture;
 mod range;
@@ -59,6 +60,11 @@ pub(crate) use host::{
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
 };
+pub(crate) use menu::{
+    Entry, EntryKind, Handle as MenuHandle, Popup, Press, add_bar, bar_height, can_edit,
+    change_entry, clear_bar, close_menu_in, command, draw_bar, edit, grow_when_restored,
+    insert_entry, remove_bar, remove_entry, shown_keys,
+};
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
 pub(crate) use range::{
@@ -74,8 +80,8 @@ pub(crate) use table::{
     ASK_FOR_HEADINGS, ASK_FOR_ROWS, HEADING_MARGIN, HeaderPart, Heading, NOT_FOUND, Notice,
     click_heading, color_table, draw_behind_headings, draw_heading, dress_table, has_selection,
     header, heading_area, is_heading_dragged, is_selected, prepare_table, quietly, redraw_row,
-    rows_in_view, select_rows, selected_rows, set_column_width, set_columns, set_heading,
-    set_multiple, set_row_count, show_row, table_heights,
+    rows_in_view, select_all_rows, select_rows, selected_rows, set_column_width, set_columns,
+    set_heading, set_multiple, set_row_count, show_row, table_heights, takes_all_rows,
 };
 pub(crate) use text::{
     Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, set_margins, text_size,
