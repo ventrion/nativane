@@ -421,7 +421,8 @@ impl Action {
                 WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle
             ),
             Action::Toggle => matches!(kind, WidgetKind::Checkbox | WidgetKind::Toggle),
-            Action::SetValue(_) | Action::Submit => kind == WidgetKind::TextInput,
+            Action::SetValue(_) => matches!(kind, WidgetKind::TextInput | WidgetKind::Slider),
+            Action::Submit => kind == WidgetKind::TextInput,
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),
             Action::Close | Action::Resize { .. } => kind == WidgetKind::Window,
@@ -430,7 +431,11 @@ impl Action {
             return Err(ActionError::Unsupported);
         }
         if let Action::SetValue(value) = self {
-            let checked = PropertyId::Value.check(value);
+            let property = match kind {
+                WidgetKind::Slider => PropertyId::Number,
+                _ => PropertyId::Value,
+            };
+            let checked = property.check(value);
             checked.map_err(|error| ActionError::Failed(error.to_string()))?;
         }
         Ok(())
