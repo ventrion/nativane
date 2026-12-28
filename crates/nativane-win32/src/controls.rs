@@ -187,9 +187,6 @@ pub(crate) fn create(
     if has_lines(kind, look) {
         sys::show_lines(handle, true);
     }
-    if kind == WidgetKind::Separator && look.is_upright {
-        sys::style_separator(handle, true);
-    }
     if kind == WidgetKind::TextInput {
         sys::allow_long_texts(handle);
         sys::set_placeholder(handle, &look.placeholder);
@@ -240,7 +237,7 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
         sys::style_label(handle, new.wraps);
     }
     if kind == WidgetKind::Separator && old.is_upright != new.is_upright {
-        sys::style_separator(handle, new.is_upright);
+        sys::repaint(handle);
     }
     if name(old) != name(new) || old.description != new.description {
         names.set(handle, name(new), &new.description);

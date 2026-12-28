@@ -406,11 +406,6 @@ pub(crate) fn show_lines(button: HWND, has_lines: bool) {
     restyle(button, bit, if has_lines { bit } else { 0 });
 }
 
-/// Whether the line of a Separator is upright.
-pub(crate) fn style_separator(separator: HWND, is_upright: bool) {
-    restyle(separator, class::LABEL_KIND, class::etched_kind(is_upright));
-}
-
 /// Whether a Label breaks its lines.
 pub(crate) fn style_label(label: HWND, wraps: bool) {
     restyle(label, class::LABEL_KIND, class::label_kind(wraps));

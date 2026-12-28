@@ -11,9 +11,7 @@ use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleHandleExW, GetModuleHandleW,
 };
-use windows::Win32::System::SystemServices::{
-    SS_ETCHEDHORZ, SS_ETCHEDVERT, SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX,
-};
+use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
     CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
 };
@@ -177,17 +175,9 @@ unsafe extern "system" fn label_procedure(
     }
 }
 
-/// The style of the line of a Separator.
-pub(super) fn etched_kind(is_upright: bool) -> u32 {
-    if is_upright {
-        SS_ETCHEDVERT.0
-    } else {
-        SS_ETCHEDHORZ.0
-    }
-}
-
-/// An etched `STATIC` draws with colours that do not fit a dark background, and
-/// leaves what is beside its line. So the backend draws it whole.
+/// The etched styles of a `STATIC` draw with colours that do not fit a dark
+/// background, and outside of what it can be asked to draw. So the backend draws
+/// the line of a Separator, and all else in it.
 unsafe extern "system" fn separator_procedure(
     separator: HWND,
     message: u32,
@@ -513,7 +503,7 @@ impl Sort {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
             }
-            Sort::Separator => (w!("Static"), etched_kind(false), none),
+            Sort::Separator => (w!("Static"), 0, none),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
         }

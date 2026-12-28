@@ -31,7 +31,7 @@ nativane_win32::run(|app| {
 | TextInput | `EDIT` with one line |
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
 | Toggle | the same, drawn here like the switch in the settings of Windows |
-| Separator | `STATIC` with the edge that Windows etches, one dim line where it is dark |
+| Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
 The controls have the current look, version 6 of the Common Controls, without a

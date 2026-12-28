@@ -104,7 +104,7 @@ All have the groups `common`, `control` and `item`, and no children.
 | Toggle | `GtkSwitch`, `GtkLabel` | `BUTTON` as a check box, drawn by us | [`NSSwitch`](https://developer.apple.com/documentation/appkit/nsswitch), label | `<input type="checkbox" role="switch">` with CSS |
 | Slider | `GtkScale` | [trackbar](https://learn.microsoft.com/en-us/windows/win32/controls/tbm-setrange) | `NSSlider` | `<input type="range">` |
 | ProgressBar | `GtkProgressBar` | progress bar | `NSProgressIndicator` | `<progress>` |
-| Separator | `GtkSeparator` | etched `STATIC`, a dim line of our own where dark | `NSBox` | an element with `role="separator"` |
+| Separator | `GtkSeparator` | `STATIC`, drawn by us: etched, and a dim line where dark | `NSBox` | an element with `role="separator"` |
 | TextArea | `GtkTextView` in a `GtkScrolledWindow` | `EDIT`, `ES_MULTILINE` | `NSTextView` in an `NSScrollView` | `<textarea>` |
 | Image | `GtkPicture` | drawn by us, decoded by WIC | `NSImage`, drawn by us | `<img>` |
 
