@@ -433,7 +433,8 @@ pub struct Observed {
     /// The size the content needs in order to be shown completely, at the
     /// current width if it wraps. Larger than the frame means clipped.
     pub content_size: Size,
-    /// Whether the node has the keyboard focus.
+    /// Whether the node has the keyboard focus of its window, which need not be the active
+    /// one. No node behind a Dialog or a Message has it.
     pub focused: bool,
 }
 
