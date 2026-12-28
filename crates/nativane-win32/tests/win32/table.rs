@@ -26,7 +26,7 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
 use crate::layout::rescale;
 use crate::support::{Seen, Ui, client, handled, send};
-use crate::user::{bring_to_front, click_at, click_with, drag, press, turn_wheel_over, type_text};
+use crate::user::{bring_to_front, click_at, click_with, press, turn_wheel_over, type_text};
 
 fn keys(all: &[&str]) -> Strings {
     all.iter().copied().collect()
@@ -415,51 +415,33 @@ fn a_table_has_the_height_of_ten_rows_by_nature() {
     assert_eq!(client(list), (210, tenth.bottom));
 }
 
-/// The edge at the right of the first heading, on the screen.
-fn edge(list: HWND) -> (i32, i32) {
-    let area = heading_area(list, 0);
-    let place = middle_of(
-        header(list),
-        RECT {
-            left: area.right - 2,
-            right: area.right - 2,
-            ..area
-        },
-    );
-    (place.x, place.y)
-}
-
-/// Waits until the header has the mouse, or else has seen where it is by now. Whether the
-/// column follows it at once is a setting of the user.
-#[track_caller]
-fn wait_for_the_drag(ui: &Ui, step: usize) {
-    ui.wait_for("the drag", || {
-        let mut place = POINT::default();
-        // SAFETY: take nothing, or a place for the answer.
-        let (capture, seen) = unsafe {
-            wm::GetCursorPos(&mut place).unwrap();
-            (GetCapture(), wm::GetMessagePos())
-        };
-        // The timer of the test comes after the mouse, and also says where that is.
-        let is_seen = seen == (place.y as u32) << 16 | place.x as u32 & 0xffff;
-        is_seen && (step > 0 || !capture.is_invalid())
-    });
+/// What the header gets as a user presses the edge at the right of the first heading and
+/// moves it to the left. Whether the column follows at once is a setting of the user, so
+/// a test could not see when a real mouse has arrived.
+fn press_edge(list: HWND, way: i32) -> impl Fn() {
+    let edge = heading_area(list, 0).right - 2;
+    let at = |x: i32| (10 << 16 | x) as isize;
+    let header = header(list);
+    send(header, wm::WM_LBUTTONDOWN, 1, at(edge));
+    // SAFETY: takes nothing.
+    assert_eq!(unsafe { GetCapture() }, header);
+    send(header, wm::WM_MOUSEMOVE, 1, at(edge - way));
+    move || {
+        send(header, wm::WM_LBUTTONUP, 0, at(edge - way));
+    }
 }
 
 #[test]
 fn a_user_drags_the_width_of_a_column() {
     let ui = Ui::new();
     let files = files(&ui, 3);
-    let window = window_of(&ui, files.node);
+    window_of(&ui, files.node);
     ui.settle();
-    bring_to_front(&ui, window);
     let list = ui.handle(files.node);
-    let (x, y) = edge(list);
-    drag(&ui, &[(x, y), (x - 20, y), (x - 60, y)], |step| {
-        wait_for_the_drag(&ui, step);
-    });
+    press_edge(list, 60)();
+    ui.settle();
     let dragged = widths(list, 2);
-    assert!((145..=155).contains(&dragged[0]), "{dragged:?}");
+    assert_eq!(dragged, [150, 90]);
     // It stays until the program says something else.
     ui.set(files.name, PropertyId::Text, "Other");
     ui.set(files.node, PropertyId::Width, px(280.0));
@@ -469,28 +451,29 @@ fn a_user_drags_the_width_of_a_column() {
     ui.settle();
     assert_eq!(widths(list, 2), [190, 90]);
     assert_eq!(ui.take_events(), []);
+}
 
-    // A drag ends when the Table is disabled, hidden or gone.
-    let (x, y) = edge(list);
-    drag(&ui, &[(x, y), (x - 20, y)], |step| {
-        wait_for_the_drag(&ui, step);
-        if step == 1 {
-            ui.set(files.node, PropertyId::Enabled, false);
-            ui.settle();
-            // SAFETY: takes nothing.
-            assert!(unsafe { GetCapture() }.is_invalid());
-        }
-    });
-    ui.set(files.node, PropertyId::Enabled, true);
+#[test]
+fn a_drag_ends_when_the_table_is_disabled_hidden_or_gone() {
+    let ui = Ui::new();
+    let files = files(&ui, 3);
+    window_of(&ui, files.node);
     ui.settle();
-    let (x, y) = edge(list);
-    drag(&ui, &[(x, y), (x - 20, y)], |step| {
-        wait_for_the_drag(&ui, step);
-        if step == 1 {
-            handled(ui.app.destroy(files.node));
-            ui.settle();
-        }
-    });
+    let list = ui.handle(files.node);
+    for property in [PropertyId::Enabled, PropertyId::Visible] {
+        let _release = press_edge(list, 20);
+        ui.set(files.node, property, false);
+        ui.settle();
+        // SAFETY: takes nothing.
+        assert!(unsafe { GetCapture() }.is_invalid(), "{property:?}");
+        ui.set(files.node, property, true);
+        ui.settle();
+    }
+    let _release = press_edge(list, 20);
+    handled(ui.app.destroy(files.node));
+    ui.settle();
+    // SAFETY: takes nothing.
+    assert!(unsafe { GetCapture() }.is_invalid());
 }
 
 #[test]

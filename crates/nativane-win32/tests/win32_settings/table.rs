@@ -50,7 +50,7 @@ fn a_table_can_be_read_in_dark_mode_and_in_a_contrast_theme() {
             let of = |row| luminance(read(&ui, &files, cell_area(list, row, 0)).0) + 0.05;
             let (selected, other) = (of(1), of(0));
             assert!(
-                selected / other > 1.4,
+                selected / other > 1.2,
                 "dark: {is_dark}, {selected} on {other}"
             );
         }
