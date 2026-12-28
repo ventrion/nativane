@@ -1,17 +1,26 @@
 //! What the tests of menu.rs share between the two programs.
 
 use nativane_core::{EnumValue, EventKind, MenuRole, NodeId, PropertyId, Value, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE};
 use nativane_win32::windows::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
 };
-use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_F10};
+use nativane_win32::windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use nativane_win32::windows::Win32::UI::Accessibility::{
+    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationElement6,
+    TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_MenuItemControlTypeId,
+};
+use nativane_win32::windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
+use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_DOWN, VK_F10};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::{BOOL, PWSTR};
+use nativane_win32::windows::core::{BOOL, Interface, PWSTR};
 
+use crate::common::layout::rescale;
 use crate::common::resize::until;
-use crate::support::{Ui, handled, is_in_menu, post, thread};
+use crate::support::{Ui, client, handled, is_in_menu, outer, post, send, thread};
 use crate::user::{bring_to_front, press};
 
 pub fn role(role: MenuRole) -> (PropertyId, Value) {
@@ -298,5 +307,153 @@ impl Menu {
             x: (area.left + area.right) / 2,
             y: (area.top + area.bottom) / 2,
         }
+    }
+}
+
+/// Maximizes, minimizes or restores a window, as the user does.
+pub fn show_as(ui: &Ui, window: HWND, how: wm::SHOW_WINDOW_CMD) {
+    // SAFETY: takes a handle.
+    let _ = unsafe { wm::ShowWindow(window, how) };
+    ui.settle();
+}
+
+/// The names of the entries that UI Automation finds in a window.
+fn names_in(automation: &IUIAutomation, window: HWND) -> Vec<(String, String)> {
+    // SAFETY: the handle is one, and the interfaces are used on the thread that has got
+    // them.
+    unsafe {
+        let root = automation.ElementFromHandle(window).unwrap();
+        let kind = UIA_MenuItemControlTypeId.0.into();
+        let is_entry = automation
+            .CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)
+            .unwrap();
+        let all = root.FindAll(TreeScope_Descendants, &is_entry).unwrap();
+        let entries = (0..all.Length().unwrap()).map(|place| all.GetElement(place).unwrap());
+        let described = |entry: IUIAutomationElement| {
+            let more: IUIAutomationElement6 = entry.cast().unwrap();
+            let name = entry.CurrentName().unwrap();
+            let description = more.CurrentFullDescription().unwrap();
+            (
+                String::from_utf16_lossy(&name),
+                String::from_utf16_lossy(&description),
+            )
+        };
+        entries.map(described).collect()
+    }
+}
+
+/// Screen readers get the names of the entries, and a first letter finds one.
+pub fn named_and_found(scene: Scene) {
+    const P: VIRTUAL_KEY = VIRTUAL_KEY(b'P' as u16);
+    const V: VIRTUAL_KEY = VIRTUAL_KEY(b'V' as u16);
+    const Z: VIRTUAL_KEY = VIRTUAL_KEY(b'Z' as u16);
+    let ui = &scene.ui;
+    ui.set(scene.file, PropertyId::AccessibleLabel, "Files");
+    let save = scene.item(scene.file, &[titled("Save"), keys("Ctrl+S")]);
+    ui.set(save, PropertyId::AccessibleLabel, "Write to the disk");
+    ui.set(save, PropertyId::AccessibleDescription, "All of it");
+    let plain = scene.item(scene.file, &[titled("Plain")]);
+    scene.item(scene.file, &[titled("This & that")]);
+    let view = scene.add(scene.window, WidgetKind::Menu, &[titled("View")]);
+    let zoom = scene.item(view, &[titled("Zoom")]);
+    scene.show();
+    let window = scene.handle().0 as isize;
+    scene.in_menu(move |user| {
+        user.press_for(VK_DOWN, || user.open() == 1);
+        // SAFETY: goes with the call at the end. The class is that of the interface.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+            {
+                let automation: IUIAutomation =
+                    CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
+                let bar = names_in(&automation, HWND(window as *mut _));
+                let menu = HWND(user.popups()[0] as *mut _);
+                let entries = names_in(&automation, menu);
+                let shown = format!("{bar:?} {entries:?}");
+                let names = |all: &[(String, String)]| -> Vec<String> {
+                    all.iter().map(|(name, _)| name.clone()).collect()
+                };
+                assert!(names(&bar).contains(&"Files".into()), "{shown}");
+                assert!(names(&bar).contains(&"View".into()), "{shown}");
+                let found = names(&entries);
+                assert_eq!(found[0], "Write to the disk", "{shown}");
+                assert!(found[1].starts_with("Plain"), "{shown}");
+                assert!(found[2].starts_with("This & that"), "{shown}");
+                assert_eq!(entries[0].1, "All of it", "{shown}");
+            }
+            CoUninitialize();
+        }
+        user.press_for(P, || user.is_over());
+    });
+    assert_eq!(scene.chosen(1), [plain], "the first letter in a menu");
+    // And in the bar.
+    scene.in_menu(move |user| {
+        user.press_for(V, || user.open() == 1);
+        user.press_for(Z, || user.is_over());
+    });
+    assert_eq!(scene.chosen(1), [zoom], "the first letter in the bar");
+}
+
+/// Windows suggests where a window that fills the screen goes at another scale, and one
+/// that is minimized.
+pub fn at_another_scale_with_the_whole_screen(scene: impl Fn() -> Scene) {
+    for (how, has_bar) in [wm::SW_MAXIMIZE, wm::SW_MINIMIZE]
+        .into_iter()
+        .flat_map(|how| [(how, true), (how, false)])
+    {
+        let scene = scene();
+        let ui = &scene.ui;
+        ui.set(scene.file, PropertyId::Visible, has_bar);
+        ui.settle();
+        let handle = scene.handle();
+        show_as(ui, handle, how);
+        let place = outer(handle);
+        let what = format!("{how:?}, a bar: {has_bar}");
+        let mut size = SIZE::default();
+        // WM_GETDPISCALEDSIZE: Windows knows how large it is to be.
+        let wanted = send(handle, 740, 144, &raw mut size as isize);
+        assert_eq!(wanted, 0, "{what}");
+        let both = 144 | 144 << 16;
+        send(handle, wm::WM_DPICHANGED, both, &raw const place as isize);
+        ui.settle();
+        assert_eq!(outer(handle), place, "{what}");
+        if how == wm::SW_MAXIMIZE {
+            let width = f64::from(client(handle).0) / 1.5;
+            let seen = ui.observe(scene.window).frame.width;
+            assert!((seen - width).abs() <= 1.0, "{what}: {seen} for {width}");
+        }
+    }
+}
+
+/// What the frame of a window without a bar adds to its content at a scale.
+fn frame_of(window: HWND, dpi: u32) -> (i32, i32) {
+    let mut area = RECT::default();
+    // SAFETY: take a handle, and a place for the answer.
+    unsafe {
+        let style = wm::WINDOW_STYLE(wm::GetWindowLongW(window, wm::GWL_STYLE) as u32);
+        let more = wm::WINDOW_EX_STYLE(wm::GetWindowLongW(window, wm::GWL_EXSTYLE) as u32);
+        AdjustWindowRectExForDpi(&mut area, style, false, more, dpi).unwrap();
+    }
+    (area.right - area.left, area.bottom - area.top)
+}
+
+/// The bar takes nothing from the content when Windows shows the window at another
+/// scale, one that only the backend hears of.
+pub fn the_bar_at_another_scale(scene: impl Fn() -> Scene) {
+    for dpi in [144, 192] {
+        let scene = scene();
+        let ui = &scene.ui;
+        ui.settle();
+        let handle = scene.handle();
+        rescale(ui, scene.window, dpi);
+        ui.settle();
+        // The frame stays that of the true scale, so the content has the difference.
+        let (to, from) = (frame_of(handle, dpi), frame_of(handle, 96));
+        let pixels = |length: i32| length * dpi as i32 / 96;
+        let wanted = (pixels(300) + to.0 - from.0, pixels(200) + to.1 - from.1);
+        assert_eq!(client(handle), wanted, "{dpi}");
+        // SAFETY: takes a handle.
+        assert_eq!(unsafe { wm::GetMenu(handle) }.0 as isize, scene.bar().0);
+        assert_eq!(scene.bar().count(), 1);
     }
 }

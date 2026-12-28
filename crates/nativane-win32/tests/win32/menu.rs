@@ -7,26 +7,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use nativane_core::{
     Action, ActionError, Application, EventKind, MenuRole, PropertyId, Value, WidgetKind,
 };
-use nativane_win32::windows::Win32::Foundation::HWND;
-use nativane_win32::windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-};
-use nativane_win32::windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationElement6,
-    TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_MenuItemControlTypeId,
-};
+use nativane_win32::windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_A, VK_ADD, VK_C, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_F10, VK_M,
-    VK_MENU, VK_OEM_MINUS, VK_OEM_PLUS, VK_Q, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT, VK_SUBTRACT,
-    VK_UP, VK_V, VK_W, VK_X,
+    VIRTUAL_KEY, VK_A, VK_ADD, VK_C, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_F4,
+    VK_F10, VK_M, VK_MENU, VK_OEM_MINUS, VK_OEM_PLUS, VK_Q, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT,
+    VK_SUBTRACT, VK_UP, VK_V, VK_W, VK_X,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::Interface;
 
 use crate::common::menu::*;
 use crate::common::resize::until;
 use crate::common::table::{files, selected};
-use crate::support::{client, content, handled, outer, select, selection};
+use crate::support::{client, content, handled, outer, post, select, selection};
 use crate::user::{
     bring_to_front, click_at, hold, move_pointer, press, press_button, release, type_text,
 };
@@ -689,69 +681,152 @@ fn quit_asks_the_window_and_all_can_go_at_any_time() {
     assert_eq!(ui.app.roots(), [other]);
 }
 
-/// The names of the entries that UI Automation finds in a window.
-fn names_in(automation: &IUIAutomation, window: HWND) -> Vec<(String, String)> {
-    // SAFETY: the handle is one, and the interfaces are used on the thread that has got
-    // them.
-    unsafe {
-        let root = automation.ElementFromHandle(window).unwrap();
-        let kind = UIA_MenuItemControlTypeId.0.into();
-        let is_entry = automation
-            .CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)
-            .unwrap();
-        let all = root.FindAll(TreeScope_Descendants, &is_entry).unwrap();
-        let entries = (0..all.Length().unwrap()).map(|place| all.GetElement(place).unwrap());
-        let described = |entry: IUIAutomationElement| {
-            let more: IUIAutomationElement6 = entry.cast().unwrap();
-            let name = entry.CurrentName().unwrap();
-            let description = more.CurrentFullDescription().unwrap();
-            (
-                String::from_utf16_lossy(&name),
-                String::from_utf16_lossy(&description),
-            )
+#[test]
+fn entries_are_named_for_assistive_technology() {
+    named_and_found(Scene::new());
+}
+
+#[test]
+fn a_window_that_fills_the_screen_stays_so_at_another_scale() {
+    at_another_scale_with_the_whole_screen(Scene::new);
+}
+
+#[test]
+fn the_bar_has_its_lines_at_another_scale() {
+    the_bar_at_another_scale(Scene::new);
+}
+
+#[test]
+fn a_hidden_window_stays_hidden_while_its_bar_changes() {
+    for how in [wm::SW_MAXIMIZE, wm::SW_MINIMIZE] {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.settle();
+        let handle = scene.handle();
+        show_as(ui, handle, how);
+        ui.set(scene.window, PropertyId::Visible, false);
+        ui.settle();
+        let stays = |what: &str| {
+            ui.settle();
+            // SAFETY: takes a handle.
+            let is_seen = unsafe { wm::IsWindowVisible(handle) }.as_bool();
+            assert!(!is_seen, "{how:?}: {what}");
         };
-        entries.map(described).collect()
+        stays("it is hidden");
+        ui.set(scene.file, PropertyId::Enabled, false);
+        stays("a Menu is disabled");
+        ui.set(scene.file, PropertyId::Text, "Other");
+        stays("a Menu has another title");
+        ui.set(scene.file, PropertyId::Visible, false);
+        stays("the bar goes");
+        ui.set(scene.file, PropertyId::Visible, true);
+        stays("the bar comes");
+        ui.length(scene.window, PropertyId::Width, 340.0);
+        stays("it has another width");
+        ui.set(scene.window, PropertyId::Visible, true);
+        ui.settle();
+        // SAFETY: takes a handle.
+        let is_so = unsafe {
+            match how == wm::SW_MAXIMIZE {
+                true => wm::IsZoomed(handle).as_bool(),
+                false => wm::IsIconic(handle).as_bool(),
+            }
+        };
+        assert!(is_so, "{how:?}");
+        show_as(ui, handle, wm::SW_RESTORE);
+        assert_eq!(client(handle), (340, 200), "{how:?}");
     }
 }
 
 #[test]
-fn entries_are_named_for_assistive_technology() {
+fn a_window_behind_stays_behind_while_its_bar_changes() {
+    for how in [wm::SW_MAXIMIZE, wm::SW_MINIMIZE] {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let (other, _) = ui.window(&[]);
+        ui.settle();
+        let handle = scene.handle();
+        show_as(ui, handle, how);
+        bring_to_front(ui, other);
+        let stays = |what: &str| {
+            ui.settle();
+            // SAFETY: takes nothing.
+            let front = unsafe { wm::GetForegroundWindow() };
+            assert_eq!(front, ui.handle(other), "{how:?}: {what}");
+        };
+        ui.set(scene.file, PropertyId::Visible, false);
+        stays("the bar goes");
+        ui.set(scene.file, PropertyId::Visible, true);
+        stays("the bar comes");
+        ui.length(scene.window, PropertyId::Width, 340.0);
+        stays("it has another width");
+    }
+}
+
+/// How often a menu has begun here.
+static MENUS: AtomicUsize = AtomicUsize::new(0);
+
+/// Notes that a menu begins, and ends it, as the test could not go on in it.
+unsafe extern "system" fn end_menus(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: with this hook, it is the place of what is sent.
+    let sent = unsafe { &*(lparam.0 as *const wm::CWPSTRUCT) };
+    if code >= 0 && sent.message == wm::WM_ENTERMENULOOP {
+        MENUS.fetch_add(1, Ordering::SeqCst);
+        post(sent.hwnd, wm::WM_CANCELMODE, 0, 0);
+    }
+    // SAFETY: hands on what was given.
+    unsafe { wm::CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Alt+F4 closes a window, and F10 opens the menu, but not with more keys held.
+#[test]
+fn a_key_that_windows_knows_only_chooses() {
     let scene = Scene::new();
     let ui = &scene.ui;
-    ui.set(scene.file, PropertyId::AccessibleLabel, "Files");
-    let save = scene.item(scene.file, &[titled("Save"), keys("Ctrl+S")]);
-    ui.set(save, PropertyId::AccessibleLabel, "Write to the disk");
-    ui.set(save, PropertyId::AccessibleDescription, "All of it");
-    scene.item(scene.file, &[titled("Plain")]);
-    scene.item(scene.file, &[titled("This & that")]);
-    scene.add(scene.window, WidgetKind::Menu, &[titled("View")]);
+    ui.listen(scene.window, EventKind::CloseRequested);
+    let all: [(&str, &[VIRTUAL_KEY], VIRTUAL_KEY); 5] = [
+        ("Alt+Shift+F4", &[VK_MENU, VK_SHIFT], VK_F4),
+        ("Ctrl+Alt+F4", &[VK_CONTROL, VK_MENU], VK_F4),
+        ("Ctrl+Alt+Shift+F4", &[VK_CONTROL, VK_MENU, VK_SHIFT], VK_F4),
+        ("Ctrl+F10", &[VK_CONTROL], VK_F10),
+        ("Ctrl+Shift+F10", &[VK_CONTROL, VK_SHIFT], VK_F10),
+    ];
+    let items = all.map(|(text, ..)| scene.item(scene.file, &[titled(text), keys(text)]));
+    let last = scene.item(scene.file, &[titled("Last"), keys("Ctrl+W")]);
     scene.show();
-    let window = scene.handle().0 as isize;
+    // SAFETY: the procedure is a function of this program, for this thread alone, and
+    // is taken away below.
+    let hook = unsafe {
+        let thread = crate::support::thread();
+        wm::SetWindowsHookExW(wm::WH_CALLWNDPROC, Some(end_menus), None, thread)
+    }
+    .unwrap();
+    for ((text, held, key), item) in all.into_iter().zip(items) {
+        MENUS.store(0, Ordering::SeqCst);
+        press(held, key);
+        // It comes after whatever the key before has done.
+        press(&[VK_CONTROL], VK_W);
+        assert_eq!(scene.chosen(2), [item, last], "{text}");
+        assert_eq!(MENUS.load(Ordering::SeqCst), 0, "{text}: a menu has opened");
+    }
+    // SAFETY: what was set above.
+    unsafe { wm::UnhookWindowsHookEx(hook) }.unwrap();
+}
+
+#[test]
+fn the_application_can_quit_while_a_menu_is_open() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    scene.item(scene.file, &[titled("Save")]);
+    scene.show();
+    let handle = scene.handle();
+    let poster = ui.app.poster();
     scene.in_menu(move |user| {
         user.press_for(VK_DOWN, || user.open() == 1);
-        // SAFETY: goes with the call at the end. The class is that of the interface.
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
-            {
-                let automation: IUIAutomation =
-                    CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
-                let bar = names_in(&automation, HWND(window as *mut _));
-                let menu = HWND(user.popups()[0] as *mut _);
-                let entries = names_in(&automation, menu);
-                let shown = format!("{bar:?} {entries:?}");
-                let names = |all: &[(String, String)]| -> Vec<String> {
-                    all.iter().map(|(name, _)| name.clone()).collect()
-                };
-                assert!(names(&bar).contains(&"Files".into()), "{shown}");
-                assert!(names(&bar).contains(&"View".into()), "{shown}");
-                assert_eq!(
-                    names(&entries),
-                    ["Write to the disk", "Plain", "This & that"],
-                    "{shown}"
-                );
-                assert_eq!(entries[0].1, "All of it", "{shown}");
-            }
-            CoUninitialize();
-        }
+        poster.post(|app: &Application| app.quit()).unwrap();
+        until(|| user.is_over());
     });
+    ui.wait_for("the end", || ui.app.is_finished());
+    // SAFETY: takes a handle, valid or not.
+    assert!(!unsafe { wm::IsWindow(Some(handle)) }.as_bool());
 }
