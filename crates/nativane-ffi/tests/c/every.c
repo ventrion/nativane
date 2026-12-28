@@ -76,6 +76,38 @@ static void string_arrives(nva_node node, const char *name,
     CHECK_PROPERTY(node, name, "String(\"a\\0b\")");
 }
 
+static void strings_arrive(nva_node node, const char *name,
+                           nva_status (*set)(nva_node, const char *const *, const size_t *, size_t))
+{
+    /* A length may count a NUL, and leave out what comes after it. */
+    const char *const texts[] = {"Gr\303\274\303\237e \360\237\221\213", "a\0b", "Cut off"};
+    const size_t lengths[] = {NVA_STRLEN, 3, 3};
+    CHECK(set(node, texts, lengths, 3) == NVA_OK);
+    CHECK_PROPERTY(node, name,
+                   "Strings(Strings([\"Gr\303\274\303\237e \360\237\221\213\", \"a\\0b\", \"Cut\"]))");
+    CHECK(set(node, NULL, NULL, 0) == NVA_OK);
+    CHECK_PROPERTY(node, name, "Strings(Strings([]))");
+    CHECK(set(node, texts, lengths, 1) == NVA_OK && set(node, texts, lengths, 0) == NVA_OK);
+    CHECK_PROPERTY(node, name, "Strings(Strings([]))");
+    /* Long, and gone after the call. The last is what the user chooses. */
+    enum { MANY = 5000 };
+    char (*made)[16] = calloc(MANY, sizeof *made);
+    const char **list = calloc(MANY, sizeof *list);
+    CHECK(made != NULL && list != NULL);
+    for (int i = 0; i < MANY; i++) {
+        snprintf(made[i], sizeof made[i], "Option %d", i);
+        list[i] = made[i];
+    }
+    CHECK(set(node, list, NULL, MANY) == NVA_OK);
+    memset(made, 'x', MANY * sizeof *made);
+    CHECK(strstr(nva_test_property(node, name), "\"Option 4999\"]") != NULL);
+    free(list);
+    free(made);
+    const char *const few[] = {"first", "W\303\266rter"};
+    CHECK(set(node, few, NULL, 2) == NVA_OK);
+    CHECK_PROPERTY(node, name, "Strings(Strings([\"first\", \"W\303\266rter\"]))");
+}
+
 static void length_arrives(nva_node node, const char *name, nva_status (*set)(nva_node, double))
 {
     CHECK(set(node, 48.5) == NVA_OK);
@@ -119,15 +151,17 @@ static void every_property_arrives(const struct scene *scene)
 #define STRING(kind, property) string_arrives(ARRIVES(kind, property));
 #define LENGTH(kind, property) length_arrives(ARRIVES(kind, property));
 #define INSETS(kind, property, min) insets_arrive(ARRIVES(kind, property));
+#define STRINGS(kind, property) strings_arrive(ARRIVES(kind, property));
 #define ENUM(kind, property, Of) \
     enum_arrives(scene->nodes[KIND_##kind], #property, #Of, USE(nva_##kind##_set_##property));
-    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, ENUM)
+    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, ENUM)
 #undef ARRIVES
 #undef BOOL
 #undef F64
 #undef STRING
 #undef LENGTH
 #undef INSETS
+#undef STRINGS
 #undef ENUM
 }
 
@@ -247,7 +281,7 @@ struct run {
     struct scene scene;
     struct arrival arrivals[COUNT(events)];
     size_t step, next_event;
-    int kind, errors, steps_released, has_no_dialog;
+    int kind, errors, steps_released;
 };
 
 static void failed(void *user_data, nva_status status, nva_bool is_returned)
@@ -258,11 +292,16 @@ static void failed(void *user_data, nva_status status, nva_bool is_returned)
     ((struct run *)user_data)->errors++;
 }
 
+/* Whether the backend does not have the kind of this event yet. */
+static int is_left_out(struct run *run, size_t event)
+{
+    return nva_test_is_unfinished(run->scene.nodes[events[event].kind]);
+}
+
 static int open_the_dialog(struct run *run)
 {
     nva_node dialog = run->scene.nodes[KIND_dialog];
     if (nva_test_is_unfinished(dialog)) {
-        run->has_no_dialog = 1;
         CHECK(USE(nva_node_open)(dialog, 0) == NVA_ERROR_HANDLE);
         return 1;
     }
@@ -295,8 +334,8 @@ static int cause_and_check_an_event(struct run *run)
 {
     if (run->step % 2 == 0) {
         while (run->next_event < COUNT(events)
-                && (events[run->next_event].kind == KIND_dialog
-                        || action_for(&events[run->next_event]) == NULL))
+               && (events[run->next_event].kind == KIND_dialog
+                   || action_for(&events[run->next_event]) == NULL || is_left_out(run, run->next_event)))
             run->next_event++;
         if (run->next_event == COUNT(events))
             return 1;
@@ -323,7 +362,8 @@ static int focus_every_kind(struct run *run)
         CHECK(nva_test_is_focused(run->scene.nodes[run->kind]) == takes_it);
         run->kind++;
     }
-    while (run->kind < KINDS && !kinds[run->kind].is_focusable)
+    while (run->kind < KINDS
+           && (!kinds[run->kind].is_focusable || nva_test_is_unfinished(run->scene.nodes[run->kind])))
         run->kind++;
     if (run->kind == KINDS)
         return 1;
@@ -348,7 +388,7 @@ static int has_normal_texts(struct run *run)
 #define IGNORE(...)
 #define STRING(kind, property) \
     CHECK(nva_##kind##_set_##property(run->scene.nodes[KIND_##kind], #property, NVA_STRLEN) == NVA_OK);
-    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE)
+    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE)
 #undef IGNORE
 #undef STRING
     return 1;
@@ -402,13 +442,17 @@ static void every_kind_property_and_event_works(void)
     for (size_t i = 0; i < COUNT(events); i++)
         CHECK(events[i].handle(run.scene.nodes[events[i].kind], &run.arrivals[i]) == NVA_OK);
 
+    /* Asked now, as the nodes are gone at the end. */
+    int left_out[COUNT(events)];
+    for (size_t i = 0; i < COUNT(events); i++)
+        left_out[i] = is_left_out(&run, i);
+
     CHECK(USE(nva_app_post)(run.scene.app, next_step, &run, step_released) == NVA_OK);
     CHECK(USE(nva_app_run)(run.scene.app) == NVA_OK);
     CHECK(part == COUNT(parts) && run.errors == 0);
     CHECK(run.steps_released > (int)COUNT(parts));
     for (size_t i = 0; i < COUNT(events); i++) {
-        int is_left_out = run.has_no_dialog && events[i].kind == KIND_dialog;
-        CHECK(run.arrivals[i].calls == !is_left_out);
+        CHECK(run.arrivals[i].calls == !left_out[i]);
         CHECK(run.arrivals[i].releases == 1);
     }
 }
@@ -417,7 +461,7 @@ static void every_kind_property_and_event_works(void)
 
 /* What a property follows, and how often its callback was called and released. */
 struct bound {
-    enum { BOOL, F64, STRING, LENGTH, INSETS, ENUM } type;
+    enum { BOOL, F64, STRING, LENGTH, INSETS, STRINGS, ENUM } type;
     int kind;
     const char *property, *of;
     nva_status (*bind)(nva_node, const nva_signal *, size_t, nva_value_fn, void *, nva_release_fn);
@@ -432,8 +476,10 @@ static struct bound bounds[] = {
 #define ENTRY_STRING(kind, property) ENTRY(STRING, kind, property, )
 #define ENTRY_LENGTH(kind, property) ENTRY(LENGTH, kind, property, )
 #define ENTRY_INSETS(kind, property, min) ENTRY(INSETS, kind, property, )
+#define ENTRY_STRINGS(kind, property) ENTRY(STRINGS, kind, property, )
 #define ENTRY_ENUM(kind, property, Of) ENTRY(ENUM, kind, property, Of)
-    EVERY_PROPERTY(ENTRY_BOOL, ENTRY_F64, ENTRY_STRING, ENTRY_LENGTH, ENTRY_INSETS, ENTRY_ENUM)
+    EVERY_PROPERTY(ENTRY_BOOL, ENTRY_F64, ENTRY_STRING, ENTRY_LENGTH, ENTRY_INSETS,
+                   ENTRY_STRINGS, ENTRY_ENUM)
 };
 
 static struct {
@@ -479,6 +525,14 @@ static void compute_value(void *user_data, nva_value out)
     case INSETS:
         CHECK(USE(nva_value_set_insets)(out, doubled, 2.5, 3, 4) == NVA_OK);
         break;
+    case STRINGS: {
+        snprintf(text, sizeof text, "%d and more", doubled);
+        const char *const texts[] = {"first", text};
+        const size_t lengths[] = {NVA_STRLEN, strlen(text) - 5};
+        CHECK(USE(nva_value_set_strings)(out, texts, lengths, 2) == NVA_OK);
+        memset(text, 'x', sizeof text);
+        break;
+    }
     case ENUM:
         CHECK(USE(nva_value_set_enum)(out, code_of(bound->of, doubled / 2)->code) == NVA_OK);
         break;
@@ -504,6 +558,9 @@ static void check_bound(const struct bound *bound, int doubled)
     case INSETS:
         snprintf(expected, sizeof expected,
                  "Insets(Insets { top: %d.0, right: 2.5, bottom: 3.0, left: 4.0 })", doubled);
+        break;
+    case STRINGS:
+        snprintf(expected, sizeof expected, "Strings(Strings([\"first\", \"%d and\"]))", doubled);
         break;
     case ENUM:
         snprintf(expected, sizeof expected, "Enum(%s(%s))", bound->of,
@@ -605,7 +662,7 @@ static void every_property_follows_signals(void)
 /* For the list of functions that were called. */
 #define ANY(kind, ...) FIRST(kind, __VA_ARGS__, )
 #define FIRST(kind, property, ...) count_call("nva_" #kind "_bind_" #property);
-    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY)
+    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY)
 #undef ANY
 #undef FIRST
     CHECK(nva_window_on_closed(scene.nodes[KIND_window], window_closed, NULL, NULL) == NVA_OK);

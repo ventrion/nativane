@@ -345,7 +345,7 @@ Any `NSView` that is in no other view will do. The host retains it, so compile w
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
 
 ### Window
 
@@ -570,14 +570,14 @@ A single-line text field.
 
 | Property | Default | What it is |
 |---|---|---|
-| `value(const property<std::string>& value)` | `""` | Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 | `placeholder(const property<std::string>& placeholder)` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
 | `on_submit(handler)` | `void()` | The user confirmed the text input. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
@@ -705,6 +705,35 @@ auto done = ui.state(3.0);
 auto progress = ui.progress_bar().id("upload").accessible_label("Upload").maximum(8).value(done);
 ```
 
+### Select
+
+Shows one of several options and lets the user choose another from a list.
+
+`ui.select()` makes one, a `nativane::select`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `options(const property<std::vector<std::string>>& options)` | none | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```cpp
+auto paper = ui.state(std::string("A4"));
+auto format = ui.select()
+                  .id("format")
+                  .accessible_label("Paper")
+                  .options({"A4", "Letter", "Legal"})
+                  .value(paper)
+                  .on_change([=](const std::string& name) { paper.set(name); });
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -792,12 +821,12 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `children({first, second})` | Column, Row | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog | Shows it over a Window or another Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed, and is closed with its owner. Opening it again is an error: make a new one. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

@@ -199,6 +199,7 @@ fn the_spec_holds_the_first_widget_set() {
         ("Toggle", &widget, "text checked", "change"),
         ("Slider", &widget, "number minimum maximum step", "change"),
         ("ProgressBar", &widget, "number maximum indeterminate", ""),
+        ("Select", &widget, "options value", "change"),
         ("Separator", &widget, "", ""),
         ("NativeHost", &widget, "", ""),
     ];
@@ -254,6 +255,7 @@ fn the_spec_holds_the_first_widget_set() {
             ("primary", Default::Bool(false), None),
             text("value"),
             text("placeholder"),
+            ("options", Default::Strings(Vec::new()), None),
             ("checked", Default::Bool(false), None),
             // Spelled `value`; its entry is `number`.
             ("value", Default::F64(0.0), None),
@@ -377,11 +379,35 @@ fn affects_size_is_a_bool() {
 }
 
 #[test]
+fn only_a_list_of_strings_can_be_distinct() {
+    let list = |default: &str| {
+        let text = format!("type = \"strings\"\ndefault = {default}\ndistinct = true");
+        SMALL.replacen("type = \"f64\"\ndefault = 0", &text, 1)
+    };
+    let spec = Spec::parse(&list("[\"A4\", \"Letter\"]")).unwrap();
+    let texts = ["A4", "Letter"].map(str::to_owned).to_vec();
+    assert_eq!(spec.properties[0].default, Default::Strings(texts));
+    assert!(spec.properties[0].distinct && !spec.properties[1].distinct);
+
+    let refused = [
+        list("[\"A4\", \"A4\"]"),
+        list("[\"\"]"),
+        SMALL.replacen("default = 0", "default = 0\ndistinct = true", 1),
+    ];
+    for text in refused {
+        let error = Spec::parse(&text).unwrap_err().to_string();
+        assert!(error.contains("only strings can be distinct"), "{error}");
+    }
+    let error = Spec::parse(&list("\"A4\"")).unwrap_err().to_string();
+    assert!(error.contains("a list of strings"), "{error}");
+}
+
+#[test]
 fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["axis", "text", "wrap"]);
+    assert_eq!(marked, ["axis", "text", "wrap", "options"]);
 }
 
 #[test]
@@ -817,6 +843,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
             "Checkbox",
             "Toggle",
             "Slider",
+            "Select",
             "NativeHost"
         ]
     );
@@ -860,7 +887,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window dialog column row scroll_view label button text_input checkbox toggle slider \
-         progress_bar separator native_host"
+         progress_bar select separator native_host"
     );
 }
 

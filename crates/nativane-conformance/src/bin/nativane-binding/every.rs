@@ -177,10 +177,10 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(28)
-            .minimum(29)
-            .maximum(30)
-            .step(31)
+            .value(29)
+            .minimum(30)
+            .maximum(31)
+            .step(32)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -197,9 +197,31 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(28)
-            .maximum(30)
+            .value(29)
+            .maximum(31)
             .indeterminate(true),
+    );
+    all.child(
+        ui.select()
+            .id("select")
+            .accessible_label("accessible_label of Select é🙂")
+            .accessible_description("accessible_description of Select é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .options([
+                "value of Select é🙂",
+                "options of Select é🙂",
+                "last of Select é🙂",
+            ])
+            .value("value of Select é🙂")
+            .on_change(move |value| log.event_with("select", "change", value)),
     );
     all.child(
         ui.separator()
@@ -255,6 +277,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.slider().id("slider_enabled").enabled(false));
     all.child(ui.progress_bar().id("progress_bar_visible").visible(false));
     all.child(ui.progress_bar().id("progress_bar_enabled").enabled(false));
+    all.child(ui.select().id("select_visible").visible(false));
+    all.child(ui.select().id("select_enabled").enabled(false));
     all.child(ui.separator().id("separator_visible").visible(false));
     all.child(ui.separator().id("separator_enabled").enabled(false));
     all.child(ui.native_host().id("native_host_visible").visible(false));

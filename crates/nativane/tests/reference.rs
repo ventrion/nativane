@@ -9,7 +9,7 @@ use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
-    RunError, Separator, Slider, TextInput, Toggle, Ui, Window,
+    RunError, Select, Separator, Slider, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -233,6 +233,20 @@ fn dialog(ui: Ui, window: Window) -> Button {
     button
 }
 
+fn select(ui: Ui) -> Select {
+    // snippet: Select
+    let paper = ui.state(String::from("A4"));
+    let format = ui
+        .select()
+        .id("format")
+        .accessible_label("Paper")
+        .options(["A4", "Letter", "Legal"])
+        .value(paper)
+        .on_change(move |name| paper.set(name));
+    // end: Select
+    format
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");
@@ -316,6 +330,7 @@ fn every_kind_of_node_runs() {
     show(toggle);
     show(slider);
     show(progress_bar);
+    show(select);
     show(separator);
     start(|ui| {
         let window = ui.window();

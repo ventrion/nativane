@@ -9,5 +9,6 @@ mod post;
 mod recording;
 mod rules;
 mod signals;
+mod strings;
 mod tree;
 mod turn;

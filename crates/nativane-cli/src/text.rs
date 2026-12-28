@@ -299,6 +299,9 @@ fn has_another_size(node: &Node) -> bool {
     differs("width", width) || differs("height", height)
 }
 
+/// How many texts of a list are shown; `--json` has all.
+const MOST_TEXTS: usize = 12;
+
 fn value(value: &PropertyValue) -> String {
     match value {
         PropertyValue::Bool(value) => value.to_string(),
@@ -306,6 +309,13 @@ fn value(value: &PropertyValue) -> String {
         PropertyValue::String(value) => quoted(value),
         PropertyValue::Insets([top, right, bottom, left]) => {
             format!("[{top},{right},{bottom},{left}]")
+        }
+        PropertyValue::Strings(texts) => {
+            let shown = texts.iter().take(MOST_TEXTS).map(|text| quoted(text));
+            let more = texts.len().saturating_sub(MOST_TEXTS);
+            let more = (more > 0).then(|| format!("... {more} more"));
+            let shown: Vec<_> = shown.chain(more).collect();
+            format!("[{}]", shown.join(","))
         }
     }
 }

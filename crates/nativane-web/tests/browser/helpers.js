@@ -18,7 +18,8 @@ const countListeners = () => {
   };
   window.listenersOfNativane = () =>
     [...live]
-      .filter(([target]) => target instanceof HTMLButtonElement || target instanceof HTMLInputElement)
+      .filter(([target]) => [HTMLButtonElement, HTMLInputElement, HTMLSelectElement]
+        .some((control) => target instanceof control))
       .reduce((sum, [, types]) => sum + types.size, 0);
 };
 

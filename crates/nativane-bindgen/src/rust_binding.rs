@@ -286,6 +286,8 @@ pub(crate) fn default_text(property: &Property, link: fn(&str) -> String) -> Str
         Default::Length(Some(value)) => format!("`{value}`"),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("`{t}` on all sides"),
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
+        Default::Strings(texts) if texts.is_empty() => "none".into(),
+        Default::Strings(texts) => format!("`{texts:?}`"),
         Default::Enum(value) => link(&enum_value(rust_type(&property.ty), value)),
     }
 }
@@ -396,6 +398,7 @@ fn rust_type(ty: &Type) -> &str {
         Type::String => "String",
         Type::Length => "Length",
         Type::Insets => "Insets",
+        Type::Strings => "Vec<String>",
         Type::Enum(name) => name,
     }
 }

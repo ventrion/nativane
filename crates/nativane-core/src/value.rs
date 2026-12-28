@@ -1,6 +1,9 @@
 //! The hand-written value types.
 
+use std::collections::HashMap;
 use std::num::NonZeroU64;
+use std::ops::Deref;
+use std::sync::Arc;
 
 use crate::{EnumId, EnumValue, PropertyId};
 
@@ -41,6 +44,27 @@ pub enum InvalidValue {
         /// The smallest allowed number.
         min: f64,
     },
+    /// A text of a list is empty, and the property does not allow it.
+    #[error("property \"{property}\" takes no empty text, as number {index} is, counted from 0")]
+    EmptyText {
+        /// Name of the property.
+        property: &'static str,
+        /// Its place in the list.
+        index: usize,
+    },
+    /// Two texts of a list are equal, and the property does not allow it.
+    #[error(
+        "property \"{property}\" takes different texts, but number {second} is the same as \
+         number {first}, counted from 0"
+    )]
+    EqualTexts {
+        /// Name of the property.
+        property: &'static str,
+        /// Its first place in the list.
+        first: usize,
+        /// Its second place in the list.
+        second: usize,
+    },
 }
 
 impl PropertyId {
@@ -59,7 +83,10 @@ impl PropertyId {
             Value::F64(number) => (vec![*number], self.min()),
             Value::Length(length) => (length.as_px().into_iter().collect(), Some(0.0)),
             Value::Insets(i) => (vec![i.top, i.right, i.bottom, i.left], self.min()),
-            Value::Bool(_) | Value::String(_) | Value::Enum(_) => return Ok(()),
+            Value::Strings(texts) if self.is_distinct() => return self.check_distinct(texts),
+            Value::Bool(_) | Value::String(_) | Value::Strings(_) | Value::Enum(_) => {
+                return Ok(());
+            }
         };
         for value in numbers {
             if !value.is_finite() {
@@ -76,15 +103,49 @@ impl PropertyId {
         Ok(())
     }
 
+    /// Whether the texts are different and not empty as a node stores them.
+    fn check_distinct(self, texts: &Strings) -> Result<(), InvalidValue> {
+        let property = self.name();
+        let texts = self.normalize(Value::Strings(texts.clone()));
+        let Value::Strings(texts) = &texts else {
+            return Ok(());
+        };
+        let mut places = HashMap::with_capacity(texts.len());
+        for (index, text) in texts.iter().enumerate() {
+            if text.is_empty() {
+                return Err(InvalidValue::EmptyText { property, index });
+            }
+            if let Some(first) = places.insert(text.as_str(), index) {
+                return Err(InvalidValue::EqualTexts {
+                    property,
+                    first,
+                    second: index,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a text of it is one line.
+    fn is_one_line(self) -> bool {
+        use PropertyId::{Options, Placeholder, Value};
+        matches!(self, Value | Placeholder | Options)
+    }
+
     /// The value as a node stores it, whoever sets it. A TextInput has one
-    /// line, so CR and LF go from its `value` and `placeholder`.
+    /// line, and so has an option, so CR and LF go from them.
     pub(crate) fn normalize(self, value: Value) -> Value {
+        let is_break = |character: char| matches!(character, '\r' | '\n');
         match value {
-            Value::String(mut text)
-                if matches!(self, PropertyId::Value | PropertyId::Placeholder) =>
-            {
-                text.retain(|character| !matches!(character, '\r' | '\n'));
+            Value::String(mut text) if self.is_one_line() => {
+                text.retain(|character| !is_break(character));
                 Value::String(text)
+            }
+            Value::Strings(texts)
+                if self.is_one_line() && texts.iter().any(|text| text.contains(is_break)) =>
+            {
+                let texts = texts.iter().map(|text| text.replace(is_break, ""));
+                Value::Strings(texts.collect())
             }
             value => value,
         }
@@ -175,6 +236,46 @@ impl Insets {
             bottom,
             left,
         }
+    }
+}
+
+/// A list of texts. A copy shares them, and two that share them are equal without
+/// a look at the texts, so a list of some thousand can go from the tree to the
+/// batch and the backend.
+#[derive(Clone, Debug, Default)]
+pub struct Strings(Arc<[String]>);
+
+impl Deref for Strings {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl PartialEq for Strings {
+    fn eq(&self, other: &Strings) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl Eq for Strings {}
+
+impl<T: Into<String>> FromIterator<T> for Strings {
+    fn from_iter<I: IntoIterator<Item = T>>(texts: I) -> Strings {
+        Strings(texts.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<T: Into<String>, const N: usize> From<[T; N]> for Strings {
+    fn from(texts: [T; N]) -> Strings {
+        texts.into_iter().collect()
+    }
+}
+
+impl From<Vec<String>> for Strings {
+    fn from(texts: Vec<String>) -> Strings {
+        Strings(texts.into())
     }
 }
 
@@ -287,6 +388,8 @@ pub enum ValueType {
     Length,
     /// `insets`
     Insets,
+    /// `strings`
+    Strings,
     /// One of the enums of the spec.
     Enum(EnumId),
 }
@@ -304,6 +407,8 @@ pub enum Value {
     Length(Length),
     /// `insets`.
     Insets(Insets),
+    /// `strings`, a list of texts.
+    Strings(Strings),
     /// A value of one of the enums of the spec.
     Enum(EnumValue),
 }
@@ -317,6 +422,7 @@ impl Value {
             Value::String(_) => ValueType::String,
             Value::Length(_) => ValueType::Length,
             Value::Insets(_) => ValueType::Insets,
+            Value::Strings(_) => ValueType::Strings,
             Value::Enum(value) => ValueType::Enum(value.id()),
         }
     }
@@ -355,6 +461,12 @@ impl From<Length> for Value {
 impl From<Insets> for Value {
     fn from(value: Insets) -> Self {
         Value::Insets(value)
+    }
+}
+
+impl From<Strings> for Value {
+    fn from(value: Strings) -> Self {
+        Value::Strings(value)
     }
 }
 

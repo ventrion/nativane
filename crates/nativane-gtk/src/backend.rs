@@ -24,6 +24,7 @@ use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::select::{self, Select};
 use crate::slider::Slider;
 use crate::toggle::Toggle;
 
@@ -291,11 +292,14 @@ fn add_style(display: &gdk::Display) {
     STYLED.with_borrow_mut(|styled| {
         if !styled.contains(display) {
             let provider = gtk4::CssProvider::new();
-            provider.load_from_string(concat!(
-                ".nativane { margin: 0; }",
-                // The theme would have a ProgressBar be 150 wide at least.
-                ".nativane progressbar.horizontal > trough,",
-                ".nativane progressbar.horizontal > trough > progress { min-width: 0; }",
+            // The row of a Select that stands for no option takes no room, and
+            // the theme would have a ProgressBar be 150 wide at least.
+            let no_row = format!("popover listview > row.{}", select::NO_ROW);
+            provider.load_from_string(&format!(
+                ".nativane {{ margin: 0; }}\n\
+                 {no_row} {{ min-height: 0; padding: 0; margin: 0; }}\n\
+                 .nativane progressbar.horizontal > trough,\n\
+                 .nativane progressbar.horizontal > trough > progress {{ min-width: 0; }}"
             ));
             gtk4::style_context_add_provider_for_display(
                 display,
@@ -1520,6 +1524,7 @@ impl Shared {
         let check = widget.downcast_ref::<gtk4::CheckButton>();
         let entry = widget.downcast_ref::<gtk4::Entry>();
         let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
+        let select = widget.downcast_ref::<Select>();
         let slider = widget.downcast_ref::<Slider>();
         let window = widget.downcast_ref::<gtk4::Window>();
         match action {
@@ -1555,6 +1560,10 @@ impl Shared {
                 self.write(node, &widget, PropertyId::Value, value);
                 self.signal(node, Signal::Change);
             }
+            // The core has refused what is none of the options.
+            Action::SetValue(Value::String(value)) if select.is_some() => {
+                select.into_iter().for_each(|select| select.choose(value));
+            }
             Action::Submit if entry.is_some() => {
                 entry.into_iter().for_each(|entry| {
                     entry.emit_activate();
@@ -1570,9 +1579,12 @@ impl Shared {
                     || check.is_some()
                     || entry.is_some()
                     || switch.is_some()
+                    || select.is_some()
                     || slider.is_some() =>
             {
-                let control = switch.map_or(&widget, |switch| switch.upcast_ref());
+                let inner = switch.map(|switch| switch.upcast_ref());
+                let inner = inner.or(select.map(|select| select.drop_down().upcast_ref()));
+                let control: &gtk4::Widget = inner.unwrap_or(&widget);
                 if !control.grab_focus() {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }

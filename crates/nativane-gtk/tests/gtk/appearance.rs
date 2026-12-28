@@ -34,6 +34,56 @@ pub(crate) fn has(
     }
 }
 
+/// The number of a relation such as `PosInSet`, if the widget has it.
+pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation) -> Option<i32> {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+    let accessible: &gtk4::Accessible = widget.upcast_ref();
+    let accessible = accessible.to_glib_none();
+    let relation = relation.into_glib();
+    // SAFETY: the accessible is alive.
+    #[allow(unsafe_code)]
+    let has = unsafe { gtk4::ffi::gtk_test_accessible_has_relation(accessible.0, relation) };
+    if has == glib::ffi::GFALSE {
+        return None;
+    }
+    (0..100).find(|&number: &i32| {
+        // SAFETY: the accessible is alive, such a relation takes one number
+        // as its value, and the answer is ours to free.
+        #[allow(unsafe_code)]
+        unsafe {
+            let actual =
+                gtk4::ffi::gtk_test_accessible_check_relation(accessible.0, relation, number);
+            let is_equal = actual.is_null();
+            glib::ffi::g_free(actual.cast());
+            is_equal
+        }
+    })
+}
+
+/// Whether assistive technology is told that the widget is not there.
+pub(crate) fn is_hidden(widget: &gtk4::Widget) -> bool {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+    let accessible: &gtk4::Accessible = widget.upcast_ref();
+    let accessible = accessible.to_glib_none();
+    let state = gtk4::AccessibleState::Hidden.into_glib();
+    // SAFETY: the accessible is alive.
+    #[allow(unsafe_code)]
+    let has = unsafe { gtk4::ffi::gtk_test_accessible_has_state(accessible.0, state) };
+    if has == glib::ffi::GFALSE {
+        return false;
+    }
+    // SAFETY: the accessible is alive, this state takes one truth value, and
+    // the answer is ours to free.
+    #[allow(unsafe_code)]
+    unsafe {
+        let actual =
+            gtk4::ffi::gtk_test_accessible_check_state(accessible.0, state, glib::ffi::GTRUE);
+        let is_equal = actual.is_null();
+        glib::ffi::g_free(actual.cast());
+        is_equal
+    }
+}
+
 #[test]
 fn labels_and_descriptions_reach_the_accessibility_api() {
     use gtk4::AccessibleProperty::{Description, Label};

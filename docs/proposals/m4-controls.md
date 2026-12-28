@@ -196,6 +196,8 @@ ui.RadioGroup().AccessibleLabel("Sides").Options("One", "Both").BindValue(sides)
 
 - Two equal options, or an empty one, are an error of `options`. `""` means that nothing is chosen.
 - If the options change, the value stays. If none has it, the control is empty.
+- An option is one line, like `value`: the core removes line breaks, and then looks for equal and empty ones.
+- `change` comes when the user has chosen, not for each option that the arrow keys pass while the list is open. On the web the browser decides what is a choice, and Chromium on Linux and Windows takes the option passed last also when the list is left without one. The wheel changes nothing ([ADR 0020](../adr/0020-lists-of-texts.md)).
 
 **Options are data, not child nodes.** `.child(ui.option().text("A4"))` for each would be longer, and a list from a signal would need a loop that adds and destroys nodes. What is lost is a control between two options, such as a field after "Other". A form then puts the field below the group.
 
@@ -624,7 +626,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 **While it is open,** the user cannot operate the window below, and everything else goes on: turns, posted work, other windows. A node that has been answered is destroyed after its handler, like a window that was closed. If the window below is destroyed, the question goes without an answer. Opening one that is open already is an error.
 
-**Decided while the Dialog was built** ([ADR 0021](../adr/0021-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button.
+**Decided while the Dialog was built** ([ADR 0022](../adr/0022-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button.
 
 **On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 

@@ -22,6 +22,14 @@ fn build(ui: Ui) {
     let words = ui.state("Short".to_owned());
     let is_on = ui.state(true);
     let is_shown = ui.state(true);
+    let is_longer = ui.state(false);
+    let options = is_longer.map(|is_longer| {
+        let mut options = vec!["first".to_owned(), "second".to_owned()];
+        if *is_longer {
+            options.push("third".to_owned());
+        }
+        options
+    });
     ui.window().id("main").child(
         ui.column()
             .width(400)
@@ -60,6 +68,16 @@ fn build(ui: Ui) {
                     .on_change(move |value| log.event_with("toggle", "change", value)),
             )
             .child(
+                ui.select()
+                    .id("select")
+                    .accessible_label(words)
+                    .enabled(is_on)
+                    .visible(is_shown)
+                    .options(options)
+                    .value("first")
+                    .on_change(move |value| log.event_with("select", "change", value)),
+            )
+            .child(
                 ui.text_input()
                     .id("input")
                     .accessible_label("Input")
@@ -83,6 +101,10 @@ fn build(ui: Ui) {
                 log.event("step", "click");
                 step.set(1.0);
             }))
+            .child(ui.button().id("options").text("Options").on_click(move || {
+                log.event("options", "click");
+                is_longer.set(!is_longer.get());
+            }))
             .child(ui.button().id("words").text("Words").on_click(move || {
                 log.event("words", "click");
                 words.set("Many more words".into());
@@ -100,18 +122,20 @@ fn build(ui: Ui) {
 }
 
 fn check(ui: &mut Driver) {
-    let changes: [&[&str]; 6] = [
+    let changes: [&[&str]; 7] = [
         &["maximum"],
         &["minimum"],
         &["step"],
         &["words"],
         &["enable", "enable"],
         &["show", "show"],
+        &["options"],
     ];
     for buttons in changes {
         ui.set_number("slider", 75.0, &["slider.change: 75"]);
         ui.toggle("checkbox", &["checkbox.change: true"]);
         ui.toggle("toggle", &["toggle.change: true"]);
+        ui.set_value("select", "second", &["select.change: second"]);
         ui.set_value("input", "after", &["input.change: after"]);
         for button in buttons {
             ui.click(button, &[&format!("{button}.click")]);
@@ -121,6 +145,7 @@ fn check(ui: &mut Driver) {
         ui.set_number("slider", 30.0, &["slider.change: 30"]);
         ui.toggle("checkbox", &["checkbox.change: false"]);
         ui.toggle("toggle", &["toggle.change: false"]);
+        ui.set_value("select", "first", &["select.change: first"]);
         ui.set_value("input", "before", &["input.change: before"]);
     }
     ui.expect("slider", PropertyId::Maximum, 200.0);

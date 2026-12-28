@@ -44,6 +44,8 @@ pub enum Sample {
     Auto,
     /// Insets as four numbers: top, right, bottom, left.
     Insets([f64; 4]),
+    /// A list of texts.
+    Texts(Vec<String>),
     /// Insets given as one number, for all four sides.
     Uniform(f64),
     /// A value of an enum: its name in the spec, and that of the value.
@@ -234,16 +236,31 @@ fn number(spec: &Spec, property: &Property) -> f64 {
     base + f64::from(index) + property.min.unwrap_or_default().max(0.0)
 }
 
+/// The literals of a list, with commas between them.
+pub(crate) fn list(texts: &[String], literal: fn(&str) -> String) -> String {
+    let texts: Vec<_> = texts.iter().map(|text| literal(text)).collect();
+    texts.join(", ")
+}
+
+fn text(name: &str, kind: &Kind) -> String {
+    format!("{name} of {} é🙂", kind.name)
+}
+
 /// The value that the method of a property gets, which is not the default.
 fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
     match &property.ty {
         Type::Bool => Sample::Bool(property.default != Default::Bool(true)),
         Type::F64 | Type::Length => Sample::Number(number(spec, property)),
         // With characters of two and four bytes.
-        Type::String => Sample::Text(format!("{} of {} é🙂", property.name, kind.name)),
+        Type::String => Sample::Text(text(&property.name, kind)),
         Type::Insets => {
             let first = number(spec, property);
             Sample::Insets([first, first + 1.0, first + 2.0, first + 3.0])
+        }
+        // The first is what a user can choose: the sample of `value`.
+        Type::Strings => {
+            let texts = ["value", property.name.as_str(), "last"];
+            Sample::Texts(texts.map(|name| text(name, kind)).to_vec())
         }
         Type::Enum(name) => {
             let values = spec.enums.iter().find(|e| e.name == *name);

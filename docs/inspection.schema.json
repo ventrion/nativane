@@ -725,7 +725,7 @@
       ]
     },
     "PropertyValue": {
-      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left.",
+      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left, and texts to choose from are a list.",
       "anyOf": [
         {
           "description": "A truth value.",
@@ -748,6 +748,13 @@
           },
           "maxItems": 4,
           "minItems": 4
+        },
+        {
+          "description": "A list of texts.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       ]
     },

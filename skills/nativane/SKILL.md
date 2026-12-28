@@ -15,7 +15,7 @@ Read the reference of your language before you write code. It has how to depend 
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Separator`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
 
 ## What there is not
 
@@ -32,7 +32,7 @@ Do not search for these, they do not exist yet:
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle or Slider that follows a state needs a change handler that sets the state.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider or Select that follows a state needs a change handler that sets the state.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every TextInput an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.

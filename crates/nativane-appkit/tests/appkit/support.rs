@@ -1,6 +1,7 @@
 //! An application in the test itself, and what a test asks AppKit.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 use std::process::Command;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -13,9 +14,10 @@ use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
+use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_foundation::{
     NSArray, NSDictionary, NSNumber, NSPoint, NSProcessInfo, NSRect, NSRunLoop,
     NSRunLoopCommonModes, NSSize, NSString, NSTimer,
@@ -482,4 +484,39 @@ pub fn counter() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
 pub fn is_ink(pixel: [u8; 3], background: [u8; 3]) -> bool {
     let mut pairs = pixel.into_iter().zip(background);
     pairs.any(|(a, b)| a.abs_diff(b) > 24)
+}
+
+/// An event of the Core Graphics framework.
+#[repr(C)]
+struct CGEvent([u8; 0]);
+
+// SAFETY: the name is that which the framework has for the structure.
+unsafe impl RefEncode for CGEvent {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventCreateScrollWheelEvent2(
+        source: *const c_void,
+        unit: u32,
+        wheels: u32,
+        first: i32,
+        second: i32,
+        third: i32,
+    ) -> *mut CGEvent;
+    fn CFRelease(object: *const c_void);
+}
+
+/// One turn of the wheel, in pixels as a trackpad has them (unit 0) or in lines
+/// (unit 1), towards the user with a negative `amount`. It is sent to nobody.
+pub fn wheel(unit: u32, amount: i32) -> Retained<NSEvent> {
+    // SAFETY: makes an event, for one wheel, which is released once.
+    unsafe {
+        let made = CGEventCreateScrollWheelEvent2(std::ptr::null(), unit, 1, amount, 0, 0);
+        let event: Option<Retained<NSEvent>> =
+            msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()];
+        CFRelease(made.cast());
+        event.unwrap()
+    }
 }

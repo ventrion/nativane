@@ -71,6 +71,7 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => text(value),
+        Sample::Texts(texts) => format!("{{{}}}", crate::samples::list(texts, text)),
         Sample::Auto => "nativane::length::auto_".into(),
         Sample::Insets([t, r, b, l]) => format!("nativane::insets{{{t}, {r}, {b}, {l}}}"),
         Sample::Enum(of, value) => format!("nativane::{}::{}", name(of), name(value)),

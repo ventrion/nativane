@@ -39,6 +39,7 @@ const RESERVED: &[&str] = &[
     "InputEvent",
     "InputSink",
     "Insets",
+    "Strings",
     "InvalidValue",
     "LayoutMode",
     "Length",
@@ -134,6 +135,8 @@ struct RawProperty {
     default: Value,
     min: Option<Value>,
     #[serde(default)]
+    distinct: bool,
+    #[serde(default)]
     affects_size: bool,
 }
 
@@ -226,6 +229,7 @@ impl Spec {
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
+                distinct(&entry, p.distinct, &default)?;
                 Ok(Property {
                     key: p.name,
                     name,
@@ -233,6 +237,7 @@ impl Spec {
                     ty,
                     default,
                     min,
+                    distinct: p.distinct,
                     affects_size: p.affects_size,
                 })
             })
@@ -488,6 +493,7 @@ fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError
         "string" => Type::String,
         "length" => Type::Length,
         "insets" => Type::Insets,
+        "strings" => Type::Strings,
         _ if enums.iter().any(|e| e.name == name) => Type::Enum(name.to_owned()),
         _ => {
             return Err(SpecError::UnknownType {
@@ -531,6 +537,13 @@ fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Defa
             Default::Insets(
                 sides.ok_or_else(|| mismatch("a finite number or four finite numbers"))?,
             )
+        }
+        Type::Strings => {
+            let texts = value.as_array().and_then(|list| {
+                let texts = list.iter().map(|text| text.as_str().map(str::to_owned));
+                texts.collect::<Option<Vec<_>>>()
+            });
+            Default::Strings(texts.ok_or_else(|| mismatch("a list of strings"))?)
         }
         Type::Enum(name) => {
             let value = value
@@ -579,6 +592,23 @@ fn min(
         });
     }
     Ok(Some(min))
+}
+
+/// Checks that only a list of texts is `distinct`, and that its default is.
+fn distinct(entry: &str, is_distinct: bool, default: &Default) -> Result<(), SpecError> {
+    let fits = match default {
+        _ if !is_distinct => true,
+        Default::Strings(texts) => {
+            let mut seen = HashSet::new();
+            texts
+                .iter()
+                .all(|text| !text.is_empty() && seen.insert(text))
+        }
+        _ => false,
+    };
+    let entry = entry.to_owned();
+    fits.then_some(())
+        .ok_or(SpecError::InvalidDistinct { entry })
 }
 
 /// A finite number, written as a TOML integer or float.

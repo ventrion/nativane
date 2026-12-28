@@ -73,6 +73,14 @@ func (n node) setString(function C.nativane_go_string_fn, of, method string, val
 	}
 }
 
+func (n node) setStrings(function C.nativane_go_strings_fn, of, method string, texts []string) {
+	if n.isUsable(of, method) {
+		data, lengths := listData(texts)
+		n.app.check(C.nativane_go_set_strings(function, n.id, stringData(data),
+			unsafe.SliceData(lengths), C.size_t(len(texts))), of, method)
+	}
+}
+
 const nilHandler = "the handler is nil"
 
 // handler is the callback for a handler, and false if there is none to be given.

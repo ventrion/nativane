@@ -75,10 +75,11 @@ label { display: block; border: 0; padding: 0; }
 .nv-content { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
     flex: 0 1 auto; min-width: min-content; min-height: min-content; max-width: 100%; }
 .nv-label { overflow-wrap: normal; }
-button, input { font: inherit; letter-spacing: inherit; }
-button { white-space: pre; }
-.nv-button, .nv-text-input { display: flex; flex-direction: column; }
-.nv-button > button, .nv-text-input > input { flex: 1 1 auto; min-width: 0; min-height: 0; }
+button, input, select { font: inherit; letter-spacing: inherit; }
+button, select { white-space: pre; }
+.nv-button, .nv-text-input, .nv-select { display: flex; flex-direction: column; }
+.nv-button > button, .nv-text-input > input, .nv-select > select {
+    flex: 1 1 auto; min-width: 0; min-height: 0; }
 .nv-button > button.nv-primary { border: 2px solid light-dark(#0067d8, #99c8ff); padding: 1px 6px;
     border-radius: 4px; background: light-dark(#0067d8, #99c8ff);
     color: light-dark(#fff, #10243d); }
@@ -308,6 +309,7 @@ pub(crate) fn inline_style(
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Select
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {}
     }

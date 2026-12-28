@@ -533,6 +533,14 @@ impl Application {
                 return Err(ActionError::Failed(reason.into()));
             }
         }
+        // An option is one line, and so is what an action chooses.
+        let line = match action {
+            Action::SetValue(value) if self.kind(node) == Ok(WidgetKind::Select) => {
+                Some(Action::SetValue(PropertyId::Value.normalize(value.clone())))
+            }
+            _ => None,
+        };
+        let action = line.as_ref().unwrap_or(action);
         {
             let tree = self.inner.tree.borrow();
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
@@ -551,7 +559,15 @@ impl Application {
                 _ => {}
             }
             let kind = self.kind(node);
-            action.check(kind.map_err(|_| ActionError::StaleNode(node))?)?;
+            let kind = kind.map_err(|_| ActionError::StaleNode(node))?;
+            action.check(kind)?;
+            if let Action::SetValue(Value::String(text)) = action
+                && let Ok(Value::Strings(options)) = self.property(node, PropertyId::Options)
+                && !options.contains(text)
+            {
+                let reason = format!("{text:?} is none of the options");
+                return Err(ActionError::Failed(reason));
+            }
         }
         let views = self.inner.tree.borrow().views_around(node);
         let is_in_none = views.is_ok_and(|views| views.is_empty());

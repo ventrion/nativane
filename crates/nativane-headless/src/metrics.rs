@@ -27,6 +27,8 @@ const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
 const SWITCH_WIDTH: f64 = 32.0;
 const SWITCH_SPACING: f64 = 8.0;
+/// Next to the longest option of a Select.
+const SELECT_ARROW: f64 = 16.0;
 const SEPARATOR: Size = Size {
     width: 1.0,
     height: 1.0,
@@ -99,6 +101,13 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             },
             height: LINE,
         },
+        WidgetKind::Select => {
+            let options = options(properties).iter().map(|text| line_width(text));
+            Size {
+                width: options.fold(0.0, f64::max) + 2.0 * BUTTON_PADDING[0] + SELECT_ARROW,
+                height: LINE + 2.0 * BUTTON_PADDING[1],
+            }
+        }
         WidgetKind::Separator => SEPARATOR,
         WidgetKind::Slider => SLIDER,
         WidgetKind::ProgressBar => PROGRESS_BAR,
@@ -108,6 +117,14 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         | WidgetKind::Row
         | WidgetKind::ScrollView
         | WidgetKind::NativeHost => Size::default(),
+    }
+}
+
+/// The options of a Select.
+pub(crate) fn options(properties: &Properties) -> &[String] {
+    match properties.get(&PropertyId::Options) {
+        Some(Value::Strings(options)) => options,
+        _ => &[],
     }
 }
 

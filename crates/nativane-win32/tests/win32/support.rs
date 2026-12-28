@@ -207,6 +207,18 @@ impl Drop for Contrast {
     }
 }
 
+/// Answers what Windows has sent to this thread.
+fn answer() {
+    let mut message = wm::MSG::default();
+    // SAFETY: the message is there for the calls.
+    unsafe {
+        while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+            wm::DispatchMessageW(&message);
+        }
+    }
+    std::thread::yield_now();
+}
+
 fn choose(contrast: &HIGHCONTRASTW) {
     // SAFETY: it says how large it is, and its name lives until the call returns.
     let written = unsafe {
@@ -230,19 +242,15 @@ fn wait_for_look(what: &str, is_so: impl Fn(u32) -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !is_so(button_face()) {
         let now = button_face();
-        // Not while a test fails, which would end the process.
         if Instant::now() > deadline {
-            assert!(std::thread::panicking(), "never {what}: {now:06x}");
-            return;
-        }
-        let mut message = wm::MSG::default();
-        // SAFETY: the message is there for the calls.
-        unsafe {
-            while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
-                wm::DispatchMessageW(&message);
+            // No panic while a test fails, which would end the process.
+            if std::thread::panicking() {
+                eprintln!("gave up waiting for the look {what}: {now:06x}");
+                return;
             }
+            panic!("never {what}: {now:06x}");
         }
-        std::thread::yield_now();
+        answer();
     }
 }
 

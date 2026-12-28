@@ -356,6 +356,7 @@ impl From<Value> for PropertyValue {
             Value::Insets(sides) => PropertyValue::Insets(
                 [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
             ),
+            Value::Strings(texts) => PropertyValue::Strings(texts.to_vec()),
             Value::Enum(value) => PropertyValue::String(value.name().into()),
         }
     }

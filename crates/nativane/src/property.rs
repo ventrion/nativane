@@ -1,6 +1,6 @@
 //! What a property can be given: a value or a signal.
 
-use nativane_core::{Insets, InvalidValue, Length, SignalId, Value};
+use nativane_core::{Insets, InvalidValue, Length, SignalId, Strings, Value};
 
 use crate::signal::{Signal, State};
 use crate::ui::Ui;
@@ -15,6 +15,7 @@ use crate::ui::Ui;
 /// | `f64` | `f64`, `i32` |
 /// | [`Length`] | [`Length`], or `f64` and `i32` in logical pixels |
 /// | [`Insets`] | [`Insets`], or `f64` and `i32` for all four sides |
+/// | `Vec<String>` | an array, a slice or a `Vec` of `&str` or `String` |
 /// | an enum | its values |
 ///
 /// In place of a value stands a [`Signal`] or a [`State`] of one of these
@@ -44,7 +45,7 @@ use crate::ui::Ui;
 #[diagnostic::on_unimplemented(
     message = "a property of the type `{T}` cannot be set to `{Self}`",
     label = "not a value or signal of the type `{T}`",
-    note = "a `String` property takes `&str` or `String`, `f64` takes `f64` or `i32`, `Length` and `Insets` also a number in pixels",
+    note = "a `String` property takes `&str` or `String`, `f64` takes `f64` or `i32`, `Length` and `Insets` also a number in pixels, `Vec<String>` an array, a slice or a `Vec` of `&str` or `String`",
     note = "`format!(\"{{value}}\")` makes a text of a value, `state.map(|value| format!(\"{{value}}\"))` a text that follows a state"
 )]
 pub trait IntoProperty<T> {
@@ -166,6 +167,32 @@ values! {
     Insets: Result<Insets, InvalidValue> => |insets| Ok(insets?.into());
     Insets: f64 => |all| Ok(Insets::uniform(all)?.into());
     Insets: i32 => |all| Ok(Insets::uniform(all.into())?.into());
+}
+
+/// The same for lists of texts, which are of `&str` or `String`.
+macro_rules! texts {
+    ($([$($size:tt)*] $from:ty;)*) => { $(
+        impl<T: AsRef<str>, $($size)*> IntoValue<Vec<String>> for $from {
+            fn into_value(self) -> Result<Value, InvalidValue> {
+                let texts = self.iter().map(|text| text.as_ref());
+                Ok(texts.collect::<Strings>().into())
+            }
+        }
+
+        impl<T: AsRef<str>, $($size)*> IntoProperty<Vec<String>> for $from {
+            fn into_property(self) -> Property {
+                Property::from_value(self.into_value())
+            }
+        }
+    )* };
+}
+
+texts! {
+    [] Vec<T>;
+    [] &Vec<T>;
+    [] &[T];
+    [const N: usize] [T; N];
+    [const N: usize] &[T; N];
 }
 
 impl<T, V: IntoValue<T> + Clone + PartialEq + 'static> IntoProperty<T> for Signal<V> {

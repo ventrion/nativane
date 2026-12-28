@@ -79,6 +79,7 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => format!("{value:?}"),
+        Sample::Texts(texts) => format!("{texts:?}"),
         Sample::Auto => "Length::AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets::new({t:?}, {r:?}, {b:?}, {l:?})"),
         Sample::Enum(name, value) => format!("{name}::{}", pascal(value)),

@@ -162,6 +162,16 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                      let {name} = unsafe {{ crate::text::Text::new({name}, {name}_len) }};"
                 );
             }
+            // Together with their lengths and their number.
+            CType::Texts => {
+                parameters.next();
+                parameters.next();
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes a list of texts as section 8 defines it.\n\
+                     let {name} = unsafe {{ crate::text::Texts::new({name}, lengths, count) }};"
+                );
+            }
             // Together with their number.
             CType::Signals => {
                 parameters.next();
@@ -214,6 +224,7 @@ fn setter(ty: &Type) -> &'static str {
         Type::String => "set_string",
         Type::Length => "set_length",
         Type::Insets => "set_insets",
+        Type::Strings => "set_strings",
         Type::Enum(_) => "set_enum",
     }
 }
@@ -227,6 +238,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::String) => "on_string",
         Some(Type::Length) => "on_length",
         Some(Type::Insets) => "on_insets",
+        Some(Type::Strings) => "on_strings",
         Some(Type::Enum(_)) => "on_enum",
     }
 }
@@ -240,6 +252,8 @@ fn rust_type(ty: &CType) -> String {
         CType::Size => "usize",
         CType::Text => "*const c_char",
         CType::Signals => "*const u64",
+        CType::Texts => "*const *const c_char",
+        CType::Lengths => "*const usize",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
         CType::Window => "crate::win32::Window",
         CType::NsView => "*mut c_void",

@@ -76,6 +76,7 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => string(value),
+        Sample::Texts(texts) => format!("[{}]", crate::samples::list(texts, string)),
         Sample::Auto => "Length.AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
         Sample::Enum(name, value) => format!("{name}.{}", value.to_uppercase()),

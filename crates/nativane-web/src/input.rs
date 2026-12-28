@@ -8,8 +8,8 @@ use nativane_core::{InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    Element, Event, EventTarget, HtmlButtonElement, HtmlInputElement, HtmlSlotElement,
-    KeyboardEvent,
+    Element, Event, EventTarget, HtmlButtonElement, HtmlInputElement, HtmlSelectElement,
+    HtmlSlotElement, KeyboardEvent,
 };
 
 use crate::schedule;
@@ -32,6 +32,8 @@ enum Held {
     Close(NodeId),
     Text(NodeId, HtmlInputElement),
     Checked(NodeId, HtmlInputElement),
+    /// With the text: new options may have come before it is read.
+    Chosen(NodeId, String),
     Number(NodeId, Rc<Cell<Range>>),
 }
 
@@ -125,6 +127,10 @@ impl Input {
                 node,
                 value: Value::Bool(control.checked()),
             },
+            Held::Chosen(node, text) => InputEvent::Edit {
+                node,
+                value: Value::String(text),
+            },
             Held::Number(node, range) => InputEvent::Edit {
                 node,
                 value: Value::F64(range.get().number),
@@ -194,6 +200,27 @@ impl Input {
         let (input, checkbox) = (Rc::clone(self), control.clone());
         let change = Listener::new(control, "change", move |_| {
             input.report(Held::Checked(node, checkbox.clone()));
+        });
+        change.into_iter().collect()
+    }
+
+    /// Each `change` is a choice, as the browser decides what is one. It is put
+    /// into `choice` at once, so that new options that arrive before the
+    /// application has heard of it are looked up with it.
+    pub fn select(
+        self: &Rc<Self>,
+        node: NodeId,
+        control: &HtmlSelectElement,
+        choice: &Rc<RefCell<String>>,
+    ) -> Vec<Listener> {
+        let (input, select, choice) = (Rc::clone(self), control.clone(), Rc::clone(choice));
+        let change = Listener::new(control, "change", move |_| {
+            // `value` is that of the chosen option, and `""` without one.
+            let text = select.value();
+            if !text.is_empty() {
+                choice.replace(text.clone());
+                input.report(Held::Chosen(node, text));
+            }
         });
         change.into_iter().collect()
     }
