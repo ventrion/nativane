@@ -215,10 +215,14 @@ pub(crate) fn dress_table(list: HWND, theme: &Theme) {
 /// Gives the list view the colours alone. It takes those of its look whenever it is told
 /// that this is another one, which may be later.
 pub(crate) fn color_table(list: HWND, theme: &Theme) {
-    let (ground, text) = theme.colors.table(super::is_enabled(list));
+    let is_enabled = super::is_enabled(list);
+    let (ground, text) = theme.colors.table(is_enabled);
+    // While it is disabled, it only notes what it is to have once it is enabled.
+    super::enable(list, true);
     send(list, LVM_SETBKCOLOR, 0, ground.0 as isize);
     send(list, LVM_SETTEXTBKCOLOR, 0, ground.0 as isize);
     send(list, LVM_SETTEXTCOLOR, 0, text.0 as isize);
+    super::enable(list, is_enabled);
     super::repaint_all(list);
 }
 
