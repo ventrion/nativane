@@ -96,7 +96,7 @@ enum Command {
     #[command(after_help = TREE_HELP)]
     Node {
         target: String,
-        /// Of a Table these rows instead of those in view, counted from 0: `500-599`,
+        /// Of a Table or List these rows, not those in view, counted from 0: `500-599`,
         /// at most 1000
         #[arg(long, value_name = "FIRST-LAST", value_parser = rows)]
         rows: Option<String>,
@@ -123,7 +123,7 @@ enum Command {
     Submit { target: String },
     /// Give a node the keyboard focus
     Focus { target: String },
-    /// Scroll until a node is in view, or the row of a Table with this key
+    /// Scroll until a node is in view, or the row of a Table or List with this key
     ScrollTo {
         target: String,
         /// Of a record, as `tree` prints it

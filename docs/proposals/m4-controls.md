@@ -788,7 +788,7 @@ main Window "Files" 0,0 640x480
     row "src/main.rs": "main.rs", "12 kB"  selected
 ```
 
-- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist.
+- **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist; its `rows` name the key and the path of each in view, and an answer waits until all of these are built.
 - **A Menu** is one line in the output of the command; `node main/menu[0]` shows its items. An item can be clicked while its menu is closed, as an agent has no use for an open one. An open menu is not in a screenshot.
 - **Message, OpenDialog, SaveDialog and Dialog** are roots, with the member `owner`. An action on the window below is refused with the reason `covered`, and the message names what is in front of it; only `scroll_to` works there.
 
@@ -821,8 +821,11 @@ nva_status nva_node_reset_records(nva_node node, size_t count);
 /* Only the content of this record has changed. */
 nva_status nva_node_update_record(nva_node node, size_t index);
 
-/* Builds the row `index` and appends it to `parent`. */
-typedef void (*nva_list_row_fn)(void *context, size_t index, nva_node parent);
+/* Builds the row `index` and appends it to `parent`. `record` is a signal of the library that
+   changes with the record. The index counts only during the call. */
+typedef void (*nva_list_row_fn)(void *context, size_t index, nva_signal record, nva_node parent);
+nva_status nva_list_set_records(nva_node list, size_t count, nva_list_row_fn row, nva_keys_fn keys,
+                                nva_find_fn find, void *user_data, nva_release_fn release);
 ```
 
 - **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.

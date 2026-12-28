@@ -328,6 +328,35 @@ impl Application {
         self.with_list(list, |state| (state.sent.clone(), state.view()))
     }
 
+    /// The key of a row of a List and its node, if the application has built one. `None`
+    /// for a place whose row does not exist. For the inspection.
+    pub fn list_row(
+        &self,
+        list: NodeId,
+        place: usize,
+    ) -> Result<Option<(String, Option<NodeId>)>, UsageError> {
+        self.with_list(list, |state| {
+            let at = state.rows.binary_search_by_key(&place, |row| row.place);
+            let row = at.ok().and_then(|at| state.rows.get(at));
+            row.map(|row| (row.key.clone(), row.node))
+        })
+    }
+
+    /// The keys of any rows of a List, as [`read_rows`](Self::read_rows).
+    pub(crate) fn read_list_keys(
+        &self,
+        list: NodeId,
+        rows: Range<usize>,
+    ) -> Result<Option<Vec<String>>, UsageError> {
+        let state = self.with_list(list, |state| (state.source.clone(), state.count()))?;
+        let (source, count) = state;
+        let rows = rows.start.min(count)..rows.end.min(count);
+        if rows.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(self.ask_rows(source, |source, app| source.keys(app, rows)))
+    }
+
     pub(crate) fn with_list<T>(
         &self,
         list: NodeId,

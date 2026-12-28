@@ -446,12 +446,17 @@ impl Application {
 
     /// The keys and texts of any rows of a Table, as far as there are such, fetched from
     /// the application at once. For the inspection. `None` out of a call to the backend,
-    /// and while the Table asks already.
+    /// and while the Table asks already. Of a List only the keys.
     pub fn read_rows(
         &self,
         table: NodeId,
         rows: Range<usize>,
     ) -> Result<Option<Vec<Row>>, UsageError> {
+        if self.kind(table)? == WidgetKind::List {
+            let row = |key| Row { key, cells: vec![] };
+            let keys = self.read_list_keys(table, rows)?;
+            return Ok(keys.map(|keys| keys.into_iter().map(row).collect()));
+        }
         let columns = self.children(table)?.len();
         let (source, count) =
             self.with_rows(table, |rows| (rows.source.clone(), rows.known.count))?;

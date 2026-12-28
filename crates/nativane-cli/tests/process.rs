@@ -873,6 +873,33 @@ fn a_table_is_shown_with_its_rows_and_takes_keys() {
     }
 }
 
+/// Its rows are nodes, so each says on its own line which record it shows.
+#[test]
+fn the_rows_of_a_list_are_shown_as_nodes_with_their_keys() {
+    let place = Place::new();
+    let mut list = button("tasks", "r/list[0]");
+    list["kind"] = json!("List");
+    list["children"] = json!([
+        button("", "r/list[0]/button[0]"),
+        button("", "r/list[0]/button[1]")
+    ]);
+    list["rows"] = json!({ "count": 100000, "first": 7, "shown": [
+        { "key": "a b", "cells": [], "node": "r/list[0]/button[0]" },
+        { "key": "c", "cells": [] },
+    ] });
+    let _app = FakeApp::start(&place, move |_| {
+        Ok(json!({ "backend": "fake", "roots": [list] }))
+    });
+    let output = place.run(&["tree"]);
+    let tree = out(&output);
+    let lines: Vec<_> = tree.lines().collect();
+    assert!(lines[0].contains("100000 rows, 7-8 shown"), "{tree}");
+    // Not built, so there is no node.
+    assert_eq!(lines[1], r#"  row "c""#);
+    assert!(lines[2].ends_with(r#"  row="a b""#), "{tree}");
+    assert!(!lines[3].contains("row="), "{tree}");
+}
+
 #[test]
 fn a_toggle_takes_a_truth_value() {
     let place = Place::new();

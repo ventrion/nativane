@@ -15,7 +15,7 @@ use crate::protocol::{
     ROWS_FORMAT, Refusal, Request, Response, Rows, SIZE_FORMAT, Screenshot, ScreenshotParams, Tree,
     VALUE_FOR_SET_VALUE, codes, parse_rows, parse_size,
 };
-use crate::snapshot::{self, Snapshot};
+use crate::snapshot::Snapshot;
 
 /// How many turns a request runs itself before it leaves them to the platform's loop.
 /// An application that settles at once is so answered at once. The turns of this
@@ -473,7 +473,7 @@ impl Pending {
         if let Question::Node(target, Some(rows)) = &self.question {
             let node = self.snapshot.find(target).ok();
             let node = node.map(|index| self.snapshot.entries[index].node);
-            self.rows = node.and_then(|node| snapshot::read_rows(app, node, rows.clone()));
+            self.rows = node.and_then(|node| self.snapshot.read_rows(app, node, rows.clone()));
         }
     }
 
@@ -540,8 +540,9 @@ impl Pending {
             Question::Node(target, wanted) => snapshot.find(&target).and_then(|index| {
                 let mut node = snapshot.report(index);
                 if wanted.is_some() {
-                    let is_table = snapshot.entries[index].kind == WidgetKind::Table;
-                    let rows = self.rows.ok_or_else(|| match is_table {
+                    let kind = snapshot.entries[index].kind;
+                    let has_rows = matches!(kind, WidgetKind::Table | WidgetKind::List);
+                    let rows = self.rows.ok_or_else(|| match has_rows {
                         true => refused(
                             Refusal::Failed,
                             format!("{target}: no rows can be read now"),
