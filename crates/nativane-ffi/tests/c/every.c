@@ -896,6 +896,52 @@ static void a_node_is_scrolled_into_view(void)
     CHECK(nva_app_run(app) == NVA_OK);
 }
 
+static struct {
+    nva_app app;
+    nva_node item;
+    time_t begun;
+    int clicks;
+} at_label;
+
+static void count_click(void *user_data, nva_node node)
+{
+    (void)user_data;
+    CHECK(node == at_label.item);
+    at_label.clicks++;
+    CHECK(nva_app_quit(at_label.app) == NVA_OK);
+}
+
+static void choose_the_item(void *user_data)
+{
+    if (nva_test_perform(at_label.item, "click") == NVA_OK)
+        return;
+    /* The backend does not have it before the turn is over. */
+    CHECK(time(NULL) - at_label.begun < 20);
+    CHECK(nva_app_post(at_label.app, choose_the_item, user_data, NULL) == NVA_OK);
+}
+
+static void a_context_menu_belongs_to_its_node(void)
+{
+    nva_app app = at_label.app = test_app();
+    nva_node window = nva_window_new(app), label = nva_label_new(app);
+    CHECK(nva_node_append(window, label) == NVA_OK);
+    for (int i = 0; i < 2; i++) {
+        nva_node menu = nva_menu_new(app);
+        at_label.item = nva_menu_item_new(app);
+        CHECK(nva_menu_item_on_click(at_label.item, count_click, NULL, NULL) == NVA_OK);
+        CHECK(nva_node_append(menu, at_label.item) == NVA_OK);
+        CHECK(USE(nva_node_set_context_menu)(label, menu) == NVA_OK);
+        CHECK_TEXT(nva_test_describe(label),
+                   "Label context_menu=Menu(MenuItem +click)");
+        if (i == 0)
+            CHECK(USE(nva_node_remove_context_menu)(label) == NVA_OK);
+    }
+    at_label.begun = time(NULL);
+    CHECK(nva_app_post(app, choose_the_item, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(at_label.clicks == 1);
+}
+
 static void an_error_can_be_asked_for(void)
 {
     CHECK(USE(nva_abi_version)() == NVA_ABI_VERSION);
@@ -943,6 +989,7 @@ int main(void)
     every_property_follows_signals();
     the_tree_takes_the_shape_that_is_asked_for();
     a_node_is_scrolled_into_view();
+    a_context_menu_belongs_to_its_node();
     an_error_can_be_asked_for();
     a_callback_can_fail();
     nothing_was_left_out();

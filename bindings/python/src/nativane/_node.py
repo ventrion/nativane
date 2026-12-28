@@ -111,9 +111,10 @@ class HasContextMenu(Node):
     __slots__ = ()
 
     def context_menu(self, menu: Menu) -> Self:
-        """Opens this ``Menu`` when the user asks for one here, as with the right button.
-        Where several nodes at one place have one, it is that of the innermost. A
-        ``Menu`` that is in a ``Window`` or belongs to another node is an error.
+        """Opens this ``Menu`` when the user asks for one here, as with the right
+        button. Where several nodes at one place have one, it is that of the
+        innermost. A ``Menu`` that is in a ``Window`` or belongs to another node is an
+        error.
 
         It goes with this node, and the one that this had so far is destroyed. A
         shortcut in it is shown and does nothing: give it to an item of the bar."""

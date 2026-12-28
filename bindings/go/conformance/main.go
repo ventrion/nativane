@@ -40,6 +40,8 @@ func run(scenario string) error {
 		return app.Run(records)
 	case "scrolling":
 		return app.Run(scrolling)
+	case "context_menu":
+		return app.Run(contextMenu)
 	case "quit":
 		return app.Run(quit)
 	case "errors":
@@ -249,6 +251,23 @@ func scrolling(ui nativane.UI) error {
 		button(ui, log, "end", func() { last.ScrollIntoView() }),
 		button(ui, log, "start", func() { first.ScrollIntoView() }),
 		ui.ScrollView().ID("view").Height(100).Child(lines),
+		log.label(),
+	))
+	return nil
+}
+
+// contextMenu has a label with a context menu, which is replaced and taken away.
+func contextMenu(ui nativane.UI) error {
+	log := newEventLog(ui)
+	menu := func(id string) nativane.Menu {
+		item := ui.MenuItem().ID(id).Text(id)
+		return ui.Menu().Child(item.OnClick(func() { log.event(id, "click") }))
+	}
+	label := ui.Label().ID("label").Text("Label").ContextMenu(menu("old"))
+	ui.Window().ID("main").Child(ui.Column().Children(
+		label,
+		button(ui, log, "replace", func() { label.ContextMenu(menu("new")) }),
+		button(ui, log, "remove", func() { label.RemoveContextMenu() }),
 		log.label(),
 	))
 	return nil

@@ -197,6 +197,33 @@ pub(crate) fn scrolling(ui: Ui) {
     );
 }
 
+/// A Label with a context menu, which is replaced and taken away.
+pub(crate) fn context_menu(ui: Ui) {
+    let log = Log::new(ui);
+    let menu = move |id: &'static str| {
+        let item = ui.menu_item().id(id).text(id);
+        ui.menu()
+            .child(item.on_click(move || log.event(id, "click")))
+    };
+    let label = ui
+        .label()
+        .id("label")
+        .text("Label")
+        .context_menu(menu("old"));
+    let replace = button(ui, log, "replace", move || {
+        label.context_menu(menu("new"));
+    });
+    let remove = button(ui, log, "remove", move || {
+        label.remove_context_menu();
+    });
+    ui.window().id("main").child(
+        ui.column()
+            .child(label)
+            .children([replace, remove])
+            .child(log.label()),
+    );
+}
+
 /// `quit`, which ends the application although a second window is there that
 /// stays when the user asks to close it. The handler hands over work before that,
 /// as in `post`, which would end the program with a failure and must not run.

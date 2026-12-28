@@ -57,6 +57,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     scenario("children", children),
     scenario("records", records),
     scenario("scrolling", scrolling),
+    scenario("context_menu", context_menu),
     Scenario {
         needs: &[Capability::MultipleWindows],
         ..scenario("windows", windows)
@@ -199,6 +200,15 @@ fn scrolling(ui: &mut Driver) {
     ui.click("start", &["start.click"]);
     ui.expect_in_view("line0", true);
     ui.expect_in_view("line19", false);
+}
+
+fn context_menu(ui: &mut Driver) {
+    ui.click("old", &["old.click"]);
+    ui.click("replace", &["replace.click"]);
+    ui.expect_gone("old");
+    ui.click("new", &["new.click"]);
+    ui.click("remove", &["remove.click"]);
+    ui.expect_gone("new");
 }
 
 fn windows(ui: &mut Driver) {

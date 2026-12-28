@@ -122,7 +122,7 @@ unsafe extern "C" fn nva_test_property(node: u64, name: *const c_char) -> *const
 }
 
 /// A node and all that is in it, in the same way: the kind, the properties that
-/// do not have their default, the events that have a handler, the children.
+/// do not have their default, the events that have a handler, the context menu, the children.
 #[unsafe(no_mangle)]
 extern "C" fn nva_test_describe(node: u64) -> *const c_char {
     shown(with_node(node, |app, node| {
@@ -145,6 +145,10 @@ fn describe(app: &Application, node: NodeId, out: &mut String) -> Outcome<()> {
         if app.has_handler(node, event.kind)? {
             out.push_str(&format!(" +{}", event.kind.name()));
         }
+    }
+    if let Some(menu) = app.context_menu(node)? {
+        out.push_str(" context_menu=");
+        describe(app, menu, out)?;
     }
     let children = app.children(node)?;
     if !children.is_empty() {

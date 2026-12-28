@@ -25,6 +25,8 @@ def names(ui: Ui) -> None:
     ui.label().child(ui.label())  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.window().children([])  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.window().scroll_into_view()  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    ui.window().context_menu(ui.menu())  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    ui.label().context_menu(ui.label())  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.window().detach()  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.button().text = "Save"  # type: ignore[assignment, method-assign] # pyright: ignore[reportAttributeAccessIssue]
 

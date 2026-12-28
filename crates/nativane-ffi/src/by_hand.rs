@@ -163,7 +163,9 @@ pub(crate) fn node_set_context_menu(node: u64, menu: u64) -> Outcome<()> {
 }
 
 pub(crate) fn node_remove_context_menu(node: u64) -> Outcome<()> {
-    with_node(node, |app, node| Ok(app.core.set_context_menu(node, None)?))
+    with_node(node, |app, node| {
+        Ok(app.core.set_context_menu(node, None)?)
+    })
 }
 
 fn with_child(
