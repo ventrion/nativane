@@ -432,6 +432,25 @@ fn a_double_click_and_enter_submit_what_is_selected() {
         assert_eq!(submits(), 3);
         user.press(RETURN);
         wait_until("Enter again", || submits() == 4);
+
+        // Twice on a header, and twice below the last row, is twice on no row.
+        scene.change(|all| all.truncate(3));
+        scene.click(&user, 1);
+        wait_until("a change", || scene.selection() == ["n1"]);
+        let gtk = scene.ui.gtk_window(scene.window);
+        let below = scene.view().last_child().unwrap();
+        let rows = scene.rows();
+        let bounds = rows.last().unwrap().compute_bounds(&below).unwrap();
+        assert!(f64::from(bounds.y() + bounds.height()) < f64::from(below.height()) / 2.0);
+        for target in [scene.headers()[0].clone(), below] {
+            user.click(&gtk, &target);
+            user.click(&gtk, &target);
+        }
+        // What was sent before this has arrived by now.
+        user.press(RETURN);
+        wait_until("Enter at the end", || submits() >= 5);
+        scene.ui.settle();
+        assert_eq!(submits(), 5);
     });
 }
 
@@ -517,6 +536,21 @@ fn the_columns_share_the_width_and_the_user_can_drag_them() {
         assert_eq!(widths.iter().sum::<i32>(), 400);
         assert_eq!(ui.take_events(), []);
         assert_eq!(ui.value(scene.columns[1], PropertyId::Width), px(90.0));
+        // A double click on the edge gives the column its own width back, and those
+        // before it keep theirs.
+        for _ in 0..2 {
+            user.drag(&gtk, &scene.headers()[1], &[0.99], |_| {});
+        }
+        wait_until("the double click", || {
+            ui.settle();
+            scene.widths()[1] == 90
+        });
+        assert_eq!(scene.widths(), [183, 90, 127]);
+        user.drag(&gtk, &scene.headers()[1], &[0.99, 1.2, 1.5], |_| {
+            ui.settle()
+        });
+        ui.settle();
+        assert_eq!(scene.widths(), widths);
         // It stays, whatever happens to the rows or the other columns.
         scene.change(|all| all.truncate(3));
         ui.set(last, PropertyId::Text, "Last");
@@ -1050,6 +1084,26 @@ fn a_table_in_a_scroll_view_scrolls_first_and_shows_the_row_with_the_focus() {
         wait_until("the Table to scroll", || place(table).value() > 0.0);
         ui.settle();
         assert_eq!(place(outer).value(), 0.0);
+
+        // Also at the end of the Table the wheel is not for the view around it.
+        let end = place(table).upper() - place(table).page_size();
+        place(table).set_value(end);
+        ui.settle();
+        let turns = Rc::new(Cell::new(0));
+        let wheel = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+        wheel.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let turned = Rc::clone(&turns);
+        wheel.connect_scroll(move |_, _, _| {
+            turned.set(turned.get() + 1);
+            gtk4::glib::Propagation::Proceed
+        });
+        ui.gtk_window(window).add_controller(wheel);
+        for _ in 0..3 {
+            user.turn_wheel();
+        }
+        wait_until("the wheel", || turns.get() >= 3);
+        ui.settle();
+        assert_eq!((place(table).value(), place(outer).value()), (end, 0.0));
         place(table).set_value(0.0);
         ui.settle();
 
