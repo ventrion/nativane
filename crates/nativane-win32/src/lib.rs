@@ -74,6 +74,7 @@ Column or Row reaches nobody, as it has no control.
 #![cfg(windows)]
 
 mod backend;
+mod clicks;
 mod controls;
 mod dialog;
 mod event_loop;

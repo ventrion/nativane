@@ -40,7 +40,7 @@ Enter and Escape are not: `IsDialogMessage` would press the default button of Wi
 - One that is shown again behind another gets no keyboard, and is put directly behind that one.
 - While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does. When that goes, the keyboard goes to the minimized Window and not to a Dialog that is hidden with it, where Enter would press a button that nobody sees.
 
-**A Message** is a window of our own on the code of the Dialog, built like a task dialog: the question in the larger font and the blue of a main instruction, the text, and a strip with the buttons, the confirming one first and Cancel last. The title bar has the title of the owner, and UI Automation gets the question as the name and the text as the description.
+**A Message** is a window of our own on the code of the Dialog, built like a task dialog: the question in the larger font and the blue of a main instruction, the text, and a strip with the buttons, the confirming one first and Cancel last. The title bar has the title of the owner, and UI Automation gets the question as the name and the text as the description. One that grows is moved back onto the screen, and else stays where the user has put it. Only the text scrolls: a title that would be higher than half of the room on the screen is cut off, and so is a word in it that is wider than the screen.
 
 `TaskDialogIndirect` was tried first, on Windows Server 2025:
 

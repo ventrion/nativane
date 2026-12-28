@@ -344,6 +344,13 @@ impl Shared {
                 self.save_focus(node, Some(question.buttons[0]));
             }
         }
+        // A button that had the focus keeps the mark otherwise, and comes back
+        // with it.
+        for (button, label) in question.buttons.into_iter().zip(&question.labels) {
+            if label.is_empty() {
+                sys::mark_as_default(button, false);
+            }
+        }
         sys::place(&moves);
         let size = (width + 2 * px(MARGIN), question.strip + strip_height);
         let (strip, field) = (question.strip, question.field);
@@ -351,10 +358,12 @@ impl Shared {
             (question.strip, question.field) = (strip, field);
         });
         self.with_window(node, |window| window.has_size(size));
-        // One that grows stays on the screen.
+        // One that grows stays on the screen. Else the user may have moved it
+        // partly off, and it stays there.
         let outer = (size.0 + around.0, size.1 + around.1);
-        let place = is_up.then(|| {
-            let place = sys::place_on_screen(handle);
+        let place = sys::place_on_screen(handle);
+        let grows = outer.0 > place.width || outer.1 > place.height;
+        let place = (is_up && grows).then(|| {
             (
                 place.x.min(free.x + free.width - outer.0).max(free.x),
                 place.y.min(free.y + free.height - outer.1).max(free.y),

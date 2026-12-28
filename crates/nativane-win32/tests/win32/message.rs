@@ -379,6 +379,26 @@ fn close_box(window: HWND) -> POINT {
     }
 }
 
+/// Puts a Message above its owner, which the tests have made topmost, without any
+/// input, as a key or a move of the pointer would end a series of clicks.
+fn raise(ui: &Ui, message: NodeId) {
+    let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOACTIVATE;
+    let top = Some(wm::HWND_TOPMOST);
+    // SAFETY: takes a handle and numbers.
+    unsafe { wm::SetWindowPos(ui.handle(message), top, 0, 0, 0, 0, flags) }.unwrap();
+}
+
+/// Waits until a click at this place would go to this window or control, so that one
+/// that does nothing has done so there.
+#[track_caller]
+fn wait_until_under(ui: &Ui, place: POINT, wanted: HWND) {
+    ui.wait_for("it is under the pointer", || {
+        move_pointer(place.x, place.y);
+        // SAFETY: takes a point.
+        unsafe { wm::WindowFromPoint(place) == wanted }
+    });
+}
+
 #[test]
 fn a_double_click_answers_no_message_that_its_first_click_opened() {
     let ui = Ui::new();
@@ -390,15 +410,21 @@ fn a_double_click_answers_no_message_that_its_first_click_opened() {
     let places = [middle(button(handle, "Save R&&D")), close_box(handle)];
     ui.app.destroy(message).unwrap();
     ui.settle();
-    for (place, answer) in places
-        .into_iter()
-        .zip([EventKind::Confirm, EventKind::Cancel])
-    {
+    let kinds = [EventKind::Confirm, EventKind::Cancel];
+    for (place, answer) in places.into_iter().zip(kinds) {
+        wait_until_under(&ui, place, ui.handle(below));
         click_at(place);
         assert_eq!(ui.events(1)[0].0, below);
         let message = ask(&ui, window, &ALL);
         ui.settle();
-        // The second and the third click.
+        raise(&ui, message);
+        // The second and the third click, on what has come up there.
+        let handle = ui.handle(message);
+        let there = match answer {
+            EventKind::Confirm => button(handle, "Save R&&D"),
+            _ => handle,
+        };
+        wait_until_under(&ui, place, there);
         click_at(place);
         expect_nothing_of_the_click(&ui);
         click_at(place);
@@ -407,7 +433,6 @@ fn a_double_click_answers_no_message_that_its_first_click_opened() {
         press(&[], VK_SHIFT);
         click_at(place);
         expect(&ui, message, answer);
-        // So does the pointer that moves on, for what follows.
         press(&[], VK_SHIFT);
     }
 }
@@ -418,9 +443,13 @@ fn a_double_click_presses_no_button_that_its_first_click_uncovered() {
     let (window, below) = filled_owner(&ui);
     let message = ask(&ui, window, &ALL);
     ui.settle();
-    let place = middle(button(ui.handle(message), "Save R&&D"));
+    raise(&ui, message);
+    let confirm = button(ui.handle(message), "Save R&&D");
+    let place = middle(confirm);
+    wait_until_under(&ui, place, confirm);
     click_at(place);
     expect(&ui, message, EventKind::Confirm);
+    wait_until_under(&ui, place, ui.handle(below));
     click_at(place);
     expect_nothing_of_the_click(&ui);
     // A pointer that has moved on makes the next one a first one.
