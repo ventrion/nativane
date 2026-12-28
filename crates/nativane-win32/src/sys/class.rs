@@ -438,6 +438,21 @@ pub(super) unsafe extern "system" fn procedure(
     }
 }
 
+/// Whether a `WM_NOTIFY` asks how to draw a button or a trackbar. A control of the
+/// application may use the same code, with less behind the header.
+///
+/// # Safety
+///
+/// `lparam` is that of a `WM_NOTIFY`.
+unsafe fn is_drawn_in_parts(lparam: LPARAM) -> bool {
+    // SAFETY: by the contract of this function, there is a header.
+    let Some(header) = (unsafe { (lparam.0 as *const NMHDR).as_ref() }) else {
+        return false;
+    };
+    let is_of = |name: &str| super::class_name(header.hwndFrom).eq_ignore_ascii_case(name);
+    header.code == NM_CUSTOMDRAW && (is_of("Button") || is_of("msctls_trackbar32"))
+}
+
 /// What a message says.
 ///
 /// # Safety
@@ -487,7 +502,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             }
             wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
             wm::WM_NOTIFY if let Some(notice) = table::notice(lparam) => notice,
-            wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
+            wm::WM_NOTIFY if is_drawn_in_parts(lparam) => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
                 let state = CheckState::of(draw.uItemState);
                 let (control, context) = (draw.hdr.hwndFrom, draw.hdc);

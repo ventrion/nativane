@@ -158,9 +158,7 @@ impl Shared {
     /// Returns whether the columns show other cells than before.
     fn settle_columns(&self, node: NodeId, list: HWND) -> bool {
         let (new, _) = self.columns(node);
-        let Some(old) = self.with_table(node, |table| {
-            std::mem::replace(&mut table.shown, new.clone())
-        }) else {
+        let Some(old) = self.with_table(node, |table| table.shown.clone()) else {
             return false;
         };
         if old == new {
@@ -170,6 +168,12 @@ impl Shared {
         // one, where its texts are.
         let place = |shown: &Shown| (shown.node, shown.heading.align);
         let is_same = old.iter().map(place).eq(new.iter().map(place));
+        // New columns have no width until it is settled, which waits for the header
+        // to let go of the mouse. What it says while it does is still of the old ones.
+        if !is_same && sys::is_heading_dragged(list) {
+            sys::release_mouse(list);
+        }
+        self.with_table(node, |table| table.shown = new.clone());
         if is_same {
             for (place, (old, new)) in old.iter().zip(&new).enumerate() {
                 if old.heading != new.heading {

@@ -19,9 +19,9 @@ use windows::Win32::UI::Controls::{
     LIST_VIEW_ITEM_STATE_FLAGS, LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT,
     LVCFMT_RIGHT, LVCOLUMNW, LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
     LVITEMW, LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
-    LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETNEXTITEM,
-    LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_INSERTCOLUMN, LVM_REDRAWITEMS, LVM_SCROLL,
-    LVM_SETBKCOLOR, LVM_SETCOLUMN, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
+    LVM_GETCOUNTPERPAGE, LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE,
+    LVM_GETNEXTITEM, LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_INSERTCOLUMN, LVM_REDRAWITEMS,
+    LVM_SCROLL, LVM_SETBKCOLOR, LVM_SETCOLUMN, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
     LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETSELECTIONMARK, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
     LVN_COLUMNCLICK, LVN_ENDSCROLL, LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODCACHEHINT,
     LVN_ODFINDITEM, LVN_ODSTATECHANGED, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER,
@@ -138,17 +138,23 @@ impl Asked<'_> {
 
 /// What a list view says with a `WM_NOTIFY`, if it means anything here.
 ///
+/// The class of the sender decides how much there is to read. A code alone does not:
+/// other controls have the same ones, and a control of the application any, with
+/// nothing behind the header.
+///
 /// # Safety
 ///
 /// `lparam` is that of a `WM_NOTIFY`.
 pub(super) unsafe fn notice<'a>(lparam: LPARAM) -> Option<Message<'a>> {
-    // SAFETY: by the contract of this function. The code says what follows the header,
-    // and nobody else uses it until the message is answered.
+    // SAFETY: by the contract of this function. For a list view, the code says what
+    // follows the header, and nobody else uses it until the message is answered.
     unsafe {
         let header = (lparam.0 as *const NMHDR).as_ref()?;
+        if super::class_name(header.hwndFrom) != "SysListView32" {
+            return None;
+        }
         let notice = match header.code {
-            // What another control says with this is shorter.
-            NM_CUSTOMDRAW if super::class_name(header.hwndFrom) == "SysListView32" => {
+            NM_CUSTOMDRAW => {
                 let draw = (lparam.0 as *mut NMLVCUSTOMDRAW).as_mut()?;
                 match draw.nmcd.dwDrawStage {
                     CDDS_PREPAINT => {
@@ -492,13 +498,18 @@ pub(crate) fn set_row_count(list: HWND, count: usize) {
 fn keep_first_row(list: HWND, work: impl FnOnce()) {
     let first = first_row(list);
     work();
-    let now = first_row(list);
-    if first != now
-        && let Some((_, height)) = row_area(list, now)
-    {
-        let rows = first as i64 - now as i64;
-        let way = (rows * i64::from(height)).clamp(i32::MIN.into(), i32::MAX.into());
-        send(list, LVM_SCROLL, 0, way as isize);
+    loop {
+        let now = first_row(list);
+        let Some((_, height)) = row_area(list, now).filter(|_| now != first) else {
+            return;
+        };
+        // In steps, as the way to the row may not fit into 32 bits.
+        let most = i64::from(i32::MAX / 2 / height);
+        let rows = (first as i64 - now as i64).clamp(-most, most);
+        send(list, LVM_SCROLL, 0, (rows * i64::from(height)) as isize);
+        if first_row(list) == now {
+            return;
+        }
     }
 }
 
@@ -508,6 +519,11 @@ fn row_count(list: HWND) -> usize {
 
 fn first_row(list: HWND) -> usize {
     usize::try_from(send(list, LVM_GETTOPINDEX, 0, 0)).unwrap_or(0)
+}
+
+/// How many rows can be in view whole.
+fn rows_per_page(list: HWND) -> usize {
+    usize::try_from(send(list, LVM_GETCOUNTPERPAGE, 0, 0)).unwrap_or(0)
 }
 
 /// The top and the height of a row.
@@ -737,11 +753,8 @@ pub(crate) fn draw_behind_headings(context: HDC, area: Area, theme: &Theme) {
 fn has_rows_left(list: HWND, wparam: WPARAM) -> (bool, bool) {
     let is_back = (wparam.0 >> 16) as u16 as i16 > 0;
     let first = first_row(list);
-    let has_last_whole = || {
-        let last = row_count(list).saturating_sub(1);
-        let area = row_area(list, last);
-        area.is_none_or(|(top, height)| top + height <= client_size(list).1)
-    };
+    // In numbers of rows: where the last one is, in pixels, may not fit into 32 bits.
+    let has_last_whole = || first.saturating_add(rows_per_page(list)) >= row_count(list);
     let is_there = if is_back {
         first > 0
     } else {
@@ -894,7 +907,8 @@ fn draw_part(list: HWND, draw: &NMCUSTOMDRAW) -> Option<isize> {
 }
 
 /// A heading does not react to the user unless the application hears its click. Its
-/// edges can be dragged in any case. `list` is the control that the header is in.
+/// edges can be dragged in any case. While it has the mouse, the columns keep the
+/// widths that they have. `list` is the control that the header is in.
 unsafe extern "system" fn header_procedure(
     header: HWND,
     message: u32,
@@ -929,6 +943,12 @@ unsafe extern "system" fn header_procedure(
             // It would light up.
             wm::WM_MOUSEMOVE if is_idle() => {
                 return DefSubclassProc(header, WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
+            }
+            // Let go or taken away: the widths follow now.
+            wm::WM_LBUTTONUP | wm::WM_CAPTURECHANGED => {
+                let answer = DefSubclassProc(header, message, wparam, lparam);
+                tell(HWND(list as *mut _), Message::Sized);
+                return answer;
             }
             wm::WM_NCDESTROY => {
                 let _ = RemoveWindowSubclass(header, Some(header_procedure), id);
