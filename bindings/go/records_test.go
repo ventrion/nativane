@@ -492,12 +492,16 @@ func TestRecordsAfterTheEnd(t *testing.T) {
 	equal(t, told, "nativane.TableRecords: the signals or nodes belong to different applications\n")
 }
 
+// thing has a pointer, as Go puts small values without one together with others and
+// frees them together.
+type thing struct{ next *thing }
+
 // TestRecordsAreReleased looks what the garbage collector can free: neither the records nor
 // the function of a Table that has gone, and the signal of records that nobody has.
 func TestRecordsAreReleased(t *testing.T) {
 	gone := make(chan string, 10)
-	watch := func(name string) *int {
-		watched := new(int)
+	watch := func(name string) *thing {
+		watched := new(thing)
 		runtime.AddCleanup(watched, func(name string) { gone <- name }, name)
 		return watched
 	}
@@ -520,18 +524,18 @@ func TestRecordsAreReleased(t *testing.T) {
 		table := columns(s.ui, 1)
 		show := func() {
 			// The function holds the records, which hold a pointer.
-			records := nativane.NewRecords(s.ui, []*int{watch("record")}, func(*int) string { return "a" })
+			records := nativane.NewRecords(s.ui, []*thing{watch("record")}, func(*thing) string { return "a" })
 			signal = records.Handle()
 			held := watch("function")
-			nativane.TableRecords(table, records, func(*int) []string {
+			nativane.TableRecords(table, records, func(*thing) []string {
 				_, isThere := records.Get("a")
-				return []string{fmt.Sprint(isThere, *held)}
+				return []string{fmt.Sprint(isThere, held.next == nil)}
 			})
 		}
 		show()
 		return []func(){
 			func() {
-				s.shows(table, "true 0")
+				s.shows(table, "true true")
 				equal(t, next(20*time.Millisecond), "none")
 				table.Destroy()
 			},
