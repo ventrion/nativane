@@ -4,8 +4,8 @@
 use std::cell::{Cell, OnceCell};
 
 use nativane_core::{
-    MeasureRequest, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, Value, WidgetKind,
-    progress_shown,
+    MeasureRequest, NodeId, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, Value,
+    WidgetKind, progress_shown,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -19,7 +19,9 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use crate::backend::is_unfinished;
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, HostView, Listener, ScrollingView, SliderView, TextField, ToggleView};
+use crate::sys::{
+    self, HostView, Listener, ScrollingView, SliderView, TableFrame, TextField, ToggleView,
+};
 use crate::text;
 
 /// Higher than any text.
@@ -107,6 +109,8 @@ pub(crate) enum Native {
     Host(Retained<HostView>),
     /// The view of a ScrollView.
     View(Retained<ScrollingView>),
+    /// The view that scrolls the table of a Table.
+    Table(Retained<TableFrame>),
 }
 
 impl Native {
@@ -127,6 +131,7 @@ impl Native {
         match self {
             Native::Host(host) => host,
             Native::View(view) => view,
+            Native::Table(table) => table,
             Native::Label(label) => label,
             Native::Button(button) | Native::Checkbox(button) => button,
             Native::Toggle(toggle) => toggle,
@@ -139,11 +144,12 @@ impl Native {
     }
 
     /// The view that gets the keys and tells of the user: that of the control, but
-    /// of a Toggle the switch in it, and of a ScrollView what it scrolls.
+    /// of a Toggle the switch in it, and of a ScrollView or a Table what it scrolls.
     pub fn keyed(&self) -> &NSView {
         match self {
             Native::Toggle(toggle) => toggle.switch(),
             Native::View(view) => view.content(),
+            Native::Table(table) => table.table(),
             _ => self.view(),
         }
     }
@@ -159,6 +165,7 @@ impl Native {
             Native::Toggle(toggle) => Some(toggle.switch()),
             Native::TextInput(field) => Some(field),
             Native::Select(select) => Some(select),
+            Native::Table(table) => Some(table.table()),
         }
     }
 
@@ -172,7 +179,17 @@ impl Native {
                 | Native::Slider(_)
                 | Native::TextInput(_)
                 | Native::Select(_)
+                | Native::Table(_)
         )
+    }
+
+    /// Ends what the user drags in it, if they are.
+    pub fn end_drag(&self) {
+        match self {
+            Native::Slider(slider) => slider.end_drag(),
+            Native::Table(table) => table.table().end_drag(),
+            _ => {}
+        }
     }
 
     /// What the user has made of the value: the text of a TextInput, the mark of a
@@ -254,7 +271,11 @@ pub(crate) fn has_control(kind: WidgetKind) -> bool {
     !is_unfinished(kind)
         && !matches!(
             kind,
-            WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row
+            WidgetKind::Window
+                | WidgetKind::Dialog
+                | WidgetKind::Column
+                | WidgetKind::Row
+                | WidgetKind::TableColumn
         )
 }
 
@@ -407,6 +428,7 @@ impl Control {
     pub fn new(
         main: MainThreadMarker,
         kind: WidgetKind,
+        node: NodeId,
         look: Look,
         listener: &Listener,
     ) -> Control {
@@ -425,6 +447,7 @@ impl Control {
             WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             WidgetKind::ScrollView => Native::View(ScrollingView::new(main, listener)),
+            WidgetKind::Table => Native::Table(TableFrame::new(main, listener, node)),
             _ => Native::Label(new_label(main)),
         };
         native.view().setHidden(true);
@@ -482,6 +505,7 @@ impl Control {
                 | Native::Select(_)
                 | Native::Host(_)
                 | Native::View(_)
+                | Native::Table(_)
                 | Native::Separator(_)
                 | Native::Slider(_)
                 | Native::ProgressBar(_) => {}
@@ -521,6 +545,7 @@ impl Control {
                 Native::Label(label) => colour(label, new.is_enabled),
                 Native::Toggle(toggle) => colour(toggle.label(), new.is_enabled),
                 Native::Host(host) => host.set_enabled(new.is_enabled),
+                Native::Table(table) => table.table().show_cells(None),
                 _ => {}
             }
         }
@@ -547,8 +572,11 @@ impl Control {
                 let help = name(&new.description);
                 toggle.switch().setAccessibilityHelp(help.as_deref());
             }
-        } else if let Native::ProgressBar(_) | Native::View(_) = &self.native {
-            let view = self.native.view();
+        } else if let Native::ProgressBar(_) | Native::View(_) | Native::Table(_) = &self.native {
+            let view = match &self.native {
+                Native::Table(table) => table.table(),
+                _ => self.native.view(),
+            };
             if old.label != new.label {
                 view.setAccessibilityLabel(name(&new.label).as_deref());
             }
@@ -683,6 +711,8 @@ impl Control {
                 width: self.place.size.width,
                 height: self.natural_size(rulers).height,
             },
+            // It scrolls in both directions.
+            Native::Table(_) => logical(self.place.size),
             Native::Host(_) | Native::View(_) | Native::Separator(_) => logical(self.place.size),
             Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::Select(_) => {
                 logical(self.natural_size(rulers))
@@ -749,7 +779,9 @@ impl Control {
                 Native::ProgressBar(_) => {
                     NSSize::new(BAR_WIDTH, rulers.progress.intrinsicContentSize().height)
                 }
-                Native::Label(_) | Native::Host(_) | Native::View(_) => NSSize::ZERO,
+                Native::Label(_) | Native::Host(_) | Native::View(_) | Native::Table(_) => {
+                    NSSize::ZERO
+                }
             };
             NSSize::new(size.width.ceil(), size.height.ceil())
         })

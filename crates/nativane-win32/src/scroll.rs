@@ -512,7 +512,8 @@ impl Shared {
         let views = self.path(node).into_iter().skip(1);
         views
             .filter_map(|node| {
-                let is_view = self.nodes.borrow().get(&node)?.kind == WidgetKind::ScrollView;
+                let kind = self.nodes.borrow().get(&node)?.kind;
+                let is_view = matches!(kind, WidgetKind::ScrollView | WidgetKind::Table);
                 let (area, _) = self.places(node).filter(|_| is_view)?;
                 let (width, height) = sys::client_size(self.control(node)?.handle);
                 Some(Area {

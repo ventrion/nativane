@@ -35,6 +35,8 @@ nativane_win32::run(|app| {
 | Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
+| Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
+| TableColumn | none: its heading is an item in the header of the list view |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
@@ -51,8 +53,10 @@ scrolled may be 16,777,216 logical pixels long; what is out of view has its cont
 just outside of the view.
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
-Button, as Space does, or submits the focused TextInput. The arrow keys move the
-focus too, except in a TextInput or a Slider, as in the dialogs of Windows. Page Up
+Button, as Space does, or submits the focused TextInput. In a Table the core says
+what Enter does. The arrow keys move
+the focus too, except in a TextInput, a Slider or a Table, as in the dialogs of
+Windows. Page Up
 and Down, Home and End scroll the ScrollView around a control that has no use for
 them. One in which nothing takes the focus takes it itself. The backend asks the
 control with the focus whether it wants Enter or Escape, as the dialogs of Windows
@@ -73,9 +77,12 @@ mod controls;
 mod dialog;
 mod event_loop;
 mod host;
+mod ranges;
 mod scale;
 mod scroll;
 mod sys;
+#[cfg(windows)]
+mod table;
 mod window;
 
 use ::windows::Win32::Foundation::HWND;

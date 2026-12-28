@@ -16,4 +16,5 @@ mod scrolling;
 mod select;
 mod settings;
 mod slider;
+mod table;
 mod toggle;

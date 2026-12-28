@@ -37,6 +37,8 @@ nativane_appkit::run(|app| {
 | ProgressBar | `NSProgressIndicator` |
 | Separator | `NSBox` of the type separator |
 | ScrollView | `NSScrollView` |
+| Table | `NSTableView` in an `NSScrollView`, with views for the rows in view alone |
+| TableColumn | `NSTableColumn`: its frame is that of its header |
 | NativeHost | `NSView` around the view that [`attach`] puts there |
 
 A TextInput does what every text field of macOS does: Tab and `focus` select its text,
@@ -54,7 +56,7 @@ screen, not its size, so neighbours neither overlap nor drift apart. No window a
 no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
 16,777,216 long.
 
-Tab reaches every TextInput, but a Button, Checkbox, Toggle, Slider or Select only
+Tab reaches every TextInput and Table, but a Button, Checkbox, Toggle, Slider or Select only
 with the setting "Keyboard navigation" of macOS, and Space presses the one that has
 the focus. Return does so too, which is the backend's doing: elsewhere on macOS it
 presses the default button. [`focus`](nativane_core::Application::focus)
@@ -87,6 +89,7 @@ mod presence;
 mod scale;
 mod scroll;
 mod sys;
+mod table;
 mod text;
 mod window;
 

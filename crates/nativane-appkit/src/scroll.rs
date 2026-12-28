@@ -98,7 +98,10 @@ impl Shared {
                 view.follow_style();
             }
         }
-        self.busy(|| self.settle_views());
+        self.busy(|| {
+            self.follow_bars_of_tables();
+            self.settle_views();
+        });
         self.sink.invalidate_measurements();
     }
 
@@ -148,9 +151,7 @@ impl Shared {
         let view = control.native.view();
         // Goes on however the mouse moves. That of another control in a view that
         // moves as a whole does, too.
-        for slider in self.sliders_in(node, control) {
-            slider.end_drag();
-        }
+        self.end_drags(node, control);
         let Some(window) = view.window().filter(|_| self.kept.borrow().is_none()) else {
             return;
         };
@@ -184,22 +185,19 @@ impl Shared {
         }));
     }
 
-    fn sliders_in(&self, node: NodeId, control: &Control) -> Vec<Retained<sys::SliderView>> {
+    /// Ends what the user drags in a control, or in what is in that.
+    fn end_drags(&self, node: NodeId, control: &Control) {
+        control.native.end_drag();
         let mut found = Vec::new();
-        if let Native::Slider(slider) = &control.native {
-            found.push(slider.clone());
-        }
         if let Native::View(_) = &control.native {
             let nodes = self.nodes.borrow();
             let mut waiting = vec![node];
             while let Some(entry) = waiting.pop().and_then(|node| nodes.get(&node)) {
-                if let Some(Native::Slider(slider)) = entry.control.as_ref().map(|c| &c.native) {
-                    found.push(slider.clone());
-                }
+                found.extend(entry.control.as_ref().map(|control| control.native.clone()));
                 waiting.extend(&entry.children);
             }
         }
-        found
+        found.iter().for_each(Native::end_drag);
     }
 
     /// Gives the focus back that [`keep_focus`](Self::keep_focus) has noted, with what
@@ -392,6 +390,12 @@ impl Shared {
     pub fn part_in_view(&self, node: NodeId, place: NSRect) -> NSRect {
         let nodes = self.nodes.borrow();
         let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        // A header may be scrolled out of its Table.
+        let table = parent(&node).filter(|_| Self::table_around(&nodes, node).is_some());
+        let place = match table.and_then(|table| Self::place_in(&nodes, table)) {
+            Some(around) => NSIntersectionRect(place, around),
+            None => place,
+        };
         let above = std::iter::successors(parent(&node), parent);
         above
             .filter_map(|node| {
