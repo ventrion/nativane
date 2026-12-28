@@ -25,6 +25,7 @@ mod scale;
 mod support;
 #[cfg(target_os = "macos")]
 mod text_input;
+mod toggle;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -65,6 +66,7 @@ fn main() -> std::process::ExitCode {
         resize::TESTS,
         scale::TESTS,
         text_input::TESTS,
+        toggle::TESTS,
     ];
     // These bring a window to the front, use the clipboard, need a permission or add a
     // screen, so they run on their own only where nobody is disturbed: where `CI` is

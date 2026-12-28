@@ -30,6 +30,8 @@ nativane_appkit::run(|app| {
 | Button | `NSButton` |
 | TextInput | `NSTextField` with one line |
 | Checkbox | `NSButton`, as `checkboxWithTitle` makes it |
+| Toggle | a label and an `NSSwitch` in one view |
+| Separator | `NSBox` of the type separator |
 | NativeHost | `NSView` around the view that [`attach`] puts there |
 
 A TextInput does what every text field of macOS does: Tab and `focus` select its text,

@@ -8,6 +8,7 @@ mod host;
 mod run_loop;
 mod screen;
 mod text;
+mod toggle;
 
 use std::ptr::NonNull;
 
@@ -16,8 +17,8 @@ use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem, NSTextField,
-    NSView, NSWindow, NSWindowStyleMask,
+    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem, NSSwitch,
+    NSTextField, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
@@ -32,6 +33,7 @@ pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
+pub(crate) use toggle::{ToggleView, flip};
 
 /// A window with a title bar and a border to resize it with. Nobody sees it yet.
 pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retained<NSWindow> {
@@ -79,6 +81,23 @@ pub(crate) fn new_checkbox(
     let action = listener.map(|_| sel!(changed:));
     // SAFETY: as for `new_button`.
     unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), target, action, main) }
+}
+
+/// A switch that tells `listener` of each change of its state.
+pub(crate) fn new_switch(
+    main: MainThreadMarker,
+    listener: Option<&Listener>,
+) -> Retained<NSSwitch> {
+    let switch = NSSwitch::new(main);
+    if let Some(listener) = listener {
+        // SAFETY: the method takes the sender. The switch does not hold its target,
+        // and the backend takes that away from it before it drops the listener.
+        unsafe {
+            switch.setTarget(Some(listener));
+            switch.setAction(Some(sel!(changed:)));
+        }
+    }
+    switch
 }
 
 /// Has a control tell nobody any more.

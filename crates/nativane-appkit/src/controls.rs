@@ -7,14 +7,14 @@ use nativane_core::{MeasureRequest, Rect, Size, Value, WidgetKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAccessibility, NSBezelStyle, NSButton, NSColor, NSControl, NSControlStateValueOff,
-    NSControlStateValueOn, NSLineBreakMode, NSTextAlignment, NSTextField,
-    NSUserInterfaceLayoutDirection, NSView, NSWritingDirection,
+    NSAccessibility, NSBezelStyle, NSBox, NSBoxType, NSButton, NSColor, NSControl,
+    NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode, NSSwitch,
+    NSTextAlignment, NSTextField, NSUserInterfaceLayoutDirection, NSView, NSWritingDirection,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, HostView, Listener, TextField};
+use crate::sys::{self, HostView, Listener, TextField, ToggleView};
 use crate::text;
 
 /// Higher than any text.
@@ -22,6 +22,12 @@ const ENDLESS: f64 = 1e6;
 
 /// The natural width of a TextInput, whatever is in it.
 const INPUT_WIDTH: f64 = 160.0;
+
+/// Between the text of a Toggle and its switch.
+const SPACING: f64 = 8.0;
+
+/// The thickness of the line of a Separator.
+const LINE: f64 = 1.0;
 
 /// What a control is to show, apart from its place.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +46,8 @@ pub(crate) enum Native {
     Label(Retained<NSTextField>),
     Button(Retained<NSButton>),
     Checkbox(Retained<NSButton>),
+    Toggle(Retained<ToggleView>),
+    Separator(Retained<NSBox>),
     TextInput(Retained<TextField>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
@@ -51,15 +59,27 @@ impl Native {
             Native::Host(host) => host,
             Native::Label(label) => label,
             Native::Button(button) | Native::Checkbox(button) => button,
+            Native::Toggle(toggle) => toggle,
+            Native::Separator(line) => line,
             Native::TextInput(field) => field,
+        }
+    }
+
+    /// The view that gets the keys and tells of the user: that of the control, but
+    /// of a Toggle the switch in it.
+    pub fn keyed(&self) -> &NSView {
+        match self {
+            Native::Toggle(toggle) => toggle.switch(),
+            _ => self.view(),
         }
     }
 
     pub fn control(&self) -> Option<&NSControl> {
         match self {
-            Native::Host(_) => None,
+            Native::Host(_) | Native::Separator(_) => None,
             Native::Label(label) => Some(label),
             Native::Button(button) | Native::Checkbox(button) => Some(button),
+            Native::Toggle(toggle) => Some(toggle.switch()),
             Native::TextInput(field) => Some(field),
         }
     }
@@ -68,16 +88,17 @@ impl Native {
     pub fn takes_focus(&self) -> bool {
         matches!(
             self,
-            Native::Button(_) | Native::Checkbox(_) | Native::TextInput(_)
+            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::TextInput(_)
         )
     }
 
-    /// What the user has made of the value: the text of a TextInput, or the mark of a
-    /// Checkbox.
+    /// What the user has made of the value: the text of a TextInput, the mark of a
+    /// Checkbox or the state of a Toggle.
     pub fn value(&self) -> Option<Value> {
         match self {
             Native::TextInput(field) => Some(Value::String(text::content(field))),
             Native::Checkbox(button) => Some(Value::Bool(is_checked(button))),
+            Native::Toggle(toggle) => Some(Value::Bool(is_on(toggle.switch()))),
             _ => None,
         }
     }
@@ -87,10 +108,10 @@ impl Native {
         match (self, value) {
             (Native::TextInput(field), Value::String(new)) => text::write(field, new),
             (Native::Checkbox(button), Value::Bool(is_on)) if is_checked(button) != *is_on => {
-                button.setState(match is_on {
-                    true => NSControlStateValueOn,
-                    false => NSControlStateValueOff,
-                });
+                button.setState(state(*is_on));
+            }
+            (Native::Toggle(toggle), Value::Bool(value)) if is_on(toggle.switch()) != *value => {
+                toggle.switch().setState(state(*value));
             }
             _ => {}
         }
@@ -99,6 +120,17 @@ impl Native {
 
 fn is_checked(button: &NSButton) -> bool {
     button.state() == NSControlStateValueOn
+}
+
+fn is_on(switch: &NSSwitch) -> bool {
+    switch.state() == NSControlStateValueOn
+}
+
+fn state(is_on: bool) -> NSControlStateValue {
+    match is_on {
+        true => NSControlStateValueOn,
+        false => NSControlStateValueOff,
+    }
 }
 
 /// A control as it is.
@@ -186,6 +218,27 @@ fn new_checkbox(main: MainThreadMarker, listener: Option<&Listener>) -> Retained
     checkbox
 }
 
+/// The label and the switch of a Toggle, in one view.
+fn new_toggle(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<ToggleView> {
+    let label = new_label(main);
+    wrap(&label, false);
+    // The switch tells a screen reader of the text.
+    if let Some(cell) = label.cell() {
+        cell.setAccessibilityElement(false);
+    }
+    label.setHidden(true);
+    let switch = sys::new_switch(main, listener);
+    prepare(&switch);
+    ToggleView::new(main, label, switch)
+}
+
+/// A line, across or upright as its frame is.
+fn new_separator(main: MainThreadMarker) -> Retained<NSBox> {
+    let line = NSBox::new(main);
+    line.setBoxType(NSBoxType::Separator);
+    line
+}
+
 fn new_input(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<TextField> {
     let input = TextField::new(main, listener);
     prepare(&input);
@@ -229,6 +282,8 @@ impl Control {
         let native = match kind {
             WidgetKind::Button => Native::Button(new_button(main, Some(listener))),
             WidgetKind::Checkbox => Native::Checkbox(new_checkbox(main, Some(listener))),
+            WidgetKind::Toggle => Native::Toggle(new_toggle(main, Some(listener))),
+            WidgetKind::Separator => Native::Separator(new_separator(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             _ => Native::Label(new_label(main)),
@@ -272,7 +327,11 @@ impl Control {
             match &self.native {
                 Native::Label(label) => label.setStringValue(&text),
                 Native::Button(button) | Native::Checkbox(button) => button.setTitle(&text),
-                Native::TextInput(_) | Native::Host(_) => {}
+                Native::Toggle(toggle) => {
+                    toggle.label().setStringValue(&text);
+                    toggle.label().setHidden(new.text.is_empty());
+                }
+                Native::TextInput(_) | Native::Host(_) | Native::Separator(_) => {}
             }
         }
         if let Native::TextInput(input) = &self.native
@@ -291,10 +350,8 @@ impl Control {
             }
             match &self.native {
                 // It would keep its colour otherwise.
-                Native::Label(label) => label.setTextColor(Some(&*match new.is_enabled {
-                    true => NSColor::labelColor(),
-                    false => NSColor::disabledControlTextColor(),
-                })),
+                Native::Label(label) => colour(label, new.is_enabled),
+                Native::Toggle(toggle) => colour(toggle.label(), new.is_enabled),
                 Native::Host(host) => host.set_enabled(new.is_enabled),
                 _ => {}
             }
@@ -308,8 +365,22 @@ impl Control {
             host.setAccessibilityLabel(name(&new.label).as_deref());
             host.setAccessibilityHelp(name(&new.description).as_deref());
         }
-        // What a screen reader gets to see of such a control is its cell.
-        if let Some(cell) = self.native.control().and_then(NSControl::cell) {
+        // The switch of a Toggle has its text for a name.
+        if let Native::Toggle(toggle) = &self.native {
+            if (&old.label, &old.text) != (&new.label, &new.text) {
+                let text = if new.label.is_empty() {
+                    &new.text
+                } else {
+                    &new.label
+                };
+                toggle.switch().setAccessibilityLabel(name(text).as_deref());
+            }
+            if old.description != new.description {
+                let help = name(&new.description);
+                toggle.switch().setAccessibilityHelp(help.as_deref());
+            }
+        } else if let Some(cell) = self.native.control().and_then(NSControl::cell) {
+            // What a screen reader gets to see of such a control is its cell.
             if old.label != new.label {
                 cell.setAccessibilityLabel(name(&new.label).as_deref());
             }
@@ -351,6 +422,9 @@ impl Control {
         let frame = view.frameForAlignmentRect(shown);
         if view.frame() != frame {
             view.setFrame(frame);
+        }
+        if let Native::Toggle(toggle) = &self.native {
+            arrange(toggle, shown.size);
         }
         self.frame = frame;
     }
@@ -396,8 +470,10 @@ impl Control {
                 width: self.place.size.width,
                 height: self.natural_size(rulers).height,
             },
-            Native::Host(_) => logical(self.place.size),
-            Native::Button(_) | Native::Checkbox(_) => logical(self.natural_size(rulers)),
+            Native::Host(_) | Native::Separator(_) => logical(self.place.size),
+            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) => {
+                logical(self.natural_size(rulers))
+            }
         }
     }
 
@@ -437,6 +513,18 @@ impl Control {
                 Native::TextInput(_) => {
                     NSSize::new(INPUT_WIDTH, rulers.input.intrinsicContentSize().height)
                 }
+                Native::Toggle(toggle) => {
+                    let switch = switch_size(toggle.switch());
+                    match self.look.text.is_empty() {
+                        true => switch,
+                        false => {
+                            let text = text_size(toggle.label(), MAX_SIZE);
+                            let width = text.width + SPACING + switch.width;
+                            NSSize::new(width, text.height.max(switch.height))
+                        }
+                    }
+                }
+                Native::Separator(_) => NSSize::new(LINE, LINE),
                 Native::Label(_) | Native::Host(_) => NSSize::ZERO,
             };
             NSSize::new(size.width.ceil(), size.height.ceil())
@@ -459,6 +547,37 @@ impl Control {
         self.needs.height.set(Some((width, height)));
         height
     }
+}
+
+fn colour(label: &NSTextField, is_enabled: bool) {
+    label.setTextColor(Some(&*match is_enabled {
+        true => NSColor::labelColor(),
+        false => NSColor::disabledControlTextColor(),
+    }));
+}
+
+/// What a switch takes, as the frame of a node.
+fn switch_size(switch: &NSSwitch) -> NSSize {
+    let size = NSRect::new(NSPoint::ZERO, switch.intrinsicContentSize());
+    switch.alignmentRectForFrame(size).size
+}
+
+/// Puts the switch of a Toggle at the right end, and its text at the left, which is
+/// cut off before the switch.
+fn arrange(toggle: &ToggleView, size: NSSize) {
+    let middle = |height: f64| ((size.height - height) / 2.0).floor();
+    let switch = toggle.switch();
+    let own = switch_size(switch);
+    let corner = NSPoint::new((size.width - own.width).max(0.0), middle(own.height));
+    switch.setFrame(switch.frameForAlignmentRect(NSRect::new(corner, own)));
+    let label = toggle.label();
+    let text = text_size(label, MAX_SIZE);
+    let width = text.width.min(size.width - own.width - SPACING).max(0.0);
+    let place = NSRect::new(
+        NSPoint::new(0.0, middle(text.height)),
+        NSSize::new(width, text.height),
+    );
+    label.setFrame(label.frameForAlignmentRect(place));
 }
 
 fn name(text: &str) -> Option<Retained<NSString>> {

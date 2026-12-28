@@ -154,7 +154,7 @@ define_class!(
             self.tell(|shared| shared.signal_of(sender, Signal::Click));
         }
 
-        /// The mark of a Checkbox.
+        /// The mark of a Checkbox, or the state of a Toggle.
         #[unsafe(method(changed:))]
         fn changed(&self, sender: &NSControl) {
             self.tell(|shared| shared.signal_of(sender, Signal::Change));

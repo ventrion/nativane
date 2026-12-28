@@ -45,7 +45,8 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
-    /// The text of a TextInput or the mark of a Checkbox is another one.
+    /// The text of a TextInput, the mark of a Checkbox or the state of a Toggle is
+    /// another one.
     Change,
     Submit,
     Close,
@@ -69,7 +70,7 @@ pub(crate) struct Node {
     pub is_in_group: bool,
     /// Of a Column or Row with a name, once somebody has asked.
     pub group: Option<Retained<Group>>,
-    /// Of a TextInput or Checkbox, as the core knows it.
+    /// Of a TextInput, Checkbox or Toggle, as the core knows it.
     value: Option<Value>,
     padding: [f64; 4],
     /// Of a kind that has one, if it is or was in a window. It is away while it
@@ -437,8 +438,10 @@ impl Shared {
             let is_new = control.is_none();
             let mut control = control.unwrap_or_else(|| {
                 let control = Control::new(self.main, kind, look.clone(), &self.listener);
-                let number = sys::number(control.native.view());
-                self.objects.borrow_mut().insert(number, node);
+                // The same view, but for a Toggle, whose switch tells of the user.
+                for view in [control.native.view(), control.native.keyed()] {
+                    self.objects.borrow_mut().insert(sys::number(view), node);
+                }
                 if let Some(value) = &value {
                     control.native.write(value);
                 }
@@ -448,7 +451,7 @@ impl Shared {
             control.update(look);
             if control.inside != inside {
                 control.native.view().removeFromSuperview();
-                sys::chain(control.native.view(), None);
+                sys::chain(control.native.keyed(), None);
                 control.inside.clone_from(&inside);
             }
             if is_new || control.place != wanted.place || !is_same_text {
@@ -519,6 +522,10 @@ impl Shared {
         let mut last = content.clone();
         let mut entered = Vec::new();
         for (node, view) in views {
+            let view = match self.native(node) {
+                Some(native) => retain(native.keyed()),
+                None => view,
+            };
             host::link(&last, &view);
             last = view;
             // Not into one that the user cannot reach. AppKit passes over what is
@@ -543,12 +550,14 @@ impl Shared {
     fn bury(&self, node: Node) {
         if let Some(control) = node.control {
             let view = control.native.view();
-            self.objects.borrow_mut().remove(&sys::number(view));
+            for view in [view, control.native.keyed()] {
+                self.objects.borrow_mut().remove(&sys::number(view));
+            }
             if let Some(control) = control.native.control() {
                 sys::silence(control);
             }
             view.removeFromSuperview();
-            sys::chain(view, None);
+            sys::chain(control.native.keyed(), None);
             self.dead.borrow_mut().push(retain(view).into_super());
         }
         if let Some(window) = node.window {
@@ -663,7 +672,7 @@ impl Shared {
             group: None,
             value: match kind {
                 WidgetKind::TextInput => Some(Value::String(String::new())),
-                WidgetKind::Checkbox => Some(Value::Bool(false)),
+                WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
                 _ => None,
             },
             padding: [0.0; 4],
@@ -830,7 +839,7 @@ impl Shared {
             let window = Self::top(&nodes, node).and_then(|window| nodes.get(&window));
             let window = window.and_then(|window| Some(window.window.as_ref()?.native.clone()));
             let control = nodes.get(&node).and_then(|entry| entry.control.as_ref());
-            let view = control.map(|control| retain(control.native.view()));
+            let view = control.map(|control| retain(control.native.keyed()));
             window.zip(view).ok_or(ActionError::Hidden)?
         };
         if self.focus_in(&window) == Some(node) {
@@ -1090,6 +1099,12 @@ impl Shared {
                 allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
                 if let Value::String(value) = value {
                     text::type_in(&field, value);
+                }
+            }
+            (Action::Click | Action::Toggle, _, Some(Native::Toggle(toggle))) => {
+                if !sys::flip(toggle.switch()) {
+                    let reason = "the control has told nobody";
+                    return Err(ActionError::Failed(reason.into()));
                 }
             }
             (Action::Submit, _, Some(Native::TextInput(field))) => {
