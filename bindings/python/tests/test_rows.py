@@ -15,7 +15,18 @@ from typing import Any
 
 from support import click_child, perform, rows, run, until
 
-from nativane import App, Child, Error, List, Message, Records, Signal, State, Ui, Window
+from nativane import (
+    App,
+    Child,
+    Error,
+    List,
+    Message,
+    Records,
+    Signal,
+    State,
+    Ui,
+    Window,
+)
 from nativane._callbacks import held
 
 
@@ -267,6 +278,7 @@ class Lifetime(Test):
         gc.collect()
         self.assertIsNone(kept[0]())
 
+
 def of(error: Error) -> str:
     return f"{error.receiver}.{error.method}"
 
@@ -485,6 +497,7 @@ class Errors(Test):
 
         self.run_list(1, steps)
         self.assertEqual(self.told(), [])
+
     def test_a_row_that_changes_something_is_refused(self) -> None:
         def steps(scene: Scene) -> Iterator[None]:
             tasks, ui = scene.tasks, scene.ui
