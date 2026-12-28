@@ -246,8 +246,8 @@ func (n Window) OnClosed(handler func()) Window {
 	return n
 }
 
-// Child puts a node into it. It takes only one, so take the present one out first with
-// its method Destroy or Detach.
+// Child puts a node into it, or adds a [Menu] after the others. Besides Menus it takes
+// only one, so take the present one out first with its method Destroy or Detach.
 func (n Window) Child(child Child) Window {
 	n.append("Window", "Child", child)
 	return n
@@ -4917,7 +4917,7 @@ func (n MenuItem) BindChecked(value Signal[bool]) MenuItem {
 	return n
 }
 
-// Shortcut sets a property: keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command on macOS. Empty means none.
+// Shortcut sets a property: keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
 //
 // Default: "".
 func (n MenuItem) Shortcut(value string) MenuItem {

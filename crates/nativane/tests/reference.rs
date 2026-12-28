@@ -279,7 +279,12 @@ fn menus(ui: Ui, window: Window, is_changed: State<bool>) {
         .child(
             ui.menu()
                 .text("Edit")
-                .children([MenuRole::Undo, MenuRole::Redo].map(|role| ui.menu_item().role(role))),
+                .children([MenuRole::Undo, MenuRole::Redo].map(|role| ui.menu_item().role(role)))
+                .child(ui.separator())
+                .children(
+                    [MenuRole::Cut, MenuRole::Copy, MenuRole::Paste]
+                        .map(|role| ui.menu_item().role(role)),
+                ),
         );
     // end: Menu
 }

@@ -8,9 +8,14 @@ use crate::WidgetKind;
 /// A key of a [`Shortcut`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// A letter from `A` to `Z` or a digit: what the key types without a modifier,
-    /// wherever the layout of the keyboard has it.
+    /// A letter from `A` to `Z` or a digit: what the key types, wherever the layout of
+    /// the keyboard has it. A digit needs Shift where the layout wants it, as a French
+    /// one does.
     Character(char),
+    /// `+`, whether or not it needs Shift: also the key with `=` where that needs none.
+    Plus,
+    /// `-`.
+    Minus,
     /// `F1` to `F12`, by its number.
     Function(u8),
     /// The key that deletes; on macOS both keys of that name.
@@ -36,7 +41,9 @@ pub enum Key {
 }
 
 /// The keys that are written with a name.
-const NAMED: [(&str, Key); 10] = [
+const NAMED: [(&str, Key); 12] = [
+    ("Plus", Key::Plus),
+    ("Minus", Key::Minus),
     ("Delete", Key::Delete),
     ("Enter", Key::Enter),
     ("Up", Key::Up),
@@ -109,7 +116,12 @@ impl Shortcut {
             key,
         } = self;
         match key {
-            Key::Character(_) if !ctrl => Some("a letter or a digit needs Ctrl"),
+            Key::Character(_) | Key::Plus | Key::Minus if !ctrl => {
+                Some("a letter, a digit, Plus and Minus need Ctrl")
+            }
+            Key::Plus | Key::Minus if shift => {
+                Some("Plus and Minus go without Shift, which only some keyboards need for them")
+            }
             Key::Character('A' | 'Z') if !alt => Some("text fields have these keys"),
             Key::Character('C' | 'V' | 'X' | 'Y') if !alt && !shift => {
                 Some("text fields have these keys")
@@ -117,7 +129,7 @@ impl Shortcut {
             Key::Character('Q') if !alt && !shift => Some("the role \"quit\" has these keys"),
             Key::Function(10) if !ctrl && !alt => Some("this key opens a menu"),
             Key::Function(4) if alt && !ctrl && !shift => Some("these keys close a window"),
-            Key::Character(_) | Key::Function(_) | Key::Delete => None,
+            Key::Character(_) | Key::Plus | Key::Minus | Key::Function(_) | Key::Delete => None,
             _ if !ctrl && !alt => Some("this key needs Ctrl or Alt"),
             _ => None,
         }
@@ -132,11 +144,15 @@ impl FromStr for Shortcut {
             let text = text.to_owned();
             Err(InvalidShortcut { text, reason })
         };
+        if text.ends_with("++") {
+            return refuse("the key with + is called Plus");
+        }
         let (modifiers, key) = match text.rsplit_once('+') {
             // The comma itself has no name, only a reason.
             Some((modifiers, ",")) if modifiers.eq_ignore_ascii_case("ctrl") => {
                 return refuse("the role \"settings\" has these keys");
             }
+            Some((_, "-")) => return refuse("the key with - is called Minus"),
             Some((modifiers, key)) => (modifiers.split('+').collect(), key),
             None => (Vec::new(), text),
         };
@@ -151,8 +167,8 @@ impl FromStr for Shortcut {
         }
         let Some(key) = Key::parse(key) else {
             return refuse(
-                "it ends with a letter, a digit, F1 to F12, Delete, Enter, Up, Down, Left, \
-                 Right, Home, End, PageUp or PageDown",
+                "it ends with a letter, a digit, Plus, Minus, F1 to F12, Delete, Enter, Up, \
+                 Down, Left, Right, Home, End, PageUp or PageDown",
             );
         };
         let [ctrl, alt, shift] = held.map(|(_, is_held)| is_held);
@@ -193,12 +209,17 @@ impl WidgetKind {
     /// other key first, too, where the platform allows it.
     pub fn keeps(self, shortcut: &Shortcut) -> bool {
         let key = shortcut.key;
-        if matches!(key, Key::Character(_) | Key::Function(_)) {
+        if matches!(
+            key,
+            Key::Character(_) | Key::Plus | Key::Minus | Key::Function(_)
+        ) {
             return false;
         }
         let is_page = matches!(key, Key::PageUp | Key::PageDown);
         match self {
             WidgetKind::TextInput => !is_page && key != Key::Enter,
+            // They open its list on Windows.
+            WidgetKind::Select if shortcut.alt => matches!(key, Key::Up | Key::Down),
             WidgetKind::Table | WidgetKind::Slider | WidgetKind::Select => {
                 !shortcut.alt && !matches!(key, Key::Enter | Key::Delete)
             }

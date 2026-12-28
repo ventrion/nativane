@@ -8,14 +8,16 @@ A Window can have a menu bar. The three platforms with menus disagree about near
 
 **What macOS has of its own** stays: the menu of the application, "Edit" and "Window". There,
 
-- `about`, `settings` and `quit` go into the menu of the application, wherever the application has put them, in place of the entries there; a Menu that is left empty by that is not shown;
-- a Menu with an item of the role `copy` takes the place of "Edit";
+- `about`, `settings` and `quit` go into the menu of the application, wherever the application has put them, in place of the entries there; a Menu that is left empty by that is not shown, and neither is a Separator that is left at an edge;
+- a Menu with an item of the role `copy` takes the place of "Edit". The keys for editing work in a text field only through the items there, so the backend sends them to the field itself when no enabled item does: a Menu without "Select All", or with "Copy" disabled, must not take Cmd+A or Cmd+C from the user;
 - a shortcut of the application comes before the same one in these menus, such as `Ctrl+W` or `Ctrl+M`;
 - behind a Dialog, the items of the application do nothing, as everywhere. The editing roles go on, as they act on the text field in the Dialog, whose keys work through them.
 
 **Children, not a property.** `child` takes the Menus in any order with the content, and the Window still has at most one child that is laid out. The alternative was a method `menus(...)`; it would need rules of its own for moving, removing and destroying, and paths in the inspection. A Menu has no frame: it is outside the content, and on macOS outside the window.
 
 **The core has the rules for keys** ([Menus](../architecture.md#menus)). GTK4 gives a key to the control with the focus first, Windows translates it before any control sees it, and AppKit asks the menu before the field. With each platform's own order, Delete would delete a file on Windows while the user corrects its name. So `WidgetKind::keeps` says which keys a control has for itself, and `InputSink::shortcuts` which items a window has at this moment. The backend only finds out which key was pressed, by the letter as its platform does.
+
+**`Plus` and `Minus` have names,** because `+` divides the parts of a shortcut and because a program with a zoom wants the key, not the character: on a US keyboard `+` needs Shift, and users press Ctrl and that key without it. So they cannot be combined with `Shift`.
 
 **A letter needs `Ctrl`.** `Alt` and a letter opens a menu on Windows and types a character on a Mac. A shortcut that would work on one platform alone is refused on all.
 

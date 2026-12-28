@@ -25,6 +25,13 @@ impl Spec {
         self.properties.iter().find(|property| property.key == key)
     }
 
+    /// Whether some kinds can be in `kind` and not in every container, as a Menu in a
+    /// Window.
+    pub(crate) fn has_guests(&self, kind: &Kind) -> bool {
+        let mut kinds = self.kinds.iter();
+        kinds.any(|other| other.only_in.contains(&kind.name))
+    }
+
     /// All properties of `kind`: those of its groups, then its own.
     pub fn properties_of<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
         self.kind_properties(kind)

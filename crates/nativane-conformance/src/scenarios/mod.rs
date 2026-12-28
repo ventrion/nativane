@@ -43,6 +43,7 @@ pub static SCENARIOS: &[Scenario] = &[
     toggle::TOGGLE,
     menus::MENUS,
     menus::MENUS_ANYWHERE,
+    menus::MENUS_CHANGING,
     select::SELECT,
     separator::SEPARATOR,
     slider::SLIDER,

@@ -255,7 +255,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         let doc = spec.events.iter().find(|e| e.name == event.name);
         handler(out, &methods, event, doc.map_or("", |e| e.doc.as_str()));
     }
-    children(out, &methods, kind.children);
+    children(out, &methods, kind.children, spec.has_guests(kind));
     if kind.focusable {
         methods.chained(
             out,
@@ -501,10 +501,14 @@ fn parameter(of_spec: &str) -> String {
     lower_first(&pascal(of_spec))
 }
 
-fn children(out: &mut String, methods: &Methods, children: Children) {
+fn children(out: &mut String, methods: &Methods, children: Children, has_guests: bool) {
     let ty = &methods.ty;
     let doc = match children {
         Children::None => return,
+        Children::One if has_guests => {
+            "Child puts a node into it, or adds a [Menu] after the others. Besides Menus it takes\n\
+             only one, so take the present one out first with its method Destroy or Detach."
+        }
         Children::One => {
             "Child puts a node into it. It takes only one, so take the present one out first with\n\
              its method Destroy or Detach."

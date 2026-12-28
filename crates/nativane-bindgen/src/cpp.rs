@@ -323,7 +323,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         let doc = spec.events.iter().find(|e| e.name == event.name);
         handler(out, &class, event, doc.map_or("", |e| e.doc.as_str()));
     }
-    children(out, &class, kind.children);
+    children(out, &class, kind.children, spec.has_guests(kind));
     if kind.focusable {
         class.method(
             out,
@@ -603,9 +603,13 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
     );
 }
 
-fn children(out: &mut String, class: &Class, children: Children) {
+fn children(out: &mut String, class: &Class, children: Children, has_guests: bool) {
     let doc = match children {
         Children::None => return,
+        Children::One if has_guests => {
+            "Puts a node into it, or adds a `menu` after the others. Besides menus it takes\n\
+             only one, so take the present one out first with its `destroy` or `detach`."
+        }
         Children::One => {
             "Puts a node into it. It takes only one, so take the present one out first with\n\
              its `destroy` or `detach`."

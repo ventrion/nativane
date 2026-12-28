@@ -225,6 +225,10 @@ func exampleMenu(ui nativane.UI, window nativane.Window, isChanged nativane.Stat
 	window.Child(ui.Menu().Text("Edit").Children(
 		ui.MenuItem().Role(nativane.MenuRoleUndo),
 		ui.MenuItem().Role(nativane.MenuRoleRedo),
+		ui.Separator(),
+		ui.MenuItem().Role(nativane.MenuRoleCut),
+		ui.MenuItem().Role(nativane.MenuRoleCopy),
+		ui.MenuItem().Role(nativane.MenuRolePaste),
 	))
 	// end: Menu
 }

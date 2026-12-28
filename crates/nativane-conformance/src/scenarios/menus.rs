@@ -2,7 +2,7 @@
 //! the keys are for the tests of each platform, as nothing here presses any.
 
 use nativane::untyped::{Capability, PropertyId};
-use nativane::{MenuRole, Ui};
+use nativane::{MenuRole, State, Ui};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
 use crate::{Driver, Log, Scenario};
@@ -20,6 +20,14 @@ pub const MENUS_ANYWHERE: Scenario = Scenario {
     needs: &[],
     build,
     check: check_the_rest,
+};
+
+/// A bar that comes and goes, and changes, while the window is open.
+pub const MENUS_CHANGING: Scenario = Scenario {
+    name: "menus_changing",
+    needs: &[Capability::Menus],
+    build: build_changing,
+    check: check_changing,
 };
 
 fn build(ui: Ui) {
@@ -108,6 +116,10 @@ fn check(ui: &mut Driver) {
 }
 
 fn check_the_rest(ui: &mut Driver) {
+    if !ui.has(Capability::Menus) {
+        ui.expect_refused("save", ActionKind::Click, Refusal::Unsupported);
+        ui.expect_refused("role_copy", ActionKind::Click, Refusal::Unsupported);
+    }
     ui.expect("file", PropertyId::Text, "File_&");
     ui.expect("save", PropertyId::Text, "save");
     ui.expect("closed", PropertyId::Enabled, false);
@@ -134,4 +146,88 @@ fn check_the_rest(ui: &mut Driver) {
     });
     ui.set_value("input", "text", &[]);
     ui.expect_issues(&[]);
+}
+
+fn build_changing(ui: Ui) {
+    let log = Log::new(ui);
+    let [has_bar, has_item, is_allowed] = [(); 3].map(|()| ui.state(false));
+    let item = move |id: &'static str| {
+        let item = ui.menu_item().id(id).text(id);
+        item.on_click(move || log.event(id, "click"))
+    };
+    let switch = |id: &'static str, state: State<bool>| {
+        let switch = ui.checkbox().id(id).text(id);
+        switch.on_change(move |is_on| {
+            log.event_with(id, "change", is_on);
+            state.set(is_on);
+        })
+    };
+    let menu = |id: &'static str| ui.menu().id(id).text(id).visible(has_bar);
+    ui.window()
+        .id("main")
+        .width(400)
+        .height(200)
+        .child(
+            menu("file")
+                .child(item("save"))
+                .child(ui.separator())
+                .child(item("later").visible(has_item).shortcut("Ctrl+L"))
+                .child(item("allowed").enabled(is_allowed).checked(has_item)),
+        )
+        .child(menu("help").enabled(is_allowed).child(item("topics")))
+        .child(
+            ui.column()
+                .id("content")
+                .child(switch("bar", has_bar))
+                .child(switch("item", has_item))
+                .child(switch("allow", is_allowed))
+                .child(log.label()),
+        );
+}
+
+fn check_changing(ui: &mut Driver) {
+    // The content keeps its size and its place whatever the bar does. A platform may keep
+    // the window as wide as its bar.
+    let keeps_its_size = |ui: &mut Driver| {
+        ui.expect_layout(|at| {
+            at.at_least("the width", at.width("main"), 400.0);
+            at.equal("the height", at.height("main"), 200.0);
+            at.equal("the content", at.height("content"), 200.0);
+            at.equal("its top", at.top("content"), at.top("main"));
+        });
+    };
+    let refuses = |ui: &mut Driver, item: &str, reason: Refusal| {
+        ui.expect_refused(item, ActionKind::Click, reason);
+    };
+    keeps_its_size(ui);
+    // Twice, as a bar that comes back is not a new one.
+    for _ in 0..2 {
+        refuses(ui, "save", Refusal::Hidden);
+        ui.toggle("bar", &["bar.change: true"]);
+        ui.expect("file", PropertyId::Visible, true);
+        keeps_its_size(ui);
+        ui.click("save", &["save.click"]);
+
+        refuses(ui, "later", Refusal::Hidden);
+        ui.toggle("item", &["item.change: true"]);
+        ui.expect("later", PropertyId::Visible, true);
+        ui.click("later", &["later.click"]);
+
+        refuses(ui, "allowed", Refusal::Disabled);
+        refuses(ui, "topics", Refusal::Disabled);
+        ui.toggle("allow", &["allow.change: true"]);
+        ui.expect("allowed", PropertyId::Enabled, true);
+        ui.expect("help", PropertyId::Enabled, true);
+        ui.click("allowed", &["allowed.click"]);
+        ui.click("topics", &["topics.click"]);
+
+        ui.toggle("item", &["item.change: false"]);
+        ui.expect("later", PropertyId::Visible, false);
+        ui.toggle("allow", &["allow.change: false"]);
+        ui.expect("allowed", PropertyId::Enabled, false);
+        ui.expect("help", PropertyId::Enabled, false);
+        ui.toggle("bar", &["bar.change: false"]);
+        ui.expect("file", PropertyId::Visible, false);
+        keeps_its_size(ui);
+    }
 }

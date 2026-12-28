@@ -286,7 +286,7 @@ The Table does not sort: the application does, in `on_click` of the [TableColumn
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
 
-A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter or a digit needs `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
 
 ## Other threads
 
@@ -976,7 +976,12 @@ window
     .child(
         ui.menu()
             .text("Edit")
-            .children([MenuRole::Undo, MenuRole::Redo].map(|role| ui.menu_item().role(role))),
+            .children([MenuRole::Undo, MenuRole::Redo].map(|role| ui.menu_item().role(role)))
+            .child(ui.separator())
+            .children(
+                [MenuRole::Cut, MenuRole::Copy, MenuRole::Paste]
+                    .map(|role| ui.menu_item().role(role)),
+            ),
     );
 ```
 
@@ -990,7 +995,7 @@ A command in a Menu.
 |---|---|---|
 | `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
 | `checked(checked: impl IntoProperty<bool>)` | `false` | Whether the box, the switch or the item of a menu is checked. |
-| `shortcut(shortcut: impl IntoProperty<String>)` | `""` | Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command on macOS. Empty means none. |
+| `shortcut(shortcut: impl IntoProperty<String>)` | `""` | Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none. |
 | `role(role: impl IntoProperty<MenuRole>)` | `MenuRole::None` | What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none. |
 
 Shared properties: [common](#shared-common), [control](#shared-control).

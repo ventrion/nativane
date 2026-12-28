@@ -522,7 +522,7 @@ pub enum PropertyId {
     TextAlign,
     /// The arrow in the header. The rows are as the records are: the application sorts these.
     Sort,
-    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command on macOS. Empty means none.
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
     Shortcut,
     /// What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
     Role,

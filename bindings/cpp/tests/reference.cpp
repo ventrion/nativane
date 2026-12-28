@@ -254,7 +254,11 @@ void menus(nativane::ui ui, nativane::window window, nativane::state<bool> is_ch
         ui.menu()
             .text("Edit")
             .child(ui.menu_item().role(nativane::menu_role::undo))
-            .child(ui.menu_item().role(nativane::menu_role::redo)));
+            .child(ui.menu_item().role(nativane::menu_role::redo))
+            .child(ui.separator())
+            .child(ui.menu_item().role(nativane::menu_role::cut))
+            .child(ui.menu_item().role(nativane::menu_role::copy))
+            .child(ui.menu_item().role(nativane::menu_role::paste)));
     // end: Menu
 }
 

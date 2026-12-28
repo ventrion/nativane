@@ -4419,8 +4419,8 @@ class MenuItem(Child):
 
     def shortcut(self, shortcut: str | Signal[str]) -> MenuItem:
         """Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl,
-        Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command on
-        macOS. Empty means none.
+        Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up
+        or Plus. Ctrl is Command on macOS. Empty means none.
 
         Default: ``""``.
         """

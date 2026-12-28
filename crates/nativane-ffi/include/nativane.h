@@ -3257,8 +3257,8 @@ nva_status nva_menu_item_bind_checked(nva_node node, const nva_signal *signals,
         nva_release_fn release);
 
 /* Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl,
-   Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command
-   on macOS. Empty means none. Default: "". */
+   Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete,
+   Up or Plus. Ctrl is Command on macOS. Empty means none. Default: "". */
 nva_status nva_menu_item_set_shortcut(nva_node node, const char *value,
         size_t value_len);
 

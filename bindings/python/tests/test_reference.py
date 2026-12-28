@@ -292,6 +292,10 @@ def menus(ui: Ui, window: Window, is_changed: State[bool]) -> None:
             .text("Edit")
             .child(ui.menu_item().role(MenuRole.UNDO))
             .child(ui.menu_item().role(MenuRole.REDO))
+            .child(ui.separator())
+            .child(ui.menu_item().role(MenuRole.CUT))
+            .child(ui.menu_item().role(MenuRole.COPY))
+            .child(ui.menu_item().role(MenuRole.PASTE))
         )
     )
     # end: Menu

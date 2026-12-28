@@ -369,7 +369,7 @@ fn children(out: &mut String, spec: &Spec, kind: &Kind) {
         return children_of(out, name, of);
     }
     // Some kinds can be here and not in every container.
-    let has_guests = spec.kinds.iter().any(|other| other.only_in.contains(name));
+    let has_guests = spec.has_guests(kind);
     let trait_name = if !kind.takes.is_empty() || has_guests {
         format!("{name}Child")
     } else {

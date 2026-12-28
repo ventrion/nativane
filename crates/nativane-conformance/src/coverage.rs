@@ -20,8 +20,9 @@ use nativane_inspect::protocol::ActionKind;
 /// Properties of which the inspection shows nothing but the value that the core
 /// has, and why. With any other, a scenario that reads it has to fail if the
 /// backend ignores it. A name is that of a property for all kinds, or of one
-/// kind, such as `Label.text`. An entry with an effect that a scenario notices
-/// fails the test.
+/// kind, such as `Label.text`. With `without` before it, it is only about a
+/// backend that never had the value: that one ignores changes is noticed. An
+/// entry with an effect that a scenario notices fails the test.
 const NO_EFFECT: &[(&str, &str)] = &[
     (
         "id",
@@ -89,19 +90,19 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection presses no keys, so the tests of each platform do",
     ),
     (
-        "Menu.enabled",
+        "without Menu.enabled",
         "the core refuses what cannot be operated by itself, and no frame shows it",
     ),
     (
-        "Menu.visible",
+        "without Menu.visible",
         "the core refuses what cannot be operated by itself, and no frame shows it",
     ),
     (
-        "MenuItem.enabled",
+        "without MenuItem.enabled",
         "the core refuses what cannot be operated by itself, and no frame shows it",
     ),
     (
-        "MenuItem.visible",
+        "without MenuItem.visible",
         "the core refuses what cannot be operated by itself, and no frame shows it",
     ),
     (
@@ -129,9 +130,12 @@ const NO_EFFECT: &[(&str, &str)] = &[
 ];
 
 /// Why it cannot be noticed that a backend ignores this property, such as
-/// `Window.title`, if it is on the list.
-pub fn no_effect(name: &str) -> Option<&'static str> {
-    let is_meant = |entry: &str| entry == name || name.split('.').nth(1) == Some(entry);
+/// `Window.title`, if it is on the list. The defect is `without` or `only at first`.
+pub fn no_effect(defect: &str, name: &str) -> Option<&'static str> {
+    let is_meant = |entry: &str| {
+        let of_defect = entry.strip_prefix(defect).and_then(|e| e.strip_prefix(' '));
+        entry == name || name.split('.').nth(1) == Some(entry) || of_defect == Some(name)
+    };
     let entry = NO_EFFECT.iter().find(|(entry, _)| is_meant(entry));
     entry.map(|(_, reason)| *reason)
 }

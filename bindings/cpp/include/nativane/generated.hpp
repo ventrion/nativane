@@ -216,8 +216,8 @@ public:
         return *this;
     }
 
-    /// Puts a node into it. It takes only one, so take the present one out first with
-    /// its `destroy` or `detach`.
+    /// Puts a node into it, or adds a `menu` after the others. Besides menus it takes
+    /// only one, so take the present one out first with its `destroy` or `detach`.
     nativane::window child(nativane::child child,
         std::source_location where = std::source_location::current()) const
     {
@@ -4068,7 +4068,7 @@ public:
         return *this;
     }
 
-    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key. Ctrl is Command on macOS. Empty means none.
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
     ///
     /// Default: `""`.
     nativane::menu_item shortcut(const property<std::string>& shortcut,
