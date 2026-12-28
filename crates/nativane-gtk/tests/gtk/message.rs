@@ -11,7 +11,7 @@ use nativane_core::{
 };
 
 use crate::support::{Ui, gtk_test, text, wait_until};
-use crate::x11::{ESCAPE, LEFT, RETURN, SPACE, User};
+use crate::x11::{ESCAPE, LEFT, PAGE_DOWN, RETURN, SPACE, TAB, User};
 
 /// A window with a button under which the buttons of a Message can be.
 struct Scene {
@@ -193,6 +193,8 @@ fn a_message_is_a_modal_window_of_our_own_like_that_of_gtk() {
             Some(scene.ui.gtk_window(scene.window))
         );
         assert_eq!(window.title().unwrap(), "Delete R&D_plan <b>2</b>?");
+        // What the window is dragged by.
+        assert!(window.titlebar().unwrap().is::<gtk4::WindowHandle>());
         let shown: Vec<_> = buttons(&window).iter().filter_map(|b| b.label()).collect();
         // In the order of GTK: the one that confirms at the end.
         assert_eq!(shown, ["Keep", "Trash", "_Delete & go"]);
@@ -232,15 +234,13 @@ fn a_message_is_a_modal_window_of_our_own_like_that_of_gtk() {
 fn what_changes_while_a_message_is_open_is_shown_at_once() {
     gtk_test(|| {
         let scene = Scene::new();
-        let message = scene.message(&[Answer::Reject, Answer::Cancel]);
+        let message = scene.message(&[Answer::Cancel]);
         let window = scene.ui.gtk_window(message);
         let narrow = window.width();
         let height = window.height();
-        scene.ui.set(
-            message,
-            PropertyId::Confirm,
-            "Delete it now and for good, as I know best",
-        );
+        scene
+            .ui
+            .set(message, PropertyId::Confirm, "Delete it now and for good");
         scene.ui.set(message, PropertyId::Text, "?\n".repeat(5));
         scene.ui.settle();
         assert!(window.width() > narrow + 100, "{}", window.width());
@@ -251,7 +251,7 @@ fn what_changes_while_a_message_is_open_is_shown_at_once() {
         scene.ui.set(message, PropertyId::Cancel, "");
         scene.ui.set(message, PropertyId::Confirm, "Delete (5)");
         scene.ui.settle();
-        assert_eq!(buttons(&window).len(), 2);
+        assert_eq!(buttons(&window).len(), 1);
         assert_eq!(
             gtk4::prelude::GtkWindowExt::focus(&window),
             Some(button(&window, "Delete (5)").upcast())
@@ -266,6 +266,108 @@ fn what_changes_while_a_message_is_open_is_shown_at_once() {
         let bounds = confirm.compute_bounds(&window).unwrap();
         assert!(window.height() < 700, "{}", window.height());
         assert!(bounds.y() + bounds.height() <= window.height() as f32);
+    });
+}
+
+#[test]
+fn the_keyboard_scrolls_a_long_text_and_enter_still_confirms() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let message = scene.message(&[Answer::Cancel]);
+        let window = scene.ui.gtk_window(message);
+        let content = window.child().unwrap();
+        let [scrolled] = &all::<gtk4::ScrolledWindow>(&content)[..] else {
+            panic!("one view that scrolls");
+        };
+        // A short text is nothing to go to.
+        assert!(!scrolled.is_focusable());
+        scene
+            .ui
+            .set(message, PropertyId::Text, "line\n".repeat(200));
+        scene.ui.settle();
+        let user = User::at(&window);
+        let focus = || gtk4::prelude::GtkWindowExt::focus(&window);
+        let confirm = focus().unwrap();
+        // Before the first button comes the text.
+        let back_to_the_text = || {
+            user.shift_press(TAB);
+            wait_until("the focus on the other button", || {
+                focus().is_some_and(|f| f != confirm && f.is::<gtk4::Button>())
+            });
+            user.shift_press(TAB);
+            wait_until("the focus on the text", || {
+                focus() == Some(scrolled.clone().upcast())
+            });
+        };
+        back_to_the_text();
+        assert_eq!(scrolled.vadjustment().value(), 0.0);
+        user.press(PAGE_DOWN);
+        wait_until("the text to scroll", || {
+            scrolled.vadjustment().value() > 0.0
+        });
+
+        // A text that has become short leaves the focus on a button.
+        scene.ui.set(message, PropertyId::Text, "short");
+        wait_until("the focus to leave the text", || {
+            focus() == Some(confirm.clone())
+        });
+        assert!(!scrolled.is_focusable());
+
+        scene
+            .ui
+            .set(message, PropertyId::Text, "line\n".repeat(200));
+        scene.ui.settle();
+        back_to_the_text();
+        user.press(RETURN);
+        scene.wait_for(message, EventKind::Confirm);
+    });
+}
+
+#[test]
+fn buttons_that_are_too_wide_side_by_side_are_one_below_the_other() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let message = scene.message(&[Answer::Reject, Answer::Cancel]);
+        let window = scene.ui.gtk_window(message);
+        // The texts of the buttons and where they are, in the order of Tab.
+        let places = || {
+            let places = buttons(&window).into_iter().map(|button| {
+                let bounds = button.compute_bounds(&window).unwrap();
+                (button.label().unwrap(), bounds.x(), bounds.y())
+            });
+            places.collect::<Vec<_>>()
+        };
+        let are_side_by_side = |confirm: &str| {
+            let places = places();
+            let shown: Vec<_> = places.iter().map(|(label, ..)| label.as_str()).collect();
+            assert_eq!(shown, ["Keep", "Move to trash", confirm]);
+            assert!(
+                places
+                    .windows(2)
+                    .all(|p| p[0].1 < p[1].1 && p[0].2 == p[1].2),
+                "{places:?}"
+            );
+        };
+        are_side_by_side("Delete");
+
+        let long = "Delete the file and every copy of it that there is, for good and all";
+        scene.ui.set(message, PropertyId::Confirm, long);
+        scene.ui.settle();
+        assert!(window.width() <= 600, "{}", window.width());
+        // As GNOME has them: the one that confirms at the top.
+        let below = places();
+        let shown: Vec<_> = below.iter().map(|(label, ..)| label.as_str()).collect();
+        assert_eq!(shown, [long, "Move to trash", "Keep"]);
+        assert!(
+            below
+                .windows(2)
+                .all(|p| p[0].1 == p[1].1 && p[0].2 < p[1].2),
+            "{below:?}"
+        );
+
+        scene.ui.set(message, PropertyId::Confirm, "Delete");
+        scene.ui.settle();
+        are_side_by_side("Delete");
     });
 }
 
@@ -391,6 +493,9 @@ fn the_second_click_of_a_double_click_answers_no_message_that_it_has_not_seen() 
         user.click_again();
         scene.wait_for(scene.button, EventKind::Click);
         assert_eq!(released.get(), 1);
+        // A handler may move the focus: that is no action of the user.
+        scene.ui.app.focus(scene.button).unwrap();
+        scene.ui.settle();
         let message = scene.message(&[Answer::Cancel]);
         let over = scene.ui.gtk_window(message);
         let released = releases(&over);
@@ -436,6 +541,8 @@ fn the_second_click_of_a_double_click_presses_nothing_below_a_message() {
         let user = User::at(&over);
         user.click(&over, &button(&over, "Delete"));
         scene.wait_for(message, EventKind::Confirm);
+        // As `on_confirm` may put the focus back where the input is wanted.
+        scene.ui.app.focus(scene.button).unwrap();
         scene.ui.settle();
 
         let released = releases(&window);

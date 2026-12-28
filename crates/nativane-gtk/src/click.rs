@@ -67,7 +67,8 @@ impl Clicks {
         }
     }
 
-    /// A key or an action of the inspection ends a series of clicks.
+    /// A key ends a series of clicks, and so does an action of the inspection
+    /// that presses a button.
     pub fn end(&self) {
         self.last.set(None);
         self.is_astray.set(false);

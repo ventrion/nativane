@@ -1931,8 +1931,12 @@ impl Backend for GtkBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         // Not busy: what the control says now is what the user would say.
         self.0.flush();
-        // What it presses was not clicked twice.
-        self.0.clicks.end();
+        // What it presses was not clicked twice. No other action presses a
+        // button, and the application's own `focus` and `scroll_into_view` come
+        // this way too, which are not to end a double click.
+        if matches!(action, Action::Click | Action::Answer(_)) {
+            self.0.clicks.end();
+        }
         // The last one counts.
         if matches!(action, Action::Focus) {
             self.0.awaited_focus.take();

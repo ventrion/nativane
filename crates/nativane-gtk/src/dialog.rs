@@ -233,6 +233,8 @@ impl Shared {
             nodes.get(&dialog).and_then(|entry| entry.message.clone())
         };
         if let Some(message) = message {
+            // The screen is that of its owner, known only now.
+            message.arrange();
             message.button(Answer::Confirm).grab_focus();
             return;
         }

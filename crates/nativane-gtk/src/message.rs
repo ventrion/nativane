@@ -1,6 +1,7 @@
 //! A Message: a window of our own that looks like that of GTK's message dialog,
 //! with the title in bold, the text below, and the buttons side by side at the
-//! bottom.
+//! bottom. Buttons that would make it too wide are one below the other, with
+//! the one that confirms at the top, as GNOME has them.
 //!
 //! GTK's `AlertDialog` is not used: it makes its window from the texts that it
 //! has when it is shown and follows no later change, and the window is private,
@@ -20,14 +21,20 @@ use crate::controls;
 /// on the screen.
 const MAX_SAID: i32 = 400;
 
+/// The width that buttons side by side may give the window, on a screen that
+/// has it.
+const MAX_ROW: i32 = 600;
+
 /// What is in the window of a Message.
 #[derive(Clone)]
 pub(crate) struct Message {
     window: gtk4::Window,
     title: gtk4::Label,
     text: gtk4::Label,
-    /// In the order in which they are shown, as GTK has them: the one that
-    /// confirms last.
+    /// What has the buttons.
+    row: gtk4::Box,
+    /// In the order in which they are side by side, as GTK has them: the one
+    /// that confirms last.
     buttons: [(Answer, gtk4::Button); 3],
 }
 
@@ -43,8 +50,10 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
     window.add_css_class("message");
     window.set_title(Some(""));
     // As GTK's, without a title bar, but for a strip to drag it by.
-    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    bar.set_size_request(-1, 16);
+    let strip = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    strip.set_size_request(-1, 16);
+    let bar = gtk4::WindowHandle::new();
+    bar.set_child(Some(&strip));
     window.set_titlebar(Some(&bar));
 
     let label = |class: Option<&str>| {
@@ -84,7 +93,7 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
         // The core tells of no text that a Message has by nature.
         button.set_visible(answer == Answer::Confirm);
         if answer == Answer::Confirm {
-            button.set_label("OK");
+            write(&button, "OK");
         }
         let shared = shared.clone();
         button.connect_clicked(move |_| {
@@ -97,6 +106,21 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
         row.append(&button);
         (answer, button)
     });
+    // A long text is reached with the keyboard too, which scrolls it where it
+    // has the focus. A short one is nothing to go to.
+    let [_, _, (_, confirm)] = &buttons;
+    let (view, confirm) = (scrolled.downgrade(), confirm.downgrade());
+    scrolled.vadjustment().connect_changed(move |adjustment| {
+        let (Some(view), Some(confirm)) = (view.upgrade(), confirm.upgrade()) else {
+            return;
+        };
+        let is_long = adjustment.upper() > adjustment.page_size();
+        if !is_long && view.is_focus() {
+            confirm.grab_focus();
+        }
+        view.set_focusable(is_long);
+    });
+
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     actions.add_css_class("dialog-action-box");
     actions.append(&row);
@@ -116,6 +140,7 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
         window,
         title,
         text,
+        row,
         buttons,
     };
     message
@@ -161,12 +186,46 @@ impl Message {
                 // where the next key would press what nobody has chosen.
                 let focus = gtk4::prelude::GtkWindowExt::focus(&self.window);
                 let loses_focus = shown.is_empty() && focus.as_ref() == Some(button.upcast_ref());
-                button.set_label(&shown);
+                write(button, &shown);
                 button.set_visible(!shown.is_empty());
+                self.arrange();
                 if loses_focus {
                     self.button(Answer::Confirm).grab_focus();
                 }
             }
+        }
+    }
+
+    /// Has the buttons side by side, or one below the other if they would be
+    /// too wide so.
+    pub fn arrange(&self) {
+        let shown = self.buttons.iter().filter(|(_, b)| b.get_visible());
+        let widths = shown.map(|(_, b)| b.measure(gtk4::Orientation::Horizontal, -1).1);
+        // Side by side each is as wide as the widest.
+        let (count, widest) = widths.fold((0, 0), |(n, max), width| (n + 1, width.max(max)));
+        let screen = self.window.transient_for().and_then(|owner| {
+            let monitor = WidgetExt::display(&owner).monitor_at_surface(&owner.surface()?)?;
+            Some(monitor.geometry().width())
+        });
+        let most = screen.map_or(MAX_ROW, |screen| screen.min(MAX_ROW));
+        let wanted = if count * widest > most {
+            gtk4::Orientation::Vertical
+        } else {
+            gtk4::Orientation::Horizontal
+        };
+        if self.row.orientation() == wanted {
+            return;
+        }
+        self.row.set_orientation(wanted);
+        // Also in the order of Tab.
+        let mut order: Vec<_> = self.buttons.iter().map(|(_, button)| button).collect();
+        if wanted == gtk4::Orientation::Vertical {
+            order.reverse();
+        }
+        let mut before = None;
+        for button in order {
+            self.row.reorder_child_after(button, before);
+            before = Some(button);
         }
     }
 
@@ -190,5 +249,17 @@ impl Message {
             self.window
                 .reset_relation(gtk4::AccessibleRelation::DescribedBy);
         }
+    }
+}
+
+/// Writes the text of a button, which wraps if it is longer than a line of the
+/// text above it.
+fn write(button: &gtk4::Button, shown: &str) {
+    button.set_label(shown);
+    if let Some(label) = button.child().and_downcast::<gtk4::Label>() {
+        label.set_wrap(true);
+        label.set_wrap_mode(pango::WrapMode::WordChar);
+        label.set_max_width_chars(60);
+        label.set_justify(gtk4::Justification::Center);
     }
 }
