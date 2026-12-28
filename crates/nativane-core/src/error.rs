@@ -87,8 +87,34 @@ pub enum UsageError {
     /// Only a source can be changed; a derived signal is computed.
     #[error("signal {0:?} is derived, so it cannot be changed")]
     NotASource(SignalId),
-    /// A derived signal is being recomputed, which must not change a source.
-    #[error("a source cannot be changed while a derived signal is recomputed")]
+    /// This kind shows no records.
+    #[error("a {} takes no records", .0.name())]
+    TakesNoRecords(WidgetKind),
+    /// A Table takes [`MAX_RECORDS`](crate::MAX_RECORDS).
+    #[error("a Table takes at most {} records, not {}", crate::MAX_RECORDS, .0)]
+    TooManyRecords(usize),
+    /// There is no record at this place.
+    #[error("there is no record {index}, counted from 0, among {count}")]
+    NoSuchRecord {
+        /// The place given.
+        index: usize,
+        /// How many there are.
+        count: usize,
+    },
+    /// Two records have the same key.
+    #[error("two records have the key {0:?}")]
+    EqualKeys(String),
+    /// A record that is changed keeps its key.
+    #[error("the key of a record cannot change from {from:?} to {to:?}, put another record in")]
+    ChangedKey {
+        /// The key of the record.
+        from: String,
+        /// The one it would have.
+        to: String,
+    },
+    /// Something that only computes is running, which must not change a source: a
+    /// derived signal is recomputed, or records are asked for their texts or sorted.
+    #[error("nothing can be changed while a signal, a text of a row or an order is computed")]
     Recomputing,
     /// Signals and nodes of different applications cannot be combined.
     #[error("the signals or nodes belong to different applications")]

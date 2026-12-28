@@ -202,6 +202,30 @@ nativane::select select(nativane::ui ui)
     return format;
 }
 
+nativane::table table(nativane::ui ui)
+{
+    // snippet: Table
+    auto chosen = ui.state(std::vector<std::string>{});
+    auto files = ui.table()
+                     .id("files")
+                     .accessible_label("Files")
+                     .child(ui.table_column().text("Name").grow(1))
+                     .child(ui.table_column().text("Size").width(90).text_align(
+                         nativane::text_align::end))
+                     .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); });
+    // end: Table
+    return files;
+}
+
+nativane::table sorted_table(nativane::ui ui)
+{
+    // snippet: TableColumn
+    auto by_name = ui.table_column().id("by_name").text("Name").grow(1);
+    by_name.on_click([=] { by_name.sort(nativane::sort_order::ascending); });
+    // end: TableColumn
+    return ui.table().accessible_label("Sorted files").child(by_name);
+}
+
 nativane::separator separator(nativane::ui ui)
 {
     // snippet: Separator
@@ -277,7 +301,7 @@ void every_kind_of_node_runs()
         settings_window(ui);
         ui.window().child(ui.column().children({column(ui), row(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
-            select(ui), separator(ui), states(ui), children(ui)}));
+            select(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

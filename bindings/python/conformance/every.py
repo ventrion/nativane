@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, Ui
+from nativane import Align, AlignSelf, Insets, Justify, Length, ScrollAxis, SortOrder, TextAlign, Ui
 
 
 def every(ui: Ui) -> None:

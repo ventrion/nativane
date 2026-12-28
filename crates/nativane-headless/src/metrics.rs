@@ -23,6 +23,10 @@ const TEXT_INPUT: Size = Size {
 };
 /// The room that a scroll bar takes beside the content.
 pub(crate) const SCROLL_BAR: f64 = 12.0;
+pub(crate) const TABLE_HEADER: f64 = 24.0;
+pub(crate) const TABLE_ROW: f64 = 20.0;
+/// How many rows the natural height of a Table shows.
+pub(crate) const TABLE_ROWS: f64 = 10.0;
 const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
 const SWITCH_WIDTH: f64 = 32.0;
@@ -100,6 +104,13 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
                 line_width(text) + SWITCH_SPACING + SWITCH_WIDTH
             },
             height: LINE,
+        },
+        // Follows from its columns, which are other controls.
+        WidgetKind::Table => Size::default(),
+        // Asked for only as the content of its header.
+        WidgetKind::TableColumn => Size {
+            width: line_width(text) + 2.0 * BUTTON_PADDING[0],
+            height: TABLE_HEADER,
         },
         WidgetKind::Select => {
             let options = options(properties).iter().map(|text| line_width(text));

@@ -34,11 +34,14 @@ pub(crate) struct LayoutState {
 struct Engine {
     boxes: Boxes,
     nodes: HashMap<NodeId, Node>,
+    /// The TableColumns, which have no box, with the Table that each is in: they
+    /// count for its natural width.
+    columns: HashMap<NodeId, Option<NodeId>>,
     /// The roots of the last computation.
     roots: Vec<NodeId>,
     is_stale: bool,
-    /// How many nodes there are whose kind [`has_insets`].
-    with_insets: usize,
+    /// How many nodes there are whose kind [`may_give_way`].
+    with_views: usize,
     /// Whether the last layout had a node that gives way.
     has_way: bool,
     /// The first impossible measurement since the last computation.
@@ -190,9 +193,10 @@ impl Default for Engine {
         Engine {
             boxes: Boxes::new(style::base(WidgetKind::Window)),
             nodes: HashMap::new(),
+            columns: HashMap::new(),
             roots: Vec::new(),
             is_stale: false,
-            with_insets: 0,
+            with_views: 0,
             has_way: false,
             broken: None,
         }
@@ -202,9 +206,31 @@ impl Default for Engine {
 impl Engine {
     fn apply(&mut self, ops: &[Op]) {
         for op in ops {
-            self.is_stale = true;
+            // Else the layout would be computed for each step of scrolling.
+            self.is_stale |= !matches!(op, Op::SetRows { .. } | Op::SetClickable { .. });
             match *op {
+                Op::Create {
+                    node,
+                    kind: WidgetKind::TableColumn,
+                } => {
+                    self.columns.insert(node, None);
+                }
                 Op::Create { node, kind } => self.create(node, kind),
+                Op::Set { node, .. } if self.columns.contains_key(&node) => {
+                    self.column_changed(node);
+                }
+                Op::Insert { parent, child, .. } if self.columns.contains_key(&child) => {
+                    self.columns.insert(child, Some(parent));
+                    self.column_changed(child);
+                }
+                Op::Remove { child, .. } if self.columns.contains_key(&child) => {
+                    self.column_changed(child);
+                    self.columns.insert(child, None);
+                }
+                Op::Destroy { node } if self.columns.contains_key(&node) => {
+                    self.column_changed(node);
+                    self.columns.remove(&node);
+                }
                 Op::Set {
                     node,
                     property,
@@ -245,11 +271,14 @@ impl Engine {
                 Op::Destroy { node } => {
                     self.boxes.destroy(node);
                     if let Some(entry) = self.nodes.remove(&node) {
-                        self.with_insets -= usize::from(has_insets(entry.kind));
+                        self.with_views -= usize::from(may_give_way(entry.kind));
                     }
                 }
-                // The engine's own output.
-                Op::SetFrame { .. } | Op::SetMinSize { .. } => {}
+                // The engine's own output, and what no size depends on.
+                Op::SetFrame { .. }
+                | Op::SetMinSize { .. }
+                | Op::SetRows { .. }
+                | Op::SetClickable { .. } => {}
             }
         }
     }
@@ -259,10 +288,11 @@ impl Engine {
         for &property in kind.properties() {
             style::set(&mut style, kind, property, &property.default_value());
         }
-        // Only containers have no content of their own.
-        let is_leaf = kind.children() == crate::Children::None;
+        // Only containers have no content of their own. A Table has, as its columns
+        // are parts of its control.
+        let is_leaf = kind.children() == crate::Children::None || kind == WidgetKind::Table;
         self.boxes.create(node, style.clone(), is_leaf);
-        self.with_insets += usize::from(has_insets(kind));
+        self.with_views += usize::from(may_give_way(kind));
         let entry = Node {
             kind,
             parent: None,
@@ -275,6 +305,12 @@ impl Engine {
         };
         self.nodes.insert(node, entry);
         self.restyle(node);
+    }
+
+    fn column_changed(&mut self, column: NodeId) {
+        if let Some(&Some(table)) = self.columns.get(&column) {
+            self.content_changed(table);
+        }
     }
 
     fn set_parent(&mut self, node: NodeId, parent: Option<NodeId>) {
@@ -329,6 +365,8 @@ impl Engine {
         if (entry.gives_way || is_vertical) && style.min_size.height.is_auto() {
             style.min_size.height = tf::LengthPercentageAuto::length(0.0);
         }
+        // A Table scrolls in both directions.
+        let is_horizontal = is_horizontal || entry.kind == WidgetKind::Table;
         if is_horizontal && style.min_size.width.is_auto() {
             style.min_size.width = tf::LengthPercentageAuto::length(0.0);
         }
@@ -431,7 +469,7 @@ impl Engine {
     /// that give way because something in them scrolls, and the ScrollViews that
     /// fill theirs.
     fn settle_containers(&mut self, ask: &mut dyn FnMut(NodeId) -> Insets) {
-        if !self.is_stale || self.with_insets == 0 && !self.has_way {
+        if !self.is_stale || self.with_views == 0 && !self.has_way {
             return;
         }
         self.has_way = false;
@@ -452,7 +490,7 @@ impl Engine {
             return false;
         };
         let is_vertical = scrolls(entry) == Some(tf::FlexDirection::Column);
-        let fills = self.fills(entry);
+        let (kind, fills) = (entry.kind, self.fills(entry));
         let Some(entry) = self.nodes.get_mut(&node) else {
             return false;
         };
@@ -465,7 +503,7 @@ impl Engine {
             has_changed = true;
         }
         let in_filling = in_filling || is_vertical && fills;
-        let mut gives_way = is_vertical;
+        let mut gives_way = is_vertical || kind == WidgetKind::Table;
         for child in self.boxes.children(node).collect::<Vec<_>>() {
             gives_way |= self.settle_container(child, in_filling, ask);
         }
@@ -590,6 +628,11 @@ impl Engine {
 /// [fills](Engine::fills) its container. So one in a window without a size, or in
 /// the smallest one, can be seen.
 const FILLING_VIEW: f32 = 100.0;
+
+/// Whether it scrolls what is in it, so that it may get lower than that.
+fn may_give_way(kind: WidgetKind) -> bool {
+    matches!(kind, WidgetKind::ScrollView | WidgetKind::Table)
+}
 
 /// Whether the control of a container may keep something for itself at its
 /// edges, see [`Backend::insets`](crate::Backend::insets).

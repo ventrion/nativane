@@ -178,6 +178,29 @@ func exampleSelect(ui nativane.UI) nativane.Child {
 	return format
 }
 
+func exampleTable(ui nativane.UI) nativane.Child {
+	// snippet: Table
+	chosen := nativane.NewState(ui, []string{})
+	files := ui.Table().
+		ID("files").
+		AccessibleLabel("Files").
+		Children(
+			ui.TableColumn().Text("Name").Grow(1),
+			ui.TableColumn().Text("Size").Width(90).TextAlign(nativane.TextAlignEnd),
+		).
+		OnChange(chosen.Set)
+	// end: Table
+	return files
+}
+
+func exampleSortedTable(ui nativane.UI) nativane.Child {
+	// snippet: TableColumn
+	byName := ui.TableColumn().ID("by_name").Text("Name").Grow(1)
+	byName.OnClick(func() { byName.Sort(nativane.SortOrderAscending) })
+	// end: TableColumn
+	return ui.Table().AccessibleLabel("Sorted files").Child(byName)
+}
+
 func exampleSeparator(ui nativane.UI) nativane.Child {
 	// snippet: Separator
 	line := ui.Separator().ID("line")
@@ -242,7 +265,8 @@ func TestReferenceKinds(t *testing.T) {
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
-			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleSeparator(ui),
+			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleTable(ui), exampleSortedTable(ui),
+			exampleSeparator(ui),
 			exampleStates(ui), exampleChildren(ui),
 		)
 		return nil

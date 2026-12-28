@@ -194,6 +194,13 @@ fn the_spec_holds_the_first_widget_set() {
         ("Slider", &widget, "number minimum maximum step", "change"),
         ("ProgressBar", &widget, "number maximum indeterminate", ""),
         ("Select", &widget, "options value", "change"),
+        ("Table", &widget, "selection multiple", "change submit"),
+        (
+            "TableColumn",
+            "id visible accessible_label accessible_description",
+            "text width grow text_align sort",
+            "click",
+        ),
         ("Separator", &widget, "", ""),
         ("NativeHost", &widget, "", ""),
     ];
@@ -255,6 +262,10 @@ fn the_spec_holds_the_first_widget_set() {
             ("minimum", Default::F64(0.0), None),
             ("maximum", Default::F64(100.0), None),
             ("step", Default::F64(1.0), Some(0.0)),
+            ("selection", Default::Strings(Vec::new()), None),
+            ("multiple", Default::Bool(false), None),
+            value("text_align", "start"),
+            value("sort", "none"),
             ("indeterminate", Default::Bool(false), None),
         ]
     );
@@ -837,6 +848,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
             "Toggle",
             "Slider",
             "Select",
+            "Table",
             "NativeHost"
         ]
     );
@@ -875,7 +887,13 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window column row scroll_view label button text_input checkbox toggle slider \
-         progress_bar select separator native_host"
+         progress_bar select table table_column separator native_host"
+    );
+    // It is not in the group `item`, but can be in a Table.
+    assert_eq!(
+        methods(NATIVANE, "TableColumn"),
+        "id visible accessible_label accessible_description text width grow text_align sort \
+         on_click detach destroy node_id"
     );
 }
 

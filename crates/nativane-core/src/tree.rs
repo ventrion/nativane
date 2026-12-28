@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use crate::arena::Arena;
 use crate::event::Handler;
+use crate::rows::RowState;
 use crate::{Children, EffectId, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
 
 /// How many levels a tree may have, the topmost node included. Layout and
@@ -42,6 +43,8 @@ pub(crate) struct Node {
     bound: Vec<(PropertyId, EffectId)>,
     /// `close` was called, `closed` has not been handled yet.
     closing: bool,
+    /// Only of a Table.
+    pub(crate) rows: Option<Box<RowState>>,
     pub(crate) sent: Sent,
 }
 
@@ -56,6 +59,8 @@ pub(crate) struct Sent {
     pub properties: Vec<(PropertyId, Value)>,
     /// The children the mirror has, if they may differ.
     pub children: Option<Vec<NodeId>>,
+    /// Whether the mirror knows that a click on this header is heard.
+    pub is_clickable: bool,
 }
 
 pub(crate) struct Destroyed {
@@ -150,11 +155,13 @@ impl Tree {
             effects: Vec::new(),
             bound: Vec::new(),
             closing: false,
+            rows: (kind == WidgetKind::Table).then(Box::default),
             sent: Sent {
                 queued: false,
                 created: false,
                 properties: Vec::new(),
                 children: Some(Vec::new()),
+                is_clickable: false,
             },
         };
         let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
@@ -197,7 +204,12 @@ impl Tree {
     ) -> Result<(), UsageError> {
         let (parent_node, child_node) = (self.node(parent)?, self.node(child)?);
         let kind = parent_node.kind;
-        if is_always_root(child_node.kind) || kind.children() == Children::None {
+        let takes_only = |other: &WidgetKind| other.only_in() == Some(kind);
+        let is_at_home = match child_node.kind.only_in() {
+            Some(only) => only == kind,
+            None => !WidgetKind::ALL.iter().any(takes_only),
+        };
+        if is_always_root(child_node.kind) || kind.children() == Children::None || !is_at_home {
             return Err(UsageError::InvalidParent {
                 parent: kind,
                 child: child_node.kind,
@@ -299,6 +311,16 @@ impl Tree {
             return Ok(());
         }
         node.store(property, value);
+        // The backend is told of positions instead.
+        if matches!(property, PropertyId::Selection | PropertyId::Multiple)
+            && let Some(rows) = &mut node.rows
+        {
+            rows.selected = None;
+        }
+        if property == PropertyId::Selection {
+            self.mark(id);
+            return Ok(());
+        }
         let sent = &mut node.sent.properties;
         if !sent.iter().any(|(sent, _)| *sent == property) {
             sent.push((property, old));
@@ -347,6 +369,9 @@ impl Tree {
         let old = old.map(|index| node.handlers.swap_remove(index).1);
         node.handlers
             .extend(handler.map(|handler| (event, Rc::clone(handler))));
+        if node.is_clickable() != node.sent.is_clickable {
+            self.mark(id);
+        }
         Ok(old)
     }
 
@@ -375,6 +400,11 @@ impl Tree {
         Ok(views.map(|(view, _)| view).collect())
     }
 
+    /// The topmost node of the tree that a node is in.
+    pub fn top(&self, id: NodeId) -> NodeId {
+        self.path_to_top(id).last().map_or(id, |(top, _)| top)
+    }
+
     /// The node, its parent and so on.
     fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let entry = |id| Some((id, self.nodes.get(id)?));
@@ -394,7 +424,7 @@ impl Tree {
         true
     }
 
-    fn mark(&mut self, id: NodeId) {
+    pub(crate) fn mark(&mut self, id: NodeId) {
         if let Some(node) = self.nodes.get_mut(id)
             && !mem::replace(&mut node.sent.queued, true)
         {
@@ -417,6 +447,11 @@ impl Node {
         handlers
             .find(|(kind, _)| *kind == event)
             .map(|(_, handler)| handler)
+    }
+
+    /// Whether it is the header of a TableColumn that hears clicks.
+    pub(crate) fn is_clickable(&self) -> bool {
+        self.kind == WidgetKind::TableColumn && self.handler(EventKind::Click).is_some()
     }
 
     /// The current value. The kind must have the property.

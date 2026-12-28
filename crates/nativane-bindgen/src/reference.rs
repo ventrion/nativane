@@ -53,8 +53,6 @@ const NOTE: &str = "<!-- Generated from the API of Nativane. Do not edit. -->";
 
 /// The kind that takes a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
-/// The group whose kinds can be children, and can be taken out again.
-const ITEM: &str = "item";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
@@ -520,7 +518,6 @@ const METHODS: &[(&str, &str)] = &[
 
 /// The names in [`METHODS`] that a kind has.
 fn methods_of(kind: &Kind) -> Vec<&'static str> {
-    let is_item = kind.groups.iter().any(|group| group == ITEM);
     let is_closable = kind.events.iter().any(|event| event.name == CLOSED);
     let is_host = kind.name == NATIVE_HOST;
     METHODS
@@ -531,7 +528,8 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "children" | "insert" | "clear" => kind.children == Children::Any,
             "focus" => kind.focusable,
             "close" => is_closable,
-            "scroll_into_view" | "detach" | "destroy" => is_item,
+            "scroll_into_view" => kind.is_item(),
+            "detach" | "destroy" => kind.is_child(),
             _ => is_host,
         })
         .collect()

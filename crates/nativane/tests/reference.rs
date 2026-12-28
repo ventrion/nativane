@@ -9,7 +9,8 @@ use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
-    RunError, Select, Separator, Slider, TextInput, Toggle, Ui, Window,
+    RunError, Select, Separator, Slider, SortOrder, Table, TextAlign, TextInput, Toggle, Ui,
+    Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -208,6 +209,62 @@ fn select(ui: Ui) -> Select {
     format
 }
 
+#[derive(Clone)]
+struct File {
+    path: String,
+    name: String,
+    size: u64,
+}
+
+fn read_folder() -> Vec<File> {
+    let file = |name: &str, size| File {
+        path: format!("src/{name}"),
+        name: name.to_owned(),
+        size,
+    };
+    vec![file("main.rs", 12), file("lib.rs", 4)]
+}
+
+fn open(_: Vec<String>) {}
+
+fn table(ui: Ui) -> Table {
+    // snippet: Table
+    let files = ui.records(read_folder(), |file: &File| file.path.clone());
+    let chosen = ui.state(Vec::new());
+    let table = ui
+        .table()
+        .id("files")
+        .accessible_label("Files")
+        .child(ui.table_column().text("Name").grow(1))
+        .child(
+            ui.table_column()
+                .text("Size")
+                .width(90)
+                .text_align(TextAlign::End),
+        )
+        .records(files, |file| {
+            [file.name.clone(), format!("{} kB", file.size)]
+        })
+        .on_change(move |keys| chosen.set(keys))
+        .on_submit(move || open(chosen.get()));
+    files.update("src/main.rs", |file| file.size = 13);
+    // end: Table
+    table
+}
+
+fn sorted_table(ui: Ui) -> Table {
+    let files = ui.records(read_folder(), |file: &File| file.path.clone());
+    // snippet: TableColumn
+    let by_name = ui.table_column().id("by_name").text("Name").grow(1);
+    by_name.on_click(move || {
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        by_name.sort(SortOrder::Ascending);
+    });
+    // end: TableColumn
+    let table = ui.table().accessible_label("Sorted files").child(by_name);
+    table.records(files, |file| [file.name.clone()])
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");
@@ -292,6 +349,8 @@ fn every_kind_of_node_runs() {
     show(slider);
     show(progress_bar);
     show(select);
+    show(table);
+    show(sorted_table);
     show(separator);
     show(states);
     show(children);

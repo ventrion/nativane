@@ -62,6 +62,30 @@ const (
 	ScrollAxisHorizontal ScrollAxis = C.NVA_SCROLL_AXIS_HORIZONTAL
 )
 
+// TextAlign is an enum: where the texts of a TableColumn are.
+type TextAlign int32
+
+const (
+	// At the left.
+	TextAlignStart TextAlign = C.NVA_TEXT_ALIGN_START
+	// In the middle.
+	TextAlignCenter TextAlign = C.NVA_TEXT_ALIGN_CENTER
+	// At the right, as numbers are.
+	TextAlignEnd TextAlign = C.NVA_TEXT_ALIGN_END
+)
+
+// SortOrder is an enum: what the arrow in the header of a TableColumn says about the order of the rows.
+type SortOrder int32
+
+const (
+	// No arrow: the rows are not sorted by this column.
+	SortOrderNone SortOrder = C.NVA_SORT_ORDER_NONE
+	// The smallest first.
+	SortOrderAscending SortOrder = C.NVA_SORT_ORDER_ASCENDING
+	// The largest first.
+	SortOrderDescending SortOrder = C.NVA_SORT_ORDER_DESCENDING
+)
+
 // Window makes a node of the kind [Window]: a top-level window of the application.
 //
 // It is shown when the function that makes it has returned.
@@ -3491,6 +3515,503 @@ func (n Select) Detach() {
 // again is an error.
 func (n Select) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Select", "Destroy")
+}
+
+// Table makes a node of the kind [Table]: shows the texts of many records as rows, which can be selected, below the headers of its columns.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Table() Table {
+	return Table{item{ui.make(C.nativane_go_make_fn(C.nva_table_new), "Table")}}
+}
+
+// Table is a handle of a node: shows the texts of many records as rows, which can be selected, below the headers of its columns.
+//
+// [UI.Table] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Table struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Table) ID(value string) Table {
+	n.setString(C.nativane_go_string_fn(C.nva_table_set_id), "Table", "ID", value)
+	return n
+}
+
+// BindID has the property of [Table.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindID(value Signal[string]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_id), "Table", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Table) Visible(value bool) Table {
+	n.setBool(C.nativane_go_bool_fn(C.nva_table_set_visible), "Table", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Table.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindVisible(value Signal[bool]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_visible), "Table", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Table) AccessibleLabel(value string) Table {
+	n.setString(C.nativane_go_string_fn(C.nva_table_set_accessible_label), "Table", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Table.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindAccessibleLabel(value Signal[string]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_accessible_label), "Table", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Table) AccessibleDescription(value string) Table {
+	n.setString(C.nativane_go_string_fn(C.nva_table_set_accessible_description), "Table", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Table.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindAccessibleDescription(value Signal[string]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_accessible_description), "Table", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Table) Enabled(value bool) Table {
+	n.setBool(C.nativane_go_bool_fn(C.nva_table_set_enabled), "Table", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Table.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindEnabled(value Signal[bool]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_enabled), "Table", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window, the initial content width.
+//
+// Default: [Auto].
+func (n Table) Width(value Length) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_width), "Table", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Table.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindWidth(value Signal[Length]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_width), "Table", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window, the initial content height.
+//
+// Default: [Auto].
+func (n Table) Height(value Length) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_height), "Table", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Table.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindHeight(value Signal[Length]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_height), "Table", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Table) MinWidth(value Length) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_min_width), "Table", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Table.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindMinWidth(value Signal[Length]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_min_width), "Table", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Table) MinHeight(value Length) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_min_height), "Table", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Table.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindMinHeight(value Signal[Length]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_min_height), "Table", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Table) MaxWidth(value Length) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_max_width), "Table", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Table.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindMaxWidth(value Signal[Length]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_max_width), "Table", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Table) MaxHeight(value Length) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_max_height), "Table", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Table.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindMaxHeight(value Signal[Length]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_max_height), "Table", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes.
+//
+// Default: 0. Smallest: 0.
+func (n Table) Grow(value float64) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_grow), "Table", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Table.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindGrow(value Signal[float64]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_grow), "Table", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Table) Shrink(value float64) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_shrink), "Table", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Table.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindShrink(value Signal[float64]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_shrink), "Table", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Table) AlignSelf(value AlignSelf) Table {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_table_set_align_self), "Table", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Table.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindAlignSelf(value Signal[AlignSelf]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_align_self), "Table", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// Selection sets a property: keys of the selected records. A key that no record has is kept and shows nothing.
+//
+// Default: none.
+func (n Table) Selection(texts ...string) Table {
+	n.setStrings(C.nativane_go_strings_fn(C.nva_table_set_selection), "Table", "Selection", texts)
+	return n
+}
+
+// BindSelection has the property of [Table.Selection] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindSelection(value Signal[[]string]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_selection), "Table", "BindSelection", value, passStrings)
+	return n
+}
+
+// Multiple sets a property: whether several rows can be selected. Without it, the first of several in `selection` is shown.
+//
+// Default: false.
+func (n Table) Multiple(value bool) Table {
+	n.setBool(C.nativane_go_bool_fn(C.nva_table_set_multiple), "Table", "Multiple", value)
+	return n
+}
+
+// BindMultiple has the property of [Table.Multiple] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindMultiple(value Signal[bool]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_multiple), "Table", "BindMultiple", value, passBool)
+	return n
+}
+
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets selection: keys of the selected records. A key that no record has is kept and shows nothing.
+//
+// It replaces the handler set before.
+func (n Table) OnChange(handler func(selection []string)) Table {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_table_on_change), "Table", "OnChange", handler)
+	return n
+}
+
+// OnSubmit sets the handler of an event: the user confirmed the text input.
+//
+// It replaces the handler set before.
+func (n Table) OnSubmit(handler func()) Table {
+	n.onEvent(C.nativane_go_event_fn(C.nva_table_on_submit), "Table", "OnSubmit", handler)
+	return n
+}
+
+// Child adds a node after its other children. One that is a child already, here or
+// elsewhere, is moved.
+func (n Table) Child(child Child) Table {
+	n.append("Table", "Child", child)
+	return n
+}
+
+// Children adds several nodes of any kinds, as [Table.Child] does. Those of a slice are
+// added with nodes..., which has to be a []Child.
+func (n Table) Children(children ...Child) Table {
+	n.append("Table", "Children", children...)
+	return n
+}
+
+// Insert does the same as [Table.Child], but the node is at index afterwards, counted
+// from 0.
+func (n Table) Insert(index int, child Child) Table {
+	n.insert("Table", "Insert", index, child)
+	return n
+}
+
+// Clear destroys all its children.
+func (n Table) Clear() Table {
+	n.change(C.nativane_go_node_fn(C.nva_node_clear), "Table", "Clear")
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n Table) Focus() Table {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "Table", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Table) ScrollIntoView() Table {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Table", "ScrollIntoView")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Table.Destroy]
+// if it is not needed again.
+func (n Table) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Table", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Table) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Table", "Destroy")
+}
+
+// TableColumn makes a node of the kind [TableColumn]: a column of a Table, with its header.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) TableColumn() TableColumn {
+	return TableColumn{item{ui.make(C.nativane_go_make_fn(C.nva_table_column_new), "TableColumn")}}
+}
+
+// TableColumn is a handle of a node: a column of a Table, with its header.
+//
+// [UI.TableColumn] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type TableColumn struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n TableColumn) ID(value string) TableColumn {
+	n.setString(C.nativane_go_string_fn(C.nva_table_column_set_id), "TableColumn", "ID", value)
+	return n
+}
+
+// BindID has the property of [TableColumn.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindID(value Signal[string]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_id), "TableColumn", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n TableColumn) Visible(value bool) TableColumn {
+	n.setBool(C.nativane_go_bool_fn(C.nva_table_column_set_visible), "TableColumn", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [TableColumn.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindVisible(value Signal[bool]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_visible), "TableColumn", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n TableColumn) AccessibleLabel(value string) TableColumn {
+	n.setString(C.nativane_go_string_fn(C.nva_table_column_set_accessible_label), "TableColumn", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [TableColumn.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindAccessibleLabel(value Signal[string]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_accessible_label), "TableColumn", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n TableColumn) AccessibleDescription(value string) TableColumn {
+	n.setString(C.nativane_go_string_fn(C.nva_table_column_set_accessible_description), "TableColumn", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [TableColumn.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindAccessibleDescription(value Signal[string]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_accessible_description), "TableColumn", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Text sets a property: text the node shows.
+//
+// Default: "".
+func (n TableColumn) Text(value string) TableColumn {
+	n.setString(C.nativane_go_string_fn(C.nva_table_column_set_text), "TableColumn", "Text", value)
+	return n
+}
+
+// BindText has the property of [TableColumn.Text] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindText(value Signal[string]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_text), "TableColumn", "BindText", value, passString)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window, the initial content width.
+//
+// Default: [Auto].
+func (n TableColumn) Width(value Length) TableColumn {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_column_set_width), "TableColumn", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [TableColumn.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindWidth(value Signal[Length]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_width), "TableColumn", "BindWidth", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes.
+//
+// Default: 0. Smallest: 0.
+func (n TableColumn) Grow(value float64) TableColumn {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_column_set_grow), "TableColumn", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [TableColumn.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindGrow(value Signal[float64]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_grow), "TableColumn", "BindGrow", value, passF64)
+	return n
+}
+
+// TextAlign sets a property: where the texts of the column and its header are.
+//
+// Default: [TextAlignStart].
+func (n TableColumn) TextAlign(value TextAlign) TableColumn {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_table_column_set_text_align), "TableColumn", "TextAlign", int32(value))
+	return n
+}
+
+// BindTextAlign has the property of [TableColumn.TextAlign] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindTextAlign(value Signal[TextAlign]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_text_align), "TableColumn", "BindTextAlign", value, passEnum)
+	return n
+}
+
+// Sort sets a property: the arrow in the header. The rows are as the records are: the application sorts these.
+//
+// Default: [SortOrderNone].
+func (n TableColumn) Sort(value SortOrder) TableColumn {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_table_column_set_sort), "TableColumn", "Sort", int32(value))
+	return n
+}
+
+// BindSort has the property of [TableColumn.Sort] follow a signal, until that is called or
+// another signal is bound.
+func (n TableColumn) BindSort(value Signal[SortOrder]) TableColumn {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_column_bind_sort), "TableColumn", "BindSort", value, passEnum)
+	return n
+}
+
+// OnClick sets the handler of an event: the user activated the button.
+//
+// It replaces the handler set before.
+func (n TableColumn) OnClick(handler func()) TableColumn {
+	n.onEvent(C.nativane_go_event_fn(C.nva_table_column_on_click), "TableColumn", "OnClick", handler)
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [TableColumn.Destroy]
+// if it is not needed again.
+func (n TableColumn) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "TableColumn", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n TableColumn) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "TableColumn", "Destroy")
 }
 
 // Separator makes a node of the kind [Separator]: a line across its container, between what comes before and after it.

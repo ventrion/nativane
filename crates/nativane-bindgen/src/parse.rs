@@ -52,6 +52,9 @@ const RESERVED: &[&str] = &[
     "Option",
     "OutsideLimits",
     "Poster",
+    "RecordSource",
+    "Row",
+    "TableRows",
     "PropertyId",
     "Rect",
     "Scale",
@@ -154,6 +157,7 @@ struct RawKind {
     name: String,
     doc: String,
     children: Children,
+    only_in: Option<String>,
     #[serde(default)]
     focusable: bool,
     #[serde(default)]
@@ -271,12 +275,21 @@ impl Spec {
             .collect::<Result<_, SpecError>>()?;
 
         let mut names = Names::new("kind", Case::Pascal);
+        let kind_names: Vec<String> = raw.kinds.iter().map(|kind| kind.name.clone()).collect();
         let kinds = raw
             .kinds
             .into_iter()
             .map(|k| {
                 let entry = names.add(&k.name, &k.doc)?;
-                kind(&entry, k, &properties, &groups, &events, &enums)
+                kind(
+                    &entry,
+                    k,
+                    &properties,
+                    &groups,
+                    &events,
+                    &enums,
+                    &kind_names,
+                )
             })
             .collect::<Result<_, SpecError>>()?;
 
@@ -345,6 +358,7 @@ fn kind(
     groups: &[Group],
     events: &[Event],
     enums: &[Enum],
+    kinds: &[String],
 ) -> Result<Kind, SpecError> {
     // Both become types of the binding.
     let of_enum = enums.iter().any(|e| e.name == raw.name);
@@ -361,6 +375,13 @@ fn kind(
     references(entry, "property", &raw.properties, &property_names)?;
     let backends = BACKENDS.iter().copied().collect();
     references(entry, "backend", &raw.unfinished, &backends)?;
+    let only_in = raw.only_in.as_slice();
+    references(
+        entry,
+        "kind",
+        only_in,
+        &kinds.iter().map(String::as_str).collect(),
+    )?;
 
     let mut own = HashSet::new();
     let of_groups = raw
@@ -425,6 +446,7 @@ fn kind(
         name: raw.name,
         doc: raw.doc,
         children: raw.children,
+        only_in: raw.only_in,
         focusable: raw.focusable,
         unfinished: raw.unfinished,
         groups: raw.groups,

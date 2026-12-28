@@ -178,6 +178,25 @@ typedef int32_t nva_scroll_axis;
 /* To the left and to the right. */
 #define NVA_SCROLL_AXIS_HORIZONTAL 402
 
+/* Where the texts of a TableColumn are. */
+typedef int32_t nva_text_align;
+/* At the left. */
+#define NVA_TEXT_ALIGN_START 501
+/* In the middle. */
+#define NVA_TEXT_ALIGN_CENTER 502
+/* At the right, as numbers are. */
+#define NVA_TEXT_ALIGN_END 503
+
+/* What the arrow in the header of a TableColumn says about the order of the
+   rows. */
+typedef int32_t nva_sort_order;
+/* No arrow: the rows are not sorted by this column. */
+#define NVA_SORT_ORDER_NONE 601
+/* The smallest first. */
+#define NVA_SORT_ORDER_ASCENDING 602
+/* The largest first. */
+#define NVA_SORT_ORDER_DESCENDING 603
+
 /* Releases the user data of a callback, which is not called again. */
 typedef void (*nva_release_fn)(void *user_data);
 
@@ -2370,6 +2389,279 @@ nva_status nva_select_bind_value(nva_node node, const nva_signal *signals,
    content of a text input, or the chosen option, empty for none. It is one
    line: the core removes line breaks (CR and LF). */
 nva_status nva_select_on_change(nva_node node, nva_string_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- Table ---------------------------------------------------------------- */
+
+/* Shows the texts of many records as rows, which can be selected, below the
+   headers of its columns. */
+
+/* Makes a Table. Returns 0 if it fails. */
+nva_node nva_table_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_table_set_id(nva_node node, const char *value, size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_table_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_table_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_table_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_table_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_table_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_table_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_table_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_table_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_table_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window, the initial content width. Default:
+   NVA_AUTO. */
+nva_status nva_table_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_table_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window, the initial content height. Default:
+   NVA_AUTO. */
+nva_status nva_table_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_table_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_table_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_table_bind_min_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_table_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_table_bind_min_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_table_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_table_bind_max_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_table_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_table_bind_max_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_table_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_table_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_table_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_table_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_table_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_table_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Keys of the selected records. A key that no record has is kept and shows
+   nothing. Default: none. */
+nva_status nva_table_set_selection(nva_node node, const char *const *texts,
+        const size_t *lengths, size_t count);
+
+/* Has `selection` follow signals, through nva_value_set_strings, until it is
+   set or bound again. */
+nva_status nva_table_bind_selection(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether several rows can be selected. Without it, the first of several in
+   `selection` is shown. Default: 0. */
+nva_status nva_table_set_multiple(nva_node node, nva_bool value);
+
+/* Has `multiple` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_table_bind_multiple(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user changed the node's value. Gets `selection`: Keys of the selected
+   records. A key that no record has is kept and shows nothing. */
+nva_status nva_table_on_change(nva_node node, nva_strings_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* The user confirmed the text input. */
+nva_status nva_table_on_submit(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- TableColumn ---------------------------------------------------------- */
+
+/* A column of a Table, with its header. */
+
+/* Makes a TableColumn. Returns 0 if it fails. */
+nva_node nva_table_column_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_table_column_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_table_column_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_table_column_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_table_column_bind_visible(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_table_column_set_accessible_label(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_table_column_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_table_column_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_table_column_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Text the node shows. Default: "". */
+nva_status nva_table_column_set_text(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `text` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_table_column_bind_text(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window, the initial content width. Default:
+   NVA_AUTO. */
+nva_status nva_table_column_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_table_column_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. Default: 0. Smallest:
+   0. */
+nva_status nva_table_column_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_table_column_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Where the texts of the column and its header are. Default:
+   NVA_TEXT_ALIGN_START. */
+nva_status nva_table_column_set_text_align(nva_node node, nva_text_align value);
+
+/* Has `text_align` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_table_column_bind_text_align(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* The arrow in the header. The rows are as the records are: the application
+   sorts these. Default: NVA_SORT_ORDER_NONE. */
+nva_status nva_table_column_set_sort(nva_node node, nva_sort_order value);
+
+/* Has `sort` follow signals, through nva_value_set_enum, until it is set or
+   bound again. */
+nva_status nva_table_column_bind_sort(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user activated the button. */
+nva_status nva_table_column_on_click(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- Separator ------------------------------------------------------------ */

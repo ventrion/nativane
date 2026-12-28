@@ -17,8 +17,6 @@ pub(crate) const HEADER: &str = "\
 /// The width of a line, as formatters of Python have it.
 const WIDTH: usize = 88;
 
-/// The group whose kinds can be the child of a node.
-const ITEM: &str = "item";
 /// The event that comes of closing a node.
 const CLOSED: &str = "closed";
 
@@ -259,10 +257,6 @@ fn converter(name: &str) -> String {
     format!("_{}", snake(name).to_uppercase())
 }
 
-fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
-}
-
 fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>]) {
     let name = &kind.name;
     let mut bases = Vec::new();
@@ -281,7 +275,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     if kind.events.iter().any(|event| event.name == CLOSED) {
         bases.push("Closable");
     }
-    if is_item(kind) {
+    if kind.is_child() {
         bases.push("Child");
     }
     if bases.is_empty() {
@@ -445,7 +439,7 @@ fn ui(out: &mut String, spec: &Spec) {
     for kind in &spec.kinds {
         let name = &kind.name;
         let method = method(name);
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
             true => {
                 "It is not shown until it is the child of another node. One that never is \
                  stays, with its handlers, until it is destroyed or the application ends."

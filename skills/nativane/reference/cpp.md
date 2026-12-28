@@ -345,7 +345,7 @@ Any `NSView` that is in no other view will do. The host retains it, so compile w
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
 
 ### Window
 
@@ -685,6 +685,64 @@ auto format = ui.select()
                   .on_change([=](const std::string& name) { paper.set(name); });
 ```
 
+### Table
+
+Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+`ui.table()` makes one, a `nativane::table`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `selection(const property<std::vector<std::string>>& selection)` | none | Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::vector<std::string>)` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `on_submit(handler)` | `void()` | The user confirmed the text input. |
+
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```cpp
+auto chosen = ui.state(std::vector<std::string>{});
+auto files = ui.table()
+                 .id("files")
+                 .accessible_label("Files")
+                 .child(ui.table_column().text("Name").grow(1))
+                 .child(ui.table_column().text("Size").width(90).text_align(
+                     nativane::text_align::end))
+                 .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); });
+```
+
+### TableColumn
+
+A column of a Table, with its header.
+
+`ui.table_column()` makes one, a `nativane::table_column`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window, the initial content width. |
+| `grow(const property<double>& grow)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `text_align(const property<nativane::text_align>& text_align)` | `text_align::start` | Where the texts of the column and its header are. |
+| `sort(const property<nativane::sort_order>& sort)` | `sort_order::none` | The arrow in the header. The rows are as the records are: the application sorts these. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `void()` | The user activated the button. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```cpp
+auto by_name = ui.table_column().id("by_name").text("Name").grow(1);
+by_name.on_click([=] { by_name.sort(nativane::sort_order::ascending); });
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -742,7 +800,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` has these.
+Every kind except `Window` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -750,7 +808,7 @@ Every kind except `Window` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -768,12 +826,12 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
-| `children({first, second})` | Column, Row | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `child(node)` | Window, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
+| `children({first, second})` | Column, Row, Table | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Table | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
@@ -824,3 +882,23 @@ The direction in which the content of a ScrollView scrolls.
 |---|---|
 | `nativane::scroll_axis::vertical` | Up and down. |
 | `nativane::scroll_axis::horizontal` | To the left and to the right. |
+
+### TextAlign
+
+Where the texts of a TableColumn are.
+
+| Value | What it means |
+|---|---|
+| `nativane::text_align::start` | At the left. |
+| `nativane::text_align::center` | In the middle. |
+| `nativane::text_align::end` | At the right, as numbers are. |
+
+### SortOrder
+
+What the arrow in the header of a TableColumn says about the order of the rows.
+
+| Value | What it means |
+|---|---|
+| `nativane::sort_order::none` | No arrow: the rows are not sorted by this column. |
+| `nativane::sort_order::ascending` | The smallest first. |
+| `nativane::sort_order::descending` | The largest first. |

@@ -123,6 +123,15 @@ impl FromValue for String {
 
 /// `Type: From => conversion` for every kind of value. There is no blanket
 /// implementation of `IntoProperty` for them, as it would exclude signals.
+impl FromValue for Vec<String> {
+    fn from_value(value: Value) -> Option<Vec<String>> {
+        match value {
+            Value::Strings(texts) => Some(texts.to_vec()),
+            _ => None,
+        }
+    }
+}
+
 macro_rules! values {
     ($($property:ty: $from:ty => $convert:expr;)*) => { $(
         impl $crate::IntoValue<$property> for $from {

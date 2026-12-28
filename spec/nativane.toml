@@ -13,6 +13,8 @@
 # asks for it again.
 # An event that reports a user edit names the property it updates.
 # `focusable = true` marks a kind whose control can take the keyboard focus.
+# `only_in = "Table"` marks a kind that can only be in one of that kind, which then
+# takes nothing else.
 # `unfinished = ["win32"]` names the backends that do not have a kind yet. They
 # show an empty place for it, and the suites leave it out there. Only while a
 # milestone is built: `cargo xtask finished` fails as long as there is one.
@@ -79,6 +81,24 @@ doc = "The direction in which the content of a ScrollView scrolls."
 values = [
   { name = "vertical", code = 401, doc = "Up and down." },
   { name = "horizontal", code = 402, doc = "To the left and to the right." },
+]
+
+[[enum]]
+name = "TextAlign"
+doc = "Where the texts of a TableColumn are."
+values = [
+  { name = "start", code = 501, doc = "At the left." },
+  { name = "center", code = 502, doc = "In the middle." },
+  { name = "end", code = 503, doc = "At the right, as numbers are." },
+]
+
+[[enum]]
+name = "SortOrder"
+doc = "What the arrow in the header of a TableColumn says about the order of the rows."
+values = [
+  { name = "none", code = 601, doc = "No arrow: the rows are not sorted by this column." },
+  { name = "ascending", code = 602, doc = "The smallest first." },
+  { name = "descending", code = 603, doc = "The largest first." },
 ]
 
 [[property]]
@@ -273,6 +293,30 @@ min = 0
 doc = "How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps."
 
 [[property]]
+name = "selection"
+type = "strings"
+default = []
+doc = "Keys of the selected records. A key that no record has is kept and shows nothing."
+
+[[property]]
+name = "multiple"
+type = "bool"
+default = false
+doc = "Whether several rows can be selected. Without it, the first of several in `selection` is shown."
+
+[[property]]
+name = "text_align"
+type = "TextAlign"
+default = "start"
+doc = "Where the texts of the column and its header are."
+
+[[property]]
+name = "sort"
+type = "SortOrder"
+default = "none"
+doc = "The arrow in the header. The rows are as the records are: the application sorts these."
+
+[[property]]
 name = "indeterminate"
 type = "bool"
 default = false
@@ -442,6 +486,31 @@ groups = ["common", "control", "item"]
 properties = ["options", "value"]
 events = [
   { name = "change", property = "value" },
+]
+
+[[kind]]
+name = "Table"
+doc = "Shows the texts of many records as rows, which can be selected, below the headers of its columns."
+children = "any"
+focusable = true
+unfinished = ["gtk4", "web", "win32", "appkit"]
+groups = ["common", "control", "item"]
+properties = ["selection", "multiple"]
+events = [
+  { name = "change", property = "selection" },
+  { name = "submit" },
+]
+
+[[kind]]
+name = "TableColumn"
+doc = "A column of a Table, with its header."
+children = "none"
+only_in = "Table"
+unfinished = ["gtk4", "web", "win32", "appkit"]
+groups = ["common"]
+properties = ["text", "width", "grow", "text_align", "sort"]
+events = [
+  { name = "click" },
 ]
 
 [[kind]]

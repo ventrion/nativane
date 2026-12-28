@@ -304,7 +304,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Separator`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -662,6 +662,65 @@ format = (
 )
 ```
 
+### Table
+
+Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+`ui.table()` makes one, a `Table`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `selection(selection: Texts \| Signal[Texts])` | `[]` | Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `multiple(multiple: bool \| Signal[bool])` | `False` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `Callable[[Texts], object]` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `on_submit(handler)` | `Callable[[], object]` | The user confirmed the text input. |
+
+[Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```python
+chosen = ui.state([])
+files = (
+    ui.table()
+    .id("files")
+    .accessible_label("Files")
+    .child(ui.table_column().text("Name").grow(1))
+    .child(ui.table_column().text("Size").width(90).text_align(TextAlign.END))
+    .on_change(chosen.set)
+)
+```
+
+### TableColumn
+
+A column of a Table, with its header.
+
+`ui.table_column()` makes one, a `TableColumn`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+| `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window, the initial content width. |
+| `grow(grow: float \| Signal[float])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `text_align(text_align: TextAlign \| Signal[TextAlign])` | `TextAlign.START` | Where the texts of the column and its header are. |
+| `sort(sort: SortOrder \| Signal[SortOrder])` | `SortOrder.NONE` | The arrow in the header. The rows are as the records are: the application sorts these. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `Callable[[], object]` | The user activated the button. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```python
+by_name = ui.table_column().id("by_name").text("Name").grow(1)
+by_name.on_click(lambda: by_name.sort(SortOrder.ASCENDING))
+```
+
 ### Separator
 
 A line across its container, between what comes before and after it.
@@ -720,7 +779,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` has these.
+Every kind except `Window` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -728,7 +787,7 @@ Every kind except `Window` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -746,12 +805,12 @@ How a node takes part in its container's layout. Every kind except `Window` has 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Column, Row, ScrollView | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
-| `children([first, second])` | Column, Row | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | every kind except Window | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `child(node)` | Window, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window and a ScrollView take one only. |
+| `children([first, second])` | Column, Row, Table | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Table | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
 | `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
 | `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
@@ -802,3 +861,23 @@ The direction in which the content of a ScrollView scrolls.
 |---|---|
 | `ScrollAxis.VERTICAL` | Up and down. |
 | `ScrollAxis.HORIZONTAL` | To the left and to the right. |
+
+### TextAlign
+
+Where the texts of a TableColumn are.
+
+| Value | What it means |
+|---|---|
+| `TextAlign.START` | At the left. |
+| `TextAlign.CENTER` | In the middle. |
+| `TextAlign.END` | At the right, as numbers are. |
+
+### SortOrder
+
+What the arrow in the header of a TableColumn says about the order of the rows.
+
+| Value | What it means |
+|---|---|
+| `SortOrder.NONE` | No arrow: the rows are not sorted by this column. |
+| `SortOrder.ASCENDING` | The smallest first. |
+| `SortOrder.DESCENDING` | The largest first. |

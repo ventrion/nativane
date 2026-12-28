@@ -26,6 +26,14 @@ _Avoid_: Item, entry, index
 The widget kind of a switch that is on or off, with its text before it.
 _Avoid_: Switch (a keyword of several host languages), toggle button
 
+**Table**:
+The widget kind that shows the texts of many records as rows, which the user can select.
+_Avoid_: List view, grid, tree view
+
+**TableColumn**:
+A column of a Table, with its header. It is a child of the Table and of nothing else.
+_Avoid_: Field, header
+
 **Separator**:
 The widget kind of a line across its container, between what comes before it and after it.
 _Avoid_: Divider, rule, spacer
@@ -91,6 +99,18 @@ _Avoid_: Data binding, two-way binding (see Binding, which is something else)
 **State**:
 A signal whose value the application sets. A derived signal is computed instead.
 _Avoid_: Store, variable
+
+**Records**:
+A list of the application whose items change in place and are found by their key. It is a signal; one of its items is a record.
+_Avoid_: Model, data source, collection, items
+
+**Key**:
+The text by which the application names a record. No two records of a list have the same.
+_Avoid_: Index, id (which names a node), position
+
+**Row**:
+What a Table shows of one record. It is no node.
+_Avoid_: Item, line, entry
 
 **Sender**:
 What another thread gives values to the application through. The handler that gets them stays on the thread of the application.

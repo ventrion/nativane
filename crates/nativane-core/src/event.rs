@@ -2,7 +2,9 @@
 //! from the core to the application's handlers.
 
 use std::cell::{OnceCell, RefCell};
+use std::ops::Range;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use crate::application::{Application, Inner, Moment};
 use crate::turn::Work;
@@ -36,12 +38,24 @@ pub enum InputEvent {
         /// The whole new value, not the difference.
         value: Value,
     },
-    /// The user activated a Button, by pointer, keyboard or otherwise.
+    /// The user selected other rows of a Table. The control shows them already.
+    SelectRows {
+        /// The table.
+        node: NodeId,
+        /// All that are selected now, by their place in the last
+        /// [`Op::SetRows`](crate::Op::SetRows), in any order. The core knows
+        /// which record was there, also if the records have changed since.
+        rows: Arc<[Range<usize>]>,
+    },
+    /// The user activated a Button, or the header of a TableColumn that is
+    /// [clickable](crate::Op::SetClickable), by pointer, keyboard or otherwise.
     Click {
         /// The button.
         node: NodeId,
     },
-    /// The user confirmed a TextInput, usually with the Enter key.
+    /// The user confirmed a TextInput, usually with the Enter key, or the
+    /// selected rows of a Table, with that key or a double click. A row that is
+    /// not selected yet is selected first, with a `SelectRows` before this.
     Submit {
         /// The text input.
         node: NodeId,
@@ -59,6 +73,7 @@ impl InputEvent {
     pub const fn node(&self) -> NodeId {
         match self {
             InputEvent::Edit { node, .. }
+            | InputEvent::SelectRows { node, .. }
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
             | InputEvent::CloseRequested { node } => *node,
@@ -69,7 +84,8 @@ impl InputEvent {
     pub(crate) fn signature(&self, kind: WidgetKind) -> Option<EventSignature> {
         match self {
             // A kind has at most one editable property; a test checks this.
-            InputEvent::Edit { .. } => {
+            InputEvent::SelectRows { .. } if kind != WidgetKind::Table => None,
+            InputEvent::Edit { .. } | InputEvent::SelectRows { .. } => {
                 let mut events = kind.events().iter().copied();
                 events.find(|event| event.property.is_some())
             }
@@ -107,7 +123,12 @@ impl InputSink {
     pub fn push(&self, event: InputEvent) {
         if let Some(app) = self.application() {
             let echo = app.inner.is_echo();
-            app.inner.enqueue(Work::Input { event, echo });
+            let seen = if echo {
+                None
+            } else {
+                app.inner.seen_rows(&event)
+            };
+            app.inner.enqueue(Work::Input { event, echo, seen });
         }
     }
 
@@ -135,6 +156,22 @@ impl InputSink {
     pub fn resize(&self, node: NodeId, size: Size) -> Result<(), TurnError> {
         self.application()
             .map_or(Ok(()), |app| app.inner.resize(node, size))
+    }
+
+    /// Reports the rows of a Table that are in view, wholly or in part, counted
+    /// from 0. Call it whenever that has changed, whatever the reason: the user has
+    /// scrolled, the Table has another size, there are fewer rows. So this is no
+    /// input, and unlike input it may come out of a call to the backend.
+    ///
+    /// It only records them. If texts are missing, a turn follows, or the one under
+    /// way goes on, and an [`Op::SetRows`](crate::Op::SetRows) brings them. Texts must
+    /// not change which rows are in view, so all rows are equally high. Should a
+    /// backend report others each time nevertheless, the core stops answering in
+    /// that turn after a few times.
+    pub fn rows_in_view(&self, table: NodeId, rows: Range<usize>) {
+        if let Some(app) = self.application() {
+            app.inner.set_rows_in_view(table, rows);
+        }
     }
 
     /// Says that every answer of `measure` is out of date, because the fonts

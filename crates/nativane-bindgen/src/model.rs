@@ -192,6 +192,9 @@ pub struct Kind {
     pub doc: String,
     /// How many children it takes.
     pub children: Children,
+    /// The only kind that it can be in, which takes no other children. `None` for
+    /// one that every container takes, and for a Window.
+    pub only_in: Option<String>,
     /// Whether its control can take the keyboard focus.
     pub focusable: bool,
     /// The backends that do not have it yet, each one of [`BACKENDS`]. Empty for
@@ -204,6 +207,21 @@ pub struct Kind {
     /// The events it emits.
     pub events: Vec<KindEvent>,
 }
+
+impl Kind {
+    /// Whether it takes part in the layout of a container.
+    pub(crate) fn is_item(&self) -> bool {
+        self.groups.iter().any(|group| group == ITEM)
+    }
+
+    /// Whether it can be in another node.
+    pub(crate) fn is_child(&self) -> bool {
+        self.is_item() || self.only_in.is_some()
+    }
+}
+
+/// The group of the kinds that every container takes.
+const ITEM: &str = "item";
 
 /// An event as one widget kind emits it.
 #[derive(Clone, Debug, PartialEq)]

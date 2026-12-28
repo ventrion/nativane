@@ -627,7 +627,9 @@ impl LayoutPartialTree for Solver<'_> {
             },
             ..inputs
         };
-        let is_view = entry.way.scrolls == Some(tf::FlexDirection::Column);
+        // A leaf gives way only if it scrolls itself, as a Table does.
+        let is_view = entry.way.scrolls == Some(tf::FlexDirection::Column)
+            || entry.leaf.is_some() && entry.way.gives_way;
         if self.is_least && is_view && known_height.is_none() {
             let [_, height] = style::padding(&entry.container_style);
             return LayoutOutput::from_outer_size(tf::Size { width, height });

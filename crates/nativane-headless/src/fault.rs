@@ -138,7 +138,10 @@ impl FaultyBackend {
                 self.copies.remove(&node);
             }
             // Come only from a core that does the layout.
-            Op::SetFrame { .. } | Op::SetMinSize { .. } => {}
+            Op::SetFrame { .. }
+            | Op::SetMinSize { .. }
+            | Op::SetRows { .. }
+            | Op::SetClickable { .. } => {}
         }
         Ok(true)
     }

@@ -53,6 +53,8 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
         | WidgetKind::Select
+        | WidgetKind::Table
+        | WidgetKind::TableColumn
         | WidgetKind::Separator
         | WidgetKind::NativeHost => tf::FlexDirection::Column,
     };
@@ -236,6 +238,10 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Indeterminate
         | PropertyId::Placeholder
         | PropertyId::Options
-        | PropertyId::Checked => {}
+        | PropertyId::Checked
+        | PropertyId::Selection
+        | PropertyId::Multiple
+        | PropertyId::TextAlign
+        | PropertyId::Sort => {}
     }
 }

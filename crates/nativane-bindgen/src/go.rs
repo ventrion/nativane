@@ -5,7 +5,6 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::codes;
-use crate::cpp::is_item;
 use crate::rust::{pascal, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
@@ -201,7 +200,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         of_c: snake(&kind.name),
     };
     let ty = &methods.ty;
-    let shown = match is_item(kind) {
+    let shown = match kind.is_child() {
         true => {
             "It is not shown until it is the child of another node. One that never is stays,\n\
              with its handlers, until it is destroyed or the application ends."
@@ -219,7 +218,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         "ui.make(C.nativane_go_make_fn(C.nva_{}_new), \"{ty}\")",
         methods.of_c
     );
-    let value = match is_item(kind) {
+    let value = match kind.is_child() {
         true => format!("{ty}{{item{{{made}}}}}"),
         false => format!("{ty}{{{made}}}"),
     };
@@ -233,7 +232,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             lower_first(&kind.doc)
         ),
     );
-    let base = if is_item(kind) { "item" } else { "node" };
+    let base = if kind.is_child() { "item" } else { "node" };
     let _ = writeln!(out, "type {ty} struct{{ {base} }}");
 
     // `Spec::parse` only accepts names of properties that exist.
@@ -255,7 +254,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             &methods.change("Focus", "focus"),
         );
     }
-    if is_item(kind) {
+    if kind.is_item() {
         methods.chained(
             out,
             "ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,\n\
@@ -276,7 +275,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             ),
         );
     }
-    if is_item(kind) {
+    if kind.is_child() {
         methods.plain(
             out,
             "Detach",

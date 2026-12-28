@@ -8,9 +8,10 @@ use std::thread;
 use crate::application::{Inner, OnDrop};
 use crate::event::Handler;
 use crate::post::Budget;
+use crate::rows::Seen;
 use crate::{
     Action, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment, NodeId,
-    PropertyId, TurnError, Value,
+    PropertyId, TurnError, Value, WidgetKind,
 };
 
 /// How many rounds the work that arises during a turn may take. One round
@@ -41,7 +42,12 @@ enum Step {
 /// Something a turn has to handle, besides posted callbacks and `quit`.
 pub(crate) enum Work {
     /// Input from the backend. `echo` marks what the user did not cause.
-    Input { event: InputEvent, echo: bool },
+    /// `seen` is what a Table showed when its rows were selected.
+    Input {
+        event: InputEvent,
+        echo: bool,
+        seen: Option<Rc<Seen>>,
+    },
     /// `close` was called for the window.
     Closed(NodeId),
 }
@@ -75,7 +81,9 @@ impl Inner {
 
     /// Whether the focus is still to be given, or a node to be scrolled into view.
     fn has_last_steps(&self) -> bool {
-        self.focus.get().is_some() || !self.scroll.borrow().is_empty()
+        self.focus.get().is_some()
+            || !self.scroll.borrow().is_empty()
+            || !self.scroll_rows.borrow().is_empty()
     }
 
     /// The last steps of a turn that has settled: `focus` was called, or
@@ -91,7 +99,14 @@ impl Inner {
                 return;
             }
         }
-        self.scroll_into_view(app);
+        for (table, key) in self.scroll_rows.take() {
+            // Fails if it is not shown or has no such record. Both are documented.
+            let _ = app.perform(table, &Action::ScrollToKey(key));
+        }
+        // The function that finds a record may have changed something.
+        if !self.has_work() {
+            self.scroll_into_view(app);
+        }
     }
 
     /// For each ScrollView, only the last node counts that is directly in it.
@@ -171,6 +186,7 @@ impl Application {
         }
         let result = {
             inner.in_turn.set(true);
+            inner.turns.set(inner.turns.get() + 1);
             // Also when a panic unwinds that a binding catches.
             let _end = OnDrop(|| {
                 inner.in_turn.set(false);
@@ -282,6 +298,11 @@ impl Application {
             let is_put_off = is_followed || is_incomplete;
             inner.is_put_off.set(is_put_off && rounds_left > 1);
             if !inner.is_put_off.get() {
+                // Should a function of the application for rows panic, the next turn sends
+                // what is there.
+                inner.is_put_off.set(true);
+                self.fetch_rows();
+                inner.is_put_off.set(false);
                 self.send_ops()?;
                 inner.update_layout()?;
                 is_shared = false;
@@ -312,7 +333,7 @@ impl Application {
     /// Step 1 of a round, unless that is a posted callback or `quit`.
     fn handle(&self, work: Work) -> Result<(), TurnError> {
         match work {
-            Work::Input { event, echo } => self.handle_input(event, echo)?,
+            Work::Input { event, echo, seen } => self.handle_input(event, echo, seen)?,
             Work::Closed(window) => {
                 self.emit(window, EventKind::Closed, None);
                 // Fails if the handler has destroyed the window itself.
@@ -377,7 +398,10 @@ impl Application {
         let tree = self.inner.tree.borrow();
         let queue = self.inner.queue.borrow();
         let edits = queue.iter().filter_map(|work| match work {
-            Work::Input { event, echo: false } => match event {
+            Work::Input {
+                event, echo: false, ..
+            } => match event {
+                InputEvent::SelectRows { node, .. } => Some((*node, PropertyId::Selection)),
                 InputEvent::Edit { node, value } => {
                     let kind = tree.node(*node).ok()?.kind();
                     let property = event.signature(kind)?.property?;
@@ -391,7 +415,12 @@ impl Application {
         edits.collect()
     }
 
-    fn handle_input(&self, event: InputEvent, echo: bool) -> Result<(), InputError> {
+    fn handle_input(
+        &self,
+        event: InputEvent,
+        echo: bool,
+        seen: Option<Rc<Seen>>,
+    ) -> Result<(), InputError> {
         let node = event.node();
         let Ok(kind) = self.kind(node) else {
             return Ok(());
@@ -415,14 +444,13 @@ impl Application {
                 let changed = tree.store_edit(node, property, shown);
                 drop(tree);
                 self.inner.layout.edited(node, property);
-                if let Some(value) = changed {
-                    let effect = self.inner.tree.borrow().effect_of(node, property);
-                    if let Some(effect) = effect {
-                        self.inner.signals.borrow_mut().repeat_effect(effect);
-                    }
-                    self.emit(node, signature.kind, Some(value));
-                }
+                self.emit_edit(node, property, signature.kind, changed);
             }
+            InputEvent::SelectRows { ref rows, .. } => {
+                let changed = self.select_rows(node, rows, seen);
+                self.emit_edit(node, PropertyId::Selection, signature.kind, changed);
+            }
+            InputEvent::Submit { .. } if kind == WidgetKind::Table && !self.has_selected(node) => {}
             InputEvent::Click { .. } | InputEvent::Submit { .. } => {
                 let is_operable = self.inner.tree.borrow().obstacle(node).is_none();
                 if is_operable {
@@ -437,6 +465,17 @@ impl Application {
             }
         }
         Ok(())
+    }
+
+    /// Tells of a value that the user has changed, if it is another one.
+    fn emit_edit(&self, node: NodeId, of: PropertyId, kind: EventKind, value: Option<Value>) {
+        if let Some(value) = value {
+            let effect = self.inner.tree.borrow().effect_of(node, of);
+            if let Some(effect) = effect {
+                self.inner.signals.borrow_mut().repeat_effect(effect);
+            }
+            self.emit(node, kind, Some(value));
+        }
     }
 
     /// Runs the node's handler. Returns whether there is one.

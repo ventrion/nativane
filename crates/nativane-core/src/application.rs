@@ -67,6 +67,10 @@ pub(crate) struct Inner {
     pub focus: Cell<Option<NodeId>>,
     /// The nodes that are scrolled into view after that, in the order of the calls.
     pub scroll: RefCell<Vec<NodeId>>,
+    /// The records that Tables are scrolled to before that, by their keys.
+    pub scroll_rows: RefCell<Vec<(NodeId, String)>>,
+    /// How many turns there have been.
+    pub turns: Cell<u64>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
     /// Whether [`Application::quit`] has closed the windows, so that nothing may
@@ -126,6 +130,8 @@ impl Application {
             in_backend: Cell::new(None),
             focus: Cell::new(None),
             scroll: RefCell::default(),
+            scroll_rows: RefCell::default(),
+            turns: Cell::new(0),
             refused: Cell::new(false),
             has_quit: Cell::new(false),
             watchers: RefCell::default(),
@@ -283,7 +289,7 @@ impl Application {
     /// The position is not kept: what changes later may move the node out of view.
     pub fn scroll_into_view(&self, node: NodeId) -> Result<(), UsageError> {
         let kind = self.kind(node)?;
-        if !kind.is_item() {
+        if !kind.is_item() && kind.only_in().is_none() {
             return Err(UsageError::AlwaysRoot(kind));
         }
         let mut waiting = self.inner.scroll.borrow_mut();
@@ -429,11 +435,14 @@ impl Application {
     }
 
     /// Whether the platform shows a root as the last turn has sent it, see
-    /// [`Backend::is_current`]. Until then [`observe`](Self::observe) may tell
+    /// [`Backend::is_current`], and no text is missing in the rows in view of a Table. Until then [`observe`](Self::observe) may tell
     /// of what it showed before.
     pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
         if !self.inner.tree.borrow().node(root)?.sent.created {
             return Ok(true);
+        }
+        if self.lacks_rows(root) {
+            return Ok(false);
         }
         let is_current = self
             .inner
@@ -527,7 +536,9 @@ impl Application {
             match tree.obstacle(node) {
                 Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
                 // The user can look at it.
-                Some(Obstacle::Disabled) if *action != Action::ScrollTo => {
+                Some(Obstacle::Disabled)
+                    if !matches!(action, Action::ScrollTo | Action::ScrollToKey(_)) =>
+                {
                     return Err(ActionError::Disabled);
                 }
                 None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
@@ -546,9 +557,23 @@ impl Application {
                 return Err(ActionError::Failed(reason));
             }
         }
+        // Whether anybody hears the click is what its header shows.
+        if self.kind(node) == Ok(WidgetKind::TableColumn)
+            && self.has_handler(node, EventKind::Click) != Ok(true)
+        {
+            let reason = "the application does not hear a click on this header";
+            return Err(ActionError::Failed(reason.into()));
+        }
+        let places = match self.kind(node) {
+            Ok(WidgetKind::Table) => self.with_places(node, action)?,
+            _ => None,
+        };
+        let action = places.as_ref().unwrap_or(action);
         let views = self.inner.tree.borrow().views_around(node);
         let is_in_none = views.is_ok_and(|views| views.is_empty());
         match action {
+            // About the rows, wherever the Table is.
+            Action::ScrollToRow(_) => {}
             Action::ScrollTo if is_in_none => return Err(ActionError::Unsupported),
             Action::ScrollTo => {}
             _ if is_in_none => {}
