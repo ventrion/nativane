@@ -96,9 +96,11 @@ function cssOf(kind, properties, limp, fills) {
 const FONT = 'font:0px/16px monospace;letter-spacing:8px;word-spacing:0;';
 
 /** The content of a leaf that is no Label: a box of the size the metric gives. */
-function controlSize(kind, { text = '' }) {
+function controlSize(kind, { text = '', options = [] }) {
   const line = [...text].length * 8;
   switch (kind) {
+    case 'Select':
+      return [Math.max(0, ...options.map((option) => [...option].length * 8)) + 32, 24];
     case 'Button':
       return [line + 16, 24];
     case 'TextInput':
@@ -174,7 +176,7 @@ function element(tree, parent, isInside = false) {
     let control = node;
     // As section 5 says: such a control fills an element without them, which is
     // the item of the layout.
-    if (kind === 'Button' || kind === 'TextInput') {
+    if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') {
       node.style.display = properties.visible === false ? 'none' : 'flex';
       node.style.flexDirection = 'column';
       control = node.appendChild(document.createElement('div'));
@@ -353,7 +355,8 @@ const FACTORS = [0, 0.1, 0.25, 0.3, 0.5, 0.7, 1, 1, 1, 2, 3, 10];
 const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
-  'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Separator', 'NativeHost',
+  'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Select', 'Separator',
+  'NativeHost',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
@@ -368,6 +371,9 @@ function text(r, breaks) {
   if (breaks && r.chance(0.05)) result += '\n';
   return result;
 }
+
+// Different ones, as a Select takes them.
+const options = (r) => ['ab', 'cdefgh', 'ijklmnopqrstu'].filter(() => r.chance(0.6));
 
 // Mostly whole pixels, sometimes quarters.
 const length = (r, high) => r.between(0, high) + (r.chance(0.05) ? r.of([0.25, 0.5, 0.75]) : 0);
@@ -417,9 +423,10 @@ function line(r) {
     const properties = r.chance(0.3) ? { text: text(r, true) } : {};
     let leaf = properties.text === undefined ? 'Column' : 'Label';
     if (r.chance(0.25)) {
-      leaf = r.of(['Button', 'TextInput']);
+      leaf = r.of(['Button', 'TextInput', 'Select']);
       decorate(r, properties);
-      if (leaf === 'TextInput') delete properties.text;
+      if (leaf !== 'Button') delete properties.text;
+      if (leaf === 'Select') properties.options = options(r);
     }
     limit(r, properties, side);
     items.push([leaf, properties]);
@@ -437,7 +444,8 @@ function node(r, depth, budget) {
     } else if (kind === 'Button' || kind === 'Checkbox' || kind === 'Toggle') {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
-    if (kind === 'Button' || kind === 'TextInput') decorate(r, properties);
+    if (kind === 'Select') properties.options = options(r);
+    if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') decorate(r, properties);
     return [kind, properties];
   }
   if (r.chance(0.2)) {
@@ -707,7 +715,7 @@ export function runResized(seed, count, report) {
 /** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
 function containersOnly([kind, properties, ...children]) {
   if (['Window', 'Column', 'Row', 'ScrollView'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
-  const { text, wrap, control_padding, control_border, ...item } = properties;
+  const { text, wrap, options, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];
 }

@@ -12,11 +12,12 @@ use nativane_core::{
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     CssStyleDeclaration, CssStyleSheet, Document, Element, EventInit, FocusOptions, HtmlElement,
-    HtmlInputElement, KeyboardEvent, KeyboardEventInit, ShadowRoot, ShadowRootInit, ShadowRootMode,
+    HtmlInputElement, HtmlOptionElement, HtmlSelectElement, KeyboardEvent, KeyboardEventInit,
+    ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
 use crate::host::Hosts;
-use crate::input::{Input, Listener};
+use crate::input::{self, Input, Listener};
 use crate::style::Place;
 use crate::{schedule, style};
 
@@ -104,8 +105,9 @@ struct Node {
     /// How far a ScrollView was scrolled when it was shown last, see
     /// [`Page::keep_positions`].
     position: Cell<f64>,
-    /// The one the user operates: the `button` or `input` in `element` for a
-    /// Button, TextInput, Checkbox or Toggle, else `element`.
+    /// The one the user operates: the `button`, `input` or `select` in
+    /// `element` for a Button, TextInput, Checkbox, Toggle or Select, else
+    /// `element`.
     control: HtmlElement,
     /// The text next to the `input` of a Checkbox or a Toggle.
     text: Option<HtmlElement>,
@@ -115,6 +117,10 @@ struct Node {
     /// Every property of the kind.
     properties: HashMap<PropertyId, Value>,
     composing: Rc<Cell<bool>>,
+    /// The value of a Select: what the application has set or the user has
+    /// chosen, whichever came last. New options are searched for it, also
+    /// before the core has heard of the choice.
+    choice: Rc<RefCell<String>>,
     /// Removed from the control when the node is dropped.
     _listeners: Vec<Listener>,
 }
@@ -142,10 +148,10 @@ impl Node {
 
     /// The element the user sees as the node, which its frame is that of. The
     /// label of a Checkbox or a Toggle shows with its `input`; the element
-    /// around a Button or TextInput shows nothing.
+    /// around a Button, TextInput or Select shows nothing.
     fn seen(&self) -> &HtmlElement {
         match self.kind {
-            WidgetKind::Button | WidgetKind::TextInput => &self.control,
+            WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Select => &self.control,
             _ => &self.element,
         }
     }
@@ -291,6 +297,7 @@ impl Page {
     fn create(&self, id: NodeId, kind: WidgetKind) -> Result<Node, BackendError> {
         let document = &self.document;
         let composing = Rc::new(Cell::new(false));
+        let choice = Rc::new(RefCell::default());
         let mut text = None;
         let mut content = None;
         let (element, control, class, listeners) = match kind {
@@ -318,10 +325,16 @@ impl Page {
                 content = Some(scrolled);
                 (element.clone(), element, "nv-vertical", Vec::new())
             }
-            // Not finished: an empty place.
             WidgetKind::Select => {
-                let element = create_element(document, "div")?;
-                (element.clone(), element, "", Vec::new())
+                let select: HtmlSelectElement =
+                    create_element(document, "select")?.unchecked_into();
+                // A browser restores the choice of a form control of its own.
+                select
+                    .set_attribute("autocomplete", "off")
+                    .map_err(failed)?;
+                let listeners = self.input.select(id, &select, &choice);
+                let element = around(document, &select)?;
+                (element, select.into(), "nv-select", listeners)
             }
             WidgetKind::NativeHost => {
                 let element = create_element(document, "div")?;
@@ -400,6 +413,7 @@ impl Page {
             children: Vec::new(),
             properties: properties.map(|&p| (p, p.default_value())).collect(),
             composing,
+            choice,
             _listeners: listeners,
         })
     }
@@ -548,6 +562,9 @@ impl Page {
                         // No event says that the composition is over.
                         node.composing.set(false);
                     }
+                } else if node.kind == WidgetKind::Select {
+                    node.choice.replace(node.string(property).to_owned());
+                    show_choice(node);
                 }
             }
             PropertyId::Placeholder => {
@@ -558,8 +575,7 @@ impl Page {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));
                 }
             }
-            // Not finished.
-            PropertyId::Options => {}
+            PropertyId::Options => set_options(&self.document, node)?,
             // Ignored: the element the application is in decides its size.
             PropertyId::Width | PropertyId::Height if node.kind == WidgetKind::Window => {}
             PropertyId::Width
@@ -646,9 +662,11 @@ impl Page {
             }
         };
         // The text of a Toggle is cut off before its switch, which the element
-        // around both does not see.
+        // around both does not see. Nor does a `select` say that it cuts off an
+        // option.
         let cut_off = match (&node.text, node.kind) {
             (Some(text), WidgetKind::Toggle) => overflow(text.scroll_width(), text.client_width()),
+            (_, WidgetKind::Select) => (natural_width(&node.control) - own.width).max(0.0),
             _ => 0.0,
         };
         let content_size = Size {
@@ -1032,7 +1050,8 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             WidgetKind::Button
             | WidgetKind::TextInput
             | WidgetKind::Checkbox
-            | WidgetKind::Toggle => Some("disabled"),
+            | WidgetKind::Toggle
+            | WidgetKind::Select => Some("disabled"),
             WidgetKind::NativeHost => Some("inert"),
             _ => None,
         };
@@ -1052,6 +1071,73 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
         }
         waiting.extend(node.children.iter().map(|&child| (child, enabled)));
     }
+}
+
+/// Writes the options of a Select anew and shows its value among them.
+fn set_options(document: &Document, node: &Node) -> Result<(), BackendError> {
+    let Some(Value::Strings(options)) = node.properties.get(&PropertyId::Options) else {
+        return Ok(());
+    };
+    node.control.set_text_content(None);
+    for text in options.iter() {
+        let option: HtmlOptionElement = create_element(document, "option")?.unchecked_into();
+        // The label, as the text of an option loses its spaces.
+        option.set_text_content(Some(text));
+        option.set_label(text);
+        option.set_value(text);
+        node.control.append_child(&option).map_err(failed)?;
+    }
+    show_choice(node);
+    Ok(())
+}
+
+/// Chooses the option that a Select holds as its value, or none.
+fn show_choice(node: &Node) {
+    if let Some(select) = node.control.dyn_ref::<HtmlSelectElement>() {
+        input::show(select, &node.choice.borrow());
+    }
+}
+
+/// Chooses an option as the user does, with the events of a browser. Nothing
+/// happens if it is chosen already.
+fn choose(control: &HtmlElement, text: &str) -> Result<(), JsValue> {
+    let Some(select) = control.dyn_ref::<HtmlSelectElement>() else {
+        return Ok(());
+    };
+    let index = input::index_of(select, text);
+    if index < 0 || index == select.selected_index() {
+        return Ok(());
+    }
+    select.set_selected_index(index);
+    for kind in ["input", "change"] {
+        let init = EventInit::new();
+        init.set_bubbles(true);
+        init.set_composed(kind == "input");
+        let event = web_sys::Event::new_with_event_init_dict(kind, &init)?;
+        select.dispatch_event(&event)?;
+    }
+    Ok(())
+}
+
+/// The width that shows all of a control, whatever it has been given.
+fn natural_width(control: &HtmlElement) -> f64 {
+    let before = control.get_attribute("style");
+    let style = control.style();
+    for (property, value) in [
+        ("align-self", "flex-start"),
+        ("width", "max-content"),
+        ("min-width", "max-content"),
+        ("max-width", "none"),
+    ] {
+        // Fails only for a declaration that cannot be written.
+        let _ = style.set_property(property, value);
+    }
+    let width = control.get_bounding_client_rect().width();
+    let _ = match before {
+        Some(before) => control.set_attribute("style", &before),
+        None => control.remove_attribute("style"),
+    };
+    width
 }
 
 fn set_text(node: &Node) {
@@ -1246,6 +1332,10 @@ impl Backend for WebBackend {
                     .dispatch_event(&event.map_err(refused)?)
                     .map_err(refused)?;
             }
+            // The core has refused what is none of the options.
+            (Action::SetValue(Value::String(text)), WidgetKind::Select, _) => {
+                choose(&control, text).map_err(refused)?;
+            }
             (Action::Submit, WidgetKind::TextInput, _) => {
                 if composing {
                     let reason = "an input method is composing in it".to_owned();
@@ -1266,7 +1356,8 @@ impl Backend for WebBackend {
                 WidgetKind::Button
                 | WidgetKind::TextInput
                 | WidgetKind::Checkbox
-                | WidgetKind::Toggle,
+                | WidgetKind::Toggle
+                | WidgetKind::Select,
                 _,
             ) => {
                 control.focus().map_err(refused)?;

@@ -19,3 +19,15 @@ pub(crate) fn later(task: impl FnOnce() + 'static) {
         let _ = window.set_timeout_with_callback(task.unchecked_ref());
     }
 }
+
+/// Runs `task` in this many milliseconds.
+pub(crate) fn after(milliseconds: i32, task: impl FnOnce() + 'static) {
+    if let Some(window) = web_sys::window() {
+        let task = Closure::once_into_js(task);
+        // Fails only for a string as the handler.
+        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            task.unchecked_ref(),
+            milliseconds,
+        );
+    }
+}

@@ -64,10 +64,11 @@ label { display: block; border: 0; padding: 0; }
 .nv-vertical > * > .nv-scrolled { flex-direction: column; overflow: clip visible; }
 .nv-horizontal > * > .nv-scrolled { flex-direction: row; overflow: visible clip; }
 .nv-label { overflow-wrap: normal; }
-button, input { font: inherit; letter-spacing: inherit; }
-button { white-space: pre; }
-.nv-button, .nv-text-input { display: flex; flex-direction: column; }
-.nv-button > button, .nv-text-input > input { flex: 1 1 auto; min-width: 0; min-height: 0; }
+button, input, select { font: inherit; letter-spacing: inherit; }
+button, select { white-space: pre; }
+.nv-button, .nv-text-input, .nv-select { display: flex; flex-direction: column; }
+.nv-button > button, .nv-text-input > input, .nv-select > select {
+    flex: 1 1 auto; min-width: 0; min-height: 0; }
 .nv-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
 .nv-checkbox > input { flex: none; }
 .nv-toggle { display: flex; flex-direction: row; align-items: center; justify-content: flex-end;

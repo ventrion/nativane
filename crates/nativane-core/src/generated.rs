@@ -723,7 +723,7 @@ impl WidgetKind {
             WidgetKind::TextInput => &[],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
-            WidgetKind::Select => &["web", "win32", "appkit"],
+            WidgetKind::Select => &["win32", "appkit"],
             WidgetKind::Separator => &[],
             WidgetKind::NativeHost => &[],
         }
