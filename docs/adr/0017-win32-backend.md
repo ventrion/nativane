@@ -32,6 +32,8 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 Enter and Escape are not: `IsDialogMessage` would press the default button of Windows and knows nothing of `submit`. The backend looks at them first and asks the control with the focus whether it wants the key (`WM_GETDLGCODE`), as `IsDialogMessage` does. So an open list, a text field with more lines in a NativeHost and an input method keep it. A primary Button always has the mark of a default button (`BS_DEFPUSHBUTTON`). `IsDialogMessage` takes that from every button that Tab does not lead to, so a Button accepts the mark from the backend alone. Where it is dark, that mark has no colour, and the backend draws the Button. A Button ignores Space that repeats: held while a Dialog comes up, it would press the Button there when it is let go.
 
+**The second click of a double click** that would press a Button, or answer a Message, in another window than the first is not handed on. Windows calls a click a double click only where both are in one window, so the backend follows them in its own loop. In a loop of Windows itself, as of a message box of the application, they are not followed.
+
 **A Dialog** is a window with an owner ([ADR 0024](0024-windows-with-an-owner.md)), with the frame of a dialog and a border to resize it with, over the middle of its owner. `DialogBox` runs a loop of its own and `CreateDialog` wants a template, so the backend does what they do:
 
 - It disables all windows behind the front one with `EnableWindow`. A click on one leads to the Dialog, which Windows does itself.
