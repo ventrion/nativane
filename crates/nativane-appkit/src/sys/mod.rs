@@ -5,6 +5,7 @@
 mod classes;
 mod group;
 mod host;
+mod menu;
 mod radio;
 mod run_loop;
 mod screen;
@@ -38,6 +39,10 @@ use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
+pub(crate) use menu::{
+    EditKeys, can_edit, choose_entry, edit, edit_of, is_composing, key_at_hand, menu_of, new_entry,
+    new_menu_entry, silence_entry,
+};
 pub(crate) use radio::{RadioView, new_radio};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};

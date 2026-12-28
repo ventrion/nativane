@@ -22,10 +22,8 @@ use nativane_core::{
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::AnyObject;
-use objc2_app_kit::{
-    NSAccessibility, NSControl, NSControlStateValueOn, NSResponder, NSView, NSWindow,
-};
+use objc2::runtime::{AnyObject, NSObject};
+use objc2_app_kit::{NSAccessibility, NSControl, NSControlStateValueOn, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
 use crate::controls::{
@@ -35,6 +33,8 @@ use crate::controls::{
 use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
 use crate::host::{self, Content};
+use crate::menu::Entry;
+use crate::menu_bar;
 use crate::message::Question;
 use crate::radio::focus_radio;
 use crate::scale::Scale;
@@ -117,6 +117,8 @@ pub(crate) struct Node {
     pub window: Option<Window>,
     /// Of a Message.
     pub question: Option<Question>,
+    /// Of a Menu, a MenuItem or a Separator in a Menu.
+    pub entry: Option<Entry>,
 }
 
 impl Node {
@@ -138,7 +140,12 @@ impl Node {
     }
 
     fn shows_children(&self) -> bool {
-        self.visible && !is_unfinished(self.kind)
+        self.visible && self.kind != WidgetKind::Menu && !is_unfinished(self.kind)
+    }
+
+    /// Whether a MenuItem has a mark.
+    pub fn has_mark(&self) -> bool {
+        self.value == Some(Value::Bool(true))
     }
 }
 
@@ -155,6 +162,8 @@ pub(crate) struct Shared {
     pub sheets: RefCell<Vec<Sheets>>,
     /// Whether the last key that went down in a window is one that repeats.
     pub is_key_held: Cell<bool>,
+    /// The key that has chosen an item of a Menu, until another one goes down.
+    pub chosen_with: Cell<Option<u16>>,
     /// The window in which the last row of clicks has begun, or `None` after a key.
     pub first_click: Cell<Option<NodeId>>,
     /// The nodes of the controls and windows, by the address of the object.
@@ -183,7 +192,7 @@ pub(crate) struct Shared {
     pub resized: RefCell<HashSet<NodeId>>,
     /// Controls and windows of nodes that are gone. AppKit may be in the middle of
     /// one of their methods, as when it follows the mouse on a button.
-    pub dead: RefCell<Vec<Retained<NSResponder>>>,
+    pub dead: RefCell<Vec<Retained<NSObject>>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
     has_failed: Cell<bool>,
@@ -274,6 +283,7 @@ impl AppKitBackend {
                 opened: RefCell::default(),
                 sheets: RefCell::default(),
                 is_key_held: Cell::new(false),
+                chosen_with: Cell::new(None),
                 first_click: Cell::new(None),
                 objects: RefCell::default(),
                 listener: Listener::new(main, Weak::clone(shared)),
@@ -343,6 +353,7 @@ impl Drop for AppKitBackend {
                 self.shared.bury(node);
             }
             self.shared.dead.take();
+            menu_bar::update_now();
         });
     }
 }
@@ -379,11 +390,13 @@ struct Step {
     corner: (f64, f64),
     is_visible: bool,
     is_enabled: bool,
+    /// What is there has no place in the window.
+    is_in_menu: bool,
 }
 
 /// What a batch leaves to do once the state is that after it.
 #[derive(Default)]
-struct Batch {
+pub(crate) struct Batch {
     /// Nodes whose controls, or those in them, have to follow.
     changed: HashSet<NodeId>,
     /// Nodes that were put somewhere.
@@ -402,6 +415,8 @@ struct Batch {
     toggled: Vec<NodeId>,
     /// Messages that show something else than before.
     asked: HashSet<NodeId>,
+    /// Windows with Menus that have changed.
+    pub menus: HashSet<NodeId>,
     destroyed: Vec<(NodeId, Node)>,
 }
 
@@ -515,6 +530,10 @@ impl Shared {
             corner: around.corner,
             is_visible: around.is_visible,
             is_enabled: around.is_enabled,
+            is_in_menu: nodes
+                .get(&node)
+                .and_then(|entry| nodes.get(&entry.parent?))
+                .is_some_and(|parent| parent.kind == WidgetKind::Menu),
         }];
         while let Some(step) = waiting.pop() {
             let node = step.node;
@@ -537,8 +556,10 @@ impl Shared {
                 corner,
                 is_visible: is_visible && !is_unfinished(entry.kind),
                 is_enabled,
+                is_in_menu: step.is_in_menu || entry.kind == WidgetKind::Menu,
             }));
-            if has_control(entry.kind) {
+            // A Separator that comes into a Menu has one, which nobody sees any more.
+            if has_control(entry.kind) && !(step.is_in_menu && entry.control.is_none()) {
                 all.push(Wanted {
                     node,
                     look: Look {
@@ -559,7 +580,7 @@ impl Shared {
                     },
                     view: step.view,
                     place: area(around.scale, own, entry.frame),
-                    is_visible,
+                    is_visible: is_visible && !step.is_in_menu,
                 });
             }
         }
@@ -820,18 +841,28 @@ impl Shared {
             }
             view.removeFromSuperview();
             control.native.unchain();
-            self.dead.borrow_mut().push(retain(view).into_super());
+            let view = retain(view).into_super().into_super();
+            self.dead.borrow_mut().push(view);
         }
         if let Some(question) = &node.question {
             question.silence();
         }
+        if let Some(entry) = node.entry {
+            entry.remove();
+            for number in entry.numbers() {
+                self.objects.borrow_mut().remove(&number);
+            }
+            self.dead.borrow_mut().push(entry.item.into_super());
+        }
         if let Some(window) = node.window {
+            menu_bar::outdate();
             self.objects
                 .borrow_mut()
                 .remove(&sys::number(&window.native));
             window.native.setDelegate(None);
             window.native.close();
-            self.dead.borrow_mut().push(window.native.into_super());
+            let window = window.native.into_super().into_super();
+            self.dead.borrow_mut().push(window);
         }
     }
 
@@ -938,6 +969,10 @@ impl Shared {
             self.objects.borrow_mut().insert(number, node);
             window
         });
+        let own = Entry::new(self.main, &self.listener, kind);
+        for number in own.iter().flat_map(Entry::numbers) {
+            self.objects.borrow_mut().insert(number, node);
+        }
         let entry = Node {
             kind,
             parent: None,
@@ -974,6 +1009,7 @@ impl Shared {
                 .filter(|_| kind == WidgetKind::Message)
                 .map(|window| Question::new(self.main, &self.listener, &window.content)),
             window,
+            entry: own,
         };
         self.nodes.borrow_mut().insert(node, entry);
     }
@@ -1026,6 +1062,12 @@ impl Shared {
                 PropertyId::Width | PropertyId::Grow | PropertyId::TextAlign | PropertyId::Sort,
                 _,
             ) if entry.kind == WidgetKind::TableColumn => entry.column.set(property, value),
+            (PropertyId::Shortcut | PropertyId::Role, _) => {
+                if let Some(own) = &mut entry.entry {
+                    own.set(value);
+                }
+                return;
+            }
             (PropertyId::Title, _) => {}
             // The others are the business of the core.
             _ => return,
@@ -1072,7 +1114,9 @@ impl Shared {
     fn apply(&self, ops: &[Op]) -> Result<(), BackendError> {
         let mut batch = Batch::default();
         for op in ops {
+            self.note_menus(op, &mut batch);
             self.change(op, &mut batch)?;
+            self.note_menus(op, &mut batch);
         }
         self.drop_lost_focus();
         let topmost: Vec<NodeId> = {
@@ -1117,6 +1161,9 @@ impl Shared {
         named
             .into_iter()
             .for_each(|window| self.arrange_groups(window));
+        for window in batch.menus {
+            self.write_menus(window);
+        }
         // At last, so that nobody sees a window that is not complete.
         for node in batch.toggled {
             self.toggle(node);
@@ -1131,6 +1178,8 @@ impl Shared {
             self.lay_out_message(message);
         }
         self.put_sheets_up();
+        self.follow_dialogs();
+        menu_bar::update();
         // With the windows as they are shown by now.
         self.animate();
         // Not while the core is being told a size: whoever does that sees to it.
@@ -1257,8 +1306,9 @@ impl Shared {
         is_new.flatten() == Some(true)
     }
 
-    /// Closes the menus of the Selects in a window.
+    /// Closes the menus of a window and of the Selects in it.
     pub fn close_menus_in(&self, window: NodeId) {
+        self.close_bar(window);
         let selects: Vec<_> = {
             let nodes = self.nodes.borrow();
             let selects = nodes.keys().filter(|node| {
@@ -1473,7 +1523,8 @@ impl Shared {
 
     fn observed(&self, node: NodeId) -> Option<Observed> {
         let nodes = self.nodes.borrow();
-        let entry = nodes.get(&node)?;
+        // An entry of a menu has no place in the window.
+        let entry = nodes.get(&node).filter(|_| !Self::is_entry(&nodes, node))?;
         let root = Self::top(&nodes, node)?;
         let window = nodes.get(&root)?.window.as_ref()?;
         let around = Self::surroundings(&nodes, node);
@@ -1612,6 +1663,7 @@ impl Shared {
                 let question = self.question(node).ok_or(ActionError::StaleNode(node))?;
                 send(question.button(answer).ok_or_else(missing)?)?;
             }
+            (Action::Click, WidgetKind::MenuItem, _) => self.click_item(node)?,
             (Action::Click, WidgetKind::TableColumn, _) => self.click_heading(node)?,
             (Action::SelectRows(rows), _, Some(Native::Table(table))) => {
                 if !table.table().isEnabled() {
@@ -1666,6 +1718,7 @@ impl Backend for AppKitBackend {
             name: NAME,
             capabilities: &[
                 Capability::MultipleWindows,
+                Capability::Menus,
                 Capability::NativeHost,
                 Capability::Screenshot,
             ],

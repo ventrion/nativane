@@ -156,6 +156,11 @@ fn every_type_of_issue() {
     let flat = ui.add(column, WidgetKind::Label, "twin", "Name");
     let wide = ui.add(column, WidgetKind::Label, "", "Hello");
     ui.add(column, WidgetKind::TextInput, "nameless", "");
+    let menu = ui.add(window, WidgetKind::Menu, "", "File");
+    for name in ["Save", "Send"] {
+        let item = ui.add(menu, WidgetKind::MenuItem, "", name);
+        ui.set(item, PropertyId::Shortcut, "Ctrl+S");
+    }
     ui.headless.run().unwrap();
     show(&ui, clipped, [0.0, 0.0, 20.0, 24.0], [56.0, 24.0]);
     show(&ui, flat, [0.0, 24.0, 40.0, 0.0], [32.0, 16.0]);
@@ -166,6 +171,7 @@ fn every_type_of_issue() {
         "overflow",
         "zero_size",
         "duplicate_id",
+        "duplicate_shortcut",
         "missing_accessible_name",
         "frame_mismatch",
     ] {

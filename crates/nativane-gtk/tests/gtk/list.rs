@@ -14,7 +14,10 @@ use nativane_core::{
 
 use crate::appearance::relation;
 use crate::support::{Ui, gtk_test, px, text, wait_until};
-use crate::x11::{DEAD_ACUTE, DOWN, END, HOME, PAGE_DOWN, PAGE_UP, RETURN, SPACE, TAB, UP, User};
+use crate::x11::{
+    CONTROL, DEAD_ACUTE, DELETE, DOWN, END, ESCAPE, F10, HOME, PAGE_DOWN, PAGE_UP, RETURN, SPACE,
+    TAB, UP, User,
+};
 
 /// The nodes of a row: a Row with a Checkbox and another control.
 #[derive(Clone, Copy)]
@@ -713,5 +716,116 @@ fn the_row_whose_scroll_view_has_the_focus_stays() {
         assert!(ui.app.kind(row.other).is_ok(), "the row has gone");
         assert!(scene.has_focus(row.other));
         assert!(!scene.has_focus(scene.list));
+    });
+}
+
+/// An open menu has the focus of the window. What had it before gets it back, so its row
+/// stays until then.
+#[test]
+fn the_row_with_the_focus_stays_while_a_menu_is_open() {
+    gtk_test(|| {
+        let scene = scene("Choosing", 1_000, 40.0, WidgetKind::Button);
+        let ui = &scene.ui;
+        let menu = ui.add(
+            scene.window,
+            WidgetKind::Menu,
+            &[(PropertyId::Text, text("File"))],
+        );
+        ui.add(
+            menu,
+            WidgetKind::MenuItem,
+            &[(PropertyId::Text, text("Save"))],
+        );
+        ui.settle();
+        let row = scene.row(0);
+        let user = scene.user();
+        ui.app.perform(row.other, &Action::Focus).unwrap();
+        ui.settle();
+        let gtk = ui.gtk_window(scene.window);
+        let button: gtk4::Widget = ui.widget(row.other);
+        let focus = || gtk4::prelude::GtkWindowExt::focus(&gtk);
+        user.press(F10);
+        wait_until("the menu", || focus().is_some_and(|focus| focus != button));
+        ui.settle();
+        assert!(scene.has_focus(row.other));
+        scene.scroll_to(500);
+        assert!(ui.app.kind(row.other).is_ok(), "the row has gone");
+        assert!(scene.has_focus(row.other));
+        // The menu, and then the bar.
+        user.press(ESCAPE);
+        wait_until("the focus", || focus().as_ref() == Some(&button));
+        // Back in its place it goes as always.
+        ui.app.perform(scene.list, &Action::Focus).unwrap();
+        ui.settle();
+        scene.scroll_to(0);
+        scene.scroll_to(500);
+        assert!(ui.app.kind(row.other).is_err());
+    });
+}
+
+/// The keys that scroll a List are its own while it has the focus itself. In a row the
+/// control decides, and an item may take that away with its row.
+#[test]
+fn a_shortcut_finds_the_control_in_the_row() {
+    gtk_test(|| {
+        let scene = scene("Shortcuts", 1_000, 40.0, WidgetKind::TextInput);
+        let ui = &scene.ui;
+        let add = |keys: &str| {
+            let menu = ui.add(
+                scene.window,
+                WidgetKind::Menu,
+                &[(PropertyId::Text, text(keys))],
+            );
+            let set = [
+                (PropertyId::Text, text(keys)),
+                (PropertyId::Shortcut, text(keys)),
+            ];
+            let item = ui.add(menu, WidgetKind::MenuItem, &set);
+            ui.listen(item, EventKind::Click);
+            item
+        };
+        let [end, page, delete] = ["Ctrl+End", "Ctrl+PageDown", "Delete"].map(add);
+        ui.settle();
+        let user = scene.user();
+        let clicks = || -> Vec<NodeId> {
+            ui.settle();
+            let events = ui.take_events().into_iter();
+            let clicks = events.filter(|event| event.1 == EventKind::Click);
+            clicks.map(|event| event.0).collect()
+        };
+        let press_all = |node| {
+            ui.app.perform(node, &Action::Focus).unwrap();
+            ui.settle();
+            user.chord(&[CONTROL], END);
+            user.chord(&[CONTROL], PAGE_DOWN);
+            user.press(DELETE);
+            // Nothing takes this one, so it says that the others are through.
+            let is_done = Rc::new(Cell::new(false));
+            let done = Rc::clone(&is_done);
+            let keys = gtk4::EventControllerKey::new();
+            keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+            keys.connect_key_released(move |_, key, _, _| {
+                done.set(done.get() || key == gtk4::gdk::Key::F9);
+            });
+            let gtk = ui.gtk_window(scene.window);
+            gtk.add_controller(keys.clone());
+            user.press(0xffc6);
+            wait_until("the keys", || is_done.get());
+            gtk.remove_controller(&keys);
+            clicks()
+        };
+        assert_eq!(press_all(scene.list), [delete]);
+        let row = scene.row(0);
+        assert_eq!(press_all(row.other), [page]);
+        assert_eq!(press_all(row.check), [end, page, delete]);
+
+        // The record with the focus goes, and the next key is as good as this one.
+        scene.records.first.set(1);
+        ui.app.reset_records(scene.list, 999).unwrap();
+        ui.settle();
+        assert!(ui.app.kind(row.check).is_err());
+        user.press(DELETE);
+        wait_until("the key", || !ui.events.borrow().is_empty());
+        assert_eq!(clicks(), [delete]);
     });
 }

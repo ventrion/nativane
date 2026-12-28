@@ -11,8 +11,8 @@ use crate::post::Budget;
 use crate::rows::Seen;
 use crate::tree::Obstacle;
 use crate::{
-    Action, Answer, Application, Event, EventKind, InputError, InputEvent, LayoutMode, Moment,
-    NodeId, PropertyId, TurnError, Value, WidgetKind,
+    Action, Answer, Application, Event, EventKind, InputError, InputEvent, LayoutMode, MenuRole,
+    Moment, NodeId, PropertyId, TurnError, Value, WidgetKind,
 };
 
 /// How many rounds the work that arises during a turn may take. One round
@@ -398,6 +398,42 @@ impl Application {
         }
     }
 
+    /// The user has chosen an item of a menu. "Quit" asks each Window to close, as its
+    /// button does; the others are asked when it is their turn, as a handler may have
+    /// closed them by then.
+    fn choose(&self, item: NodeId) {
+        if !self.is_operable(item) {
+            return;
+        }
+        let role = {
+            let tree = self.inner.tree.borrow();
+            tree.node(item).map_or(MenuRole::None, |node| node.role())
+        };
+        match role {
+            MenuRole::None | MenuRole::About | MenuRole::Settings => {
+                self.emit(item, EventKind::Click, None);
+            }
+            MenuRole::Quit => {
+                for node in self.roots() {
+                    if self.kind(node) == Ok(WidgetKind::Window) {
+                        self.inner.enqueue(Work::Input {
+                            event: InputEvent::CloseRequested { node },
+                            echo: false,
+                            seen: None,
+                        });
+                    }
+                }
+            }
+            // The platform does them, and tells nothing.
+            MenuRole::Undo
+            | MenuRole::Redo
+            | MenuRole::Cut
+            | MenuRole::Copy
+            | MenuRole::Paste
+            | MenuRole::SelectAll => {}
+        }
+    }
+
     /// Step 3 of a round.
     fn send_ops(&self) -> Result<(), TurnError> {
         if !self.inner.tree.borrow().has_unsent() {
@@ -510,6 +546,7 @@ impl Application {
                 self.emit_edit(node, PropertyId::Selection, signature.kind, changed);
             }
             InputEvent::Submit { .. } if kind == WidgetKind::Table && !self.has_selected(node) => {}
+            InputEvent::Click { .. } if kind == WidgetKind::MenuItem => self.choose(node),
             InputEvent::Click { .. } | InputEvent::Submit { .. } => {
                 let is_handled = !self.is_operable(node) || self.emit(node, signature.kind, None);
                 // Enter in a text input that does nothing with it. For a Table this is a

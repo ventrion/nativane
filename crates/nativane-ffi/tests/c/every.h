@@ -30,6 +30,8 @@
     KIND(table, Table, SIZE_MAX, 1) \
     KIND(table_column, TableColumn, 0, 0) \
     KIND(separator, Separator, 0, 0) \
+    KIND(menu, Menu, SIZE_MAX, 0) \
+    KIND(menu_item, MenuItem, 0, 0) \
     KIND(list, List, 0, 1) \
     KIND(native_host, NativeHost, 0, 1)
 
@@ -295,6 +297,21 @@
     F64(separator, grow, 0.0) \
     F64(separator, shrink, 0.0) \
     ENUM(separator, align_self, AlignSelf) \
+    STRING(menu, id) \
+    BOOL(menu, visible) \
+    STRING(menu, accessible_label) \
+    STRING(menu, accessible_description) \
+    BOOL(menu, enabled) \
+    STRING(menu, text) \
+    STRING(menu_item, id) \
+    BOOL(menu_item, visible) \
+    STRING(menu_item, accessible_label) \
+    STRING(menu_item, accessible_description) \
+    BOOL(menu_item, enabled) \
+    STRING(menu_item, text) \
+    BOOL(menu_item, checked) \
+    STRING(menu_item, shortcut) \
+    ENUM(menu_item, role, MenuRole) \
     STRING(list, id) \
     BOOL(list, visible) \
     STRING(list, accessible_label) \
@@ -344,13 +361,15 @@
     STRING(radio_group, change, "value") \
     STRINGS(table, change, "selection") \
     PLAIN(table, submit, "") \
-    PLAIN(table_column, click, "")
+    PLAIN(table_column, click, "") \
+    PLAIN(menu_item, click, "")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
     CODE(Capability, MultipleWindows, NVA_CAPABILITY_MULTIPLE_WINDOWS) \
     CODE(Capability, Screenshot, NVA_CAPABILITY_SCREENSHOT) \
     CODE(Capability, NativeHost, NVA_CAPABILITY_NATIVE_HOST) \
+    CODE(Capability, Menus, NVA_CAPABILITY_MENUS) \
     CODE(Align, Start, NVA_ALIGN_START) \
     CODE(Align, Center, NVA_ALIGN_CENTER) \
     CODE(Align, End, NVA_ALIGN_END) \
@@ -371,7 +390,17 @@
     CODE(TextAlign, End, NVA_TEXT_ALIGN_END) \
     CODE(SortOrder, None, NVA_SORT_ORDER_NONE) \
     CODE(SortOrder, Ascending, NVA_SORT_ORDER_ASCENDING) \
-    CODE(SortOrder, Descending, NVA_SORT_ORDER_DESCENDING)
+    CODE(SortOrder, Descending, NVA_SORT_ORDER_DESCENDING) \
+    CODE(MenuRole, None, NVA_MENU_ROLE_NONE) \
+    CODE(MenuRole, About, NVA_MENU_ROLE_ABOUT) \
+    CODE(MenuRole, Settings, NVA_MENU_ROLE_SETTINGS) \
+    CODE(MenuRole, Quit, NVA_MENU_ROLE_QUIT) \
+    CODE(MenuRole, Undo, NVA_MENU_ROLE_UNDO) \
+    CODE(MenuRole, Redo, NVA_MENU_ROLE_REDO) \
+    CODE(MenuRole, Cut, NVA_MENU_ROLE_CUT) \
+    CODE(MenuRole, Copy, NVA_MENU_ROLE_COPY) \
+    CODE(MenuRole, Paste, NVA_MENU_ROLE_PASTE) \
+    CODE(MenuRole, SelectAll, NVA_MENU_ROLE_SELECT_ALL)
 
 /* FUNCTION(name) */
 #define EVERY_FUNCTION(FUNCTION) \
@@ -971,6 +1000,39 @@
     FUNCTION(nva_separator_bind_shrink) \
     FUNCTION(nva_separator_set_align_self) \
     FUNCTION(nva_separator_bind_align_self) \
+    FUNCTION(nva_menu_new) \
+    FUNCTION(nva_menu_set_id) \
+    FUNCTION(nva_menu_bind_id) \
+    FUNCTION(nva_menu_set_visible) \
+    FUNCTION(nva_menu_bind_visible) \
+    FUNCTION(nva_menu_set_accessible_label) \
+    FUNCTION(nva_menu_bind_accessible_label) \
+    FUNCTION(nva_menu_set_accessible_description) \
+    FUNCTION(nva_menu_bind_accessible_description) \
+    FUNCTION(nva_menu_set_enabled) \
+    FUNCTION(nva_menu_bind_enabled) \
+    FUNCTION(nva_menu_set_text) \
+    FUNCTION(nva_menu_bind_text) \
+    FUNCTION(nva_menu_item_new) \
+    FUNCTION(nva_menu_item_set_id) \
+    FUNCTION(nva_menu_item_bind_id) \
+    FUNCTION(nva_menu_item_set_visible) \
+    FUNCTION(nva_menu_item_bind_visible) \
+    FUNCTION(nva_menu_item_set_accessible_label) \
+    FUNCTION(nva_menu_item_bind_accessible_label) \
+    FUNCTION(nva_menu_item_set_accessible_description) \
+    FUNCTION(nva_menu_item_bind_accessible_description) \
+    FUNCTION(nva_menu_item_set_enabled) \
+    FUNCTION(nva_menu_item_bind_enabled) \
+    FUNCTION(nva_menu_item_set_text) \
+    FUNCTION(nva_menu_item_bind_text) \
+    FUNCTION(nva_menu_item_set_checked) \
+    FUNCTION(nva_menu_item_bind_checked) \
+    FUNCTION(nva_menu_item_set_shortcut) \
+    FUNCTION(nva_menu_item_bind_shortcut) \
+    FUNCTION(nva_menu_item_set_role) \
+    FUNCTION(nva_menu_item_bind_role) \
+    FUNCTION(nva_menu_item_on_click) \
     FUNCTION(nva_list_new) \
     FUNCTION(nva_list_set_id) \
     FUNCTION(nva_list_bind_id) \

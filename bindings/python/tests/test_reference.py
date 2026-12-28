@@ -25,6 +25,8 @@ from nativane import (
     InterfaceError,
     Justify,
     Label,
+    MenuItem,
+    MenuRole,
     ProgressBar,
     RadioGroup,
     Row,
@@ -267,6 +269,53 @@ def message(ui: Ui, window: Window) -> None:
     # end: Message
 
 
+def menus(ui: Ui, window: Window, is_changed: State[bool]) -> None:
+    def save() -> None:
+        is_changed.set(False)
+
+    # snippet: Menu
+    (
+        window.child(
+            ui.menu()
+            .text("File")
+            .child(
+                ui.menu_item()
+                .text("Save")
+                .shortcut("Ctrl+S")
+                .enabled(is_changed)
+                .on_click(save)
+            )
+            .child(ui.separator())
+            # Asks each window to close, as its button does.
+            .child(ui.menu_item().role(MenuRole.QUIT))
+        ).child(
+            ui.menu()
+            .text("Edit")
+            .child(ui.menu_item().role(MenuRole.UNDO))
+            .child(ui.menu_item().role(MenuRole.REDO))
+            .child(ui.separator())
+            .child(ui.menu_item().role(MenuRole.CUT))
+            .child(ui.menu_item().role(MenuRole.COPY))
+            .child(ui.menu_item().role(MenuRole.PASTE))
+        )
+    )
+    # end: Menu
+
+
+def menu_item(ui: Ui) -> MenuItem:
+    # snippet: MenuItem
+    wraps = ui.state(True)
+    item = (
+        ui.menu_item()
+        .text("Wrap lines")
+        .checked(wraps)
+        # `checked` shows a mark and nothing else: the handler changes it.
+        .on_click(lambda: wraps.update(lambda on: not on))
+    )
+    # end: MenuItem
+    return item
+
+
 def select(ui: Ui) -> Select:
     # snippet: Select
     paper = ui.state("A4")
@@ -458,6 +507,8 @@ class Reference(unittest.TestCase):
             window = ui.window().child(column_)
             column_.child(dialog(ui, window))
             message(ui, window)
+            menus(ui, window, ui.state(True))
+            window.child(ui.menu().child(menu_item(ui)))
             for example in examples:
                 column_.child(example(ui))
             yield

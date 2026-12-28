@@ -146,6 +146,15 @@ impl Shared {
         is_shown && below.is_none_or(|below| nodes.get(&below).is_some_and(Node::is_wanted))
     }
 
+    /// The Window whose Menus the bar shows while this one, or a Dialog over it, has the
+    /// keyboard.
+    pub fn window_below(&self, root: NodeId) -> NodeId {
+        let sheets = self.sheets.borrow();
+        let mut all = sheets.iter();
+        let found = all.find(|sheets| sheets.up.iter().any(|(up, _)| *up == root));
+        found.map_or(root, |sheets| sheets.window)
+    }
+
     /// Whether a Dialog is in front of a window.
     pub fn is_covered(&self, root: NodeId) -> bool {
         self.sheets.borrow().iter().any(|sheets| {

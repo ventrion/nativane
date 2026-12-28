@@ -236,6 +236,14 @@ pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_prop
         if let Some(key) = keys.get(node.path.as_str()) {
             out.push_str(&format!("  row={}", quoted(key)));
         }
+        // A Menu that is asked for shows what is in it, any other is one line.
+        if node.kind == "Menu" && depth > 0 {
+            let items = node.children.iter();
+            let count = items.filter(|item| item.kind != "Separator").count();
+            let s = if count == 1 { "" } else { "s" };
+            let _ = writeln!(out, "  ({count} item{s})");
+            continue;
+        }
         out.push('\n');
         for row in node.rows.iter().flat_map(|rows| &rows.shown) {
             if let Some(path) = &row.node {
@@ -298,6 +306,8 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     for (name, set) in [
         ("selection", selection),
         ("sort", node.properties.get("sort")),
+        ("shortcut", node.properties.get("shortcut")),
+        ("role", node.properties.get("role")),
     ] {
         parts.extend(set.map(|set| format!("{name}={}", value(set))));
     }
@@ -305,7 +315,16 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         // Those that are on the line already. `enabled` and `visible` are
         // not among them: the states `disabled` and `hidden` also come from a
         // parent, and these say that the node itself is off.
-        let shown = ["id", "value", "checked", "selection", "sort", text];
+        let shown = [
+            "id",
+            "value",
+            "checked",
+            "selection",
+            "sort",
+            "shortcut",
+            "role",
+            text,
+        ];
         let others = node.properties.iter();
         let others = others.filter(|(name, _)| !shown.contains(&name.as_str()));
         parts.extend(others.map(|(name, set)| format!("{}={}", visible(name), value(set))));
@@ -322,6 +341,8 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     }
     let sized_by_platform = targets.is_embedded && has_another_size(node);
     let checked = node.properties.get("checked") == Some(&PropertyValue::Bool(true));
+    // What is in a menu never has a frame. No id of a root has a slash in it.
+    let is_in_menu = node.path.contains("/menu[");
     let states = [
         (sized_by_platform, "sized-by-platform"),
         (checked, "checked"),
@@ -329,7 +350,10 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         (!node.enabled, "disabled"),
         (!node.visible, "hidden"),
         (node.out_of_view, "out-of-view"),
-        (node.visible && node.frame.is_none(), "not-shown"),
+        (
+            node.visible && node.frame.is_none() && !is_in_menu,
+            "not-shown",
+        ),
     ];
     let states = states.into_iter().filter(|(is, _)| *is);
     parts.extend(states.map(|(_, state)| state.to_string()));
@@ -378,6 +402,7 @@ pub(crate) fn issue(found: &FoundIssue, targets: &Targets) -> String {
         Defect::Overflow { .. } => "overflow",
         Defect::ZeroSize { .. } => "zero_size",
         Defect::DuplicateId { .. } => "duplicate_id",
+        Defect::DuplicateShortcut { .. } => "duplicate_shortcut",
         Defect::MissingAccessibleName => "missing_accessible_name",
         Defect::FrameMismatch { .. } => "frame_mismatch",
     };

@@ -31,10 +31,13 @@ use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
+use crate::menu::{ItemIds, MenuEntry};
 use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
-use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
+use crate::sys::{
+    self, Area, Class, Colors, Composition, FontKey, Move, Names, Popup, Sort, Styles, Theme,
+};
 use crate::table::{Column, Table};
 use crate::window::Window;
 
@@ -104,6 +107,8 @@ pub(crate) struct Node {
     pub table: Table,
     /// Of a TableColumn.
     pub column: Column,
+    /// Of a Menu, a MenuItem or a Separator in a Menu.
+    pub entry: MenuEntry,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
     /// Of a Window, a Dialog or a Message.
@@ -123,8 +128,13 @@ impl Node {
         self.enabled
     }
 
+    pub fn is_checked(&self) -> bool {
+        self.value == Some(Value::Bool(true))
+    }
+
+    /// Whether what is in it may be shown in the content area.
     fn shows_children(&self) -> bool {
-        self.visible && !is_unfinished(self.kind)
+        self.visible && self.kind != WidgetKind::Menu && !is_unfinished(self.kind)
     }
 }
 
@@ -150,6 +160,10 @@ pub(crate) struct Shared {
     pub is_acting: Cell<bool>,
     /// How many times the core is being told a size.
     pub resizing: Cell<u32>,
+    pub item_ids: RefCell<ItemIds>,
+    /// The key that has chosen an item of a menu, by its number, for as long as it may
+    /// be held.
+    pub chosen_key: Cell<Option<u16>>,
     /// Real input that arrived during one of the methods.
     pub held: RefCell<Vec<(NodeId, Signal)>>,
     /// The node whose control gets a value of the core: what it tells of that is
@@ -167,6 +181,9 @@ pub(crate) struct Shared {
     has_failed: Cell<bool>,
     /// The room of the scroll bars, at the scale of 96 dpi.
     bars: Cell<(i32, i32)>,
+    /// The font of the menus and the height of a line of a bar, as the windows have
+    /// been sized for them.
+    pub menu_font: Cell<(FontKey, i32)>,
     pub styles: Styles,
     pub names: Names,
 }
@@ -267,6 +284,8 @@ impl Win32Backend {
             busy: Cell::new(0),
             is_acting: Cell::new(false),
             resizing: Cell::new(0),
+            item_ids: RefCell::default(),
+            chosen_key: Cell::new(None),
             held: RefCell::default(),
             writing: Cell::new(None),
             contents: RefCell::default(),
@@ -276,6 +295,7 @@ impl Win32Backend {
             on_error: RefCell::default(),
             has_failed: Cell::new(false),
             bars: Cell::new(sys::bar_sizes(96)),
+            menu_font: Cell::new(sys::menu_font()),
             styles,
             names: Names::new(),
         });
@@ -301,6 +321,7 @@ impl Drop for Win32Backend {
         for node in shared.nodes.take().into_values() {
             shared.forget_names(&node);
             if let Some(window) = node.window {
+                window.bar.iter().for_each(|bar| shared.forget_bar(bar));
                 sys::destroy(window.handle);
             }
         }
@@ -392,6 +413,10 @@ struct Batch {
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
     destroyed: Vec<HWND>,
+    /// Menus, and Windows with Menus, that have other entries than they show.
+    menus: HashSet<NodeId>,
+    /// Those of Menus that are destroyed. They go once nothing shows them.
+    popups: Vec<Popup>,
 }
 
 impl Shared {
@@ -546,7 +571,7 @@ impl Shared {
                 node: *child,
                 view,
                 corner,
-                is_visible: is_visible && !is_unfinished(entry.kind),
+                is_visible: is_visible && entry.shows_children(),
                 is_enabled,
             }));
             let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
@@ -557,6 +582,11 @@ impl Shared {
                 None => (area, false),
             };
             let parent = entry.parent.and_then(|parent| nodes.get(&parent));
+            // A Separator that was beside controls before is hidden there.
+            let is_in_menu = parent.is_some_and(|parent| parent.kind == WidgetKind::Menu);
+            if is_in_menu && entry.control.is_none() {
+                continue;
+            }
             all.push(Wanted {
                 node,
                 kind: entry.kind,
@@ -831,11 +861,15 @@ impl Shared {
 
     /// The user has changed the font, the colours or something else.
     pub fn settings_changed(&self, is_remeasured: bool) {
+        // Before anything sizes a window for the content that it has now.
+        self.keep_contents();
         let theme = self.theme();
         let is_dark = is_dark();
         let has_new_look = is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors;
         if has_new_look {
-            self.theme.replace(Rc::new(Theme::new(is_dark)));
+            // The menus have its brush.
+            let _old = self.theme.replace(Rc::new(Theme::new(is_dark)));
+            self.renew_menus();
             let theme = self.theme();
             for (kind, control) in self.controls() {
                 controls::dress(control.handle, kind, &theme);
@@ -860,6 +894,7 @@ impl Shared {
                 }
             }
             self.renew_messages();
+            self.renew_menus();
             self.settle_all();
         }
         let bars = sys::bar_sizes(96);
@@ -908,6 +943,7 @@ impl Shared {
 
     /// Changes the state, and notes what is to be done for it.
     fn change(&self, op: &Op, batch: &mut Batch) -> Result<(), BackendError> {
+        batch.menus.extend(self.menu_around(op));
         match *op {
             Op::Create { node, kind } => self.create(node, kind)?,
             Op::Set {
@@ -949,6 +985,9 @@ impl Shared {
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry {
                     self.forget_names(&entry);
+                    batch.popups.extend(self.forget_entry(entry.entry));
+                    let bar = entry.window.as_ref().and_then(|window| window.bar.as_ref());
+                    bar.into_iter().for_each(|bar| self.forget_bar(bar));
                     let window = entry.window.map(|window| window.handle);
                     let control = entry.control.map(|control| control.handle);
                     batch.destroyed.extend(window.or(control));
@@ -1037,6 +1076,7 @@ impl Shared {
             scroll: Scroll::default(),
             table: Table::default(),
             column: Column::default(),
+            entry: MenuEntry::new(kind, &self.theme())?,
             control: None,
             window,
             question: question.transpose()?,
@@ -1075,6 +1115,10 @@ impl Shared {
                     });
                     entry.is_untold = false;
                     batch.valued.push(node);
+                    return;
+                }
+                (PropertyId::Shortcut | PropertyId::Role, _) => {
+                    entry.entry.set(value);
                     return;
                 }
                 (PropertyId::Wrap, _) => entry.wraps = is_on,
@@ -1167,6 +1211,10 @@ impl Shared {
         for node in batch.valued {
             self.write_value(node);
         }
+        for parent in batch.menus {
+            self.write_menu(parent);
+        }
+        drop(batch.popups);
         self.hide_dialogs(&batch.destroyed);
         for handle in batch.destroyed {
             sys::destroy(handle);
@@ -1373,7 +1421,7 @@ impl Shared {
         }
     }
 
-    fn composition(&self, node: NodeId) -> Composition {
+    pub fn composition(&self, node: NodeId) -> Composition {
         let nodes = self.nodes.borrow();
         nodes
             .get(&node)
@@ -1906,6 +1954,7 @@ impl Shared {
                     self.choose_number(node, slider, *number)?;
                 }
             }
+            (Action::Click, WidgetKind::MenuItem, _) => self.choose_item(node)?,
             (Action::Click, WidgetKind::TableColumn, _) => self.click_heading(node)?,
             (Action::SelectRows(rows), WidgetKind::Table, Some(table)) => {
                 if !sys::is_enabled(table) {
@@ -1997,6 +2046,7 @@ impl Backend for Win32Backend {
                 Capability::MultipleWindows,
                 Capability::Screenshot,
                 Capability::NativeHost,
+                Capability::Menus,
             ],
             layout: LayoutMode::Core,
         }

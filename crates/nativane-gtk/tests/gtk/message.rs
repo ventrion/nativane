@@ -10,7 +10,7 @@ use nativane_core::{
     Action, ActionError, AlignSelf, Answer, EventKind, NodeId, PropertyId, WidgetKind,
 };
 
-use crate::support::{Ui, gtk_test, text, wait_until};
+use crate::support::{Ui, gtk_test, key_presses, text, wait_until};
 use crate::x11::{ESCAPE, LEFT, PAGE_DOWN, RETURN, SPACE, TAB, User};
 
 /// A window with a button under which the buttons of a Message can be.
@@ -107,14 +107,14 @@ fn button(window: &gtk4::Window, label: &str) -> gtk4::Button {
     found.unwrap_or_else(|| panic!("no button {label}"))
 }
 
-/// Counts the keys that go down in a window, repeats as well.
-fn key_presses(window: &gtk4::Window) -> Rc<Cell<usize>> {
+/// Counts how often one key goes down in a window.
+fn presses_of(window: &gtk4::Window, wanted: gtk4::gdk::Key) -> Rc<Cell<usize>> {
     let count = Rc::new(Cell::new(0));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let counted = Rc::clone(&count);
-    keys.connect_key_pressed(move |_, _, _, _| {
-        counted.set(counted.get() + 1);
+    keys.connect_key_pressed(move |_, key, _, _| {
+        counted.set(counted.get() + usize::from(key == wanted));
         glib::Propagation::Proceed
     });
     window.add_controller(keys);
@@ -431,7 +431,11 @@ fn a_key_that_was_down_before_a_message_opened_does_not_answer_it() {
             let user = User::at(&window);
             scene.ui.app.focus(scene.button).unwrap();
             scene.ui.settle();
+            let below = key_presses(&window);
             user.hold(key);
+            // The key is to have arrived before the message opens: one that is still
+            // on its way then is for the message.
+            wait_until("the key", || below.get() >= 1);
             // Escape does not press the button, which opens the message here.
             if key != ESCAPE {
                 scene.wait_for(scene.button, EventKind::Click);
@@ -452,10 +456,11 @@ fn a_key_that_was_down_before_a_message_opened_does_not_answer_it() {
             scene.ui.settle();
             assert_eq!(scene.answered(), [], "{key:#x}");
             user.release(key);
-            // Something in between; only the last key can repeat.
-            let downs = seen.get();
+            // Something in between; only the last key can repeat. It is waited for as
+            // itself: repeats of the other key can still be on their way.
+            let lefts = presses_of(&over, gtk4::gdk::Key::Left);
             user.press(LEFT);
-            wait_until("the key", || seen.get() > downs);
+            wait_until("the key", || lefts.get() >= 1);
             button(&over, "Delete").grab_focus();
             user.press(if key == ESCAPE { RETURN } else { key });
             scene.wait_for(message, EventKind::Confirm);

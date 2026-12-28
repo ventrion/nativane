@@ -41,6 +41,7 @@ nativane_appkit::run(|app| {
 | ScrollView | `NSScrollView` |
 | Table | `NSTableView` in an `NSScrollView`, with views for the rows in view alone |
 | TableColumn | `NSTableColumn`: its frame is that of its header |
+| Menu, MenuItem | an `NSMenuItem` in the menu bar of macOS while the window is in front; a Separator in a Menu is one too |
 | NativeHost | `NSView` around the view that [`attach`] puts there |
 
 A TextInput does what every text field of macOS does: Tab and `focus` select its text,
@@ -73,6 +74,11 @@ the window when the first one goes. A primary Button has the key equivalent Retu
 which gives it its colour, in the window that has the keyboard only. It never answers
 to it, as the core says which Button Return presses.
 
+Menus are as macOS has them: `about`, `settings` and `quit` are in the menu of the
+application. "Edit" and "Window" of macOS stay, "Edit" behind the first Menu, unless a Menu
+has an item with the role `copy`. A program with a bar of its own gets it back while no
+Window with Menus is in front.
+
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
 of other applications and never take the keyboard from them, for tests and tools.
 
@@ -88,6 +94,9 @@ mod dialog;
 mod event_loop;
 mod groups;
 mod host;
+mod keys;
+mod menu;
+mod menu_bar;
 mod message;
 mod presence;
 mod radio;
@@ -134,8 +143,8 @@ pub enum RunError {
 ///
 /// A program that runs the loop itself has its turns run when the loop is about to
 /// sleep and when a run of it ends, so also if it polls and never sleeps.
-/// A program that runs `NSApplication` itself keeps its own activation policy, menu
-/// and delegate. A panic of a handler does not leave its loop: it is only printed,
+/// A program that runs `NSApplication` itself keeps its own activation policy, delegate,
+/// and menu while no Window with Menus is in front. A panic of a handler does not leave its loop: it is only printed,
 /// as Rust does with every panic.
 ///
 /// The windows of an application go when it is dropped.

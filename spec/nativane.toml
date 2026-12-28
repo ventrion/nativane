@@ -1,7 +1,8 @@
 # The API spec of Nativane: the one definition of widget kinds, properties, events,
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
-# Types: bool, f64, string, strings (a list of texts), length, insets, or the name of an enum below.
+# Types: bool, f64, string, strings (a list of texts), length, insets, shortcut (a
+# string that the core checks), or the name of an enum below.
 # Defaults: a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
@@ -15,8 +16,8 @@
 # `focusable = true` marks a kind whose control can take the keyboard focus.
 # `owned = true` marks a kind that is shown in a window of its own over another
 # one, its owner: not before `open(window)`.
-# `only_in = "Table"` marks a kind that can only be in one of that kind, which then
-# takes nothing else.
+# `only_in = ["Table"]` marks a kind that can only be in one of these kinds, and
+# `takes = ["TableColumn"]` one that has no other children than these.
 # `unfinished = ["win32"]` names the backends that do not have a kind yet. They
 # show an empty place for it, and the suites leave it out there. Only while a
 # milestone is built: `cargo xtask finished` fails as long as there is one.
@@ -45,6 +46,11 @@ doc = "The backend can capture the UI as an image."
 name = "native_host"
 code = 3
 doc = "The backend can place a platform widget in a NativeHost."
+
+[[capability]]
+name = "menus"
+code = 4
+doc = "The backend shows the Menus of a Window, and their shortcuts work."
 
 [[enum]]
 name = "Align"
@@ -101,6 +107,22 @@ values = [
   { name = "none", code = 601, doc = "No arrow: the rows are not sorted by this column." },
   { name = "ascending", code = 602, doc = "The smallest first." },
   { name = "descending", code = 603, doc = "The largest first." },
+]
+
+[[enum]]
+name = "MenuRole"
+doc = "What a MenuItem is for, if every platform has such an item."
+values = [
+  { name = "none", code = 701, doc = "Something of the application." },
+  { name = "about", code = 702, doc = "Tells about the application, which shows that in its handler." },
+  { name = "settings", code = 703, doc = "Opens the settings of the application, which does that in its handler." },
+  { name = "quit", code = 704, doc = "Asks each Window to close." },
+  { name = "undo", code = 705, doc = "Takes back the last edit in the control with the focus." },
+  { name = "redo", code = 706, doc = "Repeats what was taken back." },
+  { name = "cut", code = 707, doc = "Moves what is selected to the clipboard." },
+  { name = "copy", code = 708, doc = "Copies what is selected to the clipboard." },
+  { name = "paste", code = 709, doc = "Puts in what the clipboard has." },
+  { name = "select_all", code = 710, doc = "Selects all in the control with the focus." },
 ]
 
 [[property]]
@@ -272,7 +294,7 @@ doc = "Texts to choose from, all different and none empty. Each is one line: the
 name = "checked"
 type = "bool"
 default = false
-doc = "Whether the box is checked."
+doc = "Whether the box, the switch or the item of a menu is checked."
 
 [[property]]
 name = "number"
@@ -329,6 +351,18 @@ name = "sort"
 type = "SortOrder"
 default = "none"
 doc = "The arrow in the header. The rows are as the records are: the application sorts these."
+
+[[property]]
+name = "shortcut"
+type = "shortcut"
+default = ""
+doc = "Keys that choose the item while its menu is closed, such as \"Ctrl+S\": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none."
+
+[[property]]
+name = "role"
+type = "MenuRole"
+default = "none"
+doc = "What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none."
 
 [[property]]
 name = "indeterminate"
@@ -396,7 +430,7 @@ doc = "The window was closed."
 
 [[event]]
 name = "click"
-doc = "The user activated the button, or the header of a column."
+doc = "The user activated the button, the header of a column or the item of a menu."
 
 [[event]]
 name = "change"
@@ -571,6 +605,7 @@ events = [
 name = "Table"
 doc = "Shows the texts of many records as rows, which can be selected, below the headers of its columns."
 children = "any"
+takes = ["TableColumn"]
 focusable = true
 groups = ["common", "control", "item"]
 properties = ["selection", "multiple"]
@@ -583,7 +618,7 @@ events = [
 name = "TableColumn"
 doc = "A column of a Table, with its header."
 children = "none"
-only_in = "Table"
+only_in = ["Table"]
 groups = ["common"]
 properties = ["text", "width", "grow", "text_align", "sort"]
 events = [
@@ -595,6 +630,26 @@ name = "Separator"
 doc = "A line across its container, between what comes before and after it."
 children = "none"
 groups = ["common", "control", "item"]
+
+[[kind]]
+name = "Menu"
+doc = "A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items."
+children = "any"
+only_in = ["Window", "Menu"]
+takes = ["MenuItem", "Menu", "Separator"]
+groups = ["common", "control"]
+properties = ["text"]
+
+[[kind]]
+name = "MenuItem"
+doc = "A command in a Menu."
+children = "none"
+only_in = ["Menu"]
+groups = ["common", "control"]
+properties = ["text", "checked", "shortcut", "role"]
+events = [
+  { name = "click" },
+]
 
 [[kind]]
 name = "List"

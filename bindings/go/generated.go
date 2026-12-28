@@ -86,6 +86,32 @@ const (
 	SortOrderDescending SortOrder = C.NVA_SORT_ORDER_DESCENDING
 )
 
+// MenuRole is an enum: what a MenuItem is for, if every platform has such an item.
+type MenuRole int32
+
+const (
+	// Something of the application.
+	MenuRoleNone MenuRole = C.NVA_MENU_ROLE_NONE
+	// Tells about the application, which shows that in its handler.
+	MenuRoleAbout MenuRole = C.NVA_MENU_ROLE_ABOUT
+	// Opens the settings of the application, which does that in its handler.
+	MenuRoleSettings MenuRole = C.NVA_MENU_ROLE_SETTINGS
+	// Asks each Window to close.
+	MenuRoleQuit MenuRole = C.NVA_MENU_ROLE_QUIT
+	// Takes back the last edit in the control with the focus.
+	MenuRoleUndo MenuRole = C.NVA_MENU_ROLE_UNDO
+	// Repeats what was taken back.
+	MenuRoleRedo MenuRole = C.NVA_MENU_ROLE_REDO
+	// Moves what is selected to the clipboard.
+	MenuRoleCut MenuRole = C.NVA_MENU_ROLE_CUT
+	// Copies what is selected to the clipboard.
+	MenuRoleCopy MenuRole = C.NVA_MENU_ROLE_COPY
+	// Puts in what the clipboard has.
+	MenuRolePaste MenuRole = C.NVA_MENU_ROLE_PASTE
+	// Selects all in the control with the focus.
+	MenuRoleSelectAll MenuRole = C.NVA_MENU_ROLE_SELECT_ALL
+)
+
 // Window makes a node of the kind [Window]: a top-level window of the application.
 //
 // It is shown when the function that makes it has returned.
@@ -220,8 +246,8 @@ func (n Window) OnClosed(handler func()) Window {
 	return n
 }
 
-// Child puts a node into it. It takes only one, so take the present one out first with
-// its method Destroy or Detach.
+// Child puts a node into it, or adds a [Menu] after the others. Besides Menus it takes
+// only one, so take the present one out first with its method Destroy or Detach.
 func (n Window) Child(child Child) Window {
 	n.append("Window", "Child", child)
 	return n
@@ -2054,7 +2080,7 @@ func (n Button) BindPrimary(value Signal[bool]) Button {
 	return n
 }
 
-// OnClick sets the handler of an event: the user activated the button, or the header of a column.
+// OnClick sets the handler of an event: the user activated the button, the header of a column or the item of a menu.
 //
 // It replaces the handler set before.
 func (n Button) OnClick(handler func()) Button {
@@ -2629,7 +2655,7 @@ func (n Checkbox) BindText(value Signal[string]) Checkbox {
 	return n
 }
 
-// Checked sets a property: whether the box is checked.
+// Checked sets a property: whether the box, the switch or the item of a menu is checked.
 //
 // Default: false.
 func (n Checkbox) Checked(value bool) Checkbox {
@@ -2644,7 +2670,7 @@ func (n Checkbox) BindChecked(value Signal[bool]) Checkbox {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets checked: whether the box is checked.
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets checked: whether the box, the switch or the item of a menu is checked.
 //
 // It replaces the handler set before.
 func (n Checkbox) OnChange(handler func(checked bool)) Checkbox {
@@ -2920,7 +2946,7 @@ func (n Toggle) BindText(value Signal[string]) Toggle {
 	return n
 }
 
-// Checked sets a property: whether the box is checked.
+// Checked sets a property: whether the box, the switch or the item of a menu is checked.
 //
 // Default: false.
 func (n Toggle) Checked(value bool) Toggle {
@@ -2935,7 +2961,7 @@ func (n Toggle) BindChecked(value Signal[bool]) Toggle {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets checked: whether the box is checked.
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets checked: whether the box, the switch or the item of a menu is checked.
 //
 // It replaces the handler set before.
 func (n Toggle) OnChange(handler func(checked bool)) Toggle {
@@ -4650,7 +4676,7 @@ func (n TableColumn) BindSort(value Signal[SortOrder]) TableColumn {
 	return n
 }
 
-// OnClick sets the handler of an event: the user activated the button, or the header of a column.
+// OnClick sets the handler of an event: the user activated the button, the header of a column or the item of a menu.
 //
 // It replaces the handler set before.
 func (n TableColumn) OnClick(handler func()) TableColumn {
@@ -4916,6 +4942,322 @@ func (n Separator) Detach() {
 // again is an error.
 func (n Separator) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Separator", "Destroy")
+}
+
+// Menu makes a node of the kind [Menu]: a list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Menu() Menu {
+	return Menu{item{ui.make(C.nativane_go_make_fn(C.nva_menu_new), "Menu")}}
+}
+
+// Menu is a handle of a node: a list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+//
+// [UI.Menu] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Menu struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Menu) ID(value string) Menu {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_set_id), "Menu", "ID", value)
+	return n
+}
+
+// BindID has the property of [Menu.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Menu) BindID(value Signal[string]) Menu {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_bind_id), "Menu", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Menu) Visible(value bool) Menu {
+	n.setBool(C.nativane_go_bool_fn(C.nva_menu_set_visible), "Menu", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Menu.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Menu) BindVisible(value Signal[bool]) Menu {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_bind_visible), "Menu", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Menu) AccessibleLabel(value string) Menu {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_set_accessible_label), "Menu", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Menu.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Menu) BindAccessibleLabel(value Signal[string]) Menu {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_bind_accessible_label), "Menu", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Menu) AccessibleDescription(value string) Menu {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_set_accessible_description), "Menu", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Menu.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Menu) BindAccessibleDescription(value Signal[string]) Menu {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_bind_accessible_description), "Menu", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Menu) Enabled(value bool) Menu {
+	n.setBool(C.nativane_go_bool_fn(C.nva_menu_set_enabled), "Menu", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Menu.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Menu) BindEnabled(value Signal[bool]) Menu {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_bind_enabled), "Menu", "BindEnabled", value, passBool)
+	return n
+}
+
+// Text sets a property: text the node shows.
+//
+// Default: "".
+func (n Menu) Text(value string) Menu {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_set_text), "Menu", "Text", value)
+	return n
+}
+
+// BindText has the property of [Menu.Text] follow a signal, until that is called or
+// another signal is bound.
+func (n Menu) BindText(value Signal[string]) Menu {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_bind_text), "Menu", "BindText", value, passString)
+	return n
+}
+
+// Child adds a node after its other children. One that is a child already, here or
+// elsewhere, is moved.
+func (n Menu) Child(child Child) Menu {
+	n.append("Menu", "Child", child)
+	return n
+}
+
+// Children adds several nodes of any kinds, as [Menu.Child] does. Those of a slice are
+// added with nodes..., which has to be a []Child.
+func (n Menu) Children(children ...Child) Menu {
+	n.append("Menu", "Children", children...)
+	return n
+}
+
+// Insert does the same as [Menu.Child], but the node is at index afterwards, counted
+// from 0.
+func (n Menu) Insert(index int, child Child) Menu {
+	n.insert("Menu", "Insert", index, child)
+	return n
+}
+
+// Clear destroys all its children.
+func (n Menu) Clear() Menu {
+	n.change(C.nativane_go_node_fn(C.nva_node_clear), "Menu", "Clear")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Menu.Destroy]
+// if it is not needed again.
+func (n Menu) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Menu", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Menu) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Menu", "Destroy")
+}
+
+// MenuItem makes a node of the kind [MenuItem]: a command in a Menu.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) MenuItem() MenuItem {
+	return MenuItem{item{ui.make(C.nativane_go_make_fn(C.nva_menu_item_new), "MenuItem")}}
+}
+
+// MenuItem is a handle of a node: a command in a Menu.
+//
+// [UI.MenuItem] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type MenuItem struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n MenuItem) ID(value string) MenuItem {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_item_set_id), "MenuItem", "ID", value)
+	return n
+}
+
+// BindID has the property of [MenuItem.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindID(value Signal[string]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_id), "MenuItem", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n MenuItem) Visible(value bool) MenuItem {
+	n.setBool(C.nativane_go_bool_fn(C.nva_menu_item_set_visible), "MenuItem", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [MenuItem.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindVisible(value Signal[bool]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_visible), "MenuItem", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n MenuItem) AccessibleLabel(value string) MenuItem {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_item_set_accessible_label), "MenuItem", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [MenuItem.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindAccessibleLabel(value Signal[string]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_accessible_label), "MenuItem", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n MenuItem) AccessibleDescription(value string) MenuItem {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_item_set_accessible_description), "MenuItem", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [MenuItem.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindAccessibleDescription(value Signal[string]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_accessible_description), "MenuItem", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n MenuItem) Enabled(value bool) MenuItem {
+	n.setBool(C.nativane_go_bool_fn(C.nva_menu_item_set_enabled), "MenuItem", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [MenuItem.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindEnabled(value Signal[bool]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_enabled), "MenuItem", "BindEnabled", value, passBool)
+	return n
+}
+
+// Text sets a property: text the node shows.
+//
+// Default: "".
+func (n MenuItem) Text(value string) MenuItem {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_item_set_text), "MenuItem", "Text", value)
+	return n
+}
+
+// BindText has the property of [MenuItem.Text] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindText(value Signal[string]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_text), "MenuItem", "BindText", value, passString)
+	return n
+}
+
+// Checked sets a property: whether the box, the switch or the item of a menu is checked.
+//
+// Default: false.
+func (n MenuItem) Checked(value bool) MenuItem {
+	n.setBool(C.nativane_go_bool_fn(C.nva_menu_item_set_checked), "MenuItem", "Checked", value)
+	return n
+}
+
+// BindChecked has the property of [MenuItem.Checked] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindChecked(value Signal[bool]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_checked), "MenuItem", "BindChecked", value, passBool)
+	return n
+}
+
+// Shortcut sets a property: keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
+//
+// Default: "".
+func (n MenuItem) Shortcut(value string) MenuItem {
+	n.setString(C.nativane_go_string_fn(C.nva_menu_item_set_shortcut), "MenuItem", "Shortcut", value)
+	return n
+}
+
+// BindShortcut has the property of [MenuItem.Shortcut] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindShortcut(value Signal[string]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_shortcut), "MenuItem", "BindShortcut", value, passString)
+	return n
+}
+
+// Role sets a property: what the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
+//
+// Default: [MenuRoleNone].
+func (n MenuItem) Role(value MenuRole) MenuItem {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_menu_item_set_role), "MenuItem", "Role", int32(value))
+	return n
+}
+
+// BindRole has the property of [MenuItem.Role] follow a signal, until that is called or
+// another signal is bound.
+func (n MenuItem) BindRole(value Signal[MenuRole]) MenuItem {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_menu_item_bind_role), "MenuItem", "BindRole", value, passEnum)
+	return n
+}
+
+// OnClick sets the handler of an event: the user activated the button, the header of a column or the item of a menu.
+//
+// It replaces the handler set before.
+func (n MenuItem) OnClick(handler func()) MenuItem {
+	n.onEvent(C.nativane_go_event_fn(C.nva_menu_item_on_click), "MenuItem", "OnClick", handler)
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [MenuItem.Destroy]
+// if it is not needed again.
+func (n MenuItem) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "MenuItem", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n MenuItem) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "MenuItem", "Destroy")
 }
 
 // NativeHost makes a node of the kind [NativeHost]: hosts one platform widget supplied by the application.

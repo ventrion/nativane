@@ -14,10 +14,10 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, LVS_OWNERDATA,
-    LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
-    PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH, TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS,
-    TRACKBAR_CLASSW, WC_LISTVIEWW,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT,
+    LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, MEASUREITEMSTRUCT, NM_CUSTOMDRAW,
+    NMCUSTOMDRAW, NMHDR, ODT_MENU, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH,
+    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW, WC_LISTVIEWW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN, VK_SPACE};
@@ -28,7 +28,10 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
 
 use super::table::{self, HeaderPart, Notice};
-use super::{Area, CheckState, Styles, Way, edit, is_themed, radio, range, select, view, wide};
+use super::{
+    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, edit, is_themed, menu, radio,
+    range, select, view, wide,
+};
 
 /// Those of a Message: as a Dialog, but its size is not the user's.
 const MESSAGE_STYLES: (wm::WINDOW_STYLE, wm::WINDOW_EX_STYLE) = (
@@ -105,6 +108,20 @@ pub(crate) enum Message<'a> {
     Focused,
     /// A control tells something.
     Notified(HWND, u32),
+    /// The user has chosen the item of a menu with this number.
+    Command(u32),
+    /// A menu is about to open.
+    MenuOpens(MenuHandle),
+    /// How large this entry of a menu is.
+    MeasureEntry(u32, &'a mut MEASUREITEMSTRUCT),
+    /// This entry of a menu is to be drawn, here.
+    DrawEntry(u32, HDC, Area, EntryState),
+    /// Windows has drawn the frame of the window, and its menu bar.
+    FrameDrawn,
+    /// The loop of Windows for the menus of the window begins, or it is over.
+    MenuLoop(bool),
+    /// A key has gone down in this loop. 1 keeps it from the menu.
+    KeyInMenu(&'a Taken),
     /// The user has moved the thumb of a trackbar.
     Scrolled(HWND),
     /// The user scrolls with the bar of a ScrollView.
@@ -512,6 +529,15 @@ pub(super) unsafe extern "system" fn procedure(
     // SAFETY: Windows has called this function, or somebody who sends the same as it
     // does, with these four.
     let message_read = unsafe { read(message, wparam, lparam) };
+    if let Some(Message::MenuLoop(is_open)) = message_read {
+        menu::watch_menu(is_open.then_some(window));
+    }
+    if matches!(message, wm::WM_NCPAINT | wm::WM_NCACTIVATE) {
+        // SAFETY: with what this function was called with.
+        let answer = unsafe { wm::DefWindowProcW(window, message, wparam, lparam) };
+        tell(window, Message::FrameDrawn);
+        return answer;
+    }
     match message_read.and_then(|message| tell(window, message)) {
         Some(answer) => LRESULT(answer),
         // SAFETY: with what this function was called with.
@@ -572,6 +598,25 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_SETFOCUS => Message::Focused,
             wm::WM_KILLFOCUS => Message::Unfocused,
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
+            wm::WM_COMMAND if high == 0 => Message::Command(low),
+            // Not the menu of its icon.
+            wm::WM_INITMENUPOPUP if lparam.0 as u32 >> 16 == 0 => {
+                Message::MenuOpens(wm::HMENU(wparam.0 as *mut _))
+            }
+            wm::WM_MEASUREITEM => {
+                let asked = (lparam.0 as *mut MEASUREITEMSTRUCT).as_mut()?;
+                if asked.CtlType != ODT_MENU {
+                    return None;
+                }
+                Message::MeasureEntry(asked.itemID, asked)
+            }
+            wm::WM_DRAWITEM => {
+                let asked = (lparam.0 as *const DRAWITEMSTRUCT).as_ref()?;
+                let (id, context, area, state) = menu::entry_to_draw(asked)?;
+                Message::DrawEntry(id, context, area, state)
+            }
+            wm::WM_ENTERMENULOOP => Message::MenuLoop(true),
+            wm::WM_EXITMENULOOP => Message::MenuLoop(false),
             wm::WM_HSCROLL if lparam.0 != 0 => Message::Scrolled(HWND(lparam.0 as *mut _)),
             wm::WM_HSCROLL => Message::Bar(ScrollAxis::Horizontal, Way::of_bar(low)?),
             wm::WM_VSCROLL if lparam.0 == 0 => {

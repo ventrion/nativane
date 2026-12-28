@@ -819,6 +819,64 @@ fn a_slider_takes_a_number() {
 }
 
 #[test]
+fn a_menu_is_one_line_until_it_is_asked_for() {
+    let place = Place::new();
+    let node = |id: &str, path: &str, kind: &str, properties: Value, children: Value| {
+        let mut node = button(id, path);
+        node["kind"] = json!(kind);
+        node["properties"] = properties;
+        node["children"] = children;
+        node
+    };
+    let of_file = |index: usize, kind: &str, properties: Value| {
+        let path = format!("main/menu[0]/{}[{index}]", kind.to_lowercase());
+        node("", &path, kind, properties, json!([]))
+    };
+    let mut save = of_file(
+        0,
+        "MenuItem",
+        json!({ "text": "Save", "shortcut": "Ctrl+S" }),
+    );
+    save["enabled"] = json!(false);
+    let items = json!([
+        save,
+        of_file(1, "Separator", json!({})),
+        of_file(2, "MenuItem", json!({ "role": "quit" })),
+    ]);
+    let file = node("", "main/menu[0]", "Menu", json!({ "text": "File" }), items);
+    let wrap = json!([of_file(
+        0,
+        "MenuItem",
+        json!({ "text": "Wrap", "checked": true })
+    )]);
+    let view = node("", "main/menu[1]", "Menu", json!({ "text": "View" }), wrap);
+    let mut window = node("main", "main", "Window", json!({}), json!([file, view]));
+    window["frame"] = json!([0, 0, 100, 50]);
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(file.clone()),
+        _ => Ok(json!({ "backend": "fake", "roots": [window] })),
+    });
+    assert_eq!(
+        out(&place.run(&["tree"])),
+        concat!(
+            "main  Window  0,0 100x50\n",
+            "  'main/menu[0]'  Menu  \"File\"  (2 items)\n",
+            "  'main/menu[1]'  Menu  \"View\"  (1 item)\n",
+        )
+    );
+    // Nothing in a menu has a frame, so the lines do not say `not-shown`.
+    assert_eq!(
+        out(&place.run(&["node", "main/menu[0]"])),
+        concat!(
+            "'main/menu[0]'  Menu  \"File\"\n",
+            "  'main/menu[0]/menuitem[0]'  MenuItem  \"Save\"  shortcut=\"Ctrl+S\"  disabled\n",
+            "  'main/menu[0]/separator[1]'  Separator\n",
+            "  'main/menu[0]/menuitem[2]'  MenuItem  role=\"quit\"\n",
+        )
+    );
+}
+
+#[test]
 fn a_table_is_shown_with_its_rows_and_takes_keys() {
     let place = Place::new();
     let table = |first: usize| {

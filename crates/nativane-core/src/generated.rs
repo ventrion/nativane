@@ -212,6 +212,69 @@ impl From<SortOrder> for Value {
     }
 }
 
+/// What a MenuItem is for, if every platform has such an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MenuRole {
+    /// Something of the application.
+    None,
+    /// Tells about the application, which shows that in its handler.
+    About,
+    /// Opens the settings of the application, which does that in its handler.
+    Settings,
+    /// Asks each Window to close.
+    Quit,
+    /// Takes back the last edit in the control with the focus.
+    Undo,
+    /// Repeats what was taken back.
+    Redo,
+    /// Moves what is selected to the clipboard.
+    Cut,
+    /// Copies what is selected to the clipboard.
+    Copy,
+    /// Puts in what the clipboard has.
+    Paste,
+    /// Selects all in the control with the focus.
+    SelectAll,
+}
+
+impl MenuRole {
+    /// Every value, in the order of the spec.
+    pub const ALL: &'static [MenuRole] = &[
+        MenuRole::None,
+        MenuRole::About,
+        MenuRole::Settings,
+        MenuRole::Quit,
+        MenuRole::Undo,
+        MenuRole::Redo,
+        MenuRole::Cut,
+        MenuRole::Copy,
+        MenuRole::Paste,
+        MenuRole::SelectAll,
+    ];
+
+    /// The name in the API spec.
+    pub const fn name(self) -> &'static str {
+        match self {
+            MenuRole::None => "none",
+            MenuRole::About => "about",
+            MenuRole::Settings => "settings",
+            MenuRole::Quit => "quit",
+            MenuRole::Undo => "undo",
+            MenuRole::Redo => "redo",
+            MenuRole::Cut => "cut",
+            MenuRole::Copy => "copy",
+            MenuRole::Paste => "paste",
+            MenuRole::SelectAll => "select_all",
+        }
+    }
+}
+
+impl From<MenuRole> for Value {
+    fn from(value: MenuRole) -> Self {
+        Value::Enum(EnumValue::MenuRole(value))
+    }
+}
+
 /// Identifies one of the enums of the spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnumId {
@@ -227,6 +290,8 @@ pub enum EnumId {
     TextAlign,
     /// What the arrow in the header of a TableColumn says about the order of the rows.
     SortOrder,
+    /// What a MenuItem is for, if every platform has such an item.
+    MenuRole,
 }
 
 impl EnumId {
@@ -238,6 +303,7 @@ impl EnumId {
         EnumId::ScrollAxis,
         EnumId::TextAlign,
         EnumId::SortOrder,
+        EnumId::MenuRole,
     ];
 
     /// The name in the API spec.
@@ -249,6 +315,7 @@ impl EnumId {
             EnumId::ScrollAxis => "ScrollAxis",
             EnumId::TextAlign => "TextAlign",
             EnumId::SortOrder => "SortOrder",
+            EnumId::MenuRole => "MenuRole",
         }
     }
 }
@@ -268,6 +335,8 @@ pub enum EnumValue {
     TextAlign(TextAlign),
     /// What the arrow in the header of a TableColumn says about the order of the rows.
     SortOrder(SortOrder),
+    /// What a MenuItem is for, if every platform has such an item.
+    MenuRole(MenuRole),
 }
 
 impl EnumValue {
@@ -280,6 +349,7 @@ impl EnumValue {
             EnumValue::ScrollAxis(_) => EnumId::ScrollAxis,
             EnumValue::TextAlign(_) => EnumId::TextAlign,
             EnumValue::SortOrder(_) => EnumId::SortOrder,
+            EnumValue::MenuRole(_) => EnumId::MenuRole,
         }
     }
 
@@ -292,6 +362,7 @@ impl EnumValue {
             EnumValue::ScrollAxis(value) => value.name(),
             EnumValue::TextAlign(value) => value.name(),
             EnumValue::SortOrder(value) => value.name(),
+            EnumValue::MenuRole(value) => value.name(),
         }
     }
 }
@@ -305,6 +376,8 @@ pub enum Capability {
     Screenshot,
     /// The backend can place a platform widget in a NativeHost.
     NativeHost,
+    /// The backend shows the Menus of a Window, and their shortcuts work.
+    Menus,
 }
 
 impl Capability {
@@ -313,6 +386,7 @@ impl Capability {
         Capability::MultipleWindows,
         Capability::Screenshot,
         Capability::NativeHost,
+        Capability::Menus,
     ];
 
     /// The name in the API spec.
@@ -321,6 +395,7 @@ impl Capability {
             Capability::MultipleWindows => "multiple_windows",
             Capability::Screenshot => "screenshot",
             Capability::NativeHost => "native_host",
+            Capability::Menus => "menus",
         }
     }
 }
@@ -332,7 +407,7 @@ pub enum EventKind {
     CloseRequested,
     /// The window was closed.
     Closed,
-    /// The user activated the button, or the header of a column.
+    /// The user activated the button, the header of a column or the item of a menu.
     Click,
     /// The user changed the node's value.
     Change,
@@ -429,7 +504,7 @@ pub enum PropertyId {
     Placeholder,
     /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
     Options,
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     Checked,
     /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
     Number,
@@ -449,6 +524,10 @@ pub enum PropertyId {
     RowHeight,
     /// The arrow in the header. The rows are as the records are: the application sorts these.
     Sort,
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
+    Shortcut,
+    /// What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
+    Role,
     /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
     Indeterminate,
     /// Text of the button that confirms, which is always there: an empty text is "OK".
@@ -498,6 +577,8 @@ impl PropertyId {
         PropertyId::TextAlign,
         PropertyId::RowHeight,
         PropertyId::Sort,
+        PropertyId::Shortcut,
+        PropertyId::Role,
         PropertyId::Indeterminate,
         PropertyId::Confirm,
         PropertyId::Reject,
@@ -543,6 +624,8 @@ impl PropertyId {
             PropertyId::TextAlign => "text_align",
             PropertyId::RowHeight => "row_height",
             PropertyId::Sort => "sort",
+            PropertyId::Shortcut => "shortcut",
+            PropertyId::Role => "role",
             PropertyId::Indeterminate => "indeterminate",
             PropertyId::Confirm => "confirm",
             PropertyId::Reject => "reject",
@@ -591,6 +674,8 @@ impl PropertyId {
             PropertyId::TextAlign => ValueType::Enum(EnumId::TextAlign),
             PropertyId::RowHeight => ValueType::Length,
             PropertyId::Sort => ValueType::Enum(EnumId::SortOrder),
+            PropertyId::Shortcut => ValueType::String,
+            PropertyId::Role => ValueType::Enum(EnumId::MenuRole),
             PropertyId::Indeterminate => ValueType::Bool,
             PropertyId::Confirm => ValueType::String,
             PropertyId::Reject => ValueType::String,
@@ -637,6 +722,8 @@ impl PropertyId {
             PropertyId::TextAlign => None,
             PropertyId::RowHeight => None,
             PropertyId::Sort => None,
+            PropertyId::Shortcut => None,
+            PropertyId::Role => None,
             PropertyId::Indeterminate => None,
             PropertyId::Confirm => None,
             PropertyId::Reject => None,
@@ -683,6 +770,56 @@ impl PropertyId {
             PropertyId::TextAlign => false,
             PropertyId::RowHeight => false,
             PropertyId::Sort => false,
+            PropertyId::Shortcut => false,
+            PropertyId::Role => false,
+            PropertyId::Indeterminate => false,
+            PropertyId::Confirm => false,
+            PropertyId::Reject => false,
+            PropertyId::Cancel => false,
+        }
+    }
+
+    /// Whether the text is a [`Shortcut`](crate::Shortcut), or empty.
+    pub const fn is_shortcut(self) -> bool {
+        match self {
+            PropertyId::Id => false,
+            PropertyId::Visible => false,
+            PropertyId::AccessibleLabel => false,
+            PropertyId::AccessibleDescription => false,
+            PropertyId::Enabled => false,
+            PropertyId::Width => false,
+            PropertyId::Height => false,
+            PropertyId::MinWidth => false,
+            PropertyId::MinHeight => false,
+            PropertyId::MaxWidth => false,
+            PropertyId::MaxHeight => false,
+            PropertyId::Grow => false,
+            PropertyId::Shrink => false,
+            PropertyId::AlignSelf => false,
+            PropertyId::Title => false,
+            PropertyId::Gap => false,
+            PropertyId::Padding => false,
+            PropertyId::Align => false,
+            PropertyId::Justify => false,
+            PropertyId::Axis => false,
+            PropertyId::Text => false,
+            PropertyId::Wrap => false,
+            PropertyId::Primary => false,
+            PropertyId::Value => false,
+            PropertyId::Placeholder => false,
+            PropertyId::Options => false,
+            PropertyId::Checked => false,
+            PropertyId::Number => false,
+            PropertyId::Minimum => false,
+            PropertyId::Maximum => false,
+            PropertyId::Step => false,
+            PropertyId::Selection => false,
+            PropertyId::Multiple => false,
+            PropertyId::TextAlign => false,
+            PropertyId::RowHeight => false,
+            PropertyId::Sort => false,
+            PropertyId::Shortcut => true,
+            PropertyId::Role => false,
             PropertyId::Indeterminate => false,
             PropertyId::Confirm => false,
             PropertyId::Reject => false,
@@ -730,6 +867,8 @@ impl PropertyId {
             PropertyId::TextAlign => false,
             PropertyId::RowHeight => false,
             PropertyId::Sort => false,
+            PropertyId::Shortcut => false,
+            PropertyId::Role => false,
             PropertyId::Indeterminate => false,
             PropertyId::Confirm => false,
             PropertyId::Reject => false,
@@ -776,6 +915,8 @@ impl PropertyId {
             PropertyId::TextAlign => Value::from(TextAlign::Start),
             PropertyId::RowHeight => Value::Length(Length::AUTO),
             PropertyId::Sort => Value::from(SortOrder::None),
+            PropertyId::Shortcut => Value::String(String::new()),
+            PropertyId::Role => Value::from(MenuRole::None),
             PropertyId::Indeterminate => Value::Bool(false),
             PropertyId::Confirm => Value::String(String::from("OK")),
             PropertyId::Reject => Value::String(String::new()),
@@ -845,6 +986,10 @@ pub enum WidgetKind {
     TableColumn,
     /// A line across its container, between what comes before and after it.
     Separator,
+    /// A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+    Menu,
+    /// A command in a Menu.
+    MenuItem,
     /// Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
     List,
     /// Hosts one platform widget supplied by the application.
@@ -872,6 +1017,8 @@ impl WidgetKind {
         WidgetKind::Table,
         WidgetKind::TableColumn,
         WidgetKind::Separator,
+        WidgetKind::Menu,
+        WidgetKind::MenuItem,
         WidgetKind::List,
         WidgetKind::NativeHost,
     ];
@@ -897,6 +1044,8 @@ impl WidgetKind {
             WidgetKind::Table => "Table",
             WidgetKind::TableColumn => "TableColumn",
             WidgetKind::Separator => "Separator",
+            WidgetKind::Menu => "Menu",
+            WidgetKind::MenuItem => "MenuItem",
             WidgetKind::List => "List",
             WidgetKind::NativeHost => "NativeHost",
         }
@@ -925,6 +1074,8 @@ impl WidgetKind {
             WidgetKind::Table => Children::Any,
             WidgetKind::TableColumn => Children::None,
             WidgetKind::Separator => Children::None,
+            WidgetKind::Menu => Children::Any,
+            WidgetKind::MenuItem => Children::None,
             WidgetKind::List => Children::None,
             WidgetKind::NativeHost => Children::None,
         }
@@ -951,6 +1102,8 @@ impl WidgetKind {
             WidgetKind::Table => true,
             WidgetKind::TableColumn => false,
             WidgetKind::Separator => false,
+            WidgetKind::Menu => false,
+            WidgetKind::MenuItem => false,
             WidgetKind::List => true,
             WidgetKind::NativeHost => true,
         }
@@ -978,6 +1131,8 @@ impl WidgetKind {
             WidgetKind::Table => false,
             WidgetKind::TableColumn => false,
             WidgetKind::Separator => false,
+            WidgetKind::Menu => false,
+            WidgetKind::MenuItem => false,
             WidgetKind::List => false,
             WidgetKind::NativeHost => false,
         }
@@ -1005,35 +1160,72 @@ impl WidgetKind {
             WidgetKind::Table => true,
             WidgetKind::TableColumn => false,
             WidgetKind::Separator => true,
+            WidgetKind::Menu => false,
+            WidgetKind::MenuItem => false,
             WidgetKind::List => true,
             WidgetKind::NativeHost => true,
         }
     }
 
-    /// The only kind that this one can be in, which then takes nothing else. `None` for
-    /// one that any container takes, and for a Window.
-    pub const fn only_in(self) -> Option<WidgetKind> {
+    /// The only kinds that this one can be in, and it is never a root. Empty for one
+    /// that any container takes, and for a Window.
+    pub const fn only_in(self) -> &'static [WidgetKind] {
         match self {
-            WidgetKind::Window => None,
-            WidgetKind::Dialog => None,
-            WidgetKind::Message => None,
-            WidgetKind::Column => None,
-            WidgetKind::Row => None,
-            WidgetKind::ScrollView => None,
-            WidgetKind::Label => None,
-            WidgetKind::Button => None,
-            WidgetKind::TextInput => None,
-            WidgetKind::Checkbox => None,
-            WidgetKind::Toggle => None,
-            WidgetKind::Slider => None,
-            WidgetKind::ProgressBar => None,
-            WidgetKind::Select => None,
-            WidgetKind::RadioGroup => None,
-            WidgetKind::Table => None,
-            WidgetKind::TableColumn => Some(WidgetKind::Table),
-            WidgetKind::Separator => None,
-            WidgetKind::List => None,
-            WidgetKind::NativeHost => None,
+            WidgetKind::Window => &[],
+            WidgetKind::Dialog => &[],
+            WidgetKind::Message => &[],
+            WidgetKind::Column => &[],
+            WidgetKind::Row => &[],
+            WidgetKind::ScrollView => &[],
+            WidgetKind::Label => &[],
+            WidgetKind::Button => &[],
+            WidgetKind::TextInput => &[],
+            WidgetKind::Checkbox => &[],
+            WidgetKind::Toggle => &[],
+            WidgetKind::Slider => &[],
+            WidgetKind::ProgressBar => &[],
+            WidgetKind::Select => &[],
+            WidgetKind::RadioGroup => &[],
+            WidgetKind::Table => &[],
+            WidgetKind::TableColumn => &[WidgetKind::Table],
+            WidgetKind::Separator => &[],
+            WidgetKind::Menu => &[WidgetKind::Window, WidgetKind::Menu],
+            WidgetKind::MenuItem => &[WidgetKind::Menu],
+            WidgetKind::List => &[],
+            WidgetKind::NativeHost => &[],
+        }
+    }
+
+    /// The only kinds that this one takes as children. Empty if any can be one that
+    /// may be here at all.
+    pub const fn takes(self) -> &'static [WidgetKind] {
+        match self {
+            WidgetKind::Window => &[],
+            WidgetKind::Dialog => &[],
+            WidgetKind::Message => &[],
+            WidgetKind::Column => &[],
+            WidgetKind::Row => &[],
+            WidgetKind::ScrollView => &[],
+            WidgetKind::Label => &[],
+            WidgetKind::Button => &[],
+            WidgetKind::TextInput => &[],
+            WidgetKind::Checkbox => &[],
+            WidgetKind::Toggle => &[],
+            WidgetKind::Slider => &[],
+            WidgetKind::ProgressBar => &[],
+            WidgetKind::Select => &[],
+            WidgetKind::RadioGroup => &[],
+            WidgetKind::Table => &[WidgetKind::TableColumn],
+            WidgetKind::TableColumn => &[],
+            WidgetKind::Separator => &[],
+            WidgetKind::Menu => &[
+                WidgetKind::MenuItem,
+                WidgetKind::Menu,
+                WidgetKind::Separator,
+            ],
+            WidgetKind::MenuItem => &[],
+            WidgetKind::List => &[],
+            WidgetKind::NativeHost => &[],
         }
     }
 
@@ -1059,6 +1251,8 @@ impl WidgetKind {
             WidgetKind::Table => &[],
             WidgetKind::TableColumn => &[],
             WidgetKind::Separator => &[],
+            WidgetKind::Menu => &[],
+            WidgetKind::MenuItem => &[],
             WidgetKind::List => &["win32", "appkit"],
             WidgetKind::NativeHost => &[],
         }
@@ -1363,6 +1557,25 @@ impl WidgetKind {
                 PropertyId::Shrink,
                 PropertyId::AlignSelf,
             ],
+            WidgetKind::Menu => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Text,
+            ],
+            WidgetKind::MenuItem => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Text,
+                PropertyId::Checked,
+                PropertyId::Shortcut,
+                PropertyId::Role,
+            ],
             WidgetKind::List => &[
                 PropertyId::Id,
                 PropertyId::Visible,
@@ -1508,6 +1721,12 @@ impl WidgetKind {
                 property: None,
             }],
             WidgetKind::Separator => &[],
+            WidgetKind::Menu => &[],
+            WidgetKind::MenuItem => &[EventSignature {
+                kind: EventKind::Click,
+                payload: None,
+                property: None,
+            }],
             WidgetKind::List => &[],
             WidgetKind::NativeHost => &[],
         }

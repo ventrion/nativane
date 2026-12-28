@@ -15,6 +15,7 @@ mod class;
 mod edit;
 mod host;
 mod looks;
+mod menu;
 mod names;
 mod picture;
 mod radio;
@@ -62,6 +63,12 @@ pub(crate) use host::{
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
 };
+pub(crate) use menu::{
+    Entry, EntryKind, EntryState, Handle as MenuHandle, Popup, Press, add_bar, bar_height,
+    can_edit, change_entry, clear_bar, close_menu_in, color_menu, command, draw_bar,
+    draw_below_bar, draw_entry, edit, entry_size, grow_when_restored, insert_entry, remove_bar,
+    remove_entry, shown_keys,
+};
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
 pub(crate) use radio::{
@@ -81,12 +88,12 @@ pub(crate) use table::{
     ASK_FOR_HEADINGS, ASK_FOR_ROWS, HEADING_MARGIN, HeaderPart, Heading, NOT_FOUND, Notice,
     click_heading, color_table, draw_behind_headings, draw_heading, dress_table, has_selection,
     header, heading_area, is_heading_dragged, is_selected, prepare_table, quietly, redraw_row,
-    rows_in_view, select_rows, selected_rows, set_column_width, set_columns, set_heading,
-    set_multiple, set_row_count, show_row, table_heights,
+    rows_in_view, select_all_rows, select_rows, selected_rows, set_column_width, set_columns,
+    set_heading, set_multiple, set_row_count, show_row, table_heights, takes_all_rows,
 };
 pub(crate) use text::{
-    Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, set_margins, text_size,
-    widest, zero_width,
+    Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, menu_font, set_margins,
+    text_size, widest, zero_width,
 };
 pub(crate) use view::{
     Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_tab_stop, release_mouse, set_axis,
@@ -228,6 +235,15 @@ pub(crate) fn size_window(window: HWND, place: Option<(i32, i32)>, (width, heigh
 /// The size with its frame that a maximized or minimized window has once it is
 /// restored.
 pub(crate) fn size_when_restored(window: HWND, (width, height): (i32, i32)) {
+    place_when_restored(window, |normal| {
+        normal.right = normal.left + width;
+        normal.bottom = normal.top + height;
+    });
+}
+
+/// Changes where a maximized or minimized window goes once it is restored. A hidden one
+/// stays hidden, and one that is behind others stays there.
+fn place_when_restored(window: HWND, change: impl FnOnce(&mut RECT)) {
     let mut placement = wm::WINDOWPLACEMENT {
         length: size_of::<wm::WINDOWPLACEMENT>() as u32,
         ..Default::default()
@@ -235,9 +251,14 @@ pub(crate) fn size_when_restored(window: HWND, (width, height): (i32, i32)) {
     // SAFETY: `placement` says how large it is, and is there for the calls.
     unsafe {
         if wm::GetWindowPlacement(window, &mut placement).is_ok() {
-            let normal = &mut placement.rcNormalPosition;
-            normal.right = normal.left + width;
-            normal.bottom = normal.top + height;
+            change(&mut placement.rcNormalPosition);
+            // What it answers would show a hidden window, and activate one.
+            let shown = if is_visible(window) {
+                wm::SW_SHOWNA
+            } else {
+                wm::SW_HIDE
+            };
+            placement.showCmd = shown.0 as u32;
             let _ = wm::SetWindowPlacement(window, &placement);
         }
     }

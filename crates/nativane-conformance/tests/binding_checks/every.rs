@@ -19,10 +19,13 @@ fn nodes() -> Vec<SampleNode> {
 }
 
 /// The nodes with all that are only in them.
-fn with_parts(nodes: &[SampleNode]) -> impl Iterator<Item = &SampleNode> {
-    nodes
-        .iter()
-        .flat_map(|node| std::iter::once(node).chain(&node.parts))
+fn with_parts(nodes: &[SampleNode]) -> Vec<&SampleNode> {
+    let mut all = Vec::new();
+    for node in nodes {
+        all.push(node);
+        all.extend(with_parts(&node.parts));
+    }
+    all
 }
 
 pub(crate) fn check(ui: &mut Driver) {
@@ -35,15 +38,22 @@ pub(crate) fn check(ui: &mut Driver) {
     let ids = inside.map(|node| node.id.as_str()).chain(["log"]);
     let around = format!("{WINDOW}/column[0]");
     ui.expect_children(&around, &ids.collect::<Vec<_>>());
-    for node in nodes.iter().filter(|node| !node.parts.is_empty()) {
-        let ids: Vec<_> = node.parts.iter().map(|part| part.id.as_str()).collect();
+    for node in with_parts(&nodes) {
+        if node.parts.is_empty() {
+            continue;
+        }
+        let mut ids: Vec<_> = node.parts.iter().map(|part| part.id.as_str()).collect();
+        // The Menus of the window, and then the column.
+        ids.extend((node.id == WINDOW).then_some(""));
         ui.expect_children(&node.id, &ids);
     }
 
     let is_there = |node: &&SampleNode| !ui.lacks(&node.kind);
     // Of those that are opened, only the last one can be operated.
     let opened = nodes.iter().rev().filter(|node| node.is_opened);
-    let others = with_parts(&nodes).filter(|node| !node.is_opened);
+    let others = with_parts(&nodes)
+        .into_iter()
+        .filter(|node| !node.is_opened);
     for node in opened.chain(others).filter(is_there).collect::<Vec<_>>() {
         node.events.iter().for_each(|event| cause(ui, node, event));
         // It has only shown its texts, and is in front of the others.
@@ -160,7 +170,9 @@ pub(crate) fn faults() -> Vec<String> {
                 .filter(|(two, other)| two.value_type() == one.value_type() && other != value)
                 .map(|(two, _)| two.name())
                 .next();
-            if let Some(next) = next {
+            // The core refuses any other text for a shortcut, so nothing would start.
+            let is_checked = |name: &str| name == PropertyId::Shortcut.name();
+            if let Some(next) = next.filter(|next| !is_checked(next) && !is_checked(name)) {
                 faults.push(format!("swap {id}.{name} {next}"));
             }
             match (one.value_type(), value) {

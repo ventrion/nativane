@@ -11,6 +11,7 @@ mod containers;
 mod dialogs;
 mod items;
 mod list;
+mod menus;
 mod messages;
 mod native_host;
 mod progress_bar;
@@ -42,6 +43,9 @@ pub static SCENARIOS: &[Scenario] = &[
     chosen::CHOSEN,
     chosen::CHOSEN_ROWS,
     toggle::TOGGLE,
+    menus::MENUS,
+    menus::MENUS_ANYWHERE,
+    menus::MENUS_CHANGING,
     select::SELECT,
     radio_group::RADIO_GROUP,
     separator::SEPARATOR,
@@ -89,6 +93,7 @@ pub static SCENARIOS: &[Scenario] = &[
     list::LIST_LARGE,
     list::LIST_DIALOG,
     list::LIST_REST,
+    list::LIST_MENUS,
     scrolling::SCROLLING,
     scrolling::VIEWS,
     scrolling::KINDS,

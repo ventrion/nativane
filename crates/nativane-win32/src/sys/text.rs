@@ -8,9 +8,9 @@ use windows::Win32::Graphics::Gdi::{
     HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, SetBkMode, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{BCM_GETIDEALSIZE, BCM_SETTEXTMARGIN};
-use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
+use windows::Win32::UI::HiDpi::{GetSystemMetricsForDpi, SystemParametersInfoForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
-    NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SendMessageW, WM_SETFONT,
+    NONCLIENTMETRICSW, SM_CYMENU, SPI_GETNONCLIENTMETRICS, SendMessageW, WM_SETFONT,
 };
 
 use super::Area;
@@ -21,6 +21,18 @@ pub(crate) struct FontKey(LOGFONTW);
 
 /// The font that the user has chosen for messages, at a scale.
 pub(crate) fn font_key(dpi: u32) -> FontKey {
+    FontKey(metrics(dpi).lfMessageFont)
+}
+
+/// The font that the user has chosen for menus, and the height of a line of a menu bar,
+/// both at 96 dpi.
+pub(crate) fn menu_font() -> (FontKey, i32) {
+    // SAFETY: takes numbers only.
+    let line = unsafe { GetSystemMetricsForDpi(SM_CYMENU, 96) };
+    (FontKey(metrics(96).lfMenuFont), line)
+}
+
+fn metrics(dpi: u32) -> NONCLIENTMETRICSW {
     let mut metrics = NONCLIENTMETRICSW {
         cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
         ..Default::default()
@@ -37,7 +49,7 @@ pub(crate) fn font_key(dpi: u32) -> FontKey {
             dpi,
         )
     };
-    FontKey(metrics.lfMessageFont)
+    metrics
 }
 
 impl FontKey {

@@ -39,6 +39,9 @@ pub(crate) struct Keys {
     last: Option<(u32, u32)>,
     /// Whether it was down already.
     is_repeat: bool,
+    /// Whether it has chosen an item of a menu, so that it does nothing else as long as
+    /// it is down.
+    is_taken: bool,
 }
 
 impl Keys {
@@ -50,9 +53,18 @@ impl Keys {
             self.is_repeat = self
                 .last
                 .is_some_and(|(last, then)| last == code && time.wrapping_sub(then) < REPEAT_GAP);
+            self.is_taken &= self.is_repeat;
             self.last = Some((code, time));
         }
         self.is_repeat
+    }
+
+    /// The key is a shortcut. Returns whether it counts: once for a key that is held
+    /// down.
+    pub fn take(&mut self) -> bool {
+        let counts = !self.is_repeat && !self.is_taken;
+        self.is_taken = true;
+        counts
     }
 
     fn release(&mut self, code: u32) {
@@ -141,6 +153,9 @@ impl Shared {
                 entry.is_up = is_wanted;
             }
             let window = self.window_of(dialog.owner);
+            if is_wanted {
+                self.close_menus(window);
+            }
             let took_keyboard = !is_wanted && widget.is_active();
             widget.set_visible(is_wanted);
             if is_wanted {
@@ -307,13 +322,19 @@ impl Shared {
         &self,
         root: NodeId,
         window: &gtk4::Window,
+        event: &gdk::KeyEvent,
         key: gdk::Key,
         code: u32,
-        time: u32,
         modifiers: gdk::ModifierType,
     ) -> glib::Propagation {
         self.clicks.end();
-        let is_repeat = self.keys.borrow_mut().press(code, time);
+        let (is_repeat, is_taken) = {
+            let mut keys = self.keys.borrow_mut();
+            (keys.press(code, event.time()), keys.is_taken)
+        };
+        if is_repeat && is_taken || self.shortcut_pressed(root, window, event, None) {
+            return glib::Propagation::Stop;
+        }
         let is_space = matches!(key, gdk::Key::space | gdk::Key::KP_Space);
         // A Space matters only where it repeats.
         if !(is_enter(key) || is_space && is_repeat) {
@@ -323,7 +344,12 @@ impl Shared {
         if let Some(focus) = &focus
             && focus.ancestor(gtk4::Popover::static_type()).is_some()
         {
-            return glib::Propagation::Proceed;
+            // The entries of GTK's menus act on each press of a key, repeats included.
+            return if is_repeat && self.is_in_bar(root, focus) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            };
         }
         let holder = focus.and_then(|focus| {
             let is_button = focus.is::<gtk4::Button>();
@@ -353,6 +379,32 @@ impl Shared {
                 glib::Propagation::Stop
             }
         }
+    }
+
+    /// Has a control get its keys before the Menus of its window do, and these before what
+    /// is around it, such as a ScrollView, which has keys of its own.
+    pub fn listen_before_menus(&self, node: NodeId, kind: WidgetKind, widget: &gtk4::Widget) {
+        let id = self.id;
+        let keys = gtk4::EventControllerKey::new();
+        keys.connect_key_pressed(move |keys, _, _, _| {
+            let event = keys.current_event();
+            let event = event.and_then(|event| event.downcast::<gdk::KeyEvent>().ok());
+            let is_taken = event
+                .zip(crate::backend::find(id))
+                .is_some_and(|(event, shared)| {
+                    let root = shared.top(node);
+                    let root = root.and_then(|root| Some((root, shared.gtk_window(root)?)));
+                    root.is_some_and(|(root, window)| {
+                        shared.shortcut_pressed(root, &window, &event, Some(kind))
+                    })
+                });
+            if is_taken {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        widget.add_controller(keys);
     }
 
     pub fn key_released(&self, code: u32) {

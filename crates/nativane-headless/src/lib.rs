@@ -86,9 +86,10 @@ use std::thread::{self, Thread};
 
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, ListRows,
-    MAX_LENGTH, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size,
-    TableRows, TurnError, UsageError, Value, View, WidgetKind, column_widths, positions_to_show,
+    CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, Key, LayoutMode,
+    ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PropertyId, Rect, Scale,
+    ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value, View, WidgetKind,
+    column_widths, positions_to_show,
 };
 
 use drawing::Drawing;
@@ -134,6 +135,9 @@ struct Platform {
     /// What is in the NativeHosts, also in those that have no control yet.
     contents: RefCell<HashMap<NodeId, StandIn>>,
     focus: Cell<Option<NodeId>>,
+    /// The TextInput whose text is selected.
+    selected: Cell<Option<NodeId>>,
+    clipboard: RefCell<String>,
     /// The Dialogs in the order in which they were opened.
     opened: RefCell<Vec<Opened>>,
     /// Set while `apply` changes controls, to tell its signals from the
@@ -191,6 +195,14 @@ pub struct StandIn {
     pub takes_focus: bool,
 }
 
+/// What this platform has for "Quit".
+const QUIT: Shortcut = Shortcut {
+    ctrl: true,
+    alt: false,
+    shift: false,
+    key: Key::Character('Q'),
+};
+
 /// The state of one control.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlState {
@@ -240,6 +252,8 @@ impl HeadlessBackend {
             controls: RefCell::default(),
             contents: RefCell::default(),
             focus: Cell::new(None),
+            selected: Cell::new(None),
+            clipboard: RefCell::default(),
             opened: RefCell::default(),
             applying: Cell::new(false),
             sends_echoes: Cell::new(false),
@@ -543,6 +557,9 @@ impl Headless {
                 return;
             }
             control.properties.insert(property, value.clone());
+            if self.0.selected.get() == Some(node) {
+                self.0.selected.set(None);
+            }
             let events = control.kind.events();
             events.iter().any(|event| event.property == Some(property))
         };
@@ -746,17 +763,21 @@ impl Headless {
                 index,
             } => {
                 let (above, below) = (find(parent)?, find(child)?);
+                let is_item = |child: &NodeId| {
+                    let child = controls.get(child);
+                    child.is_some_and(|child| child.kind.is_item())
+                };
                 let has_place = match above.kind.children() {
                     Children::None => above.kind == WidgetKind::List,
-                    Children::One => above.children.is_empty(),
+                    // Menus come besides.
+                    Children::One => !below.kind.is_item() || !above.children.iter().any(is_item),
                     Children::Any => true,
                 };
                 require(has_place, "the parent takes no more children")?;
-                let is_at_home = match below.kind.only_in() {
-                    Some(only) => only == above.kind,
-                    None => above.kind != WidgetKind::Table,
-                };
-                require(is_at_home, "a Table takes TableColumns, and only it does")?;
+                let (homes, takes) = (below.kind.only_in(), above.kind.takes());
+                let is_at_home = (homes.is_empty() || homes.contains(&above.kind))
+                    && (takes.is_empty() || takes.contains(&below.kind));
+                require(is_at_home, "the kind of the child cannot be there")?;
                 require(!below.kind.has_own_window(), "a window has no parent")?;
                 require(below.parent.is_none(), "the child has a parent")?;
                 let mut path = path_to_top(&controls, parent);
@@ -859,7 +880,11 @@ impl Headless {
     fn observe(&self, node: NodeId) -> Option<Observed> {
         let controls = self.0.controls.borrow();
         let control = controls.get(&node)?;
-        if !is_shown(&controls, node) {
+        let is_in_menu = |control: &Control| control.kind == WidgetKind::Menu;
+        if !is_shown(&controls, node)
+            || control.kind == WidgetKind::MenuItem
+            || path_to_top(&controls, node).any(is_in_menu)
+        {
             return None;
         }
         if let Some(shown) = self.drawn_before(&controls, node) {
@@ -1011,6 +1036,67 @@ impl Headless {
         if matches!(kind, Some(WidgetKind::Dialog | WidgetKind::Message)) {
             self.0.sink.push(InputEvent::CloseRequested { node: root });
         }
+    }
+
+    /// The user presses the keys of a shortcut in a window. The control with the focus
+    /// comes first. Whether an item was chosen.
+    pub fn press_shortcut(&self, root: NodeId, keys: Shortcut) -> bool {
+        let focused = self.0.focus.get();
+        let kind = focused.and_then(|focus| Some(self.0.controls.borrow().get(&focus)?.kind));
+        if kind.is_some_and(|kind| kind.keeps(&keys)) {
+            return false;
+        }
+        let quit = |role| (role == MenuRole::Quit).then_some(QUIT);
+        let mut items = self.0.sink.shortcuts(root, quit).into_iter();
+        let item = items.find(|(_, shortcut)| *shortcut == keys);
+        item.is_some_and(|(item, _)| self.choose_item(item).is_ok())
+    }
+
+    /// The user chooses an item of a menu. Of the editing roles, undo and redo can do
+    /// nothing here.
+    fn choose_item(&self, item: NodeId) -> Result<(), ActionError> {
+        let of = |node: NodeId, property| {
+            let controls = self.0.controls.borrow();
+            controls.get(&node)?.properties.get(&property).cloned()
+        };
+        let role = match of(item, PropertyId::Role) {
+            Some(Value::Enum(EnumValue::MenuRole(role))) => role,
+            _ => MenuRole::None,
+        };
+        let has_text = |node: &NodeId| {
+            let controls = self.0.controls.borrow();
+            let control = controls.get(node);
+            control.is_some_and(|control| control.kind == WidgetKind::TextInput)
+        };
+        let input = self.0.focus.get().filter(has_text);
+        let text = match input.and_then(|input| of(input, PropertyId::Value)) {
+            Some(Value::String(text)) => text,
+            _ => String::new(),
+        };
+        let selected = self.0.selected.get().filter(|_| !text.is_empty());
+        let is_selected = selected.is_some() && selected == input;
+        match (role, input) {
+            (MenuRole::None | MenuRole::About | MenuRole::Settings | MenuRole::Quit, _) => {
+                self.0.sink.push(InputEvent::Click { node: item });
+            }
+            (MenuRole::SelectAll, Some(input)) if !text.is_empty() => {
+                self.0.selected.set(Some(input));
+            }
+            (MenuRole::Copy, Some(_)) if is_selected => {
+                self.0.clipboard.replace(text);
+            }
+            (MenuRole::Cut, Some(input)) if is_selected => {
+                self.0.clipboard.replace(text);
+                self.write(input, PropertyId::Value, Value::String(String::new()));
+            }
+            (MenuRole::Paste, Some(input)) if !self.0.clipboard.borrow().is_empty() => {
+                let before = if is_selected { "" } else { &text };
+                let text = format!("{before}{}", self.0.clipboard.borrow());
+                self.write(input, PropertyId::Value, Value::String(text));
+            }
+            _ => return Err(ActionError::Disabled),
+        }
+        Ok(())
     }
 
     /// Takes the focus from a control that cannot have it any more.
@@ -1257,6 +1343,8 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::RadioGroup
         | WidgetKind::TableColumn
         | WidgetKind::Separator
+        | WidgetKind::Menu
+        | WidgetKind::MenuItem
         | WidgetKind::Message
         | WidgetKind::NativeHost => {
             metrics::natural(control.kind, &control.properties, Some(frame.width))
@@ -1268,7 +1356,7 @@ impl Backend for HeadlessBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
             name: "headless",
-            capabilities: &[Capability::MultipleWindows],
+            capabilities: &[Capability::MultipleWindows, Capability::Menus],
             layout: LayoutMode::Core,
         }
     }
@@ -1372,6 +1460,7 @@ impl Backend for HeadlessBackend {
             (Action::Click, WidgetKind::Button | WidgetKind::TableColumn) => {
                 push(InputEvent::Click { node })
             }
+            (Action::Click, WidgetKind::MenuItem) => headless.choose_item(node)?,
             (Action::Click | Action::Toggle, WidgetKind::Checkbox | WidgetKind::Toggle) => {
                 headless.write(node, PropertyId::Checked, Value::Bool(!checked));
             }

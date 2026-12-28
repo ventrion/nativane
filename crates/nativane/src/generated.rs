@@ -3,7 +3,7 @@
 
 //! The widget kinds of the API spec as types.
 
-pub use nativane_core::{Align, AlignSelf, Justify, ScrollAxis, SortOrder, TextAlign};
+pub use nativane_core::{Align, AlignSelf, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
 use crate::node::{Child, Node, Owner};
@@ -11,7 +11,9 @@ use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
 use crate::{Insets, Length};
 
-enum_values!(Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder);
+enum_values!(
+    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole
+);
 
 /// One method for each widget kind.
 impl Ui {
@@ -176,6 +178,24 @@ impl Ui {
         Separator(self.create(WidgetKind::Separator, "separator"))
     }
 
+    /// Makes a [`Menu`]. A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn menu(&self) -> Menu {
+        Menu(self.create(WidgetKind::Menu, "menu"))
+    }
+
+    /// Makes a [`MenuItem`]. A command in a Menu.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn menu_item(&self) -> MenuItem {
+        MenuItem(self.create(WidgetKind::MenuItem, "menu_item"))
+    }
+
     /// Makes a [`List`]. Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -294,10 +314,10 @@ impl Window {
         *self
     }
 
-    /// Puts a node into it. It takes only one, so take the present one out first with
-    /// its `destroy` or `detach`.
+    /// Puts a node into it, or adds a [`Menu`] after the others. Besides Menus it takes
+    /// only one, so take the present one out first with its `destroy` or `detach`.
     #[track_caller]
-    pub fn child(&self, child: impl Child) -> Window {
+    pub fn child(&self, child: impl WindowChild) -> Window {
         self.0.insert("child", child.node(), None);
         *self
     }
@@ -313,6 +333,28 @@ impl Window {
     /// could not be made, which is an error of its own.
     pub fn node_id(&self) -> Option<NodeId> {
         self.0.id()
+    }
+}
+
+/// What can be in a [`Window`]: [`Menu`] or any [`Child`].
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be in a `Window`",
+    label = "not a node that a `Window` takes"
+)]
+pub trait WindowChild {
+    #[doc(hidden)]
+    fn node(&self) -> &Node;
+}
+
+impl<T: Child> WindowChild for T {
+    fn node(&self) -> &Node {
+        Child::node(self)
+    }
+}
+
+impl WindowChild for Menu {
+    fn node(&self) -> &Node {
+        &self.0
     }
 }
 
@@ -1679,7 +1721,7 @@ impl Button {
         *self
     }
 
-    /// The user activated the button, or the header of a column.
+    /// The user activated the button, the header of a column or the item of a menu.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -2120,7 +2162,7 @@ impl Checkbox {
         *self
     }
 
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     ///
     /// Default: `false`.
     #[track_caller]
@@ -2131,7 +2173,7 @@ impl Checkbox {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `checked`: Whether the box is checked.
+    /// The handler gets `checked`: Whether the box, the switch or the item of a menu is checked.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -2341,7 +2383,7 @@ impl Toggle {
         *self
     }
 
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     ///
     /// Default: `false`.
     #[track_caller]
@@ -2352,7 +2394,7 @@ impl Toggle {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `checked`: Whether the box is checked.
+    /// The handler gets `checked`: Whether the box, the switch or the item of a menu is checked.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -3661,7 +3703,7 @@ impl TableColumn {
         *self
     }
 
-    /// The user activated the button, or the header of a column.
+    /// The user activated the button, the header of a column or the item of a menu.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -3874,6 +3916,290 @@ impl Separator {
 impl Child for Separator {
     fn node(&self) -> &Node {
         &self.0
+    }
+}
+
+/// A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+///
+/// Made by [`Ui::menu`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Menu(Node);
+
+impl Menu {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Menu {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Menu {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Menu {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Menu {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Menu {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Menu {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    #[track_caller]
+    pub fn child(&self, child: impl MenuChild) -> Menu {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Adds several nodes of the same kind, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children<C: MenuChild>(&self, children: impl IntoIterator<Item = C>) -> Menu {
+        for child in children {
+            self.0.insert("children", child.node(), None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but the node is at `index` afterwards,
+    /// counted from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: impl MenuChild) -> Menu {
+        self.0.insert("insert", child.node(), Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Menu {
+        self.0.clear();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// What can be in a [`Menu`]: [`MenuItem`] or [`Menu`] or [`Separator`].
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be in a `Menu`",
+    label = "not a node that a `Menu` takes"
+)]
+pub trait MenuChild {
+    #[doc(hidden)]
+    fn node(&self) -> &Node;
+}
+
+impl MenuChild for MenuItem {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+impl MenuChild for Menu {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+impl MenuChild for Separator {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A command in a Menu.
+///
+/// Made by [`Ui::menu_item`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuItem(Node);
+
+impl MenuItem {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> MenuItem {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> MenuItem {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> MenuItem {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn checked(&self, checked: impl IntoProperty<bool>) -> MenuItem {
+        self.0.set(PropertyId::Checked, checked.into_property());
+        *self
+    }
+
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn shortcut(&self, shortcut: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(PropertyId::Shortcut, shortcut.into_property());
+        *self
+    }
+
+    /// What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
+    ///
+    /// Default: [`MenuRole::None`].
+    #[track_caller]
+    pub fn role(&self, role: impl IntoProperty<MenuRole>) -> MenuItem {
+        self.0.set(PropertyId::Role, role.into_property());
+        *self
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click(&self, handler: impl FnMut() + 'static) -> MenuItem {
+        self.0.on(EventKind::Click, "on_click", handler);
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
     }
 }
 

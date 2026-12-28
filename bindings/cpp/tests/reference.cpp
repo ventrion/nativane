@@ -235,6 +235,46 @@ void message(nativane::ui ui, nativane::window window)
     // end: Message
 }
 
+void menus(nativane::ui ui, nativane::window window, nativane::state<bool> is_changed)
+{
+    auto save = [=] { is_changed.set(false); };
+    // snippet: Menu
+    window.child(
+        ui.menu()
+            .text("File")
+            .child(ui.menu_item()
+                    .text("Save")
+                    .shortcut("Ctrl+S")
+                    .enabled(is_changed)
+                    .on_click(save))
+            .child(ui.separator())
+            // Asks each window to close, as its button does.
+            .child(ui.menu_item().role(nativane::menu_role::quit)));
+    window.child(
+        ui.menu()
+            .text("Edit")
+            .child(ui.menu_item().role(nativane::menu_role::undo))
+            .child(ui.menu_item().role(nativane::menu_role::redo))
+            .child(ui.separator())
+            .child(ui.menu_item().role(nativane::menu_role::cut))
+            .child(ui.menu_item().role(nativane::menu_role::copy))
+            .child(ui.menu_item().role(nativane::menu_role::paste)));
+    // end: Menu
+}
+
+nativane::menu_item menu_item(nativane::ui ui)
+{
+    // snippet: MenuItem
+    auto wraps = ui.state(true);
+    auto item = ui.menu_item()
+                    .text("Wrap lines")
+                    .checked(wraps)
+                    // `checked` shows a mark and nothing else: the handler changes it.
+                    .on_click([=] { wraps.update([](bool& on) { on = !on; }); });
+    // end: MenuItem
+    return item;
+}
+
 nativane::select select(nativane::ui ui)
 {
     // snippet: Select
@@ -412,6 +452,8 @@ void every_kind_of_node_runs()
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
             select(ui), radio_group(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
         message(ui, window);
+        menus(ui, window, ui.state(true));
+        window.child(ui.menu().child(menu_item(ui)));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

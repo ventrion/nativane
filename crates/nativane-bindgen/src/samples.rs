@@ -154,11 +154,11 @@ fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
     node(crate::rust::snake(&kind.name), kind, sets, events.collect())
 }
 
-/// Moves the nodes of each kind that can only be in one other into the main node of
-/// that one.
+/// Moves the nodes of each kind that can only be in certain others into the main node
+/// of the first of these. The last kinds go first, as they are in those before them.
 fn put_parts_in(spec: &Spec, nodes: &mut Vec<SampleNode>) {
-    for kind in &spec.kinds {
-        let Some(around) = &kind.only_in else {
+    for kind in spec.kinds.iter().rev() {
+        let Some(around) = kind.only_in.first() else {
             continue;
         };
         let id = crate::rust::snake(around);
@@ -297,6 +297,7 @@ fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
     match &property.ty {
         Type::Bool => Sample::Bool(property.default != Default::Bool(true)),
         Type::F64 | Type::Length => Sample::Number(number(spec, property)),
+        Type::String if property.is_shortcut => Sample::Text("Ctrl+Shift+S".into()),
         // With characters of two and four bytes.
         Type::String => Sample::Text(text(&property.name, kind)),
         Type::Insets => {
@@ -333,11 +334,13 @@ mod tests {
     fn every_property_and_event_of_every_kind_is_used() {
         let spec = spec();
         let nodes = every(&spec);
-        let all = || {
-            nodes
-                .iter()
-                .flat_map(|node| std::iter::once(node).chain(&node.parts))
-        };
+        let mut with_parts: Vec<&SampleNode> = nodes.iter().collect();
+        let mut next = 0;
+        while let Some(node) = with_parts.get(next).copied() {
+            with_parts.extend(&node.parts);
+            next += 1;
+        }
+        let all = || with_parts.iter().copied();
         for kind in &spec.kinds {
             let of_kind = || all().filter(|n| n.kind == kind.name);
             for property in properties(&spec, kind).filter(|p| p.name != "id") {

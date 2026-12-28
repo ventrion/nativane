@@ -1,19 +1,21 @@
 //! The classes of the backend, and what AppKit tells them.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Weak;
 
+use objc2::Message as _;
 use objc2::rc::{PartialInit, Retained};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSButton, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSFontSetChangedNotification, NSMenu,
-    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
-    NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate, NSTextInputClient,
-    NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow, NSWindowDelegate,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFontSetChangedNotification,
+    NSMenu, NSMenuDelegate, NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
+    NSMenuItem, NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate,
+    NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
+    NSWindowDelegate, NSWindowDidBecomeMainNotification,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSRect, NSSize, NSString,
@@ -24,7 +26,8 @@ use super::text::TextField;
 use super::view::Way;
 use super::{Command, Key};
 use crate::backend::{Shared, Signal};
-use crate::{event_loop, presence};
+use crate::menu::Press;
+use crate::{event_loop, menu_bar, presence};
 
 thread_local! {
     /// A panic that is on its way around AppKit.
@@ -96,12 +99,20 @@ pub(crate) fn new_content_view(main: MainThreadMarker, listener: &Listener) -> R
     view.into_super()
 }
 
+pub(super) struct OfWindow {
+    shared: Weak<Shared>,
+    /// The key that a view of the application has got, while it may give it on.
+    left: Cell<Option<Retained<NSEvent>>>,
+    /// Whether a key that a Menu has too is on its way to what has the focus.
+    is_kept: Cell<bool>,
+}
+
 define_class!(
     /// A Window. AppKit asks it for the next control whenever the user presses Tab.
     // SAFETY: `NSWindow` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSWindow)]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Weak<Shared>]
+    #[ivars = OfWindow]
     pub(super) struct TabWindow;
 
     impl TabWindow {
@@ -127,15 +138,41 @@ define_class!(
                 shared.note_click(self, event);
                 false
             });
-            if !self.asks(|shared| shared.is_key_taken(self, event)) {
-                // SAFETY: with what this method was called with.
-                unsafe { msg_send![super(self), sendEvent: event] }
+            let press = self.press(event, false);
+            if press == Press::Taken || self.asks(|shared| shared.is_key_taken(self, event)) {
+                return;
             }
+            if press == Press::Kept
+                && let Some(focus) = self.firstResponder()
+            {
+                // A view of the application may have no use for it.
+                let left = self.is_in_host().then(|| event.retain());
+                self.ivars().left.set(left);
+                let before = self.ivars().is_kept.replace(true);
+                // `NSWindow` itself would ask the bar before.
+                focus.keyDown(event);
+                self.ivars().is_kept.set(before);
+                self.ivars().left.set(None);
+                return;
+            }
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), sendEvent: event] }
+        }
+
+        /// A key with Command, and some others, before the bar gets them. AppKit asks the
+        /// window first.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            self.takes_equivalent(event)
         }
 
         /// A key that no view has taken.
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
+            // `NSWindow` would ask the bar again.
+            if self.is_left_to_menus() || self.ivars().is_kept.get() {
+                return;
+            }
             let is_escape = Key::of(event) == Some(Key::Escape);
             if !(is_escape && self.asks(|shared| shared.is_escape_taken(self))) {
                 // SAFETY: with what this method was called with.
@@ -146,6 +183,9 @@ define_class!(
         /// The same of a view that takes text, for which the key is a command.
         #[unsafe(method(doCommandBySelector:))]
         fn do_command(&self, command: Sel) {
+            if self.is_left_to_menus() {
+                return;
+            }
             let is_escape = command == sel!(cancelOperation:);
             if !(is_escape && self.asks(|shared| shared.is_escape_taken(self))) {
                 // SAFETY: with what this method was called with.
@@ -187,17 +227,60 @@ define_class!(
 impl TabWindow {
     /// A window that is allocated, for its initializer.
     pub fn prepare(main: MainThreadMarker, listener: &Listener) -> PartialInit<TabWindow> {
-        TabWindow::alloc(main).set_ivars(listener.ivars().clone())
+        TabWindow::alloc(main).set_ivars(OfWindow {
+            shared: listener.ivars().clone(),
+            left: Cell::new(None),
+            is_kept: Cell::new(false),
+        })
     }
 
-    fn asks(&self, work: impl FnOnce(&Shared) -> bool) -> bool {
-        guard(|| self.ivars().upgrade().is_some_and(|shared| work(&shared)))
+    fn asks<T: Default>(&self, work: impl FnOnce(&Shared) -> T) -> T {
+        guard(|| {
+            let shared = self.ivars().shared.upgrade();
+            shared.map_or_else(T::default, |shared| work(&shared))
+        })
+    }
+
+    fn is_in_host(&self) -> bool {
+        self.asks(|shared| shared.is_in_host(self))
+    }
+
+    fn press(&self, event: &NSEvent, is_left: bool) -> Press {
+        self.asks(|shared| shared.press(self, event, is_left))
+    }
+
+    /// Whether a key is for a view, for the Menus or for the control with the focus, and so
+    /// not for the bar.
+    fn takes_equivalent(&self, event: &NSEvent) -> bool {
+        // SAFETY: with what the method was called with.
+        let own = || -> bool { unsafe { msg_send![super(self), performKeyEquivalent: event] } };
+        let is_in_host = self.is_in_host();
+        if is_in_host && own() {
+            return true;
+        }
+        // A view gets a key with Command in no other way than this.
+        let held = event.modifierFlags();
+        let is_left = is_in_host && held.contains(NSEventModifierFlags::Command);
+        match self.press(event, is_left) {
+            Press::Taken => true,
+            Press::Kept => {
+                self.sendEvent(event);
+                true
+            }
+            Press::Free => !is_in_host && own(),
+        }
+    }
+
+    /// Whether the key that a view of the application has given on chooses an item.
+    fn is_left_to_menus(&self) -> bool {
+        let left = self.ivars().left.take();
+        left.is_some_and(|event| self.press(&event, true) == Press::Taken)
     }
 
     /// Tab has moved the focus.
     fn show_focus(&self) {
         guard(|| {
-            if let Some(shared) = self.ivars().upgrade() {
+            if let Some(shared) = self.ivars().shared.upgrade() {
                 shared.show_focus(self);
             }
         });
@@ -206,7 +289,7 @@ impl TabWindow {
     /// The views of the application in NativeHosts come and go without the backend.
     fn order_tab(&self) {
         guard(|| {
-            if let Some(shared) = self.ivars().upgrade()
+            if let Some(shared) = self.ivars().shared.upgrade()
                 && let Some(node) = shared.node_of(self)
             {
                 shared.order_tab(node);
@@ -232,9 +315,36 @@ define_class!(
             self.tell(|shared| shared.pressed(sender));
         }
 
-        /// The button of an option of a RadioGroup, which is in its view.
+        /// An entry of a menu.
         #[unsafe(method(chosen:))]
-        fn chosen(&self, sender: &NSButton) {
+        fn chosen(&self, sender: &NSMenuItem) {
+            self.tell(|shared| shared.entry_chosen(sender));
+        }
+
+        /// Whether an entry can be chosen, in the menu of the application, which AppKit
+        /// looks after. It also asks for the options of a Select, which always can.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            self.tell(|shared| {
+                let node = shared.node_of(item);
+                node.is_none_or(|node| shared.is_entry_on(node))
+            })
+        }
+
+        /// Any window of the process has come to the front.
+        #[unsafe(method(windowInFront:))]
+        fn window_in_front(&self, notification: &NSNotification) {
+            let window = notification.object();
+            if MainThreadMarker::new().is_some()
+                && let Some(window) = window.and_then(|window| window.downcast::<NSWindow>().ok())
+            {
+                self.tell(|shared| shared.came_to_front(&window));
+            }
+        }
+
+        /// The button of an option of a RadioGroup, which is in its view.
+        #[unsafe(method(optionChosen:))]
+        fn option_chosen(&self, sender: &NSButton) {
             // SAFETY: the returned pointer holds the view.
             let group = unsafe { sender.superview() };
             if let Some(group) = group {
@@ -371,6 +481,19 @@ define_class!(
     // SAFETY: the protocol has no requirements.
     unsafe impl NSTextFieldDelegate for Listener {}
 
+    // SAFETY: the method has the signature of the protocol.
+    unsafe impl NSMenuDelegate for Listener {
+        /// The user is about to see it.
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            self.tell(|shared| {
+                if let Some(node) = shared.node_of(menu) {
+                    shared.enable_menu(node);
+                }
+            });
+        }
+    }
+
     // SAFETY: the methods have the signatures of the protocol.
     unsafe impl NSWindowDelegate for Listener {
         #[unsafe(method(windowShouldClose:))]
@@ -401,6 +524,16 @@ define_class!(
             self.tell_window(notification, Shared::sized);
         }
 
+        #[unsafe(method(windowDidMiniaturize:))]
+        fn window_did_miniaturize(&self, _: &NSNotification) {
+            self.tell(|_| menu_bar::update_now());
+        }
+
+        #[unsafe(method(windowDidDeminiaturize:))]
+        fn window_did_deminiaturize(&self, _: &NSNotification) {
+            self.tell(|_| menu_bar::update_now());
+        }
+
         #[unsafe(method(windowDidExitFullScreen:))]
         fn window_did_exit_full_screen(&self, notification: &NSNotification) {
             self.tell_window(notification, Shared::left_full_screen);
@@ -426,6 +559,8 @@ impl Listener {
             center.addObserver_selector_name_object(&this, sel!(fontsChanged:), name, None);
             let name = Some(NSTextViewDidChangeSelectionNotification);
             center.addObserver_selector_name_object(&this, sel!(selectionChanged:), name, None);
+            let name = Some(NSWindowDidBecomeMainNotification);
+            center.addObserver_selector_name_object(&this, sel!(windowInFront:), name, None);
             let name = Some(NSPreferredScrollerStyleDidChangeNotification);
             center.addObserver_selector_name_object(&this, sel!(barsChanged:), name, None);
             for name in [
@@ -439,6 +574,10 @@ impl Listener {
     }
 
     pub fn as_window_delegate(&self) -> &ProtocolObject<dyn NSWindowDelegate> {
+        ProtocolObject::from_ref(self)
+    }
+
+    pub fn as_menu_delegate(&self) -> &ProtocolObject<dyn NSMenuDelegate> {
         ProtocolObject::from_ref(self)
     }
 

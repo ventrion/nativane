@@ -343,7 +343,7 @@ impl Application {
     /// The position is not kept: what changes later may move the node out of view.
     pub fn scroll_into_view(&self, node: NodeId) -> Result<(), UsageError> {
         let kind = self.kind(node)?;
-        if !kind.is_item() && kind.only_in().is_none() {
+        if !kind.is_item() && kind.only_in().is_empty() {
             return Err(UsageError::AlwaysRoot(kind));
         }
         let mut waiting = self.inner.scroll.borrow_mut();
@@ -603,6 +603,11 @@ impl Application {
             let kind = self.kind(node);
             let kind = kind.map_err(|_| ActionError::StaleNode(node))?;
             action.check(kind)?;
+            if kind == WidgetKind::MenuItem
+                && !self.inner.info.capabilities.contains(&Capability::Menus)
+            {
+                return Err(ActionError::Unsupported);
+            }
             if let Action::SetValue(Value::String(text)) = action
                 && let Ok(Value::Strings(options)) = self.property(node, PropertyId::Options)
                 && !options.contains(text)

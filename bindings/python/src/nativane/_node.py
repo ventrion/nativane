@@ -111,7 +111,8 @@ class TakesChild(Node):
 
     def child(self, child: Child) -> Self:
         """Puts a node into it. It takes only one, so take the present one out first
-        with its ``destroy`` or ``detach``."""
+        with its ``destroy`` or ``detach``. A Window takes any number of Menus
+        besides."""
         _append(self, "child", child)
         return self
 

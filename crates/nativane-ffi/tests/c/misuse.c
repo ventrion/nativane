@@ -740,7 +740,10 @@ static const char *const not_utf8[] = {
 static void refuse_string(nva_node node, const char *name,
                           nva_status (*set)(nva_node, const char *, size_t))
 {
-    CHECK(set(node, "before", NVA_STRLEN) == NVA_OK);
+    /* What was there before. A shortcut does not take any text. */
+    CHECK(set(node, "F5", NVA_STRLEN) == NVA_OK);
+    if (strcmp(name, "shortcut") == 0)
+        REFUSE_VALUE(node, name, set(node, "Ctrl+C", NVA_STRLEN));
     REFUSE_VALUE(node, name, set(node, NULL, 1));
     REFUSE_VALUE(node, name, set(node, NULL, NVA_STRLEN));
     /* As a negative length turns out. */

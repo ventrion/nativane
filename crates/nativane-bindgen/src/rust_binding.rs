@@ -281,6 +281,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
             "impl Child for {name} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
         );
     }
+    child_trait(out, spec, kind);
     if kind.is_closable() {
         let _ = writeln!(
             out,
@@ -364,12 +365,22 @@ fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
 
 fn children(out: &mut String, spec: &Spec, kind: &Kind) {
     let name = &kind.name;
-    let is_only_here = |other: &&Kind| other.only_in.as_ref() == Some(name);
-    if let Some(of) = spec.kinds.iter().find(is_only_here) {
-        return children_of(out, name, &of.name);
+    if let [of] = &kind.takes[..] {
+        return children_of(out, name, of);
     }
+    // Some kinds can be here and not in every container.
+    let has_guests = spec.has_guests(kind);
+    let trait_name = if !kind.takes.is_empty() || has_guests {
+        format!("{name}Child")
+    } else {
+        "Child".to_owned()
+    };
     let doc = match kind.children {
         Children::None => return,
+        Children::One if has_guests => {
+            "Puts a node into it, or adds a [`Menu`] after the others. Besides Menus it takes\n\
+             /// only one, so take the present one out first with its `destroy` or `detach`."
+        }
         Children::One => {
             "Puts a node into it. It takes only one, so take the present one out first with\n\
              /// its `destroy` or `detach`."
@@ -383,7 +394,7 @@ fn children(out: &mut String, spec: &Spec, kind: &Kind) {
         out,
         "/// {doc}\n\
          #[track_caller]\n\
-         pub fn child(&self, child: impl Child) -> {name} {{\n\
+         pub fn child(&self, child: impl {trait_name}) -> {name} {{\n\
          self.0.insert(\"child\", child.node(), None); *self }}\n"
     );
     if kind.children != Children::Any {
@@ -393,18 +404,64 @@ fn children(out: &mut String, spec: &Spec, kind: &Kind) {
         out,
         "/// Adds several nodes of the same kind, as [`child`](Self::child) does.\n\
          #[track_caller]\n\
-         pub fn children<C: Child>(&self, children: impl IntoIterator<Item = C>) -> {name} {{\n\
+         pub fn children<C: {trait_name}>(&self, children: impl IntoIterator<Item = C>) -> {name} {{\n\
          for child in children {{ self.0.insert(\"children\", child.node(), None); }}\n\
          *self }}\n\n\
          /// The same as [`child`](Self::child), but the node is at `index` afterwards,\n\
          /// counted from 0.\n\
          #[track_caller]\n\
-         pub fn insert(&self, index: usize, child: impl Child) -> {name} {{\n\
+         pub fn insert(&self, index: usize, child: impl {trait_name}) -> {name} {{\n\
          self.0.insert(\"insert\", child.node(), Some(index)); *self }}\n\n\
          /// Destroys all its children.\n\
          #[track_caller]\n\
          pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"
     );
+}
+
+/// The trait of what can be in a kind that takes certain kinds only, or that takes some
+/// which no other container does.
+fn child_trait(out: &mut String, spec: &Spec, kind: &Kind) {
+    let name = &kind.name;
+    let guests = spec
+        .kinds
+        .iter()
+        .filter(|other| other.only_in.contains(name));
+    let (what, kinds): (_, Vec<&String>) = match &kind.takes[..] {
+        [_] => return,
+        [] => (
+            "any [`Child`]",
+            guests.map(|other| &other.name).collect::<Vec<_>>(),
+        ),
+        takes => ("", takes.iter().collect()),
+    };
+    if kinds.is_empty() {
+        return;
+    }
+    let links = kinds.iter().map(|kind| format!("[`{kind}`]"));
+    let all: Vec<String> = links
+        .chain((!what.is_empty()).then(|| what.to_owned()))
+        .collect();
+    let _ = writeln!(
+        out,
+        "/// What can be in a [`{name}`]: {}.\n\
+         #[diagnostic::on_unimplemented(\n\
+         message = \"`{{Self}}` cannot be in a `{name}`\",\n\
+         label = \"not a node that a `{name}` takes\")]\n\
+         pub trait {name}Child {{ #[doc(hidden)] fn node(&self) -> &Node; }}\n",
+        all.join(" or ")
+    );
+    if kind.takes.is_empty() {
+        let _ = writeln!(
+            out,
+            "impl<T: Child> {name}Child for T {{ fn node(&self) -> &Node {{ Child::node(self) }} }}\n"
+        );
+    }
+    for of in kinds {
+        let _ = writeln!(
+            out,
+            "impl {name}Child for {of} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
+        );
+    }
 }
 
 /// The methods of a kind that takes only children of the kind `of`.

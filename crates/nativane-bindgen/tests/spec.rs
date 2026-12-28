@@ -215,6 +215,18 @@ fn the_spec_holds_the_first_widget_set() {
             "click",
         ),
         ("Separator", &widget, "", ""),
+        (
+            "Menu",
+            "id visible accessible_label accessible_description enabled",
+            "text",
+            "",
+        ),
+        (
+            "MenuItem",
+            "id visible accessible_label accessible_description enabled",
+            "text checked shortcut role",
+            "click",
+        ),
         ("List", &widget, "row_height", ""),
         ("NativeHost", &widget, "", ""),
     ];
@@ -282,6 +294,8 @@ fn the_spec_holds_the_first_widget_set() {
             value("text_align", "start"),
             ("row_height", Default::Length(None), None),
             value("sort", "none"),
+            text("shortcut"),
+            value("role", "none"),
             ("indeterminate", Default::Bool(false), None),
             ("confirm", Default::String("OK".into()), None),
             text("reject"),
@@ -291,7 +305,7 @@ fn the_spec_holds_the_first_widget_set() {
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         capabilities,
-        ["multiple_windows", "screenshot", "native_host"]
+        ["multiple_windows", "screenshot", "native_host", "menus"]
     );
 }
 
@@ -919,7 +933,8 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window dialog message column row scroll_view label button text_input checkbox toggle \
-         slider progress_bar select radio_group table table_column separator list native_host"
+         slider progress_bar select radio_group table table_column separator menu menu_item \
+         list native_host"
     );
     // It is not in the group `item`, but can be in a Table.
     assert_eq!(

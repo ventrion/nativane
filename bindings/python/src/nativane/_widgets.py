@@ -36,6 +36,9 @@ __all__ = [
     "Dialog",
     "Justify",
     "Label",
+    "Menu",
+    "MenuItem",
+    "MenuRole",
     "Message",
     "NativeHost",
     "ProgressBar",
@@ -142,12 +145,40 @@ class SortOrder(enum.Enum):
     """The largest first."""
 
 
+class MenuRole(enum.Enum):
+    """What a MenuItem is for, if every platform has such an item."""
+
+    __module__ = "nativane"
+
+    NONE = 701
+    """Something of the application."""
+    ABOUT = 702
+    """Tells about the application, which shows that in its handler."""
+    SETTINGS = 703
+    """Opens the settings of the application, which does that in its handler."""
+    QUIT = 704
+    """Asks each Window to close."""
+    UNDO = 705
+    """Takes back the last edit in the control with the focus."""
+    REDO = 706
+    """Repeats what was taken back."""
+    CUT = 707
+    """Moves what is selected to the clipboard."""
+    COPY = 708
+    """Copies what is selected to the clipboard."""
+    PASTE = 709
+    """Puts in what the clipboard has."""
+    SELECT_ALL = 710
+    """Selects all in the control with the focus."""
+
+
 _ALIGN = enum_type(Align)
 _ALIGN_SELF = enum_type(AlignSelf)
 _JUSTIFY = enum_type(Justify)
 _SCROLL_AXIS = enum_type(ScrollAxis)
 _TEXT_ALIGN = enum_type(TextAlign)
 _SORT_ORDER = enum_type(SortOrder)
+_MENU_ROLE = enum_type(MenuRole)
 
 
 class Window(TakesChild, Closable):
@@ -1891,7 +1922,7 @@ class Button(Focusable, Child):
         return self
 
     def on_click(self, handler: Callable[[], object]) -> Button:
-        """The user activated the button, or the header of a column.
+        """The user activated the button, the header of a column or the item of a menu.
 
         It replaces the handler set before.
         """
@@ -2414,7 +2445,7 @@ class Checkbox(Focusable, Child):
         return self
 
     def checked(self, checked: bool | Signal[bool]) -> Checkbox:
-        """Whether the box is checked.
+        """Whether the box, the switch or the item of a menu is checked.
 
         Default: ``False``.
         """
@@ -2431,8 +2462,8 @@ class Checkbox(Focusable, Child):
     def on_change(self, handler: Callable[[bool], object]) -> Checkbox:
         """The user changed the node's value.
 
-        The handler gets ``checked``: Whether the box is checked. It replaces the
-        handler set before.
+        The handler gets ``checked``: Whether the box, the switch or the item of a menu
+        is checked. It replaces the handler set before.
         """
         set_handler(
             self, "on_change", run_bool_event, library.nva_checkbox_on_change, handler
@@ -2676,7 +2707,7 @@ class Toggle(Focusable, Child):
         return self
 
     def checked(self, checked: bool | Signal[bool]) -> Toggle:
-        """Whether the box is checked.
+        """Whether the box, the switch or the item of a menu is checked.
 
         Default: ``False``.
         """
@@ -2693,8 +2724,8 @@ class Toggle(Focusable, Child):
     def on_change(self, handler: Callable[[bool], object]) -> Toggle:
         """The user changed the node's value.
 
-        The handler gets ``checked``: Whether the box is checked. It replaces the
-        handler set before.
+        The handler gets ``checked``: Whether the box, the switch or the item of a menu
+        is checked. It replaces the handler set before.
         """
         set_handler(
             self, "on_change", run_bool_event, library.nva_toggle_on_change, handler
@@ -4214,7 +4245,7 @@ class TableColumn(Child):
         return self
 
     def on_click(self, handler: Callable[[], object]) -> TableColumn:
-        """The user activated the button, or the header of a column.
+        """The user activated the button, the header of a column or the item of a menu.
 
         It replaces the handler set before.
         """
@@ -4441,6 +4472,262 @@ class Separator(Child):
             library.nva_separator_set_align_self,
             library.nva_separator_bind_align_self,
             align_self,
+        )
+        return self
+
+
+class Menu(TakesChildren, Child):
+    """A list of commands that opens: in the menu bar of a Window, or beside an item of
+    another Menu. A Separator divides its items.
+
+    Made by ``Ui.menu``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Menu:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_menu_set_id, library.nva_menu_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Menu:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_menu_set_visible,
+            library.nva_menu_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Menu:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_menu_set_accessible_label,
+            library.nva_menu_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Menu:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_menu_set_accessible_description,
+            library.nva_menu_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Menu:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_menu_set_enabled,
+            library.nva_menu_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Menu:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_menu_set_text,
+            library.nva_menu_bind_text,
+            text,
+        )
+        return self
+
+
+class MenuItem(Child):
+    """A command in a Menu.
+
+    Made by ``Ui.menu_item``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> MenuItem:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_menu_item_set_id,
+            library.nva_menu_item_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> MenuItem:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_menu_item_set_visible,
+            library.nva_menu_item_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> MenuItem:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_menu_item_set_accessible_label,
+            library.nva_menu_item_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> MenuItem:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_menu_item_set_accessible_description,
+            library.nva_menu_item_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> MenuItem:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_menu_item_set_enabled,
+            library.nva_menu_item_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> MenuItem:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_menu_item_set_text,
+            library.nva_menu_item_bind_text,
+            text,
+        )
+        return self
+
+    def checked(self, checked: bool | Signal[bool]) -> MenuItem:
+        """Whether the box, the switch or the item of a menu is checked.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "checked",
+            BOOL,
+            library.nva_menu_item_set_checked,
+            library.nva_menu_item_bind_checked,
+            checked,
+        )
+        return self
+
+    def shortcut(self, shortcut: str | Signal[str]) -> MenuItem:
+        """Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl,
+        Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up
+        or Plus. Ctrl is Command on macOS. Empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "shortcut",
+            STRING,
+            library.nva_menu_item_set_shortcut,
+            library.nva_menu_item_bind_shortcut,
+            shortcut,
+        )
+        return self
+
+    def role(self, role: MenuRole | Signal[MenuRole]) -> MenuItem:
+        """What the item is for, if every platform has such an item. It then has the
+        text and the shortcut of the platform where the application sets none.
+
+        Default: ``MenuRole.NONE``.
+        """
+        set_property(
+            self,
+            "role",
+            _MENU_ROLE,
+            library.nva_menu_item_set_role,
+            library.nva_menu_item_bind_role,
+            role,
+        )
+        return self
+
+    def on_click(self, handler: Callable[[], object]) -> MenuItem:
+        """The user activated the button, the header of a column or the item of a menu.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_click", run_event, library.nva_menu_item_on_click, handler
         )
         return self
 
@@ -4825,6 +5112,23 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Separator(self, create(self, "separator", library.nva_separator_new))
+
+    def menu(self) -> Menu:
+        """Makes a ``Menu``. A list of commands that opens: in the menu bar of a Window,
+        or beside an item of another Menu. A Separator divides its items.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Menu(self, create(self, "menu", library.nva_menu_new))
+
+    def menu_item(self) -> MenuItem:
+        """Makes a ``MenuItem``. A command in a Menu.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return MenuItem(self, create(self, "menu_item", library.nva_menu_item_new))
 
     def native_host(self) -> NativeHost:
         """Makes a ``NativeHost``. Hosts one platform widget supplied by the

@@ -621,6 +621,16 @@ fn set_state(list: HWND, row: usize, state: LIST_VIEW_ITEM_STATE_FLAGS, is_on: b
     send(list, LVM_SETITEMSTATE, row, &raw const item as isize);
 }
 
+/// Whether the user can select all rows of a Table.
+pub(crate) fn takes_all_rows(list: HWND) -> bool {
+    is_multiple(list) && super::is_enabled(list)
+}
+
+/// Selects all rows, where several can be.
+pub(crate) fn select_all_rows(list: HWND) {
+    set_state(list, NO_ROW, LVIS_SELECTED, true);
+}
+
 /// Selects these rows and no other. `old` is what is selected. The list view knows no
 /// message for a range, so this takes the way with the fewest rows: from what is
 /// selected, from none or from all.
@@ -782,7 +792,7 @@ pub(super) unsafe extern "system" fn table_procedure(
                 let is_held = |key: u16| GetKeyState(key.into()) < 0;
                 let others = is_held(VK_SHIFT.0) || is_held(VK_MENU.0);
                 if is_held(VK_CONTROL.0) && !others && is_multiple(list) {
-                    set_state(list, NO_ROW, LVIS_SELECTED, true);
+                    select_all_rows(list);
                     return LRESULT(0);
                 }
             }

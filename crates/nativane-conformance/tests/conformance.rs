@@ -173,7 +173,7 @@ mod suite {
         fn break_property(&self, defect: &str, pair: &str) -> Result<(), Failed> {
             let fault = format!("{defect} {pair}");
             let failure = self.first_to_fail(&fault, |covered| covered.has_property(pair))?;
-            let difference = match (failure, no_effect(pair)) {
+            let difference = match (failure, no_effect(defect, pair)) {
                 (Some(_), None) | (None, Some(_)) => return Ok(()),
                 (None, None) => format!(
                     "no scenario that reads {pair} fails with a backend {fault}: \
@@ -192,7 +192,7 @@ mod suite {
             let fault = format!("without value {value}");
             let failure = self.first_to_fail(&fault, |covered| covered.has_value(value))?;
             let property = value.split('.').next().unwrap_or_default();
-            let difference = match (failure, no_effect(property)) {
+            let difference = match (failure, no_effect("without", property)) {
                 (Some(_), None) | (None, Some(_)) => return Ok(()),
                 (None, None) => format!("no scenario that reads {value} fails {fault}"),
                 (Some(failure), Some(_)) => format!(

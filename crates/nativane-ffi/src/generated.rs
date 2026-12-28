@@ -5,7 +5,7 @@
 
 use std::ffi::{c_char, c_void};
 
-use nativane_core::{Align, AlignSelf, Justify, ScrollAxis, SortOrder, TextAlign};
+use nativane_core::{Align, AlignSelf, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign};
 use nativane_core::{Capability, EventKind, PropertyId, Value, WidgetKind};
 
 use crate::callback::{self, Callback, Origin};
@@ -43,6 +43,7 @@ pub(crate) fn capability(code: i32) -> Option<Capability> {
         1 => Some(Capability::MultipleWindows),
         2 => Some(Capability::Screenshot),
         3 => Some(Capability::NativeHost),
+        4 => Some(Capability::Menus),
         _ => None,
     }
 }
@@ -71,6 +72,16 @@ pub(crate) fn enum_value(code: i32) -> Option<Value> {
         601 => SortOrder::None.into(),
         602 => SortOrder::Ascending.into(),
         603 => SortOrder::Descending.into(),
+        701 => MenuRole::None.into(),
+        702 => MenuRole::About.into(),
+        703 => MenuRole::Settings.into(),
+        704 => MenuRole::Quit.into(),
+        705 => MenuRole::Undo.into(),
+        706 => MenuRole::Redo.into(),
+        707 => MenuRole::Cut.into(),
+        708 => MenuRole::Copy.into(),
+        709 => MenuRole::Paste.into(),
+        710 => MenuRole::SelectAll.into(),
         _ => return None,
     };
     Some(value)
@@ -11780,6 +11791,686 @@ unsafe extern "C" fn nva_separator_bind_align_self(
             signals,
             value,
         )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_new(app: u64) -> u64 {
+    export(c"nva_menu_new", app, move || {
+        node::create(app, WidgetKind::Menu)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_set_id(node: u64, value: *const c_char, value_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_set_id", node, move || {
+        node::set_string(WidgetKind::Menu, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_bind_id", node, move || {
+        node::bind(WidgetKind::Menu, PropertyId::Id, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_menu_set_visible", node, move || {
+        node::set_bool(WidgetKind::Menu, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_bind_visible", node, move || {
+        node::bind(WidgetKind::Menu, PropertyId::Visible, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_set_accessible_label", node, move || {
+        node::set_string(WidgetKind::Menu, PropertyId::AccessibleLabel, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::Menu,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_set_accessible_description", node, move || {
+        node::set_string(
+            WidgetKind::Menu,
+            PropertyId::AccessibleDescription,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_bind_accessible_description", node, move || {
+        node::bind(
+            WidgetKind::Menu,
+            PropertyId::AccessibleDescription,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_set_enabled(node: u64, value: i32) -> i32 {
+    export(c"nva_menu_set_enabled", node, move || {
+        node::set_bool(WidgetKind::Menu, PropertyId::Enabled, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_bind_enabled(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_bind_enabled",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_bind_enabled", node, move || {
+        node::bind(WidgetKind::Menu, PropertyId::Enabled, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_set_text(node: u64, value: *const c_char, value_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_set_text", node, move || {
+        node::set_string(WidgetKind::Menu, PropertyId::Text, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_bind_text(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_bind_text",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_bind_text", node, move || {
+        node::bind(WidgetKind::Menu, PropertyId::Text, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_item_new(app: u64) -> u64 {
+    export(c"nva_menu_item_new", app, move || {
+        node::create(app, WidgetKind::MenuItem)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_set_id(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_item_set_id", node, move || {
+        node::set_string(WidgetKind::MenuItem, PropertyId::Id, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_id(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_id",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_id", node, move || {
+        node::bind(WidgetKind::MenuItem, PropertyId::Id, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_item_set_visible(node: u64, value: i32) -> i32 {
+    export(c"nva_menu_item_set_visible", node, move || {
+        node::set_bool(WidgetKind::MenuItem, PropertyId::Visible, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_visible(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_visible",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_visible", node, move || {
+        node::bind(
+            WidgetKind::MenuItem,
+            PropertyId::Visible,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_set_accessible_label(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_item_set_accessible_label", node, move || {
+        node::set_string(
+            WidgetKind::MenuItem,
+            PropertyId::AccessibleLabel,
+            node,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_accessible_label(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_accessible_label",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_accessible_label", node, move || {
+        node::bind(
+            WidgetKind::MenuItem,
+            PropertyId::AccessibleLabel,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_set_accessible_description(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(
+        c"nva_menu_item_set_accessible_description",
+        node,
+        move || {
+            node::set_string(
+                WidgetKind::MenuItem,
+                PropertyId::AccessibleDescription,
+                node,
+                value,
+            )
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_accessible_description(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_accessible_description",
+                handle: node,
+            },
+        )
+    };
+    export(
+        c"nva_menu_item_bind_accessible_description",
+        node,
+        move || {
+            node::bind(
+                WidgetKind::MenuItem,
+                PropertyId::AccessibleDescription,
+                node,
+                signals,
+                value,
+            )
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_item_set_enabled(node: u64, value: i32) -> i32 {
+    export(c"nva_menu_item_set_enabled", node, move || {
+        node::set_bool(WidgetKind::MenuItem, PropertyId::Enabled, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_enabled(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_enabled",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_enabled", node, move || {
+        node::bind(
+            WidgetKind::MenuItem,
+            PropertyId::Enabled,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_set_text(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_item_set_text", node, move || {
+        node::set_string(WidgetKind::MenuItem, PropertyId::Text, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_text(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_text",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_text", node, move || {
+        node::bind(WidgetKind::MenuItem, PropertyId::Text, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_item_set_checked(node: u64, value: i32) -> i32 {
+    export(c"nva_menu_item_set_checked", node, move || {
+        node::set_bool(WidgetKind::MenuItem, PropertyId::Checked, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_checked(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_checked",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_checked", node, move || {
+        node::bind(
+            WidgetKind::MenuItem,
+            PropertyId::Checked,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_set_shortcut(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_menu_item_set_shortcut", node, move || {
+        node::set_string(WidgetKind::MenuItem, PropertyId::Shortcut, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_shortcut(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_shortcut",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_shortcut", node, move || {
+        node::bind(
+            WidgetKind::MenuItem,
+            PropertyId::Shortcut,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_menu_item_set_role(node: u64, value: i32) -> i32 {
+    export(c"nva_menu_item_set_role", node, move || {
+        node::set_enum(WidgetKind::MenuItem, PropertyId::Role, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_bind_role(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_bind_role",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_bind_role", node, move || {
+        node::bind(WidgetKind::MenuItem, PropertyId::Role, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_menu_item_on_click(
+    node: u64,
+    handler: Option<callback::EventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_menu_item_on_click",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_menu_item_on_click", node, move || {
+        node::on_event(WidgetKind::MenuItem, EventKind::Click, node, handler)
     })
 }
 

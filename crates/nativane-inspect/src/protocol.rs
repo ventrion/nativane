@@ -593,6 +593,12 @@ pub enum Defect {
         /// All nodes with the id, also invisible ones.
         paths: Vec<String>,
     },
+    /// Several items in the Menus of a window that the user can operate have the same
+    /// shortcut. Reported once, at the first one.
+    DuplicateShortcut {
+        /// All these items.
+        paths: Vec<String>,
+    },
     /// A control has neither a text nor an accessible label.
     MissingAccessibleName,
     /// The platform shows the node elsewhere than the layout has put it.

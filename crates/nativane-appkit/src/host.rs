@@ -144,7 +144,9 @@ impl Shared {
         let content = self.contents.borrow_mut().remove(&node);
         if let Some(content) = content {
             restore_order(content.order);
-            self.dead.borrow_mut().push(content.view.into_super());
+            self.dead
+                .borrow_mut()
+                .push(content.view.into_super().into_super());
         }
         self.content_changed(node);
         None
@@ -214,7 +216,7 @@ impl Shared {
         restore_order(order);
         self.placing(|| view.removeFromSuperview());
         // AppKit may be in the middle of one of its methods.
-        self.dead.borrow_mut().push(view.into_super());
+        self.dead.borrow_mut().push(view.into_super().into_super());
     }
 
     fn placing(&self, work: impl FnOnce()) {

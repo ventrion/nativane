@@ -1182,6 +1182,69 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_separator_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_menu_new": "Node(App)",
+    "nva_menu_set_id": "Status(Node, Text, Size)",
+    "nva_menu_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_set_visible": "Status(Node, Bool)",
+    "nva_menu_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_menu_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_menu_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_set_enabled": "Status(Node, Bool)",
+    "nva_menu_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_set_text": "Status(Node, Text, Size)",
+    "nva_menu_bind_text": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_new": "Node(App)",
+    "nva_menu_item_set_id": "Status(Node, Text, Size)",
+    "nva_menu_item_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_visible": "Status(Node, Bool)",
+    "nva_menu_item_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_menu_item_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_menu_item_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_enabled": "Status(Node, Bool)",
+    "nva_menu_item_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_text": "Status(Node, Text, Size)",
+    "nva_menu_item_bind_text": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_checked": "Status(Node, Bool)",
+    "nva_menu_item_bind_checked": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_shortcut": "Status(Node, Text, Size)",
+    "nva_menu_item_bind_shortcut": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_set_role": "Status(Node, I32)",
+    "nva_menu_item_bind_role": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_menu_item_on_click": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
     "nva_native_host_new": "Node(App)",
     "nva_native_host_set_id": "Status(Node, Text, Size)",
     "nva_native_host_bind_id": (
