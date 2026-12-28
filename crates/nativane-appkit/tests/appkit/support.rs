@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
@@ -19,7 +19,7 @@ use nativane_core::{
 };
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, Imp, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
@@ -589,9 +589,23 @@ impl Drop for Front {
 static HAS_NAVIGATION: AtomicBool = AtomicBool::new(false);
 /// How many times a Space has gone down on a button.
 static SPACES: AtomicUsize = AtomicUsize::new(0);
-/// What macOS has for a key that goes down on a button, and for whether Tab leads to one.
-static KEY_DOWN: OnceLock<Imp> = OnceLock::new();
-static KEY_VIEW: OnceLock<Imp> = OnceLock::new();
+/// The classes of buttons whose methods are replaced, each with what macOS has for whether
+/// Tab leads to one, and for a key that goes down on it.
+static BUTTONS: Mutex<Vec<(&'static AnyClass, Imp, Imp)>> = Mutex::new(Vec::new());
+
+/// What the class of this button had before, for those two.
+fn own_of(view: *mut AnyObject) -> (Imp, Imp) {
+    // SAFETY: the methods are those of classes of buttons.
+    let class = unsafe { &*view }.class();
+    let classes = std::iter::successors(Some(class), |class| class.superclass());
+    let replaced = BUTTONS.lock().unwrap();
+    let mut found = classes.filter_map(|class| {
+        let mut all = replaced.iter();
+        all.find(|(other, ..)| std::ptr::eq(*other, class))
+    });
+    let (_, key_view, key_down) = found.next().expect("a class that is replaced");
+    (*key_view, *key_down)
+}
 
 /// Has the buttons of the backend behave as with the setting "Keyboard navigation", as far
 /// as Tab goes, and counts the Spaces that reach one, for as long as this is there. Whether
@@ -609,7 +623,7 @@ impl Buttons {
             // SAFETY: the method that was there before, with what this was called with.
             unsafe {
                 let own: extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool =
-                    std::mem::transmute(*KEY_VIEW.get().unwrap());
+                    std::mem::transmute(own_of(view).0);
                 own(view, name)
             }
         }
@@ -622,25 +636,27 @@ impl Buttons {
             // SAFETY: the method that was there before, with what this was called with.
             unsafe {
                 let own: extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent) =
-                    std::mem::transmute(*KEY_DOWN.get().unwrap());
+                    std::mem::transmute(own_of(view).1);
                 own(view, name, event);
             }
         }
-        KEY_DOWN.get_or_init(|| {
-            let class = button.class();
-            let key_view = class.instance_method(sel!(canBecomeKeyView)).unwrap();
-            KEY_VIEW.get_or_init(|| key_view.implementation());
-            let own = class.instance_method(sel!(keyDown:)).unwrap();
-            let own = own.implementation();
+        let class = button.class();
+        let [key_view, own] = [sel!(canBecomeKeyView), sel!(keyDown:)].map(|name| {
+            let method = class.instance_method(name).unwrap();
+            method.implementation()
+        });
+        let new = can_become_key_view as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+        // SAFETY: a method is such a pointer.
+        let new = unsafe {
+            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(new)
+        };
+        // One may have them already from the class that it is made from.
+        if key_view as usize != new as usize {
+            BUTTONS.lock().unwrap().push((class, key_view, own));
             // SAFETY: the methods have these signatures, and the class is one of this
             // process.
             unsafe {
                 let class = std::ptr::from_ref(class).cast_mut();
-                let new = can_become_key_view as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
-                let new = std::mem::transmute::<
-                    extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,
-                    Imp,
-                >(new);
                 let name = sel!(canBecomeKeyView);
                 objc2::ffi::class_replaceMethod(class, name, new, c"B@:".as_ptr());
                 let new = key_down as extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent);
@@ -651,8 +667,7 @@ impl Buttons {
                 let name = sel!(keyDown:);
                 objc2::ffi::class_replaceMethod(class, name, new, c"v@:@".as_ptr());
             }
-            own
-        });
+        }
         HAS_NAVIGATION.store(true, Ordering::Relaxed);
         SPACES.store(0, Ordering::Relaxed);
         Buttons(())
