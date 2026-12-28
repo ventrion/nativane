@@ -1040,7 +1040,12 @@ impl Shared {
                     };
                     let index = index.min(entry.children.len());
                     entry.children.insert(index, child);
-                    let previous = index.checked_sub(1).map(|before| entry.children[before]);
+                    let before = entry.children[..index].to_vec();
+                    let is_menu = |id: &NodeId| {
+                        let entry = nodes.get(id);
+                        entry.is_some_and(|entry| entry.kind == WidgetKind::Menu)
+                    };
+                    let previous = before.into_iter().rev().find(|id| !is_menu(id));
                     if let Some(entry) = nodes.get_mut(&child) {
                         entry.parent = Some(parent);
                     }
@@ -1049,7 +1054,9 @@ impl Shared {
                 if let Some((table, column)) = self.in_table(parent, child) {
                     table.insert(index, &column);
                 }
-                if let (Some(host), Some(widget)) = (self.host(parent), self.widget(child)) {
+                if self.kind(child) != Some(WidgetKind::Menu)
+                    && let (Some(host), Some(widget)) = (self.host(parent), self.widget(child))
+                {
                     if let Some(kind) = self.kind(parent) {
                         controls::lie_across(&widget, kind);
                     }

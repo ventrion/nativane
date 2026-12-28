@@ -372,6 +372,7 @@ pub(crate) fn inline_style(
         | WidgetKind::Select
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {}
+        WidgetKind::Menu | WidgetKind::MenuItem => css.push_str("display:none;"),
     }
     css
 }

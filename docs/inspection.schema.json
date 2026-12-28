@@ -371,6 +371,27 @@
           ]
         },
         {
+          "description": "Several items in the Menus of a window that the user can operate have the same\nshortcut. Reported once, at the first one.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "description": "All these items.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate_shortcut"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
           "description": "A control has neither a text nor an accessible label.",
           "type": "object",
           "properties": {
@@ -548,6 +569,27 @@
             "type": {
               "type": "string",
               "const": "duplicate_id"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "Several items in the Menus of a window that the user can operate have the same\nshortcut. Reported once, at the first one.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "description": "All these items.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate_shortcut"
             }
           },
           "required": [

@@ -228,6 +228,11 @@ pub(crate) fn create(
         WidgetKind::ProgressBar => (Progress::new().upcast(), None),
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
+        // Not built yet: in no window, so nothing of them is shown.
+        WidgetKind::Menu | WidgetKind::MenuItem => (
+            gtk4::Box::new(gtk4::Orientation::Vertical, 0).upcast(),
+            None,
+        ),
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.

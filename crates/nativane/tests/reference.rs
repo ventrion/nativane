@@ -10,9 +10,9 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, MenuItem,
-    MenuRole, ProgressBar, Row, RunError, Select, Separator, Slider, SortOrder, State, Table, TextAlign, TextInput, Toggle, Ui,
-    Window,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, MenuItem, MenuRole,
+    ProgressBar, Row, RunError, Select, Separator, Slider, SortOrder, State, Table, TextAlign,
+    TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.

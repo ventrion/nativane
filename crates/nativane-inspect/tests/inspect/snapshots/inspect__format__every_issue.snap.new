@@ -1,0 +1,129 @@
+---
+source: crates/nativane-inspect/tests/inspect/format.rs
+assertion_line: 180
+expression: text
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "issues": [
+      {
+        "id": "twin",
+        "path": "main/column[0]/button[0]",
+        "kind": "Button",
+        "type": "text_clipped",
+        "required_width": 56,
+        "required_height": 24,
+        "actual_width": 20,
+        "actual_height": 24,
+        "message": "The text needs a width of 56 but the Button is only 20 wide: make it at least 56 wide or shorten the text."
+      },
+      {
+        "id": "twin",
+        "path": "main/column[0]/button[0]",
+        "kind": "Button",
+        "type": "frame_mismatch",
+        "expected": [
+          0,
+          0,
+          48,
+          24
+        ],
+        "actual": [
+          0,
+          0,
+          20,
+          24
+        ],
+        "message": "The platform shows the Button as 20 x 24 at 0,0, but the layout has computed 48 x 24 at 0,0: give it a size that the platform's control accepts, or report a bug in the backend."
+      },
+      {
+        "id": "twin",
+        "path": "main/column[0]/button[0]",
+        "kind": "Button",
+        "type": "duplicate_id",
+        "paths": [
+          "main/column[0]/button[0]",
+          "main/column[0]/label[0]"
+        ],
+        "message": "The id \"twin\" belongs to 2 nodes: give each of them its own id (main/column[0]/button[0], main/column[0]/label[0])."
+      },
+      {
+        "id": "twin",
+        "path": "main/column[0]/label[0]",
+        "kind": "Label",
+        "type": "zero_size",
+        "width": 40,
+        "height": 0,
+        "message": "The Label is shown but only 40 x 0 in size: give it a larger width and height, or let its container leave it space."
+      },
+      {
+        "id": "twin",
+        "path": "main/column[0]/label[0]",
+        "kind": "Label",
+        "type": "frame_mismatch",
+        "expected": [
+          0,
+          24,
+          32,
+          16
+        ],
+        "actual": [
+          0,
+          24,
+          40,
+          0
+        ],
+        "message": "The platform shows the Label as 40 x 0 at 0,24, but the layout has computed 32 x 16 at 0,24: give it a size that the platform's control accepts, or report a bug in the backend."
+      },
+      {
+        "id": "",
+        "path": "main/column[0]/label[1]",
+        "kind": "Label",
+        "type": "overflow",
+        "side": "right",
+        "amount": 20,
+        "children": 1,
+        "message": "The Label sticks out 20 px at the right of its parent main/column[0]: make the parent larger or its content smaller."
+      },
+      {
+        "id": "",
+        "path": "main/column[0]/label[1]",
+        "kind": "Label",
+        "type": "frame_mismatch",
+        "expected": [
+          0,
+          40,
+          40,
+          16
+        ],
+        "actual": [
+          180,
+          24,
+          40,
+          16
+        ],
+        "message": "The platform shows the Label as 40 x 16 at 180,24, but the layout has computed 40 x 16 at 0,40: give it a size that the platform's control accepts, or report a bug in the backend."
+      },
+      {
+        "id": "nameless",
+        "path": "main/column[0]/text_input[0]",
+        "kind": "TextInput",
+        "type": "missing_accessible_name",
+        "message": "The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name."
+      },
+      {
+        "id": "",
+        "path": "main/menu[0]/menu_item[0]",
+        "kind": "MenuItem",
+        "type": "duplicate_shortcut",
+        "paths": [
+          "main/menu[0]/menu_item[0]",
+          "main/menu[0]/menu_item[1]"
+        ],
+        "message": "2 items have the shortcut Ctrl+S, which chooses only the first: give each its own (main/menu[0]/menu_item[0], main/menu[0]/menu_item[1])."
+      }
+    ]
+  }
+}

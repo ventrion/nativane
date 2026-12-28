@@ -10,6 +10,7 @@ mod closing;
 mod containers;
 mod dialogs;
 mod items;
+mod menus;
 mod messages;
 mod native_host;
 mod progress_bar;
@@ -40,6 +41,8 @@ pub static SCENARIOS: &[Scenario] = &[
     chosen::CHOSEN,
     chosen::CHOSEN_ROWS,
     toggle::TOGGLE,
+    menus::MENUS,
+    menus::MENUS_ANYWHERE,
     select::SELECT,
     separator::SEPARATOR,
     slider::SLIDER,

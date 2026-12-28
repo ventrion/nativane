@@ -12,8 +12,8 @@
 use std::collections::BTreeSet;
 
 use nativane::untyped::{
-    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, ScrollAxis,
-    SortOrder, TextAlign, Value, ValueType, WidgetKind,
+    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, MenuRole, PropertyId,
+    ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -83,6 +83,22 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "Table.multiple",
         "the core says what can be selected, and the inspection does not see how \
          the control lets the user select",
+    ),
+    (
+        "shortcut",
+        "the inspection presses no keys, so the tests of each platform do",
+    ),
+    (
+        "MenuItem.checked",
+        "the inspection does not see a menu, so not the mark either",
+    ),
+    (
+        "MenuItem.text",
+        "the inspection does not see a menu, and no size depends on it",
+    ),
+    (
+        "Menu.text",
+        "the inspection does not see a menu, and no size depends on it",
     ),
     ("placeholder", "it changes no size, and it is no name"),
     (
@@ -182,12 +198,15 @@ pub fn is_unfinished(kind: WidgetKind, backend: &str) -> bool {
 /// the capabilities that it does not have, and the kinds that it does not have
 /// yet.
 fn spec(backend: &str, capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
-    let is_there = |kind: &&WidgetKind| !is_unfinished(**kind, backend);
+    let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
+    let is_there = |kind: &&WidgetKind| {
+        let is_of_menus = matches!(kind, WidgetKind::Menu | WidgetKind::MenuItem);
+        !is_unfinished(**kind, backend) && (!is_of_menus || has(Capability::Menus))
+    };
     let mut entries = of_kinds(WidgetKind::ALL.iter().filter(is_there));
     let unfinished = WidgetKind::ALL.iter().filter(|kind| !is_there(kind));
     let mut impossible = of_kinds(unfinished);
     impossible.0.retain(|entry| !entries.0.contains(entry));
-    let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
     for kind in WidgetKind::ALL.iter().filter(|kind| kind.is_focusable()) {
         // A NativeHost takes the focus only with something in it.
         let can = *kind != WidgetKind::NativeHost || has(Capability::NativeHost);
@@ -260,6 +279,10 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
             let values = TextAlign::ALL.iter().copied();
             values.map(EnumValue::TextAlign).collect()
         }
+        EnumId::MenuRole => MenuRole::ALL
+            .iter()
+            .map(|value| EnumValue::MenuRole(*value))
+            .collect(),
         EnumId::SortOrder => {
             let values = SortOrder::ALL.iter().copied();
             values.map(EnumValue::SortOrder).collect()

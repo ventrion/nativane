@@ -1,7 +1,9 @@
 //! Each rule just inside and just outside its limit, and that a defect is
 //! reported once.
 
-use nativane_core::{NodeId, Observed, PropertyId, Rect, Size, WidgetKind};
+use nativane_core::{
+    EnumValue, MenuRole, NodeId, Observed, PropertyId, Rect, Size, Value, WidgetKind,
+};
 use serde_json::{Value as Json, json};
 
 use nativane_headless::StandIn;
@@ -289,6 +291,33 @@ fn duplicate_id() {
     let issue = json!({ "type": "duplicate_id", "paths": paths });
     assert_eq!(ui.issues(), [(paths[1].to_string(), issue)]);
     ui.set(shown, PropertyId::Visible, false);
+    assert_eq!(ui.issues(), []);
+}
+
+#[test]
+fn duplicate_shortcut_and_names_in_a_menu() {
+    let ui = Ui::new();
+    let (window, _) = ui.window("main");
+    let (other, _) = ui.window("other");
+    let item = |window, name| {
+        let menu = ui.add(window, WidgetKind::Menu, "", "File");
+        let item = ui.add(menu, WidgetKind::MenuItem, "", name);
+        ui.set(item, PropertyId::Shortcut, "ctrl+s");
+        item
+    };
+    let first = item(window, "Save");
+    item(window, "Send");
+    item(other, "Save");
+    let paths = ["main/menu[0]/menu_item[0]", "main/menu[1]/menu_item[0]"];
+    let issue = json!({ "type": "duplicate_shortcut", "paths": paths });
+    assert_eq!(ui.issues(), [(paths[0].to_string(), issue)]);
+    ui.set(first, PropertyId::Enabled, false);
+    assert_eq!(ui.issues(), []);
+    ui.set(first, PropertyId::Text, "");
+    let nameless = json!({ "type": "missing_accessible_name" });
+    assert_eq!(ui.issues(), [(paths[0].to_string(), nameless)]);
+    let quit = Value::Enum(EnumValue::MenuRole(MenuRole::Quit));
+    ui.set(first, PropertyId::Role, quit);
     assert_eq!(ui.issues(), []);
 }
 

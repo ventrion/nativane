@@ -47,7 +47,7 @@ pub(crate) struct Entry {
     /// The frame that the core has computed, if it does the layout.
     pub computed: Option<Rect>,
     pub issues: Vec<Issue>,
-    properties: BTreeMap<String, PropertyValue>,
+    pub properties: BTreeMap<String, PropertyValue>,
     /// Those in view, for a Table.
     rows: Option<Rows>,
 }

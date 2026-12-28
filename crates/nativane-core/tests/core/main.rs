@@ -8,6 +8,7 @@ mod mirror;
 mod post;
 mod recording;
 mod rules;
+mod shortcuts;
 mod signals;
 mod strings;
 mod tree;

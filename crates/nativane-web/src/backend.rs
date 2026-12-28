@@ -557,6 +557,12 @@ impl Page {
                 column = Some(made);
                 (element.clone(), element, "nv-header", listeners)
             }
+            // A page has no menu bar: `inline_style` shows neither them nor what is
+            // in them.
+            WidgetKind::Menu | WidgetKind::MenuItem => {
+                let element = create_element(document, "div")?;
+                (element.clone(), element, "nv-menu", Vec::new())
+            }
             WidgetKind::Separator => {
                 let element = create_element(document, "div")?;
                 set_attribute(&element, "role", "separator")?;
@@ -879,7 +885,7 @@ impl Page {
             // The core sends the places of the selected rows instead.
             PropertyId::Selection => {}
             // Of a TableColumn, which has taken it.
-            PropertyId::TextAlign | PropertyId::Sort => {}
+            PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}
             PropertyId::Align => {
                 restyle(nodes, node);
                 // It says whether a ScrollView fills it.

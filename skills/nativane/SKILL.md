@@ -137,6 +137,7 @@ What is not obvious about the actions:
 | `overflow` | A node sticks out of its parent: remove a fixed size of the parent, or give the child less. |
 | `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height; a ScrollView needs `grow` or `min_height` where the others leave it nothing. |
 | `duplicate_id` | Give each node its own id. |
+| `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
 | `missing_accessible_name` | Set `text`, or `accessible_label`. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 
