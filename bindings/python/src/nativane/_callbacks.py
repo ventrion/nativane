@@ -27,6 +27,7 @@ import itertools
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
+from itertools import starmap
 from threading import RLock
 from types import FrameType
 from typing import Any, Final, Protocol
@@ -44,16 +45,31 @@ class Entry(Protocol):
     def run(self) -> Callable[..., Any]: ...
 
 
-# By the address of the entry, as no other object has it while this one is here.
-_held: Final[dict[int, Entry]] = {}
+class Rows(Protocol):
+    """What the library has the three callbacks for the records of a Table for."""
+
+    def cells(self, first: int, count: int, columns: int, out: int) -> None: ...
+    def keys(self, first: int, count: int, out: int) -> None: ...
+    def find(self, keys: list[bytes]) -> list[int]: ...
+
+
+# An `Entry` or `Rows`, by its address, as no other object has it while this one is
+# here.
+_held: Final[dict[int, Any]] = {}
+_TEXTS: Final = ctypes.POINTER(ctypes.c_char_p)
 _NO_RELEASE: Final = CALLBACK_TYPES["nva_release_fn"]()
 
 
-def hold(entry: Entry) -> int:
+def hold(entry: Entry | Rows) -> int:
     """The user data for a callback, to be passed on together with `release`."""
     number = id(entry)
     _held[number] = entry
     return number
+
+
+def is_held(entry: object) -> bool:
+    """Whether the library has it, and so has not released it."""
+    return _held.get(id(entry)) is entry
 
 
 def held() -> int:
@@ -239,11 +255,43 @@ def run_string_event(number: int, _node: int, start: int, length: int) -> None:
 
 @_callback("nva_strings_event_fn")
 def run_strings_event(
-    number: int, _node: int, starts: Sequence[int], lengths: Sequence[int], count: int
+    number: int, _node: int, starts: Any, lengths: Sequence[int], count: int
 ) -> None:
-    # Always UTF-8.
-    texts = [ctypes.string_at(starts[i], lengths[i]).decode() for i in range(count)]
-    _held[number].run(texts)
+    _held[number].run(list(map(bytes.decode, read_texts(starts, lengths, count))))
+
+
+@_callback("nva_cells_fn")
+def run_cells(number: int, first: int, count: int, columns: int, out: int) -> None:
+    _held[number].cells(first, count, columns, out)
+
+
+@_callback("nva_keys_fn")
+def run_keys(number: int, first: int, count: int, out: int) -> None:
+    _held[number].keys(first, count, out)
+
+
+@_callback("nva_find_fn")
+def run_find(
+    number: int, starts: Any, lengths: Sequence[int], count: int, places: Any
+) -> None:
+    if count:
+        found = _held[number].find(read_texts(starts, lengths, count))
+        (ctypes.c_int64 * count).from_address(ctypes.addressof(places.contents))[:] = (
+            found
+        )
+
+
+def read_texts(starts: Any, lengths: Any, count: int) -> list[bytes]:
+    """The texts of a list, always UTF-8. There may be as many as a Table has records,
+    so nothing here is done for each one in Python."""
+    if not count:
+        return []
+    texts: list[bytes] = ctypes.cast(starts, _TEXTS)[:count]
+    sizes = lengths[:count]
+    if list(map(len, texts)) == sizes:
+        return texts
+    # A NUL within one ends it there for `c_char_p`.
+    return list(starmap(ctypes.string_at, zip(starts[:count], sizes, strict=True)))
 
 
 @_callback("nva_bool_event_fn")

@@ -1,0 +1,687 @@
+"""Records: many items with keys, which change in place (ADR 0022).
+
+Who holds what (ADR 0012, and `_signal.py` for signals):
+
+- `_Items` holds the records and finds them by their keys, and nothing else;
+- the `Records` that the application has holds these and the source that tells the
+  signals of a change;
+- what a Table has, `_Rows`, holds the items and the function that makes the texts of a
+  row, never the `Records`, which know it by a weak reference.
+
+The functions of the application that read the records only compute: nothing changes
+while one runs, so a place that was looked up stays right until it is used.
+"""
+
+from __future__ import annotations
+
+import weakref
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from itertools import islice, repeat
+from typing import TYPE_CHECKING, Any, Generic, NoReturn, Self, TypeVar, overload
+
+from ._abi import OK
+from ._callbacks import hold, is_held, release, run_cells, run_find, run_keys
+from ._errors import ONLY_COMPUTES, OTHER_APPLICATION, Call, Error, Given
+from ._library import library
+from ._node import Node
+from ._signal import Cell, Signal, derive, takes
+from ._values import STRINGS, Refused, Texts, shown, text_list, utf8
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsRichComparison
+
+    from ._ui import UiBase
+
+T = TypeVar("T")
+T_co = TypeVar("T_co", covariant=True)
+R = TypeVar("R")
+U = TypeVar("U")
+
+# What a Table takes: `MAX_RECORDS` of the library.
+_MOST = 100_000_000
+
+
+class _Wrong(Exception):
+    """What is wrong with a call. It changes nothing then."""
+
+
+class _Items(Generic[T]):
+    """The records in their order, each with its key in UTF-8, as the library takes
+    and gives it."""
+
+    __slots__ = ("_places", "_settled", "keys", "records", "tables", "updating")
+
+    def __init__(self) -> None:
+        self.records: list[T] = []
+        self.keys: list[bytes] = []
+        self._places: dict[bytes, int] = {}
+        # The places before this one are right. Those of the records after it are at
+        # least as large as this, and are set again when one of them is needed. So
+        # many records can come in at the front with little work for each, and nobody
+        # waits for the places after a sort who does not look for any.
+        self._settled = 0
+        # What the Tables have that show them.
+        self.tables: list[weakref.ref[_Rows]] = []
+        # The keys of the records that `update` changes just now, the innermost last,
+        # and whether that record was replaced meanwhile.
+        self.updating: list[tuple[bytes, list[bool]]] = []
+
+    def replace_all(self, records: list[T], places: dict[bytes, int]) -> None:
+        """`places` has the keys of all in their order: `Records._places_of`."""
+        self.records, self.keys, self._places = records, list(places), places
+        self._settled = len(places)
+
+    def insert(self, index: int, record: T, key: bytes) -> None:
+        if index == self._settled == len(self.keys):
+            self._settled += 1
+        else:
+            self._settled = min(self._settled, index)
+        self.records.insert(index, record)
+        self.keys.insert(index, key)
+        self._places[key] = index
+
+    def remove(self, index: int) -> None:
+        self._settled = min(self._settled, index)
+        del self.records[index]
+        del self._places[self.keys.pop(index)]
+
+    def reorder(self, places: list[int]) -> None:
+        """Puts at each place the record that was at the one named for it."""
+        self.records = list(map(self.records.__getitem__, places))
+        self.keys = list(map(self.keys.__getitem__, places))
+        self._settled = 0
+
+    def place(self, key: bytes) -> int | None:
+        """Where the record with this key is."""
+        place = self._places.get(key)
+        if place is None or place < self._settled:
+            return place
+        self._settle()
+        return self._places[key]
+
+    def places(self, keys: list[bytes]) -> list[int]:
+        """Where the records with these keys are, and -1 for each that is not there."""
+        self._settle()
+        return list(map(self._places.get, keys, repeat(-1)))
+
+    def _settle(self) -> None:
+        start, end = self._settled, len(self.keys)
+        if start < end:
+            keys = islice(self.keys, start, None)
+            self._places.update(zip(keys, range(start, end), strict=True))
+            self._settled = end
+
+
+class _View(Sequence[T_co]):
+    """The records as the function of `map` sees them, which copies nothing and
+    changes nothing."""
+
+    __slots__ = ("_items",)
+
+    def __init__(self, items: _Items[T_co]) -> None:
+        self._items = items
+
+    def __len__(self) -> int:
+        return len(self._items.records)
+
+    def __iter__(self) -> Iterator[T_co]:
+        return iter(self._items.records)
+
+    @overload
+    def __getitem__(self, index: int) -> T_co: ...
+    @overload
+    def __getitem__(self, index: slice) -> list[T_co]: ...
+    def __getitem__(self, index: int | slice) -> T_co | list[T_co]:
+        return self._items.records[index]
+
+    def __repr__(self) -> str:
+        return repr(self._items.records)
+
+
+class Records(Generic[T]):
+    """Many items of the application, each with a key, which a ``Table`` shows.
+    ``Ui.records`` makes them::
+
+        files = ui.records(read_folder(), key=lambda file: file.path)
+        ui.label().text(files.map(lambda files: f"{len(files)} files"))
+        (
+            ui.table()
+            .child(ui.table_column().text("Name").grow(1))
+            .child(ui.table_column().text("Size").width(90))
+            .records(files, lambda file: [file.name, f"{file.size} kB"])
+        )
+
+        files.update("src/main.rs", lambda file: replace(file, size=12))
+        files.sort(key=lambda file: file.size)
+
+    They are a signal like a ``State`` with a list, but a change copies and compares
+    nothing except the record that it is about, and finds it by its key without a
+    search. So 100,000 records are no more trouble than ten.
+
+    The key is a ``str`` that belongs to one record alone and stays the same, such as a
+    path or the number in a database. Two records with the same key are an error, and so
+    is an empty key.
+
+    The records are the objects themselves and not copies. One that the application
+    has changed in place, as an object with attributes can be, has to be given to
+    ``put`` or ``update``, or nobody learns of it. A frozen ``dataclass`` with
+    ``dataclasses.replace`` cannot be forgotten.
+
+    The functions that make a key, the texts of a row or an order only compute: they
+    change nothing, like that of ``map``. A change from there is an error, as it is on
+    another thread than that of the application, and once that has ended. An exception
+    that a function raises leaves the method that was given it, except for that of
+    ``Table.records``, which runs later.
+
+    ``insert`` and ``remove`` have to move every record after the one they are about. So
+    take many records out with one ``set`` of those that stay, and put many in in the
+    same way.
+
+    Records live as long as a handle, a signal or a Table needs them, and one that is
+    replaced or removed goes at once.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ("__weakref__", "_items", "_key", "_source", "_ui")
+
+    def __init__(self, ui: UiBase, source: int, key: Callable[[T], str]) -> None:
+        self._ui = ui
+        self._key = key
+        self._items: _Items[T] = _Items()
+        cell = Cell()
+        cell.value = _View(self._items)
+        # The signal that others depend on. Its number is 0 if it could not be made.
+        self._source: Signal[Sequence[T]] = Signal(ui, source, cell)
+
+    def __repr__(self) -> str:
+        # On another thread they may be changing.
+        if self._ui._is_elsewhere:
+            return "<Records>"
+        return f"<Records {len(self._items.records)}>"
+
+    def __bool__(self) -> NoReturn:
+        raise TypeError(
+            "records are neither true nor false: make a signal from them, as with "
+            "`files.map(len)`"
+        )
+
+    @property
+    def signal_id(self) -> int | None:
+        """The ``nva_signal`` of the C ABI, for tools and tests that work below this
+        API. ``None`` if it could not be made, which is an error of its own."""
+        return self._source.signal_id
+
+    def get(self, key: str) -> T | None:
+        """The record with this key, or ``None`` if there is none. On another thread
+        than that of the application it is an error, and ``None``."""
+        if self._ui._ended is None and self._is_out_of_reach("get"):
+            return None
+        place = self._find("get", key)
+        return None if place is None else self._items.records[place]
+
+    def map(self, function: Callable[[Sequence[T]], U]) -> Signal[U]:
+        """A signal whose value is ``function`` of all records, in their order. It is
+        computed again after every change of one of them::
+
+            open_count = tasks.map(lambda tasks: sum(not t.is_done for t in tasks))
+
+        The function gets them in a sequence that only shows them, so it takes a copy
+        of what is to stay: ``files.map(list).get()`` is a list of all.
+        """
+        return derive(self._ui, "Records", "map", function, self._source)
+
+    def put(self, record: T) -> None:
+        """Puts a record in the place of the one with the same key, or after all others
+        if there is none."""
+        if not self._is_open("put"):
+            return
+        items = self._items
+        try:
+            key = self._key_of(record)
+            place = items.place(key)
+            if place is None:
+                self._check_number(len(items.keys) + 1)
+        except _Wrong as wrong:
+            self._refuse("put", wrong)
+            return
+        if not self._announce("put"):
+            return
+        if place is None:
+            items.insert(len(items.keys), record, key)
+        else:
+            items.records[place] = record
+            self._has_replaced(key)
+        self._tell("put", place)
+
+    def insert(self, index: int, record: T) -> None:
+        """Puts another record in, so that it is at ``index`` afterwards, counted from
+        0.
+
+        An error, which changes nothing, if there is one with the same key, or if
+        ``index`` is past the end.
+        """
+        if not self._is_open("insert"):
+            return
+        count = len(self._items.keys)
+        try:
+            # A bool is an int in Python, but True is no position.
+            if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+                raise _Wrong(f"takes a position counted from 0, not {shown(index)}")
+            key = self._key_of(record)
+            if self._items.place(key) is not None:
+                raise _Wrong(_equal(key))
+            if index > count:
+                raise _Wrong(
+                    f"there is no record {index}, counted from 0, among {count}"
+                )
+            self._check_number(count + 1)
+        except _Wrong as wrong:
+            self._refuse("insert", wrong)
+            return
+        if self._announce("insert"):
+            self._items.insert(index, record, key)
+            self._tell("insert")
+
+    def update(self, key: str, function: Callable[[T], T]) -> bool:
+        """Puts what ``function`` makes of the record with this key in its place. It
+        returns the new record::
+
+            files.update("src/main.rs", lambda file: replace(file, size=12))
+
+        Returns whether there was such a record; ``function`` does not run if not. Does
+        nothing either if ``function`` itself removes the record.
+
+        The key has to stay the same. Another one is an error, which changes nothing.
+        So is a record that was replaced meanwhile, as by an ``update`` of the same one
+        within ``function``: what it returns would take that change away.
+        """
+        if not self._is_open("update"):
+            return False
+        items = self._items
+        if not callable(function):
+            message = f"takes a function, not {shown(function)}"
+            self._ui._report(Call("Records", "update").error(message))
+            return False
+        place = self._find("update", key)
+        if place is None:
+            return False
+        try:
+            old, encoded = items.records[place], items.keys[place]
+            is_replaced = [False]
+            items.updating.append((encoded, is_replaced))
+            try:
+                record = _call(function, lambda: function(old))
+            finally:
+                items.updating.pop()
+            if record is None and old is not None:
+                raise _Wrong("the function has returned None, not the new record")
+            to = self._key_of(record)
+            if to != encoded:
+                raise _Wrong(
+                    f"the key of a record cannot change from {_quoted(encoded)} to "
+                    f"{_quoted(to)}, put another record in"
+                )
+            place = items.place(encoded)
+            if place is None:
+                return True
+            if is_replaced[0]:
+                raise _Wrong(
+                    f"the record {_quoted(encoded)} was replaced while `update` "
+                    "changed it: make all of the change in one `update`"
+                )
+        except _Wrong as wrong:
+            self._refuse("update", wrong)
+            return True
+        if self._announce("update"):
+            items.records[place] = record
+            self._has_replaced(encoded)
+            self._tell("update", place)
+        return True
+
+    def remove(self, key: str) -> bool:
+        """Takes the record with this key out, and returns whether there was one."""
+        if not self._is_open("remove"):
+            return False
+        place = self._find("remove", key)
+        if place is None:
+            return False
+        if self._announce("remove"):
+            self._items.remove(place)
+            self._has_replaced(utf8(key))
+            self._tell("remove")
+        return True
+
+    def sort(
+        self, *, key: Callable[[T], SupportsRichComparison], reverse: bool = False
+    ) -> None:
+        """Sorts the records by what ``key`` returns for each, as ``list.sort`` does:
+        those for which that is equal keep their order::
+
+            files.sort(key=lambda file: file.name)
+
+        Records that come later are not sorted in.
+        """
+        if not self._is_open("sort"):
+            return
+        items = self._items
+        try:
+            if not callable(key):
+                raise _Wrong(f"takes a function, not {shown(key)}")
+            if not isinstance(reverse, bool):
+                raise _Wrong(f"takes a bool for `reverse`, not {shown(reverse)}")
+
+            def sort() -> list[int]:
+                by = list(map(key, items.records))
+                return sorted(range(len(by)), key=by.__getitem__, reverse=reverse)
+
+            places = self._compute(key, sort)
+        except _Wrong as wrong:
+            self._refuse("sort", wrong)
+            return
+        if places != list(range(len(places))) and self._announce("sort"):
+            items.reorder(places)
+            self._tell("sort")
+
+    def set(self, records: Iterable[T]) -> None:
+        """Replaces all records. Two with the same key are an error, which changes
+        nothing.
+
+        A Table keeps its position by number, and shows those as selected whose key is
+        selected.
+        """
+        if not self._is_open("set"):
+            return
+        try:
+            new, places = self._checked(records)
+        except _Wrong as wrong:
+            self._refuse("set", wrong)
+            return
+        if self._announce("set"):
+            self._items.replace_all(new, places)
+            for _, is_replaced in self._items.updating:
+                is_replaced[0] = True
+            self._tell("set")
+
+    # For `Ui.records`.
+    def _begin(self, records: Iterable[T]) -> None:
+        try:
+            self._items.replace_all(*self._checked(records))
+        except _Wrong as wrong:
+            self._ui._report(_error(Call("Ui", "records"), wrong))
+
+    def _checked(self, records: Iterable[T]) -> tuple[list[T], dict[bytes, int]]:
+        """All records with the places of their keys."""
+        # The characters of a text are no records.
+        try:
+            iterator = None if isinstance(records, (str, bytes)) else iter(records)
+        except TypeError:
+            iterator = None
+        if iterator is None:
+            example = f"in a list for example, not {shown(records)}"
+            raise _Wrong(f"takes several records, {example}")
+        new = list(iterator)
+        self._check_number(len(new))
+        return new, self._places_of(new)
+
+    def _is_out_of_reach(self, method: str) -> bool:
+        return self._ui._is_out_of_reach("Records", method)
+
+    def _is_open(self, method: str) -> bool:
+        """Whether they can be changed here. Reports the error if not, unless they
+        could not be made, which was reported."""
+        if not self._source._id or self._is_out_of_reach(method):
+            return False
+        if self._ui._recomputing:
+            self._ui._report(Call("Records", method).error(ONLY_COMPUTES))
+            return False
+        return True
+
+    def _refuse(self, method: str, wrong: _Wrong) -> None:
+        self._ui._report(_error(Call("Records", method), wrong))
+
+    def _find(self, method: str, key: str) -> int | None:
+        try:
+            return self._items.place(utf8(key))
+        except Refused as refused:
+            message = f"takes a key, {refused}, not {shown(key)}"
+            self._ui._report(Call("Records", method).error(message))
+            return None
+
+    @staticmethod
+    def _check_number(count: int) -> None:
+        if count > _MOST:
+            raise _Wrong(f"a Table takes at most {_MOST} records, not {count}")
+
+    def _compute(self, function: Callable[..., object], run: Callable[[], R]) -> R:
+        """Runs something that calls a function of the application, which must not
+        change anything."""
+        self._ui._enter_recomputation()
+        try:
+            return _call(function, run)
+        finally:
+            self._ui._leave_recomputation()
+
+    def _key_of(self, record: T) -> bytes:
+        return next(iter(self._places_of([record])))
+
+    def _places_of(self, records: list[T]) -> dict[bytes, int]:
+        """The keys of some records, which are all different and not empty, each with
+        its place among them."""
+        made = self._compute(self._key, lambda: list(map(self._key, records)))
+        try:
+            keys = list(map(str.encode, made))
+        except (TypeError, UnicodeEncodeError):
+            keys = [_key(key) for key in made]
+        places = dict(zip(keys, range(len(keys)), strict=True))
+        if b"" in places:
+            raise _Wrong("the key of a record cannot be empty")
+        if len(places) < len(keys):
+            # Each has the place of the last one with this key.
+            twice = next(key for place, key in enumerate(keys) if places[key] != place)
+            raise _Wrong(_equal(twice))
+        return places
+
+    def _announce(self, method: str) -> bool:
+        """Says that they are about to change, and whether they may."""
+        # The library runs nothing of the application in this call or in those of
+        # `_tell`, and asks for the texts in the next turn.
+        if library.nva_source_changed(self._source._id) == OK:
+            return True
+        self._ui._refused(Call("Records", method))
+        return False
+
+    def _has_replaced(self, key: bytes) -> None:
+        """Tells the calls of `update` that are under way."""
+        for updated, is_replaced in self._items.updating:
+            is_replaced[0] |= updated == key
+
+    def _tell(self, method: str, place: int | None = None) -> None:
+        """Tells the Tables that the record at this place has other texts, or without
+        one that there are other records or that their order has changed."""
+        items = self._items
+        tables = [rows for table in items.tables if (rows := table()) is not None]
+        # One that has got other records, or is gone, does not have these any more.
+        tables = [rows for rows in tables if is_held(rows)]
+        if len(tables) < len(items.tables):
+            items.tables = [weakref.ref(rows) for rows in tables]
+        for rows in tables:
+            if place is None:
+                status = library.nva_node_reset_records(rows.table, len(items.keys))
+            else:
+                status = library.nva_node_update_record(rows.table, place)
+            if status != OK:
+                self._ui._refused(Call("Records", method))
+
+
+def _key(key: object) -> bytes:
+    try:
+        return utf8(key)
+    except Refused as refused:
+        message = f"the key of a record has to be {refused}, not {shown(key)}"
+        raise _Wrong(message) from None
+
+
+def _call(function: Callable[..., object], run: Callable[[], R]) -> R:
+    """Runs something that calls this function of the application with one argument."""
+    try:
+        return run()
+    except TypeError as error:
+        if takes(function, 1, error):
+            raise
+        message = f"takes a function with one parameter: {error}"
+        raise _Wrong(message) from error.with_traceback(None)
+
+
+def _error(call: Call, wrong: _Wrong) -> Error:
+    return call.error(str(wrong), wrong.__cause__)
+
+
+def _quoted(key: bytes) -> str:
+    return f'"{key.decode()}"'
+
+
+def _equal(key: bytes) -> str:
+    return f"two records have the key {_quoted(key)}"
+
+
+class _Rows:
+    """What the library asks for the rows of a Table."""
+
+    __slots__ = ("__weakref__", "_given", "_items", "_ui", "table")
+
+    def __init__(
+        self,
+        ui: UiBase,
+        table: int,
+        items: _Items[Any],
+        given: Given,
+    ) -> None:
+        self._ui = ui
+        self.table = table
+        self._items = items
+        self._given = given
+
+    def cells(self, first: int, count: int, columns: int, out: int) -> None:
+        """Passes on the texts of some records, or reports why there are none. They
+        stay empty then."""
+        self._ui._enter_recomputation()
+        try:
+            records = self._items.records[first : first + count]
+            texts: list[object] = []
+            for place, record in enumerate(records, first):
+                row: Any = self._given.run(record)
+                if type(row) not in (list, tuple) or len(row) != columns:
+                    row = self._checked(row, columns, place)
+                texts += row
+            try:
+                arguments = STRINGS.arguments(texts)
+            except Refused:
+                # Which one it is.
+                for place in range(len(records)):
+                    start = place * columns
+                    row = texts[start : start + columns]
+                    self._checked(row, columns, first + place)
+                raise
+            self._pass_on(out, arguments)
+        except _Wrong as wrong:
+            self._ui._report(self._given.call.error(str(wrong)))
+        except BaseException as error:
+            self._ui._failed(self._given.call, error)
+        finally:
+            self._ui._leave_recomputation()
+
+    def keys(self, first: int, count: int, out: int) -> None:
+        self._pass_on(out, text_list(self._items.keys[first : first + count]))
+
+    def find(self, keys: list[bytes]) -> list[int]:
+        return self._items.places(keys)
+
+    def _pass_on(self, out: int, arguments: tuple[object, ...]) -> None:
+        if library.nva_value_set_strings(out, *arguments) != OK:
+            self._ui._refused(self._given.call)
+
+    def _checked(self, row: object, columns: int, place: int) -> Any:
+        """The texts of a record, if they are some, and one for each column."""
+        key = _quoted(self._items.keys[place])
+        try:
+            _, _, count = STRINGS.arguments(row)
+        except Refused as refused:
+            message = f"the function has to return {refused}, not {shown(row)}"
+            raise _Wrong(f"{message}, as for the record {key}") from None
+        if count != columns:
+            raise _Wrong(
+                "the function has to return a text for each column, of which there are "
+                f"{columns}, not {count} as for the record {key}"
+            )
+        return row
+
+
+class ShowsRecords(Node):
+    """What a ``Table`` has besides what is generated."""
+
+    __slots__ = ()
+
+    def records(self, records: Records[T], row: Callable[[T], Texts]) -> Self:
+        """Shows these records, each as a row. ``row`` returns the texts of one, in a
+        list with one for each column::
+
+            chosen: State[Texts] = ui.state([])
+            (
+                ui.table()
+                .child(ui.table_column().text("Name").grow(1))
+                .child(ui.table_column().text("Size").width(90))
+                .records(files, lambda file: [file.name, f"{file.size} kB"])
+                # The keys of the selected records.
+                .selection(chosen)
+                .on_change(chosen.set)
+            )
+
+        It runs for the rows in view and some around them, and again when a record has
+        changed. If it uses anything else, such as a unit that the user can choose, call
+        ``records`` again when that changes: this replaces the records that the Table
+        has, and keeps the selection and the position.
+
+        If it raises an exception, or returns something else than a text for each
+        column, the handler of ``App.on_error`` learns of it, and the rows that were
+        asked for together stay empty until something changes.
+        """
+        if not self._id or self._is_out_of_reach("records"):
+            return self
+        call = self._call("records")
+        if not isinstance(records, Records):
+            message = f"takes records, which `Ui.records` makes, not {shown(records)}"
+            self._ui._report(call.error(message))
+        elif not callable(row):
+            self._ui._report(call.error(f"takes a function, not {shown(row)}"))
+        elif records._ui is not self._ui:
+            self._ui._report(call.error(OTHER_APPLICATION))
+        elif records._source._id:
+            self._show(call, records._items, row)
+        return self
+
+    def _show(self, call: Call, items: _Items[T], row: Callable[[T], Texts]) -> None:
+        rows = _Rows(self._ui, self._id, items, Given(call, row))
+        functions = (run_cells, run_keys, run_find, hold(rows), release)
+        count = len(items.keys)
+        if library.nva_table_set_records(self._id, count, *functions) == OK:
+            items.tables.append(weakref.ref(rows))
+        else:
+            self._ui._refused(call)
+
+    def scroll_to(self, key: str) -> Self:
+        """Scrolls to the record with this key, no further than needed to show its row,
+        when all changes made so far are shown. So it can be called right after the
+        record was put in. The last call before that counts.
+
+        Without effect if there is no such record then, or the Table is not shown.
+        """
+        if not self._id or self._is_out_of_reach("scroll_to"):
+            return self
+        try:
+            text = utf8(key)
+        except Refused as refused:
+            message = f"takes a key, {refused}, not {shown(key)}"
+            self._ui._report(self._call("scroll_to").error(message))
+            return self
+        self._change("scroll_to", library.nva_node_scroll_to, text, len(text))
+        return self

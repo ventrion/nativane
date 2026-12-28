@@ -696,6 +696,10 @@ impl Spelling for Cpp {
 }
 
 impl Spelling for Python {
+    fn has_records(&self) -> bool {
+        true
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", python::method(&kind.name))
     }
@@ -732,6 +736,8 @@ impl Spelling for Python {
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
+            "records" => "records(records, function)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",

@@ -32,7 +32,7 @@ def _function(name: str, returns: Any, *parameters: Any) -> Any:
 
 def perform(node: Node, action: str) -> None:
     """Does what a user does: "click", "toggle", "submit", "focus", "close" or
-    "type <text>". The effect is there after the next turn."""
+    "type <text>" or "select <key> <key>". The effect is there after the next turn."""
     act = _function(
         "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
     )
@@ -44,6 +44,20 @@ def described(node: Node) -> str:
     """The node with all that is in it, as the core has it."""
     describe = _function("nva_test_describe", ctypes.c_char_p, ctypes.c_uint64)
     text: bytes = describe(node.node_id)
+    return text.decode()
+
+
+def is_unfinished(node: Node) -> bool:
+    """Whether the platform does not have the kind of a node yet."""
+    ask = _function("nva_test_is_unfinished", ctypes.c_int32, ctypes.c_uint64)
+    return bool(ask(node.node_id))
+
+
+def rows(table: Node) -> str:
+    """The rows of a Table that the platform was sent: "3 rows, 0-2 in view, a=x|y,
+    *b=" with a * for a selected one and a ? for one without texts."""
+    describe = _function("nva_test_rows", ctypes.c_char_p, ctypes.c_uint64)
+    text: bytes = describe(table.node_id)
     return text.decode()
 
 
