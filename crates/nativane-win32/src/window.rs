@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS};
 
 use crate::backend::{Shared, Signal, all_backends};
+use crate::controls;
 use crate::event_loop::{FLUSH, LOOK, TURN};
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Message, Pixels};
@@ -110,6 +111,7 @@ impl Shared {
             // method also ends its work as its control leaves a window.
             Message::Notified(control, what) if self.notified(control, what) => {}
             Message::Colors(context, control) => return self.colors(context, control),
+            Message::ListColors(context) => return self.theme().color_input(context, true),
             // A button also asks the window that it was made in.
             Message::DrawCheck(control, context, area, state) => {
                 return self.draw_mark(control, context, area, state);
@@ -202,6 +204,19 @@ impl Shared {
             Message::DrawnInput(context) => {
                 let theme = self.theme();
                 let input = self.control(node)?;
+                if self.kind_of(handle) == Some(WidgetKind::Select) {
+                    if let Some(option) = sys::chosen(handle).filter(|_| theme.is_dark) {
+                        let fonts = self.fonts(input.dpi);
+                        theme.color_disabled(context);
+                        sys::draw_option(
+                            handle,
+                            context,
+                            &controls::shown(input.look.options.get(option)?),
+                            &fonts.font,
+                        );
+                    }
+                    return Some(0);
+                }
                 let is_empty = sys::content(handle).is_empty();
                 if theme.is_dark && is_empty == input.look.is_enabled {
                     let text = is_empty.then_some(input.look.placeholder.as_str());
@@ -211,6 +226,7 @@ impl Shared {
                 }
             }
             Message::Colors(context, control) => return self.colors(context, control),
+            Message::ListColors(context) => return self.theme().color_input(context, true),
             _ => return None,
         }
         Some(0)
@@ -253,7 +269,10 @@ impl Shared {
     /// The answer to a control that asks for its colours.
     fn colors(&self, context: HDC, control: HWND) -> Option<isize> {
         let theme = self.theme();
-        if self.kind_of(control) == Some(WidgetKind::TextInput) {
+        if matches!(
+            self.kind_of(control),
+            Some(WidgetKind::TextInput | WidgetKind::Select)
+        ) {
             return theme.color_input(context, sys::is_enabled(control));
         }
         Some(theme.color(context))
@@ -285,6 +304,9 @@ impl Shared {
             entry.and_then(|entry| Some((entry.window.as_ref()?.handle, entry.visible)))
         };
         if let Some((handle, is_visible)) = found {
+            if !is_visible {
+                self.close_lists_in(node);
+            }
             sys::show(handle, is_visible, false);
         }
     }

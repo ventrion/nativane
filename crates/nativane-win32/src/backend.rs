@@ -18,11 +18,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
     Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    PropertyId, Rect, Size, Strings, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, EN_CHANGE, EN_SETFOCUS,
+    BN_CLICKED, BN_KILLFOCUS, BN_SETFOCUS, CBN_CLOSEUP, CBN_DROPDOWN, CBN_SELCHANGE,
+    CBN_SELENDCANCEL, CBN_SELENDOK, EN_CHANGE, EN_SETFOCUS,
 };
 
 use crate::controls::{self, Control, FontSet, Look};
@@ -51,7 +52,7 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
-    /// The control has another text or mark.
+    /// The control has another text or mark, or the user has chosen another option.
     Change,
     Submit,
     Close,
@@ -72,8 +73,14 @@ pub(crate) struct Node {
     label: String,
     description: String,
     padding: [f64; 4],
-    /// What the user can edit, as the core knows it.
+    /// What the user can edit, as the core knows it. Of a Select it is what the user
+    /// has chosen as soon as that is so.
     value: Option<Value>,
+    options: Strings,
+    /// Of a Select: the user has chosen the value, and the core does not know yet.
+    is_untold: bool,
+    /// Of a Select whose list closes: the user has taken an option.
+    is_taken: bool,
     /// Of a TextInput: whether its text was written since it had the focus last, so
     /// that the caret is nowhere in particular.
     is_caret_loose: bool,
@@ -468,6 +475,7 @@ impl Shared {
                     is_enabled,
                     label: entry.label.clone(),
                     description: entry.description.clone(),
+                    options: entry.options.clone(),
                 },
                 place: Area {
                     width: area.width.min(MAX_SIZE),
@@ -488,6 +496,8 @@ impl Shared {
         let (theme, fonts) = (self.theme(), self.fonts(dpi));
         let mut moves = Vec::new();
         let mut hosts = Vec::new();
+        let mut selects = Vec::new();
+        let mut lists = Vec::new();
         for wanted in all {
             let Wanted {
                 node,
@@ -526,7 +536,19 @@ impl Shared {
                     if had.dpi != dpi {
                         controls::rescale(kind, had.handle, &fonts.font, dpi);
                     }
+                    if kind == WidgetKind::Select && !(is_visible && look.is_enabled) {
+                        // Windows may leave it open.
+                        sys::close_list(had.handle);
+                    }
+                    let has_new_options = had.look.options != look.options;
+                    // What a Select tells of its new options is no choice.
+                    let before = self.writing.get();
+                    if has_new_options {
+                        self.writing.set(Some(node));
+                        selects.push(node);
+                    }
                     controls::update(kind, had.handle, &had.look, &look, &self.names);
+                    self.writing.set(before);
                     had.handle
                 }
             };
@@ -536,6 +558,16 @@ impl Shared {
             let is_moved = had.as_ref().is_none_or(|had| {
                 had.place != place || had.is_visible != is_visible || had.inside != inside
             });
+            if kind == WidgetKind::Select && is_resized {
+                sys::set_select_height(handle, place.height);
+            }
+            if let Some(had) = &had
+                && kind == WidgetKind::Select
+                && is_moved
+                && had.inside == inside
+            {
+                lists.push((handle, (place.x - had.place.x, place.y - had.place.y)));
+            }
             if is_moved {
                 moves.push(Move {
                     control: handle,
@@ -559,6 +591,11 @@ impl Shared {
             }
         }
         sys::place(&moves);
+        for (select, way) in lists {
+            sys::move_list(select, way);
+        }
+        // Once the node has the control with these options.
+        selects.into_iter().for_each(|node| self.write_value(node));
         hosts.into_iter().for_each(|host| self.settle(host));
         Ok(())
     }
@@ -592,7 +629,7 @@ impl Shared {
         if is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors {
             self.theme.replace(Rc::new(Theme::new(is_dark)));
             for (kind, control) in self.controls() {
-                sys::add_styles(control.handle, kind == WidgetKind::TextInput, is_dark);
+                controls::darken(kind, control.handle, is_dark);
             }
             for (_, window) in self.windows() {
                 sys::darken(window, is_dark);
@@ -728,6 +765,9 @@ impl Shared {
             description: String::new(),
             padding: [0.0; 4],
             value: controls::first_content(kind),
+            options: Strings::default(),
+            is_untold: false,
+            is_taken: false,
             is_caret_loose: true,
             composition: Composition::None,
             control: None,
@@ -750,7 +790,12 @@ impl Shared {
                 (PropertyId::Text, _) => entry.text = text(value),
                 (PropertyId::Placeholder, _) => entry.placeholder = text(value),
                 (PropertyId::Value | PropertyId::Checked, _) => {
-                    entry.value = Some(clean(value));
+                    // An option is found by the text that the core has.
+                    entry.value = Some(match entry.kind {
+                        WidgetKind::Select => value.clone(),
+                        _ => clean(value),
+                    });
+                    entry.is_untold = false;
                     batch.valued.push(node);
                     return;
                 }
@@ -761,6 +806,9 @@ impl Shared {
                     // Only the inspection asks for it.
                     entry.padding = [p.top(), p.right(), p.bottom(), p.left()];
                     return;
+                }
+                (PropertyId::Options, Value::Strings(options)) => {
+                    entry.options = options.clone();
                 }
                 (PropertyId::Title, _) => {}
                 // The others are the business of the core.
@@ -948,6 +996,11 @@ impl Shared {
     /// to be seen.
     fn write(&self, node: NodeId, control: HWND, value: &Value) -> Option<usize> {
         match value {
+            _ if self.kind_of(control) == Some(WidgetKind::Select) => {
+                let look = self.control(node)?.look;
+                sys::choose(control, look.option(value));
+                None
+            }
             Value::String(new) => {
                 let old = sys::content(control);
                 if old.iter().copied().eq(new.encode_utf16()) {
@@ -999,6 +1052,9 @@ impl Shared {
         let (Some(node), Some(kind)) = (self.node_of(control), self.kind_of(control)) else {
             return false;
         };
+        if kind == WidgetKind::Select {
+            return self.select_notified(node, control, what);
+        }
         match (kind, what) {
             (WidgetKind::Button, BN_CLICKED) => self.signal(node, Signal::Click),
             (WidgetKind::Checkbox | WidgetKind::Toggle, BN_CLICKED)
@@ -1017,6 +1073,80 @@ impl Shared {
             _ => return false,
         }
         true
+    }
+
+    /// What a Select has told. While its list is open, the arrow keys and the pointer
+    /// change what it shows, and Windows leaves it so when the user gives up. So what
+    /// counts is what it shows once the user has taken an option, and anything else is
+    /// undone.
+    fn select_notified(&self, node: NodeId, control: HWND, what: u32) -> bool {
+        if self.writing.get() == Some(node) {
+            return true;
+        }
+        let take = |is_taken| {
+            let mut nodes = self.nodes.borrow_mut();
+            let entry = nodes.get_mut(&node);
+            entry.is_some_and(|entry| std::mem::replace(&mut entry.is_taken, is_taken))
+        };
+        match what {
+            CBN_DROPDOWN => {
+                take(false);
+                if let Some(select) = self.control(node) {
+                    let fonts = self.fonts(select.dpi);
+                    sys::fit_list(control, controls::options_width(&select.look, &fonts));
+                }
+            }
+            CBN_SELENDOK => {
+                take(!sys::is_interrupted());
+            }
+            CBN_SELENDCANCEL => {
+                take(false);
+            }
+            CBN_CLOSEUP if take(false) => self.choose(node, control),
+            CBN_CLOSEUP => self.write_value(node),
+            // By a key or a letter, or by a click in a list that has just closed.
+            CBN_SELCHANGE if !sys::is_open(control) => self.choose(node, control),
+            CBN_SELCHANGE => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// Closes the lists of the Selects in a window. Windows would take what the arrow
+    /// keys have reached for the choice of the user.
+    pub fn close_lists_in(&self, window: NodeId) {
+        for (kind, control) in self.controls() {
+            if kind == WidgetKind::Select && self.handle(window) == Some(control.inside) {
+                sys::close_list(control.handle);
+            }
+        }
+    }
+
+    /// The user has chosen what a Select shows. It is the value from now on, also for
+    /// options that come before the core hears of it.
+    fn choose(&self, node: NodeId, control: HWND) {
+        let chosen = sys::chosen(control);
+        let is_new = {
+            let mut nodes = self.nodes.borrow_mut();
+            let Some(entry) = nodes.get_mut(&node) else {
+                return;
+            };
+            // Those that the control has.
+            let options = entry.control.as_ref().map(|control| &control.look.options);
+            let option = options
+                .zip(chosen)
+                .and_then(|(all, chosen)| all.get(chosen));
+            let value = option.map(|option| Value::String(option.clone()));
+            let is_new = value.is_some() && value != entry.value;
+            if is_new {
+                entry.value = value;
+                entry.is_untold = true;
+            }
+            is_new
+        };
+        if is_new {
+            self.signal(node, Signal::Change);
+        }
     }
 
     /// The user has done something.
@@ -1062,6 +1192,17 @@ impl Shared {
             Signal::Click => InputEvent::Click { node },
             Signal::Submit => InputEvent::Submit { node },
             Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Change if kind == WidgetKind::Select => {
+                let mut nodes = self.nodes.borrow_mut();
+                let Some(entry) = nodes.get_mut(&node) else {
+                    return;
+                };
+                let is_untold = std::mem::take(&mut entry.is_untold);
+                let Some(value) = entry.value.clone().filter(|_| is_untold) else {
+                    return;
+                };
+                InputEvent::Edit { node, value }
+            }
             Signal::Change => {
                 // What the control has by now.
                 let value = control.and_then(|control| controls::content(kind, control));
@@ -1239,6 +1380,14 @@ impl Shared {
                     sys::move_caret(input, caret);
                 }
             }
+            (Action::SetValue(value), WidgetKind::Select, Some(select)) => {
+                let control = self.control(node);
+                let option = control.and_then(|control| control.look.option(value));
+                let missing = || ActionError::Failed("the control does not have it".into());
+                if !sys::take_option(select, option.ok_or_else(missing)?) {
+                    return Err(disabled());
+                }
+            }
             (Action::Submit, WidgetKind::TextInput, Some(input)) => {
                 // Enter would end the composition, and do no more.
                 if self.composition(node) != Composition::None {
@@ -1252,6 +1401,7 @@ impl Shared {
                 WidgetKind::Button
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
+                | WidgetKind::Select
                 | WidgetKind::TextInput,
                 Some(control),
             ) => self.give_focus(node, control)?,

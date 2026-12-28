@@ -16,6 +16,7 @@ mod host;
 mod looks;
 mod names;
 mod picture;
+mod select;
 mod switch;
 mod text;
 
@@ -52,9 +53,14 @@ pub(crate) use looks::{
 };
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
+pub(crate) use select::{
+    choose, chosen, close_list, draw_option, fill as fill_list, fit_list, is_interrupted, is_open,
+    move_list, select_width_around, set_select_height, style_list,
+};
 pub(crate) use switch::{draw_separator, draw_toggle, toggle_size};
 pub(crate) use text::{
-    Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, zero_width,
+    Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, widest,
+    zero_width,
 };
 
 /// A rectangle in physical pixels.
@@ -429,20 +435,38 @@ pub(crate) fn click(button: HWND) {
 /// Has a button tell its window that it was clicked, as it does after a click.
 /// Returns whether it can be clicked at all.
 pub(crate) fn notify_click(button: HWND) -> bool {
-    // SAFETY: take handles, valid or not. The message carries that of the button,
+    notify(button, wm::BN_CLICKED)
+}
+
+/// Has a control tell its window something, as it does after the user has operated
+/// it. Returns whether the user can.
+fn notify(control: HWND, what: u32) -> bool {
+    // SAFETY: take handles, valid or not. The message carries that of the control,
     // as its documentation says.
     unsafe {
-        let Ok(window) = wm::GetParent(button) else {
+        let Ok(window) = wm::GetParent(control) else {
             return false;
         };
-        let is_enabled = IsWindowEnabled(button).as_bool();
+        let is_enabled = IsWindowEnabled(control).as_bool();
         if is_enabled {
-            let what = WPARAM((wm::BN_CLICKED << 16) as usize);
-            let button = LPARAM(button.0 as isize);
-            wm::SendMessageW(window, wm::WM_COMMAND, Some(what), Some(button));
+            let what = WPARAM((what << 16) as usize);
+            let control = LPARAM(control.0 as isize);
+            wm::SendMessageW(window, wm::WM_COMMAND, Some(what), Some(control));
         }
         is_enabled
     }
+}
+
+/// Chooses an option of a Select and has it tell its window, as after a click in the
+/// list. Returns whether it can be operated at all.
+pub(crate) fn take_option(combo: HWND, option: usize) -> bool {
+    let can_be = is_enabled(combo);
+    if can_be {
+        close_list(combo);
+        choose(combo, Some(option));
+        notify(combo, wm::CBN_SELCHANGE);
+    }
+    can_be
 }
 
 /// Changes the mark of a Checkbox and has it tell its window, as after a click.
