@@ -1138,3 +1138,68 @@ fn a_view_has_a_name_and_its_controls() {
         assert_eq!(far.CurrentName().unwrap(), "Button 19");
     }
 }
+
+#[test]
+fn the_keys_of_a_view_give_no_other_control_a_bar() {
+    let ui = Ui::new();
+    let controls = [
+        (WidgetKind::Button, EventKind::Click),
+        (WidgetKind::Checkbox, EventKind::Change),
+        (WidgetKind::Toggle, EventKind::Change),
+    ]
+    .map(|(kind, event)| {
+        let node = ui.text(kind, "Press");
+        ui.listen(node, event);
+        node
+    });
+    let (window, _) = ui.window(&controls);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let style = |node| {
+        // SAFETY: takes a handle.
+        unsafe { wm::GetWindowLongPtrW(ui.handle(node), wm::GWL_STYLE) }
+    };
+    for node in controls {
+        handled(ui.app.focus(node));
+        ui.settle();
+        let before = style(node);
+        for key in [VK_NEXT, VK_PRIOR, VK_END, VK_HOME] {
+            press(&[], key);
+        }
+        // Keys come in their order: with this one, those before it have been.
+        press(&[], VK_SPACE);
+        assert_eq!(ui.events(1).len(), 1);
+        // Windows shows a bar once the frame changes.
+        ui.length(node, PropertyId::Width, 150.0);
+        ui.settle();
+        assert_eq!(style(node), before);
+    }
+}
+
+#[test]
+fn a_disabled_view_keeps_the_focus_that_tab_gave_it() {
+    let ui = Ui::new();
+    let List { window, view, .. } = list(&ui, 20);
+    ui.set(view, PropertyId::Enabled, false);
+    let above = ui.text(WidgetKind::Button, "Above");
+    let around = ui.node(
+        WidgetKind::Column,
+        &[(PropertyId::Align, Align::Stretch.into())],
+    );
+    handled(ui.app.append(around, above));
+    handled(ui.app.append(around, view));
+    ui.set(view, PropertyId::Grow, 1.0);
+    handled(ui.app.append(window, around));
+    ui.settle();
+    bring_to_front(&ui, window);
+    handled(ui.app.focus(above));
+    ui.settle();
+    press(&[], VK_TAB);
+    ui.wait_for("the view", || focus() == ui.handle(view));
+    // Any change of the interface.
+    ui.set(above, PropertyId::Text, "Still above");
+    ui.settle();
+    assert_eq!(focus(), ui.handle(view));
+    press(&[], VK_DOWN);
+    ui.wait_for("a line", || position(&ui, view) > 0);
+}

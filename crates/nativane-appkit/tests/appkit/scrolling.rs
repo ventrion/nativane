@@ -17,7 +17,10 @@ use objc2_foundation::{NSNotificationCenter, NSPoint};
 use crate::input::outline;
 use crate::native_host::{parent, two_fields};
 use crate::slider::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP};
-use crate::support::{BACK_TAB, Key, TAB, Ui, handled, platform, tilted_wheel};
+use crate::support::{
+    BACK_TAB, BEGAN, CHANGED, ENDED, Key, MAY_BEGIN, TAB, Ui, handled, platform, swipe,
+    tilted_wheel,
+};
 use crate::text_input::{change, compose, composed, insert, select, selection, shown, undo};
 
 crate::tests![
@@ -27,6 +30,7 @@ crate::tests![
     a_node_is_shown_as_soon_as_it_is_made,
     views_in_views_scroll_each_and_cut_off,
     the_wheel_goes_to_the_view_around_where_there_is_no_way,
+    each_movement_of_the_fingers_finds_its_own_view,
     tab_shows_what_gets_the_focus,
     the_keys_scroll_where_no_control_takes_them,
     a_control_that_moves_into_a_view_or_out_of_it_keeps_its_state,
@@ -34,6 +38,7 @@ crate::tests![
     a_hosted_view_keeps_the_focus_as_its_host_moves,
     a_drag_of_a_slider_ends_when_it_gets_into_a_view,
     a_disabled_view_scrolls_and_a_covered_control_is_not_clicked,
+    a_disabled_view_keeps_the_focus,
     a_picture_is_the_same_after_scrolling_there_and_back,
     a_screen_reader_finds_groups_in_a_view,
 ];
@@ -417,6 +422,41 @@ fn the_wheel_goes_to_the_view_around_where_there_is_no_way() {
     assert!(!reached(3, 0));
 }
 
+fn each_movement_of_the_fingers_finds_its_own_view() {
+    let ui = Ui::new();
+    let List { view, .. } = list(&ui, 20);
+    ui.settle();
+    let scrolled = native(&ui, view);
+    let around = crate::slider::Around::new();
+    let next = unsafe { scrolled.nextResponder() };
+    // SAFETY: both live until it is put back.
+    unsafe { scrolled.setNextResponder(Some(&around)) };
+    // Which of the events of a movement go to what is around.
+    let passed = |events: &[(i64, i32, i32)]| {
+        let passed = events.iter().map(|&(phase, down, right)| {
+            let before = around.count();
+            scrolled.scrollWheel(&swipe(phase, down, right));
+            around.count() > before
+        });
+        passed.collect::<Vec<_>>()
+    };
+    let across = [(BEGAN, 0, -30), (CHANGED, 0, -30), (ENDED, 0, 0)];
+    assert_eq!(passed(&across), [true; 3]);
+    // One whose beginning does not say yet where it goes: the one before says
+    // nothing about it.
+    let along = [(BEGAN, 0, 0), (CHANGED, -30, 0), (ENDED, 0, 0)];
+    assert_eq!(passed(&along), [false; 3]);
+    let across = [
+        (MAY_BEGIN, 0, 0),
+        (BEGAN, 0, 0),
+        (CHANGED, 0, -30),
+        (CHANGED, -30, 0),
+    ];
+    assert_eq!(passed(&across), [false, false, true, true]);
+    // SAFETY: as above.
+    unsafe { scrolled.setNextResponder(next.as_deref()) };
+}
+
 fn tab_shows_what_gets_the_focus() {
     let ui = Ui::new();
     let view = ui.node(WidgetKind::ScrollView, &[]);
@@ -722,6 +762,29 @@ fn a_disabled_view_scrolls_and_a_covered_control_is_not_clicked() {
     let hit = |y: f64| under(&ui, window, 40.0, y, &all);
     assert_eq!(hit(place.y + place.height / 2.0), Some(below));
     assert_eq!(hit(90.0), Some(buttons[5]));
+}
+
+fn a_disabled_view_keeps_the_focus() {
+    let ui = Ui::new();
+    let List { window, view, .. } = list(&ui, 20);
+    ui.set(view, PropertyId::Enabled, false);
+    ui.settle();
+    // What Tab gives it, with the setting "Keyboard navigation", which not every
+    // Mac has.
+    let content = native(&ui, view).documentView().unwrap();
+    let native = ui.native(window);
+    assert!(native.makeFirstResponder(Some(&content)));
+    let has_focus = || {
+        let focus = native.firstResponder();
+        focus.is_some_and(|focus| std::ptr::addr_eq(&*focus, &*content))
+    };
+    assert!(has_focus());
+    // Any change of the interface.
+    ui.set(window, PropertyId::Title, "Another");
+    ui.settle();
+    assert!(has_focus());
+    ui.press(window, NONE, DOWN);
+    ui.wait_for("a line", || position(&ui, view) > 0.0);
 }
 
 /// What leaves the view and comes back is drawn as it was, and nothing of it is left
