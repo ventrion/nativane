@@ -26,7 +26,7 @@ use crate::container::{Container, Role};
 use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
-use crate::files::FileDialog;
+use crate::files::{self, FileDialog};
 use crate::host::Host;
 use crate::list::{self, Rows};
 use crate::menu::Menus;
@@ -213,6 +213,7 @@ impl GtkBackend {
         if !gtk4::is_initialized_main_thread() {
             return Err(BackendError::new("GTK is not initialized on this thread"));
         }
+        files::name_program();
         let Some(display) = gdk::Display::default() else {
             return Err(BackendError::new("there is no display"));
         };
@@ -842,7 +843,7 @@ impl Shared {
         self.sink.invalidate_measurements();
     }
 
-    fn kind(&self, node: NodeId) -> Option<WidgetKind> {
+    pub fn kind(&self, node: NodeId) -> Option<WidgetKind> {
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
 

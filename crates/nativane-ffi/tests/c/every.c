@@ -351,9 +351,16 @@ static void failed(void *user_data, nva_status status, nva_bool is_returned)
     ((struct run *)user_data)->errors++;
 }
 
-/* Whether the backend does not have the kind of this event yet. */
+/* Whether the backend does not have the kind of this event yet, or cannot show it here. */
 static int is_left_out(struct run *run, size_t event)
 {
+#ifdef __SANITIZE_ADDRESS__
+    /* GTK loses what it was about to read of the folder when its dialog for files goes, some
+       objects of GIO, and nothing in the report names them for leaks.supp alone. The same
+       calls run without AddressSanitizer, and with it for the events of other kinds. */
+    if (events[event].kind == KIND_open_dialog || events[event].kind == KIND_save_dialog)
+        return 1;
+#endif
     return nva_test_is_unfinished(run->scene.nodes[events[event].kind]);
 }
 

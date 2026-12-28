@@ -185,30 +185,38 @@ fn check(ui: &mut Driver) {
 fn build_or_not(ui: Ui) {
     let window = ui.window().id("main").title("Files or not");
     let log = Log::new(ui);
+    // Not in the log, which only takes events of nodes that the inspection has seen.
+    let cancelled = ui.state(0_usize);
+    let cancel = move || cancelled.update(|count| *count += 1);
     let start = move |id: &str| ui.button().id(id).text(id);
     window.child(
         ui.column()
             .child(start("open").on_click(move || {
                 log.event("open", "click");
-                open(ui, log, "opened").open(window);
+                let dialog = ui.open_dialog().id("opened");
+                dialog.on_cancel(cancel).open(window);
             }))
             .child(start("save").on_click(move || {
                 log.event("save", "click");
-                save(ui, log, "saved").open(window);
+                let dialog = ui.save_dialog().id("saved");
+                dialog.on_cancel(cancel).open(window);
             }))
+            .child(
+                ui.label()
+                    .id("cancelled")
+                    .text(cancelled.map(ToString::to_string)),
+            )
             .child(log.label()),
     );
 }
 
 fn check_or_not(ui: &mut Driver) {
-    for (button, dialog) in [("open", "opened"), ("save", "saved")] {
-        let (click, cancel) = (format!("{button}.click"), format!("{dialog}.cancel"));
+    for (button, dialog, count) in [("open", "opened", "1"), ("save", "saved", "2")] {
+        ui.click(button, &[&format!("{button}.click")]);
         if ui.has(Capability::FileDialogs) {
-            ui.click(button, &[&click]);
-            ui.close(dialog, &[&cancel]);
-        } else {
-            ui.click(button, &[&click, &cancel]);
+            ui.close(dialog, &[]);
         }
         ui.expect_gone(dialog);
+        ui.expect("cancelled", PropertyId::Text, count);
     }
 }

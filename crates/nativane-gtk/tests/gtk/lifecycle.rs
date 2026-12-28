@@ -35,7 +35,8 @@ fn the_backend_says_what_it_can() {
                 Capability::MultipleWindows,
                 Capability::Screenshot,
                 Capability::NativeHost,
-                Capability::Menus
+                Capability::Menus,
+                Capability::FileDialogs
             ]
         );
     });

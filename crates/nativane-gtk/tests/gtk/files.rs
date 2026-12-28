@@ -4,7 +4,7 @@
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 
-use crate::support::{Ui, gtk_test, text, wait_until};
+use crate::support::{Ui, gtk_test, key_presses, text, wait_until};
 use crate::x11::{ESCAPE, RETURN, User};
 
 struct Scene {
@@ -45,6 +45,26 @@ impl Scene {
     fn dialog(&self) -> gtk4::Window {
         wait_until("the dialog of GTK", || self.dialogs().len() == 1);
         self.dialogs().remove(0)
+    }
+
+    /// Presses a key in a dialog until that answers: GTK reads the folder after it has shown
+    /// the dialog, and does nothing with the key before.
+    #[track_caller]
+    fn answer_with(&self, dialog: &gtk4::Window, key: u32) -> (NodeId, EventKind, Option<Value>) {
+        let (user, seen) = (User::at(dialog), key_presses(dialog));
+        let mut pressed = 0;
+        let mut events = Vec::new();
+        wait_until("an answer", || {
+            events.extend(self.ui.take_events());
+            // Not before the last one has arrived.
+            if events.is_empty() && dialog.is_mapped() && seen.get() >= pressed {
+                user.press(key);
+                pressed += 1;
+            }
+            !events.is_empty()
+        });
+        assert_eq!(events.len(), 1, "{events:?}");
+        events.remove(0)
     }
 
     #[track_caller]
@@ -89,8 +109,8 @@ fn escape_cancels_every_form_of_the_dialog() {
             if kind == WidgetKind::OpenDialog {
                 assert_eq!(dialog.title().as_deref(), Some("Which one?"));
             }
-            User::at(&dialog).press(ESCAPE);
-            assert_eq!(scene.answer(), (node, EventKind::Cancel, None));
+            let answer = scene.answer_with(&dialog, ESCAPE);
+            assert_eq!(answer, (node, EventKind::Cancel, None));
             wait_until("the dialog to go", || scene.dialogs().is_empty());
             assert!(scene.ui.app.kind(node).is_err());
         }
@@ -104,8 +124,7 @@ fn a_save_dialog_gives_the_full_path_of_the_name() {
         let name = (PropertyId::FileName, text("nobody has this é.txt"));
         let node = scene.open(WidgetKind::SaveDialog, &[name, extensions(&["txt"])]);
         let dialog = scene.dialog();
-        User::at(&dialog).press(RETURN);
-        let (answered, kind, value) = scene.answer();
+        let (answered, kind, value) = scene.answer_with(&dialog, RETURN);
         assert_eq!((answered, kind), (node, EventKind::Confirm));
         let Some(Value::String(path)) = value else {
             panic!("no path: {value:?}");

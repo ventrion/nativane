@@ -5,14 +5,26 @@
 //! nor changed. So one that is hidden is cancelled, and a new one comes up later.
 
 use std::path::Path;
-use std::rc::{Rc, Weak};
+use std::rc::Weak;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use nativane_core::{Files, InputEvent, NodeId, PropertyId, Value, WidgetKind};
+use nativane_core::{Files, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::backend::Shared;
 use crate::controls::without_nul;
+
+/// Tells GLib the name of the program, unless the application has: it learns it only from
+/// arguments, which it does not get here. GTK notes who has used a file that was chosen in
+/// its dialog, and crashes without a name.
+pub(crate) fn name_program() {
+    let program = std::env::current_exe().ok();
+    let name = program.as_deref().and_then(Path::file_name);
+    let name = name.map_or("nativane".into(), std::ffi::OsStr::to_string_lossy);
+    if glib::prgname().is_none() {
+        glib::set_prgname(Some(&*name));
+    }
+}
 
 /// An OpenDialog or a SaveDialog.
 #[derive(Default)]
