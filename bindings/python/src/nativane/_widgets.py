@@ -37,6 +37,7 @@ __all__ = [
     "Label",
     "NativeHost",
     "ProgressBar",
+    "RadioGroup",
     "Row",
     "ScrollAxis",
     "ScrollView",
@@ -3342,6 +3343,276 @@ class Select(Focusable, Child):
         return self
 
 
+class RadioGroup(Focusable, Child):
+    """Shows several options one below the other, each with a radio button, of which the
+    user chooses one.
+
+    Made by ``Ui.radio_group``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> RadioGroup:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_radio_group_set_id,
+            library.nva_radio_group_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> RadioGroup:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_radio_group_set_visible,
+            library.nva_radio_group_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> RadioGroup:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_radio_group_set_accessible_label,
+            library.nva_radio_group_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> RadioGroup:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_radio_group_set_accessible_description,
+            library.nva_radio_group_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> RadioGroup:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_radio_group_set_enabled,
+            library.nva_radio_group_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_radio_group_set_width,
+            library.nva_radio_group_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_radio_group_set_height,
+            library.nva_radio_group_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_radio_group_set_min_width,
+            library.nva_radio_group_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_radio_group_set_min_height,
+            library.nva_radio_group_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_radio_group_set_max_width,
+            library.nva_radio_group_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_radio_group_set_max_height,
+            library.nva_radio_group_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> RadioGroup:
+        """Share of the container's free space the node takes.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_radio_group_set_grow,
+            library.nva_radio_group_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> RadioGroup:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_radio_group_set_shrink,
+            library.nva_radio_group_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> RadioGroup:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_radio_group_set_align_self,
+            library.nva_radio_group_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def options(self, options: Texts | Signal[Texts]) -> RadioGroup:
+        """Texts to choose from, all different and none empty. Each is one line: the
+        core removes line breaks (CR and LF).
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "options",
+            STRINGS,
+            library.nva_radio_group_set_options,
+            library.nva_radio_group_bind_options,
+            options,
+        )
+        return self
+
+    def value(self, value: str | Signal[str]) -> RadioGroup:
+        """What the user edits: the content of a text input, or the chosen option, empty
+        for none. It is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_radio_group_set_value,
+            library.nva_radio_group_bind_value,
+            value,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[str], object]) -> RadioGroup:
+        """The user changed the node's value.
+
+        The handler gets ``value``: What the user edits: the content of a text input, or
+        the chosen option, empty for none. It is one line: the core removes line breaks
+        (CR and LF). It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_change",
+            run_string_event,
+            library.nva_radio_group_on_change,
+            handler,
+        )
+        return self
+
+
 class Table(TakesChildren, ShowsRecords, Focusable, Child):
     """Shows the texts of many records as rows, which can be selected, below the headers
     of its columns.
@@ -4323,6 +4594,15 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Select(self, create(self, "select", library.nva_select_new))
+
+    def radio_group(self) -> RadioGroup:
+        """Makes a ``RadioGroup``. Shows several options one below the other, each with
+        a radio button, of which the user chooses one.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return RadioGroup(self, create(self, "radio_group", library.nva_radio_group_new))
 
     def table(self) -> Table:
         """Makes a ``Table``. Shows the texts of many records as rows, which can be

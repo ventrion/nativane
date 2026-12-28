@@ -55,7 +55,7 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
         ("submit", None) => ui.submit(id, &[&line]),
         ("close_requested" | "closed", None) => ui.close(id, &[&line]),
         // One of the options, and not the one that the program has set.
-        ("change", Some("String")) if node.kind == "Select" => {
+        ("change", Some("String")) if expected(node).contains_key("options") => {
             let Some(PropertyValue::Strings(options)) = expected(node).remove("options") else {
                 panic!("{id} has no options");
             };

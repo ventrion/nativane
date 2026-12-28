@@ -105,9 +105,9 @@ enum Command {
     Issues,
     /// Click a control
     Click { target: String },
-    /// Replace the content of a control; one of the options for a Select, `true` or `false`
-    /// for a Checkbox or Toggle, a number for a Slider, the keys of the rows to select for a
-    /// Table
+    /// Replace the content of a control; one of the options for a Select or RadioGroup, `true`
+    /// or `false` for a Checkbox or Toggle, a number for a Slider, the keys of the rows to
+    /// select for a Table
     #[command(after_help = SET_VALUE_HELP)]
     SetValue {
         target: String,

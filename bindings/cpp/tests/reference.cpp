@@ -226,6 +226,20 @@ nativane::select select(nativane::ui ui)
     return format;
 }
 
+nativane::radio_group radio_group(nativane::ui ui)
+{
+    // snippet: RadioGroup
+    auto sides = ui.state(std::string("One"));
+    auto printed = ui.radio_group()
+                       .id("sides")
+                       .accessible_label("Sides")
+                       .options({"One", "Both"})
+                       .value(sides)
+                       .on_change([=](const std::string& name) { sides.set(name); });
+    // end: RadioGroup
+    return printed;
+}
+
 struct file {
     std::string path;
     std::string name;
@@ -373,7 +387,7 @@ void every_kind_of_node_runs()
         auto window = ui.window();
         window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
-            select(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
+            select(ui), radio_group(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

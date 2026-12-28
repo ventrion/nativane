@@ -508,6 +508,18 @@ events = [
 ]
 
 [[kind]]
+name = "RadioGroup"
+doc = "Shows several options one below the other, each with a radio button, of which the user chooses one."
+children = "none"
+focusable = true
+unfinished = ["win32", "appkit"]
+groups = ["common", "control", "item"]
+properties = ["options", "value"]
+events = [
+  { name = "change", property = "value" },
+]
+
+[[kind]]
 name = "Table"
 doc = "Shows the texts of many records as rows, which can be selected, below the headers of its columns."
 children = "any"

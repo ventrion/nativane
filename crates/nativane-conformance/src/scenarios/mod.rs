@@ -12,6 +12,7 @@ mod dialogs;
 mod items;
 mod native_host;
 mod progress_bar;
+mod radio_group;
 mod quit;
 mod resizing;
 mod row;
@@ -40,6 +41,7 @@ pub static SCENARIOS: &[Scenario] = &[
     chosen::CHOSEN_ROWS,
     toggle::TOGGLE,
     select::SELECT,
+    radio_group::RADIO_GROUP,
     separator::SEPARATOR,
     slider::SLIDER,
     table::TABLE,
@@ -65,6 +67,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::CHECKBOX,
     items::TOGGLE,
     items::SELECT,
+    items::RADIO_GROUP,
     table::TABLE_ITEMS,
     items::SEPARATOR,
     items::SLIDER,

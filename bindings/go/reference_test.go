@@ -204,6 +204,19 @@ func exampleSelect(ui nativane.UI) nativane.Child {
 	return format
 }
 
+func exampleRadioGroup(ui nativane.UI) nativane.Child {
+	// snippet: RadioGroup
+	sides := nativane.NewState(ui, "One")
+	printed := ui.RadioGroup().
+		ID("sides").
+		AccessibleLabel("Sides").
+		Options("One", "Both").
+		BindValue(sides).
+		OnChange(sides.Set)
+	// end: RadioGroup
+	return printed
+}
+
 type File struct {
 	Path, Name string
 	Size       int
@@ -337,7 +350,7 @@ func TestReferenceKinds(t *testing.T) {
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
-			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleTable(ui), exampleSortedTable(ui),
+			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
 			exampleSeparator(ui),
 			exampleStates(ui), exampleChildren(ui),
 		)

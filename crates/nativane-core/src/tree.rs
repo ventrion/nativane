@@ -560,6 +560,12 @@ impl WidgetKind {
     pub const fn is_window(self) -> bool {
         matches!(self, WidgetKind::Window | WidgetKind::Dialog)
     }
+
+    /// Whether it has `options`, of which the user chooses one, whose text is then
+    /// its `value`: a Select or a RadioGroup.
+    pub const fn has_options(self) -> bool {
+        matches!(self, WidgetKind::Select | WidgetKind::RadioGroup)
+    }
 }
 
 impl Node {

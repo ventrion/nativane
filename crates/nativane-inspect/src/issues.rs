@@ -62,6 +62,7 @@ fn has_words(kind: WidgetKind) -> bool {
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
             | WidgetKind::Select
+            | WidgetKind::RadioGroup
     )
 }
 
@@ -80,6 +81,8 @@ fn is_zero_size(entry: &Entry) -> bool {
         WidgetKind::NativeHost => true,
         // It has given way so far that nothing of its content can be seen.
         WidgetKind::ScrollView => !entry.children.is_empty(),
+        // Without options it is of no size on purpose.
+        WidgetKind::RadioGroup => entry.has_options(),
         kind => is_control(kind),
     };
     has_content && !has_area(observed.frame)
@@ -121,7 +124,14 @@ fn size(entry: &Entry) -> Option<Issue> {
     }
     let (required_width, required_height) = (Pixels(required.width), Pixels(required.height));
     let kind = entry.kind.name();
+    // Its words are the options, and there is no other text to shorten.
+    let is_group = entry.kind == WidgetKind::RadioGroup;
     let message = match (too_narrow, too_low) {
+        _ if is_group => format!(
+            "The options need {required_width} x {required_height} but the {kind} is {width} x \
+             {height}: make it at least {required_width} wide and {required_height} high, or give \
+             it fewer or shorter options."
+        ),
         (true, true) => format!(
             "The text needs {required_width} x {required_height} but the {kind} is {width} x \
              {height}: make it at least {required_width} wide and {required_height} high, or \
@@ -155,6 +165,7 @@ fn name(entry: &Entry) -> Option<Issue> {
     let advice = match entry.kind {
         WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
         WidgetKind::Select => "set accessible_label, as the chosen option is not a name",
+        WidgetKind::RadioGroup => "set accessible_label, as its options are not its name",
         WidgetKind::Slider | WidgetKind::ProgressBar | WidgetKind::Table => "set accessible_label",
         _ => "set text or accessible_label",
     };

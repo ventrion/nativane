@@ -31,7 +31,7 @@ Do not search for these, they do not exist yet:
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider or Select that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider, Select or RadioGroup that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every TextInput an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.

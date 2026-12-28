@@ -400,7 +400,7 @@ fn tools() -> Vec<Tool> {
                 "value": {
                     "type": ["string", "array"],
                     "items": { "type": "string" },
-                    "description": "set_value: one of the options for a Select, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table. scroll_to: a row key, for a Table only. resize: \"400x300\", \"400x\" or \"x300\""
+                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table. scroll_to: a row key, for a Table only. resize: \"400x300\", \"400x\" or \"x300\""
                 },
                 "pid": pid
             }),

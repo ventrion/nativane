@@ -11,7 +11,7 @@ use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, ProgressBar, Row,
-    RunError, Select, Separator, Slider, SortOrder, Table, TextAlign, TextInput, Toggle, Ui,
+    RadioGroup, RunError, Select, Separator, Slider, SortOrder, Table, TextAlign, TextInput, Toggle, Ui,
     Window,
 };
 
@@ -250,6 +250,20 @@ fn select(ui: Ui) -> Select {
     format
 }
 
+fn radio_group(ui: Ui) -> RadioGroup {
+    // snippet: RadioGroup
+    let sides = ui.state(String::from("One"));
+    let printed = ui
+        .radio_group()
+        .id("sides")
+        .accessible_label("Sides")
+        .options(["One", "Both"])
+        .value(sides)
+        .on_change(move |name| sides.set(name));
+    // end: RadioGroup
+    printed
+}
+
 #[derive(Clone)]
 struct File {
     path: String,
@@ -444,6 +458,7 @@ fn every_kind_of_node_runs() {
     show(slider);
     show(progress_bar);
     show(select);
+    show(radio_group);
     show(table);
     show(sorted_table);
     show(separator);
