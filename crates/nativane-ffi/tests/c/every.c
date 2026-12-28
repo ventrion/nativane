@@ -261,6 +261,10 @@ static void failed(void *user_data, nva_status status, nva_bool is_returned)
 static int open_the_dialog(struct run *run)
 {
     nva_node dialog = run->scene.nodes[KIND_dialog];
+    if (nva_test_is_unfinished(dialog)) {
+        CHECK(USE(nva_node_open)(dialog, 0) == NVA_ERROR_HANDLE);
+        return 1;
+    }
     CHECK(USE(nva_dialog_set_visible)(dialog, 1) == NVA_OK);
     CHECK(USE(nva_node_open)(dialog, run->scene.nodes[KIND_window]) == NVA_OK);
     return 1;
@@ -271,6 +275,8 @@ static int ask_to_close_the_dialog(struct run *run)
 {
     nva_node dialog = run->scene.nodes[KIND_dialog];
     size_t index = 0;
+    if (nva_test_is_unfinished(dialog))
+        return 1;
     while (events[index].kind != KIND_dialog || action_for(&events[index]) == NULL)
         index++;
     if (run->step % 2 == 0) {
