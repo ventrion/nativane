@@ -118,7 +118,8 @@ All have the groups `common`, `control` and `item`, and no children.
 **Slider**
 
 - **Keys:** an arrow is one step, Page Up and Page Down a tenth of the range, Home and End the limits, as [WAI-ARIA](https://www.w3.org/WAI/ARIA/apg/patterns/slider/) says. The backend sees to it where the control does otherwise.
-- **`step` 0** means no steps; an arrow then moves by a hundredth. The control of Windows knows only whole numbers, so the backend counts steps there, or 10,000 positions without steps.
+- **`step` 0** means no steps; an arrow then moves by a hundredth. The control of Windows knows only whole numbers, so the backend counts steps there if the range is a whole number of them, at most 2^20, and 10,000 positions otherwise, also without steps.
+- **The limits can always be reached:** `maximum` is allowed also where it is no whole number of steps from `minimum`. The rules are in section 2 of the architecture document.
 - **`minimum`, not `min`:** `windows.h` defines `min` as a macro, and `slider.min(0)` would not compile in C++.
 - **A value outside the limits** is no error, because `minimum` and `maximum` are set one after the other. The control shows the nearest one that is allowed.
 - **`change` comes for each move** while the user drags. There is no event for the end of it. A vertical slider is left out.
@@ -754,7 +755,7 @@ They belong to a milestone for packaging, which makes these three things.
 | Kind | Actions | `value` |
 |---|---|---|
 | Toggle | `click`, `toggle` | |
-| Slider | `set_value` | a number |
+| Slider | `set_value` | a number within the limits, which goes to the nearest step |
 | TextArea | `set_value` | a text, with line breaks |
 | Select, RadioGroup, Tabs | `set_value` | the option, or the page |
 | Table | `set_value`, `submit` | a key, or a list of keys |

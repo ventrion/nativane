@@ -42,9 +42,11 @@ Capabilities: `multiple_windows`, `screenshot`, `native_host`.
 
 A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
-A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle, Slider and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
+
+A property may be `spelled` differently in the API than it is named in the spec ([ADR 0020](adr/0020-properties-spelled-differently.md)): the number of a Slider is named `number` and spelled `value`, next to the `value` of a TextInput, which is a string. Everything that an application or a client of the inspection sees says `value`, with the type of the kind; only the spec and the identifiers of the core say `number`. No kind has two properties with one spelling.
 
 While a milestone is built, a kind may name the backends that do not have it yet: `unfinished = ["win32"]`. Such a backend leaves the place of the node empty, with the size that the layout gives it, and shows nothing of what is in it. The suites of section 9 leave the kind out there. `cargo xtask finished` fails as long as there is one, and `scripts/check.sh core` runs it for `main`. On other branches that part only prints the kinds.
 
@@ -62,12 +64,24 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
 | Checkbox | none | `text` (""), `checked` (false) | `change(checked: bool)` |
 | Toggle | none | `text` (""), `checked` (false) | `change(checked: bool)` |
+| Slider | none | `value` (0), `minimum` (0), `maximum` (100), `step` (1, at least 0) | `change(value: f64)` |
+| ProgressBar | none | `value` (0), `maximum` (100), `indeterminate` (false) | |
 | Separator | none | | |
 | NativeHost | none (hosts one platform widget) | | |
 
 A Toggle is a switch that is on or off, for a setting that holds at once. Its text is at the left and the switch at the right end of its frame, as settings look everywhere, whatever the platform does; `natural` is what both need next to each other. The two are one node, with one frame, one focus and one name for a screen reader, and a click on the text switches too. In a frame that is too narrow for both, the switch keeps its place and the text is cut off before it, the way the platform cuts one: with an ellipsis on GTK4, at the edge elsewhere. The inspection then reports `text_clipped`.
 
 A Separator is a line across its container, between what comes before it and after it: upright in a Row and lying elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform, and so is its natural size in both directions; `align_self` `auto` means `stretch` for it (section 5), or the line would have no length. A frame that is thicker than the line, such as that of one with a `width` in a Row, has one line of that thickness in its middle, which runs as its container says.
+
+A Slider is a handle on a line, which the user moves to choose a number. `change` comes for each move while the user drags, not only when they let go.
+
+- **Which numbers it allows.** `minimum + k × step` for whole `k` up to `maximum`, and `maximum` itself. A number that is made from a step is rounded to as many decimal places as `minimum` and `step` have, written as short as can be, so the third step of 0.1 is 0.3 and not 0.30000000000000004, on every platform. With `step` 0 it allows every number between the limits. With a `step` above the range only the limits are left, and with a `maximum` that is not above `minimum` only `minimum`. Limits that are further apart than the largest number are allowed, too.
+- **What it shows** is the allowed number that is nearest to `value`, the higher one of two that are equally near. A `value` that is not allowed is no error: the tree keeps it, and no `change` is sent, also when `value`, a limit or `step` changes. `change` is sent when the user moves what is shown.
+- **Keys,** on all platforms: an arrow moves to the next allowed number (up and right go up), Page Up and Page Down by a tenth of the range and at least one step, Home and End to the limits. With `step` 0 an arrow moves by a hundredth of the range.
+
+A ProgressBar shows how far something is: the part `value` / `maximum` of its bar is filled, at most all of it and at least none, and none with a `maximum` of 0 or less. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus, and `enabled` need not change how it looks. An indeterminate bar that moves does not keep the application from being settled (section 7). What moves it stops when the bar is hidden or gone, and when the application ends.
+
+A Slider and a ProgressBar are 160 pixels wide where nothing else says so, and as high as the platform makes them. In a frame that is higher, the control is in its middle.
 
 Window behaviour: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
 
@@ -404,7 +418,7 @@ A picture may not come, because the window is minimized or on another workspace.
 
 **Targets.** A target is an id or a path. A path starts with the id of the root and goes on with `kind[n]` for each level, where n counts from 0 the siblings of the same kind. A root whose id is empty, used by another root, or contains white space, a control character, `/`, `[`, `]` or `"`, is `window[n]` instead. A target that fits several nodes, as an id or as a path, is an error that lists their paths. A target that starts with `/` can only be a path; a path that is also the id of another node is reported in this form. So every reported path names exactly its node until the tree changes.
 
-**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput; a value of another type is -32602.
+**Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput and a number for a Slider; a value of another type is -32602. A Slider takes a number as a user could choose it: one outside the limits is refused, with the limits in the message, and one in between goes to the nearest allowed one. `change` is sent if that moves what is shown.
 
 `scroll_to` scrolls the ScrollViews around a node as `scroll_into_view` does; for a node that is in none it is `unsupported`. Any other action on a node that is out of view scrolls there first, as a user would have to, but not one that its kind does not have. Only the platform knows whether something in a NativeHost takes the focus, so `focus` scrolls to one also if it is then refused. `screenshot` of a node that is partly in view shows that part, and refuses one that is out of view: a picture must not change what is shown.
 
@@ -437,7 +451,7 @@ The errors also reach the platform's loop. It has those of the turns that it run
 |---|---|
 | `text_clipped` | the content of a Label, Button, TextInput, Checkbox or Toggle is more than one pixel larger than its frame |
 | `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out, and so is what sticks out of a ScrollView along its axis, where the user can scroll to it |
-| `zero_size` | a control (Button, TextInput, Checkbox, Toggle), a Label with a text, a NativeHost or a ScrollView with something in it is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
+| `zero_size` | a control (Button, TextInput, Checkbox, Toggle, Slider, ProgressBar), a Label with a text, a NativeHost or a ScrollView with something in it is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
@@ -480,6 +494,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 - An answer that is `outdated` is printed like any other, with a note on stderr that names the window and says what to do. The exit code is the same.
 - Every character of the application that has no visible shape of its own, or that steers the output, is written as an escape, in JSON as a `\u` escape, and in a target byte by byte so that it can be pasted back in any locale. Unicode's properties decide: the general categories C (controls, format characters, unassigned, private use) and Z (separators and spaces) apart from U+0020, and `Default_Ignorable_Code_Point` (such as fillers and variation selectors). So an application cannot drive the terminal, and no two quoted values look the same because of what cannot be seen. The text of a message is not quoted, and its own backslashes stay as they are. The messages about a wrong command line repeat its arguments with the same escapes.
 - `node` adds the other properties that differ from the default: `enabled=false` or `visible=false` there is the node's own, the states `disabled` and `hidden` alone come from a parent.
+- `set-value` on a Slider takes a number; anything else is wrong usage.
 - `set-value` on a Checkbox or Toggle takes `true` or `false` and toggles it if it differs, because a user cannot set a check mark or a switch otherwise; if it is not as asked afterwards, the command fails and does not try again.
 - `resize` prints the line of the window like the other actions; its frame is the size it got. A size that is not written as the protocol takes it is wrong usage.
 - `screenshot` writes the PNG to the file or to stdout, never to a terminal, overwrites a file only with `--force`, and writes it whole or not at all. A file that is overwritten keeps its mode, on Windows it gets the access list of a new file; of a symbolic link, the file that it points to is overwritten and the link stays; what is no regular file, such as a pipe or a device, is written to as it is, and never if it is a terminal. If no node has the target and it looks like a file, the message says how to name the file.
