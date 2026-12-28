@@ -99,7 +99,7 @@ fn the_width_and_height_of_a_window_are_its_content_area() {
 }
 
 /// Windows shows the window on a monitor with another scale: this is what it sends.
-fn rescale(ui: &Ui, window: NodeId, dpi: u32) {
+pub(crate) fn rescale(ui: &Ui, window: NodeId, dpi: u32) {
     let handle = ui.handle(window);
     let mut place = outer(handle);
     // The window still has the frame of its true scale.

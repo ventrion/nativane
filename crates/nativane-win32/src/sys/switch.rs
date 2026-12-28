@@ -219,22 +219,28 @@ fn draw_smooth(context: HDC, area: Area, background: COLORREF, shapes: &[Shape])
     }
 }
 
-/// The line of a Separator, along the upper or the left edge of an area: as
+/// The line of a Separator, in the middle of an area that may be thicker: as
 /// Windows etches one, or a single dim one where it is dark, for which Windows
 /// has no colours.
 pub(crate) fn draw_separator(context: HDC, area: Area, is_upright: bool, theme: &Theme) {
+    // Windows etches two lines of a pixel each, at every scale.
+    let thickness = if theme.is_dark { 1 } else { 2 };
+    let along = |start: i32, extent: i32| {
+        let start = start + (extent - thickness).max(0) / 2;
+        (start, start + extent.min(thickness))
+    };
     let mut place = RECT {
         left: area.x,
         top: area.y,
         right: area.x + area.width,
         bottom: area.y + area.height,
     };
+    if is_upright {
+        (place.left, place.right) = along(area.x, area.width);
+    } else {
+        (place.top, place.bottom) = along(area.y, area.height);
+    }
     if theme.is_dark {
-        if is_upright {
-            place.right = place.right.min(place.left + 1);
-        } else {
-            place.bottom = place.bottom.min(place.top + 1);
-        }
         theme.fill_line(context, place);
         return;
     }

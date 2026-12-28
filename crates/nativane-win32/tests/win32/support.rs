@@ -9,13 +9,15 @@ use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use nativane_win32::windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, GetSysColor};
 use nativane_win32::windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
     RegSetKeyValueW,
 };
+use nativane_win32::windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use nativane_win32::windows::Win32::UI::Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::{PCWSTR, w};
+use nativane_win32::windows::core::{PCWSTR, PWSTR, w};
 use nativane_win32::{Win32, run_until};
 
 /// How long anything may take, on a busy machine.
@@ -34,6 +36,7 @@ pub struct Ui {
     /// Wakes the loop for the conditions that a test waits for.
     timer: usize,
     _dark: Option<Dark>,
+    _contrast: Option<Contrast>,
     _serial: MutexGuard<'static, ()>,
 }
 
@@ -101,18 +104,113 @@ fn write_light(value: u32) {
     written.ok().unwrap();
 }
 
+/// Has the user choose a contrast theme, while it lives.
+struct Contrast {
+    before: HIGHCONTRASTW,
+    /// The colour of a button before.
+    face: u32,
+}
+
+impl Contrast {
+    fn new() -> Contrast {
+        let mut before = HIGHCONTRASTW {
+            cbSize: size_of::<HIGHCONTRASTW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `before` says how large it is, and is there for the call to
+        // write into.
+        let read = unsafe {
+            wm::SystemParametersInfoW(
+                wm::SPI_GETHIGHCONTRAST,
+                before.cbSize,
+                Some((&raw mut before).cast()),
+                wm::SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        read.unwrap();
+        let face = button_face();
+        let mut on = before;
+        on.dwFlags |= HCF_HIGHCONTRASTON;
+        let scheme = w!("High Contrast Black");
+        on.lpszDefaultScheme = PWSTR(scheme.as_ptr().cast_mut());
+        // Made before the choice, so that it is taken back whatever follows.
+        let contrast = Contrast { before, face };
+        choose(&on);
+        // Windows changes its colours a moment later.
+        wait_for_face("black", |face| face == 0);
+        contrast
+    }
+}
+
+impl Drop for Contrast {
+    fn drop(&mut self) {
+        choose(&self.before);
+        let face = self.face;
+        wait_for_face("as before", |now| now == face);
+    }
+}
+
+fn choose(contrast: &HIGHCONTRASTW) {
+    // SAFETY: it says how large it is, and its name lives until the call returns.
+    let written = unsafe {
+        wm::SystemParametersInfoW(
+            wm::SPI_SETHIGHCONTRAST,
+            contrast.cbSize,
+            Some((&raw const *contrast).cast_mut().cast()),
+            wm::SPIF_SENDCHANGE,
+        )
+    };
+    written.unwrap();
+}
+
+fn button_face() -> u32 {
+    // SAFETY: takes a constant.
+    unsafe { GetSysColor(COLOR_BTNFACE) }
+}
+
+/// Answers what Windows sends, until the colour of a button is so.
+fn wait_for_face(what: &str, is_so: impl Fn(u32) -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !is_so(button_face()) {
+        let now = button_face();
+        // Not while a test fails, which would end the process.
+        if Instant::now() > deadline {
+            assert!(std::thread::panicking(), "never {what}: {now:06x}");
+            return;
+        }
+        let mut message = wm::MSG::default();
+        // SAFETY: the message is there for the calls.
+        unsafe {
+            while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+                wm::DispatchMessageW(&message);
+            }
+        }
+        std::thread::yield_now();
+    }
+}
+
 impl Ui {
     pub fn new() -> Ui {
-        Ui::start(alone(), None)
+        Ui::start(alone(), None, None)
+    }
+
+    /// One in a contrast theme.
+    pub fn high_contrast() -> Ui {
+        let serial = alone();
+        Ui::start(serial, None, Some(Contrast::new()))
     }
 
     /// One whose windows are dark.
     pub fn dark() -> Ui {
         let serial = alone();
-        Ui::start(serial, Some(Dark::new()))
+        Ui::start(serial, Some(Dark::new()), None)
     }
 
-    fn start(serial: MutexGuard<'static, ()>, dark: Option<Dark>) -> Ui {
+    fn start(
+        serial: MutexGuard<'static, ()>,
+        dark: Option<Dark>,
+        contrast: Option<Contrast>,
+    ) -> Ui {
         let (app, win32) = nativane_win32::application().unwrap();
         // SAFETY: the timer belongs to this thread.
         let timer = unsafe { wm::SetTimer(None, 0, 15, None) };
@@ -122,6 +220,7 @@ impl Ui {
             events: Rc::default(),
             timer,
             _dark: dark,
+            _contrast: contrast,
             _serial: serial,
         }
     }
