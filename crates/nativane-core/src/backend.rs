@@ -161,6 +161,13 @@ pub trait Backend {
     /// [current](Self::is_current), this is what the platform showed before.
     fn observe(&self, node: NodeId) -> Option<Observed>;
 
+    /// Whether the control of a node, or what is in a NativeHost, has the focus, as
+    /// [`observe`](Self::observe) says it. The core asks this for many nodes at once, so a
+    /// backend whose `observe` does more should answer it by itself.
+    fn has_focus(&self, node: NodeId) -> bool {
+        self.observe(node).is_some_and(|observed| observed.focused)
+    }
+
     /// Whether the platform shows a root as `apply` and `perform` have made it:
     /// everything they have changed is laid out and drawn, at the size that the
     /// platform has given the root in the end.
@@ -283,7 +290,9 @@ pub enum Op {
     },
     /// Take `child` away from its parent, and keep its control and its whole
     /// subtree: it is inserted elsewhere later in the batch, or in a later
-    /// one, or destroyed without having been inserted again.
+    /// one, or destroyed without having been inserted again. Until then the user neither
+    /// sees nor reaches it, and nothing that it says is heard: for the application the node
+    /// may be gone already, as the rows of a List are.
     Remove {
         /// The parent so far.
         parent: NodeId,

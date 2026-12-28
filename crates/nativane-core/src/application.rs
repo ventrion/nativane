@@ -10,7 +10,7 @@ use crate::event::Handler;
 use crate::layout::LayoutState;
 use crate::post::{Callback, Shared};
 use crate::signals::Graph;
-use crate::tree::{Obstacle, Tree};
+use crate::tree::{Node, Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Action, ActionError, Answer, Backend, BackendError, BackendInfo, Capability, CaptureError,
@@ -245,15 +245,26 @@ impl Application {
     /// handlers and effects are dropped, and no event is emitted, not even `closed` for a
     /// Window; see [`close`](Self::close) for that.
     pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
-        // Dropped here, after the tree has been released.
-        let mut removed = self.change(|tree| tree.destroy(node))?;
+        let removed = self.change(|tree| tree.destroy(node))?;
+        self.drop_removed(node, removed);
+        Ok(())
+    }
+
+    /// The same for what belongs to a row of a List, whose controls go later.
+    pub(crate) fn destroy_of_row(&self, list: NodeId, node: NodeId) -> Result<(), UsageError> {
+        let removed = self.change(|tree| tree.destroy_of_row(list, node))?;
+        self.drop_removed(node, removed);
+        Ok(())
+    }
+
+    /// Drops what the application has given these nodes, after the tree has been released.
+    fn drop_removed(&self, node: NodeId, mut removed: Vec<Node>) {
         // What belongs to the rows of a List and is in no node goes too.
         for list in removed.iter_mut().filter_map(|node| node.list.take()) {
             self.drop_list(node, *list);
         }
         let effects = removed.iter().flat_map(|node| node.effects.iter().copied());
         let _effects = self.inner.signals.borrow_mut().remove_effects(effects);
-        Ok(())
     }
 
     /// Destroys the children of a node.

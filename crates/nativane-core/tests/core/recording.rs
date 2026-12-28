@@ -202,6 +202,10 @@ impl Platform {
         self.controls.borrow().len()
     }
 
+    pub fn has(&self, node: NodeId) -> bool {
+        self.controls.borrow().contains_key(&node)
+    }
+
     pub fn control<T>(&self, node: NodeId, read: impl FnOnce(&mut Control) -> T) -> T {
         read(self.controls.borrow_mut().get_mut(&node).unwrap())
     }

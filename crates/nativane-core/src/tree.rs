@@ -4,6 +4,7 @@
 //! Each node also remembers how the backend's mirror differs from it, see
 //! [`Sent`]. [`Tree::take_ops`] in `diff.rs` turns that into ops.
 
+use std::collections::VecDeque;
 use std::mem;
 use std::rc::Rc;
 
@@ -31,6 +32,11 @@ pub(crate) struct Tree {
     pub(crate) unsent: Vec<NodeId>,
     /// Destroyed nodes that the mirror still has.
     pub(crate) destroyed: Vec<Destroyed>,
+    /// Rows of Lists that are destroyed here, and whose controls the mirror gives up in
+    /// pieces, the oldest first.
+    pub(crate) leaving: VecDeque<Leaving>,
+    /// How many more nodes of those the batches of this turn may destroy.
+    pub(crate) leaving_budget: usize,
     /// The Lists that there are.
     pub(crate) lists: Vec<NodeId>,
     /// While the application builds a row of a List.
@@ -82,6 +88,14 @@ pub(crate) struct Destroyed {
     pub children: Vec<NodeId>,
 }
 
+/// What a row of a List has left in the mirror.
+pub(crate) struct Leaving {
+    pub list: NodeId,
+    pub nodes: Vec<Destroyed>,
+    /// Whether the mirror has it in nothing any more, and nothing else in it.
+    pub is_apart: bool,
+}
+
 /// Why the user cannot operate a node.
 pub(crate) enum Obstacle {
     Hidden,
@@ -98,6 +112,8 @@ impl Tree {
             had_root: false,
             unsent: Vec::new(),
             destroyed: Vec::new(),
+            leaving: VecDeque::new(),
+            leaving_budget: 0,
             lists: Vec::new(),
             building: None,
         }
@@ -159,7 +175,12 @@ impl Tree {
 
     /// How many nodes the next batch may be about.
     pub fn unsent_len(&self) -> usize {
-        self.unsent.len() + self.destroyed.len()
+        let leaving = self
+            .leaving
+            .iter()
+            .map(|row| row.nodes.len())
+            .sum::<usize>();
+        self.unsent.len() + self.destroyed.len() + leaving.min(self.leaving_budget)
     }
 
     pub fn create(&mut self, kind: WidgetKind) -> Result<NodeId, UsageError> {
@@ -421,6 +442,12 @@ impl Tree {
             waiting.extend(&node.children);
             if node.list.is_some() {
                 self.lists.retain(|list| *list != id);
+                let (own, others) = mem::take(&mut self.leaving)
+                    .into_iter()
+                    .partition::<VecDeque<_>, _>(|row| row.list == id);
+                self.leaving = others;
+                self.destroyed
+                    .extend(own.into_iter().flat_map(|row| row.nodes));
             }
             if node.sent.created {
                 let sent = node.sent.children.take();
@@ -430,6 +457,27 @@ impl Tree {
                 });
             }
             removed.push(node);
+        }
+        Ok(removed)
+    }
+
+    /// Destroys what belongs to a row of a List. The controls go with the batches of the
+    /// next turns, some with each, see [`take_ops`](Self::take_ops).
+    #[must_use = "drop the nodes only when the tree is no longer borrowed"]
+    pub fn destroy_of_row(&mut self, list: NodeId, id: NodeId) -> Result<Vec<Node>, UsageError> {
+        let before = self.destroyed.len();
+        let removed = self.destroy(id)?;
+        // The application may want its widget back at once, for the next row.
+        let has_host = |node: &Node| node.kind == WidgetKind::NativeHost;
+        let nodes = self.destroyed.split_off(before);
+        if removed.iter().any(has_host) || self.nodes.get(list).is_none() {
+            self.destroyed.extend(nodes);
+        } else if !nodes.is_empty() {
+            self.leaving.push_back(Leaving {
+                list,
+                nodes,
+                is_apart: false,
+            });
         }
         Ok(removed)
     }

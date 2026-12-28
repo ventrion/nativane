@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use crate::tree::Tree;
+use crate::tree::{Destroyed, Tree};
 use crate::{NodeId, Op, PropertyId};
 
 impl Tree {
@@ -17,7 +17,18 @@ impl Tree {
     /// first, so that it can be destroyed, and the links that remain are part
     /// of the new tree too. So no insertion can form a cycle on the way, or
     /// give a Window a second child.
+    ///
+    /// Of the rows of Lists that have gone, all controls leave their List with the next
+    /// batch, but only as many are destroyed as the turn has time for, or all once the
+    /// application has `finished`.
     pub fn take_ops(&mut self, held: &[(NodeId, PropertyId)], finished: bool) -> Vec<Op> {
+        while finished || self.leaving_budget > 0 {
+            let Some(row) = self.leaving.pop_front() else {
+                break;
+            };
+            self.leaving_budget = self.leaving_budget.saturating_sub(row.nodes.len());
+            self.destroyed.extend(row.nodes);
+        }
         let unsent = mem::take(&mut self.unsent);
         let destroyed: Vec<_> = mem::take(&mut self.destroyed)
             .into_iter()
@@ -74,6 +85,20 @@ impl Tree {
                 parent: *parent,
                 child,
             }));
+        }
+
+        for row in self.leaving.iter_mut().filter(|row| !row.is_apart) {
+            row.is_apart = true;
+            let own: HashSet<NodeId> = row.nodes.iter().map(|node| node.node).collect();
+            for Destroyed { node, children } in &mut row.nodes {
+                let others = children.extract_if(.., |child| !own.contains(child));
+                // One that is destroyed now needs no op of its own for that.
+                let others = others.filter(|child| !is_destroyed(child));
+                ops.extend(others.map(|child| Op::Remove {
+                    parent: *node,
+                    child,
+                }));
+            }
         }
 
         let nodes = destroyed.iter().map(|(node, _)| *node);

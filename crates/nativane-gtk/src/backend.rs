@@ -1322,7 +1322,11 @@ impl Shared {
             table.remove(&column);
         }
         list::take_out(&widget);
-        self.reallocate(parent);
+        match self.rows_of(parent) {
+            // Its other rows keep their frames, and there may be many.
+            Some(rows) => rows.queue_allocate(),
+            None => self.reallocate(parent),
+        }
     }
 
     fn set_frame(&self, node: NodeId, frame: Rect) {

@@ -14,8 +14,8 @@ use crate::rows::Answers;
 use crate::tree::{Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
-    Application, LayoutMode, MAX_LENGTH, MAX_RECORDS, NodeId, PropertyId, SignalId, UsageError,
-    Value, WidgetKind,
+    Application, Backend, LayoutMode, MAX_LENGTH, MAX_RECORDS, NodeId, PropertyId, SignalId,
+    UsageError, Value, WidgetKind,
 };
 
 /// How many rows come with the records, before the backend has reported which are in
@@ -34,6 +34,11 @@ const KEPT: usize = 2;
 /// GTK4 a control takes 0.13 ms, so this is about half a picture. The next turn, which
 /// the platform has after it has drawn, goes on.
 const NODES_OF_A_TURN: usize = 64;
+
+/// How many controls of rows that have gone a turn destroys, those of the last row not
+/// counted. No fewer than a turn builds, or they would become ever more while the user
+/// drags the bar.
+const DESTROYED_IN_A_TURN: usize = NODES_OF_A_TURN;
 
 /// How many rows a List is high that nothing else gives a height. As many as a Table.
 pub(crate) const NATURAL_ROWS: usize = 10;
@@ -419,18 +424,19 @@ impl Application {
         self.drop_rows(list, state.rows);
     }
 
-    /// Destroys rows with everything that belongs to them.
+    /// Destroys rows with everything that belongs to them. For the application they are
+    /// gone at once; their controls follow in this turn and the next ones.
     fn drop_rows(&self, list: NodeId, rows: Vec<Row>) {
         for row in rows {
             for node in row.loose {
                 // It may be somewhere by now, or open: then it goes with that.
                 if self.parent(node) == Ok(None) && !self.roots().contains(&node) {
-                    let _ = self.destroy(node);
+                    let _ = self.destroy_of_row(list, node);
                 }
             }
             // Not one that the application has destroyed or put elsewhere.
             if let Some(node) = row.node.filter(|node| self.parent(*node) == Ok(Some(list))) {
-                let _ = self.destroy(node);
+                let _ = self.destroy_of_row(list, node);
             }
             self.end_row(row.record);
         }
@@ -531,9 +537,15 @@ impl Application {
         tree.unsent.iter().copied().filter(is_list).collect()
     }
 
+    /// Whether rows are left to build or to destroy for which this turn had no time.
+    pub(crate) fn has_rows_left(&self) -> bool {
+        !self.inner.lists_behind.borrow().is_empty() || !self.inner.tree.borrow().leaving.is_empty()
+    }
+
     /// Goes on with the rows for which the last turn had no time.
     pub(crate) fn resume_rows(&self) {
         self.inner.nodes_built.set(0);
+        self.inner.tree.borrow_mut().leaving_budget = DESTROYED_IN_A_TURN;
         for list in self.inner.lists_behind.take() {
             // No new cause for the backend to report other rows again and again.
             let work = self.inner.work.get();
@@ -772,8 +784,13 @@ impl Application {
 
     fn has_focus_within(&self, node: NodeId) -> bool {
         let has_focus = |node| {
-            let observed = self.observe(node);
-            observed.is_ok_and(|observed| observed.is_some_and(|observed| observed.focused))
+            let may = self.inner.tree.borrow().node(node).is_ok_and(|node| {
+                let kind = node.kind();
+                // No other kind can have it, nor what no turn has sent yet.
+                node.sent.created && (kind.is_focusable() || kind == WidgetKind::NativeHost)
+            });
+            let asked = |backend: &mut dyn Backend| backend.has_focus(node);
+            may && self.inner.call_backend(asked) == Some(true)
         };
         let children = self.children(node).unwrap_or_default();
         has_focus(node)

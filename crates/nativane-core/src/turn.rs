@@ -199,8 +199,8 @@ impl Application {
                 inner.in_turn.set(false);
                 let is_cut_short =
                     thread::panicking() && (inner.has_waiting() || inner.is_put_off.get());
-                let has_rows_left = !inner.lists_behind.borrow().is_empty();
-                if is_cut_short || inner.has_posted() || inner.has_to_quit() || has_rows_left {
+                if is_cut_short || inner.has_posted() || inner.has_to_quit() || self.has_rows_left()
+                {
                     inner.shared.request_turn();
                 }
             });
