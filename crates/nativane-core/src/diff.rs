@@ -118,9 +118,10 @@ impl Tree {
             {
                 ops.push(Op::SetRows { node: id, rows });
             }
-            // The application has given it other records while it was asked for these.
-            let lacks_rows = node.rows.as_ref().is_some_and(|rows| rows.lacks_rows());
-            if lacks_rows || !node.sent.properties.is_empty() {
+            // The application has given it other records, or another selection, while a
+            // Table was asked for its rows.
+            let is_behind = node.rows.as_ref().is_some_and(|rows| rows.is_behind());
+            if is_behind || !node.sent.properties.is_empty() {
                 node.sent.queued = true;
                 self.unsent.push(id);
             }

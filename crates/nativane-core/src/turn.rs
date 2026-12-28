@@ -86,6 +86,11 @@ impl Inner {
             || !self.scroll_rows.borrow().is_empty()
     }
 
+    /// What a Table reports from here on is not an answer to what was before.
+    fn begin_work(&self) {
+        self.work.set(self.work.get() + 1);
+    }
+
     /// The last steps of a turn that has settled: `focus` was called, or
     /// `scroll_into_view`. What the change of focus causes comes before the
     /// scrolling: an edit of the control that had it, or another call of `focus`,
@@ -186,7 +191,7 @@ impl Application {
         }
         let result = {
             inner.in_turn.set(true);
-            inner.turns.set(inner.turns.get() + 1);
+            inner.begin_work();
             // Also when a panic unwinds that a binding catches.
             let _end = OnDrop(|| {
                 inner.in_turn.set(false);
@@ -263,6 +268,7 @@ impl Application {
                     inner.is_put_off.set(true);
                     let callback = inner.posted.borrow_mut().pop_front();
                     if let Some(callback) = callback {
+                        inner.begin_work();
                         inner.posted_run.set(inner.posted_run.get() + 1);
                         callback(self);
                     }
@@ -276,6 +282,7 @@ impl Application {
                     before_quit = before_quit.map(|left: usize| left.saturating_sub(1));
                     let work = inner.queue.borrow_mut().pop_front();
                     if let Some(work) = work {
+                        inner.begin_work();
                         self.handle(work)?;
                     }
                 }

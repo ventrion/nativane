@@ -9,10 +9,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Align, Application, EventKind, InputEvent, Length, NodeId, PropertyId,
-    RecordSource, Size, Strings, UsageError, Value, WidgetKind,
+    Action, ActionError, Align, Application, EventKind, InputEvent, InputSink, Length, NodeId,
+    PropertyId, RecordSource, Size, Strings, UsageError, Value, WidgetKind,
 };
-use nativane_headless::Headless;
+use nativane_headless::{Headless, HeadlessBackend};
 
 type Asked = Rc<RefCell<Vec<Range<usize>>>>;
 type Hook = Rc<RefCell<Option<Box<dyn FnMut(&Application)>>>>;
@@ -34,6 +34,8 @@ struct Names {
     is_simple: bool,
     /// Runs while texts are asked for.
     hook: Hook,
+    /// Runs while keys are looked up.
+    find_hook: Hook,
 }
 
 impl RecordSource for Names {
@@ -58,8 +60,11 @@ impl RecordSource for Names {
         self.all.borrow()[rows].to_vec()
     }
 
-    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+    fn find(&mut self, app: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
         self.finds.set(self.finds.get() + 1);
+        if let Some(hook) = self.find_hook.borrow_mut().as_mut() {
+            hook(app);
+        }
         if self.is_simple {
             return None;
         }
@@ -72,6 +77,8 @@ impl RecordSource for Names {
 struct Scene {
     app: Application,
     headless: Headless,
+    /// For input that the control itself would not send.
+    sink: InputSink,
     window: NodeId,
     table: NodeId,
     columns: Vec<NodeId>,
@@ -86,7 +93,13 @@ fn scene(count: usize) -> Scene {
 }
 
 fn scene_with(count: usize, is_simple: bool) -> Scene {
-    let (app, headless) = nativane_headless::application().unwrap();
+    let mut outside = None;
+    let app = Application::new(|sink| {
+        let (backend, headless) = HeadlessBackend::new(sink.clone());
+        outside = Some((headless, sink));
+        Ok(backend)
+    });
+    let (app, (headless, sink)) = (app.unwrap(), outside.unwrap());
     let window = app.create(WidgetKind::Window).unwrap();
     let table = app.create(WidgetKind::Table).unwrap();
     let columns: Vec<_> = (0..2)
@@ -123,6 +136,7 @@ fn scene_with(count: usize, is_simple: bool) -> Scene {
     Scene {
         app,
         headless,
+        sink,
         window,
         table,
         columns,
@@ -177,6 +191,34 @@ impl Scene {
             .set(self.table, PropertyId::Multiple, true)
             .unwrap();
         self.run();
+    }
+
+    /// The rows in view that have no texts.
+    fn empty_rows(&self) -> Vec<usize> {
+        let table = self.headless.control(self.table).unwrap();
+        let is_empty = |row: &usize| {
+            let row = table.rows.get(*row);
+            row.is_none_or(|row| row.cells.is_empty())
+        };
+        table.rows_in_view.filter(is_empty).collect()
+    }
+
+    /// Clicks on a header, each of which leaves this many records. They wait for the
+    /// next turn.
+    fn click_changes_number<const N: usize>(&self, counts: [usize; N]) {
+        let (column, table) = (self.columns[0], self.table);
+        let (app, mut counts) = (self.app.downgrade(), counts.into_iter());
+        let change = move |_: &nativane_core::Event| {
+            let count = counts.next().unwrap();
+            let app = app.upgrade().unwrap();
+            app.set_records(table, count, scene_names(count)).unwrap();
+        };
+        self.app
+            .set_handler(column, EventKind::Click, change)
+            .unwrap();
+        for _ in 0..N {
+            self.sink.push(InputEvent::Click { node: column });
+        }
     }
 
     /// Changes the records and says so.
@@ -307,6 +349,91 @@ fn a_restless_backend_does_not_keep_the_application_from_settling() {
     assert!(!scene.app.is_turn_requested());
     assert!(scene.asked().len() <= 9);
     assert_eq!(scene.app.is_current(scene.window), Ok(true));
+    // It has its rows again as soon as the backend is reasonable.
+    scene.headless.be_restless(false);
+    scene.headless.scroll(scene.table, 40.0 * 20.0);
+    scene.run();
+    assert_eq!(scene.empty_rows(), []);
+}
+
+/// Every report in a turn counts, however many the changes of the application cause.
+#[test]
+fn many_changes_in_one_turn_leave_no_row_empty() {
+    let scene = scene(1_000);
+    let size = Size {
+        width: 400.0,
+        height: 24.0 + 49.0 * 20.0,
+    };
+    scene.headless.resize(scene.window, size).unwrap();
+    scene.run();
+    // A filter is typed and then cleared.
+    scene.click_changes_number([19, 18, 17, 16, 15, 14, 13, 12, 1_000]);
+    scene.run();
+    assert_eq!(scene.empty_rows(), []);
+
+    scene.click_changes_number([19, 18, 17, 16, 15, 14, 13, 12, 11, 1_000]);
+    scene.app.scroll_to_record(scene.table, "n900").unwrap();
+    scene.app.run_turn().unwrap();
+    assert_eq!(scene.empty_rows(), []);
+    assert!(!scene.app.is_turn_requested());
+}
+
+#[test]
+fn records_that_change_while_places_are_looked_up_send_no_old_places() {
+    // By another Table that is asked after this one.
+    let scene = scene(100);
+    let (table, app) = (scene.table, scene.app.clone());
+    let second = app.create(WidgetKind::Table).unwrap();
+    let column = app.create(WidgetKind::TableColumn).unwrap();
+    app.append(second, column).unwrap();
+    let rows = app.create(WidgetKind::Column).unwrap();
+    app.detach(table).unwrap();
+    app.append(rows, table).unwrap();
+    app.append(rows, second).unwrap();
+    app.append(scene.window, rows).unwrap();
+    let source = scene_names(5);
+    app.set_records(second, 5, source.clone()).unwrap();
+    scene.select(&["n50"]);
+    scene.run();
+    assert_eq!(scene.selected(), [50..51]);
+    let once = |mut change: Box<dyn FnMut(&Application)>| {
+        let mut is_done = false;
+        Some(Box::new(move |app: &Application| {
+            if !std::mem::replace(&mut is_done, true) {
+                change(app);
+            }
+        }) as Box<dyn FnMut(&Application)>)
+    };
+    let few = scene_names(3);
+    let replace = move |app: &Application| app.set_records(table, 3, few.clone()).unwrap();
+    source.hook.replace(once(Box::new(replace)));
+    scene.app.update_record(table, 0).unwrap();
+    scene.app.update_record(second, 0).unwrap();
+    scene.run();
+    assert_eq!(scene.selected(), []);
+
+    // A selection that is set then is looked up too.
+    let select = move |app: &Application| {
+        app.set(table, PropertyId::Selection, strings(&["n1"]))
+            .unwrap();
+    };
+    source.hook.replace(once(Box::new(select)));
+    scene.app.update_record(table, 0).unwrap();
+    scene.app.update_record(second, 0).unwrap();
+    scene.run();
+    assert_eq!(scene.selected(), [1..2]);
+
+    // By the Table's own function that finds records.
+    let all = scene_names(100);
+    app.set_records(table, 100, all.clone()).unwrap();
+    scene.select(&["n50"]);
+    scene.run();
+    let few = scene_names(3);
+    let replace = move |app: &Application| app.set_records(table, 3, few.clone()).unwrap();
+    all.find_hook.replace(once(Box::new(replace)));
+    scene.app.reset_records(table, 100).unwrap();
+    scene.run();
+    assert_eq!(scene.selected(), []);
 }
 
 #[test]
@@ -401,6 +528,55 @@ fn a_function_that_panics_leaves_empty_rows_and_is_not_repeated() {
     assert_eq!(scene.text(0).as_deref(), Some("n0"));
 }
 
+/// Also those that it was not asked for before the panic.
+#[test]
+fn a_panic_leaves_every_row_empty_that_was_to_be_asked_for() {
+    let scene = scene(100);
+    let hook: Box<dyn FnMut(&Application)> = Box::new(|_| panic!("no text"));
+    scene.names.hook.replace(Some(hook));
+    scene.app.update_record(scene.table, 2).unwrap();
+    scene.app.update_record(scene.table, 5).unwrap();
+    assert!(catch_unwind(AssertUnwindSafe(|| scene.app.run_turn())).is_err());
+    scene.names.hook.replace(None);
+    scene.run();
+    assert_eq!(scene.empty_rows(), [2, 5]);
+}
+
+#[test]
+fn a_table_takes_a_hundred_million_records_and_no_more() {
+    let scene = scene(1);
+    let count = nativane_core::MAX_RECORDS;
+    let error = scene.app.reset_records(scene.table, count + 1);
+    assert_eq!(error, Err(UsageError::TooManyRecords(count + 1)));
+    let error = scene
+        .app
+        .set_records(scene.table, count + 1, scene_names(1))
+        .unwrap_err();
+    assert_eq!(error, UsageError::TooManyRecords(count + 1));
+    assert!(!scene.app.is_turn_requested());
+
+    struct Numbers;
+    impl RecordSource for Numbers {
+        fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+            let texts = rows.flat_map(|row| vec![row.to_string(); columns]);
+            texts.collect()
+        }
+        fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+            rows.map(|row| row.to_string()).collect()
+        }
+        fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+            Some(keys.iter().map(|key| key.parse().ok()).collect())
+        }
+    }
+    scene.app.set_records(scene.table, count, Numbers).unwrap();
+    let last = (count - 1).to_string();
+    scene.app.scroll_to_record(scene.table, &last).unwrap();
+    scene.select(&[&last]);
+    scene.run();
+    assert_eq!(scene.text(count - 1), Some(last));
+    assert_eq!(scene.selected(), [count - 1..count]);
+}
+
 #[test]
 fn sorting_keeps_the_selection_and_asks_for_the_texts_once() {
     let scene = scene(1_000);
@@ -429,12 +605,11 @@ fn a_record_that_goes_is_not_selected_until_it_comes_back() {
         (vec![], vec!["n3".into()])
     );
     // Enter is about nothing then.
-    scene.headless.select_rows(scene.table, &[]);
-    let submit = InputEvent::Submit { node: scene.table };
-    assert!(
-        scene.app.perform(scene.table, &Action::Submit).is_err(),
-        "{submit:?}"
-    );
+    let node = scene.table;
+    assert!(scene.app.perform(node, &Action::Submit).is_err());
+    scene.sink.push(InputEvent::Submit { node });
+    scene.run();
+    assert_eq!(scene.heard(), Vec::<String>::new());
     scene.change(|names| names.insert(0, "n3".into()));
     scene.run();
     assert_eq!((scene.selected(), scene.heard()), (vec![0..1], vec![]));
@@ -526,6 +701,13 @@ fn without_multiple_the_first_one_is_shown_and_the_value_stays() {
     assert_eq!(scene.selection(), ["n7", "n2", "gone"]);
     scene.multiple();
     assert_eq!(scene.selected(), [2..3, 7..8]);
+    scene
+        .app
+        .set(scene.table, PropertyId::Multiple, false)
+        .unwrap();
+    scene.run();
+    assert_eq!(scene.selected(), [2..3]);
+    assert_eq!(scene.selection(), ["n7", "n2", "gone"]);
     assert_eq!(scene.heard(), Vec::<String>::new());
 }
 

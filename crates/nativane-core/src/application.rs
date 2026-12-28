@@ -69,8 +69,9 @@ pub(crate) struct Inner {
     pub scroll: RefCell<Vec<NodeId>>,
     /// The records that Tables are scrolled to before that, by their keys.
     pub scroll_rows: RefCell<Vec<(NodeId, String)>>,
-    /// How many turns there have been.
-    pub turns: Cell<u64>,
+    /// Raised with each piece of work of a turn, such as an input or a posted
+    /// callback.
+    pub work: Cell<u64>,
     /// Whether a turn was refused, so that its request has to be repeated.
     pub refused: Cell<bool>,
     /// Whether [`Application::quit`] has closed the windows, so that nothing may
@@ -131,7 +132,7 @@ impl Application {
             focus: Cell::new(None),
             scroll: RefCell::default(),
             scroll_rows: RefCell::default(),
-            turns: Cell::new(0),
+            work: Cell::new(0),
             refused: Cell::new(false),
             has_quit: Cell::new(false),
             watchers: RefCell::default(),

@@ -27,7 +27,8 @@ const FIRST_ROWS: usize = 40;
 const MIN_MARGIN: usize = 20;
 
 /// How often the core answers in one turn when its own calls to the backend make that
-/// report other rows. A backend settles after one or two; this is for one that never
+/// report other rows, for each piece of work: a handler that changes the records may
+/// well move the view. A backend settles after one or two; this is for one that never
 /// does.
 const MAX_ANSWERS: usize = 8;
 
@@ -120,7 +121,7 @@ pub(crate) struct RowState {
     /// What the backend shows, and the version it is of.
     sent: TableRows,
     sent_version: u64,
-    /// How many reports have been answered in which turn, see [`MAX_ANSWERS`].
+    /// How many reports have been answered for which piece of work, see [`MAX_ANSWERS`].
     answers: (u64, usize),
 }
 
@@ -155,10 +156,16 @@ impl RowState {
         self.source.is_some() && (self.is_outdated || !self.outdated.is_empty() || !is_known)
     }
 
+    /// Whether the next round has to ask the application for anything.
+    pub fn is_behind(&self) -> bool {
+        self.lacks_rows() || self.selected.is_none()
+    }
+
     /// Prepares for the rows that are to be known from now on, and returns those that
-    /// have to be fetched. Until that has happened they are empty, also for good if the
-    /// application panics then: it is not asked again before something changes.
-    fn plan(&mut self, columns: usize) -> Vec<Range<usize>> {
+    /// have to be fetched, with what was known of them. Until that has happened they are
+    /// empty, also for good if the application panics then: it is not asked again before
+    /// something changes.
+    fn plan(&mut self, columns: usize) -> Vec<(Range<usize>, Vec<Arc<Row>>)> {
         self.is_outdated |= columns != self.columns;
         if !self.lacks_rows() {
             return Vec::new();
@@ -175,13 +182,13 @@ impl RowState {
                 _ => missing.push(place..place + 1),
             }
         }
-        // One that is fetched again stays for the comparison in `store`.
         let kept = rows.clone().map(|place| self.known.get(place).cloned());
         self.known.rows = kept.map(Option::unwrap_or_default).collect();
         self.known.first = rows.start;
         self.is_outdated = false;
         self.outdated.clear();
-        missing
+        let with_old = |range: Range<usize>| (range.clone(), self.clear(&range));
+        missing.into_iter().map(with_old).collect()
     }
 
     fn clear(&mut self, rows: &Range<usize>) -> Vec<Arc<Row>> {
@@ -225,7 +232,9 @@ impl RowState {
         let is_same_order = self.sent_version == self.version;
         self.known.selected = match &self.selected {
             Some(selected) if !(is_selecting && is_same_order) => Arc::clone(selected),
-            _ => Arc::clone(&self.sent.selected),
+            _ if is_same_order => Arc::clone(&self.sent.selected),
+            // Not looked up since the records have changed, which the next round does.
+            _ => Arc::default(),
         };
         self.sent_version = self.version;
         let (known, sent) = (&self.known, &self.sent);
@@ -457,13 +466,10 @@ impl Application {
             let Ok((source, version, missing)) = plan else {
                 continue;
             };
-            for range in missing {
-                let old = self.with_rows(table, |rows| {
-                    (rows.version == version).then(|| rows.clear(&range))
-                });
-                let Ok(Some(old)) = old else {
+            for (range, old) in missing {
+                if self.with_rows(table, |rows| rows.version) != Ok(version) {
                     break;
-                };
+                }
                 let asked = self.ask(source.clone(), |source, app| {
                     let cells = source.cells(app, range.clone(), columns);
                     (cells, source.keys(app, range.clone()))
@@ -667,22 +673,22 @@ impl Inner {
     pub(crate) fn set_rows_in_view(&self, table: NodeId, view: Range<usize>) {
         // The backend caused this itself, by what the core has asked of it.
         let is_answer = self.in_turn.get() && self.is_backend_busy();
-        let turn = self.turns.get();
+        let work = self.work.get();
         let mut tree = self.tree.borrow_mut();
         let node = tree.nodes.get_mut(table);
         let Some(rows) = node.and_then(|node| node.rows.as_mut()) else {
             return;
         };
+        rows.view = Some(view);
         if is_answer {
-            if rows.answers.0 != turn {
-                rows.answers = (turn, 0);
+            if rows.answers.0 != work {
+                rows.answers = (work, 0);
             }
             if rows.answers.1 == MAX_ANSWERS {
                 return;
             }
             rows.answers.1 += 1;
         }
-        rows.view = Some(view);
         if rows.lacks_rows() {
             tree.mark(table);
             drop(tree);
