@@ -74,6 +74,8 @@ struct Signal {
     dependents: BTreeMap<u64, Dependent>,
     /// The handle was given back; the signal stays for its dependents.
     released: bool,
+    /// The source of a row of a List, which only the core changes and releases.
+    is_of_row: bool,
 }
 
 struct Derived {
@@ -151,8 +153,20 @@ impl Graph {
         versions.collect()
     }
 
-    pub fn add_source(&mut self) -> Result<SignalId, UsageError> {
-        self.add_signal(None)
+    /// The source of a row of a List.
+    pub fn add_row(&mut self) -> Result<SignalId, UsageError> {
+        let id = self.add_signal(None)?;
+        if let Some(signal) = self.signals.get_mut(id.0) {
+            signal.is_of_row = true;
+        }
+        Ok(id)
+    }
+
+    fn check_own(&self, id: SignalId) -> Result<(), UsageError> {
+        match self.live(id)?.is_of_row {
+            true => Err(UsageError::SignalOfRow(id)),
+            false => Ok(()),
+        }
     }
 
     fn add_signal(&mut self, derived: Option<Derived>) -> Result<SignalId, UsageError> {
@@ -165,6 +179,7 @@ impl Graph {
             derived,
             dependents: BTreeMap::new(),
             released: false,
+            is_of_row: false,
         };
         let id = self.signals.insert(signal).map(SignalId);
         let id = id.ok_or(UsageError::TooManySignals)?;
@@ -331,7 +346,7 @@ impl Application {
         if self.inner.tree.borrow().building.is_some() {
             return Err(UsageError::SourceInRow);
         }
-        self.inner.signals.borrow_mut().add_source()
+        self.inner.signals.borrow_mut().add_signal(None)
     }
 
     /// Creates a derived signal. `recompute` computes its value from those of
@@ -428,8 +443,15 @@ impl Application {
     /// application code runs inside this call. It reports nothing if the new
     /// value equals the old one.
     ///
-    /// Fails with [`UsageError::Recomputing`] inside a recomputation.
+    /// Fails with [`UsageError::Recomputing`] inside a recomputation, and for the signal
+    /// of a row of a List, which changes with the record.
     pub fn source_changed(&self, source: SignalId) -> Result<(), UsageError> {
+        self.inner.signals.borrow().check_own(source)?;
+        self.change_source(source)
+    }
+
+    /// The same for the source of a row as well.
+    pub(crate) fn change_source(&self, source: SignalId) -> Result<(), UsageError> {
         if self.inner.recomputing.get() > 0 {
             return Err(UsageError::Recomputing);
         }
@@ -456,7 +478,15 @@ impl Application {
 
     /// Gives up a signal's handle. The signal itself lives as long as a
     /// derived signal or an effect depends on it; then its callback is dropped.
+    ///
+    /// Fails for the signal of a row of a List, which ends with the row.
     pub fn release_signal(&self, signal: SignalId) -> Result<(), UsageError> {
+        self.inner.signals.borrow().check_own(signal)?;
+        self.drop_signal(signal)
+    }
+
+    /// The same for the source of a row as well.
+    pub(crate) fn drop_signal(&self, signal: SignalId) -> Result<(), UsageError> {
         let _garbage = self.inner.signals.borrow_mut().release_signal(signal)?;
         Ok(())
     }

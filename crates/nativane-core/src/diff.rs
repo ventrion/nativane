@@ -126,7 +126,8 @@ impl Tree {
                 node.list = Some(list);
                 shown.extend(rows.map(|rows| Op::SetListRows { node: id, rows }));
             }
-            let is_behind = node.rows.as_ref().is_some_and(|rows| rows.is_behind());
+            let is_behind = node.rows.as_ref().is_some_and(|rows| rows.is_behind())
+                || node.list.as_ref().is_some_and(|list| list.is_behind());
             if is_behind || !node.sent.properties.is_empty() {
                 node.sent.queued = true;
                 self.unsent.push(id);

@@ -101,6 +101,8 @@ wasm-bindgen = { version = "0.2.131", optional = true }
 # Not for wasm32, where only the examples are built.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 proptest.workspace = true
+# Can do the layout itself, like a platform.
+nativane-headless = { path = "../nativane-headless", features = ["fault"] }
 
 # The example `dots` has a custom element, which is a class in JavaScript.
 # `progress` does its work in a future, with a timer of the page.

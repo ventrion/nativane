@@ -5,12 +5,14 @@
 //! away. A row belongs to one record: it moves with it and is never used for another.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
 use crate::application::{Inner, OnDrop};
-use crate::tree::Tree;
+use crate::rows::Answers;
+use crate::tree::{Obstacle, Tree};
+use crate::turn::Work;
 use crate::{
     Application, LayoutMode, MAX_LENGTH, MAX_RECORDS, NodeId, PropertyId, SignalId, UsageError,
     Value, WidgetKind,
@@ -75,7 +77,8 @@ pub struct ListRows {
     pub count: usize,
     /// How high each is, in logical pixels. `None` until that is known: a List with
     /// [`LayoutMode::Platform`] then gives its rows the height that they need, and the
-    /// core [observes](crate::Backend::observe) the first one.
+    /// core [observes](crate::Backend::observe) the first one that is shown, after this
+    /// batch and, if it has no height by then, after the next picture and each turn.
     pub height: Option<f64>,
     /// The place of each child of the List, in their order, which is ascending. There
     /// may be gaps, above all before or after a row that is kept as it has the focus.
@@ -112,8 +115,15 @@ pub(crate) struct ListState {
     height: Option<f64>,
     /// Whether the application was told that there are too many.
     has_refused: bool,
-    /// What the backend shows.
+    /// What the backend shows, and the children for which it says the places.
     sent: ListRows,
+    sent_children: Vec<NodeId>,
+    pub answers: Answers,
+    /// Whether the backend shows a window in front of the one that the List is in. A
+    /// platform then no longer says what has the focus behind it, so this keeps the
+    /// record of the row that had it.
+    is_covered: bool,
+    focused: Option<SignalId>,
 }
 
 /// The largest number of rows of this height that a List shows: layout knows no longer
@@ -129,6 +139,11 @@ impl ListState {
     /// How many rows there are, no more than can be shown.
     fn count(&self) -> usize {
         self.count.min(most_rows(self.height))
+    }
+
+    /// The rows in view are these now.
+    pub fn move_to(&mut self, view: Range<usize>) {
+        self.view = Some(view);
     }
 
     fn check(&self, count: usize) -> Result<(), UsageError> {
@@ -193,17 +208,28 @@ impl ListState {
     /// `children` are those of the List.
     pub fn take_change(&mut self, children: &[NodeId]) -> Option<ListRows> {
         // One that the application has taken out has no place any more.
+        let there: HashSet<NodeId> = children.iter().copied().collect();
         let rows = self.rows.iter();
-        let rows = rows.filter(|row| row.node.is_some_and(|node| children.contains(&node)));
+        let rows = rows.filter(|row| row.node.is_some_and(|node| there.contains(&node)));
+        let places: Vec<usize> = rows.map(|row| row.place).collect();
         let now = ListRows {
-            count: self.count(),
+            // The next batch takes away what is past the end, see `is_behind`.
+            count: places.last().map_or(0, |last| last + 1).max(self.count()),
             height: self.height,
-            places: rows.map(|row| row.place).collect(),
+            places,
         };
-        (now != self.sent).then(|| {
+        // Others may have the same places now, after sorting for example.
+        (now != self.sent || children != self.sent_children).then(|| {
             self.sent = now.clone();
+            self.sent_children = children.to_vec();
             now
         })
+    }
+
+    /// Whether the backend has rows that there are no more, as a function of the
+    /// application has changed the List after its rows were built.
+    pub fn is_behind(&self) -> bool {
+        self.sent.count > self.count()
     }
 
     /// The property `row_height` has another value.
@@ -246,16 +272,22 @@ impl Application {
     /// The rows in view and some around them are built in the current or next turn, and
     /// others as they come into view. `source` is dropped when it is replaced, or with
     /// the node.
+    ///
+    /// Fails with [`UsageError::Recomputing`] while something is only computed, unless
+    /// the List has no rows yet.
     pub fn set_list_records(
         &self,
         list: NodeId,
         count: usize,
         source: impl RowSource + 'static,
     ) -> Result<(), UsageError> {
-        self.check_not_computing()?;
         // Lives until the tree has been released, also if it is refused.
         let source: Source = Rc::new(RefCell::new(source));
+        let may_change = self.check_not_computing();
         let (_old, rows) = self.with_list(list, |state| {
+            if !state.rows.is_empty() {
+                may_change?;
+            }
             state.check(count)?;
             state.count = count;
             state.is_outdated = false;
@@ -271,10 +303,17 @@ impl Application {
     }
 
     /// Whether a Table or a List takes this many records. For a List that depends on the
-    /// height of its rows, as far as that is known.
+    /// height of its rows, as far as that is known. One that has too many already, because
+    /// the height turned out later, takes every number that is not larger.
     pub fn check_record_count(&self, node: NodeId, count: usize) -> Result<(), UsageError> {
         match self.kind(node)? {
-            WidgetKind::List => self.with_list(node, |state| state.check(count))?,
+            WidgetKind::List => self.with_list(node, |state| {
+                let has_as_many = count <= state.count;
+                state.check(count).or_else(|error| match has_as_many {
+                    true => Ok(()),
+                    false => Err(error),
+                })
+            })?,
             _ if count > MAX_RECORDS => Err(UsageError::TooManyRecords(count)),
             _ => Ok(()),
         }
@@ -298,12 +337,17 @@ impl Application {
     }
 
     pub(crate) fn reset_list(&self, list: NodeId, count: usize) -> Result<(), UsageError> {
+        if count > MAX_RECORDS {
+            return Err(UsageError::TooManyRecords(count));
+        }
         let records = self.with_list(list, |state| {
-            state.check(count)?;
+            // The records have changed already, so the List follows them, also with more
+            // than it can show; the application is told of any that come.
+            state.has_refused &= count <= state.count && state.check(count).is_err();
             state.count = count;
             state.is_outdated = true;
-            Ok::<_, UsageError>(state.rows.iter().map(|row| row.record).collect::<Vec<_>>())
-        })??;
+            state.rows.iter().map(|row| row.record).collect::<Vec<_>>()
+        })?;
         self.inner.has_outdated_list.set(true);
         self.records_changed(records);
         self.change(|tree| {
@@ -333,8 +377,13 @@ impl Application {
     fn records_changed(&self, records: Vec<SignalId>) {
         for record in records {
             // Cannot fail: only the core releases it, and nothing is computed now.
-            let _ = self.source_changed(record);
+            let _ = self.change_source(record);
         }
+    }
+
+    /// Cleans up behind a List that was destroyed, and the rows in it with it.
+    pub(crate) fn drop_list(&self, list: NodeId, state: ListState) {
+        self.drop_rows(list, state.rows);
     }
 
     /// Destroys rows with everything that belongs to them.
@@ -350,7 +399,7 @@ impl Application {
             if let Some(node) = row.node.filter(|node| self.parent(*node) == Ok(Some(list))) {
                 let _ = self.destroy(node);
             }
-            let _ = self.release_signal(row.record);
+            let _ = self.drop_signal(row.record);
         }
     }
 
@@ -378,7 +427,7 @@ impl Application {
                 let rows = std::mem::take(&mut state.rows);
                 for (n, mut row) in rows.into_iter().enumerate() {
                     match places.get(n).copied().flatten() {
-                        Some(place) if place < state.count => {
+                        Some(place) if place < state.count() => {
                             row.place = place;
                             state.rows.push(row);
                         }
@@ -413,12 +462,21 @@ impl Application {
         found.unwrap_or_default()
     }
 
-    /// The place of the record with this key.
-    pub(crate) fn find_row(&self, list: NodeId, key: &str) -> Option<usize> {
-        let state = self.with_list(list, |state| (state.source.clone(), state.count));
-        let (source, count) = state.ok()?;
+    /// The place of the record with this key, or why there is nothing to scroll to.
+    pub(crate) fn find_row(&self, list: NodeId, key: &str) -> Result<usize, String> {
+        let state = self.with_list(list, |state| {
+            (state.source.clone(), state.count, state.count())
+        });
+        let (source, count, shown) = state.map_err(|error| error.to_string())?;
         let found = self.find_records(source, count, &[key.to_owned()]);
-        found.first().copied().flatten()
+        match found.first().copied().flatten() {
+            Some(place) if place < shown => Ok(place),
+            Some(place) => Err(format!(
+                "the record with the key {key:?} is row {place}, counted from 0, and the \
+                 List shows only {shown}"
+            )),
+            None => Err(format!("no record has the key {key:?}")),
+        }
     }
 
     fn ask_rows<T>(
@@ -444,6 +502,9 @@ impl Application {
     pub(crate) fn resume_rows(&self) {
         self.inner.nodes_built.set(0);
         for list in self.inner.lists_behind.take() {
+            // No new cause for the backend to report other rows again and again.
+            let work = self.inner.work.get();
+            let _ = self.with_list(list, |state| state.answers.go_on(work));
             self.inner.tree.borrow_mut().mark(list);
         }
     }
@@ -452,8 +513,9 @@ impl Application {
     /// as this turn has time for them, and destroys those that are far away.
     pub(crate) fn build_rows(&self) {
         self.find_rows();
-        for list in self.unsent_lists() {
-            self.find_height(list);
+        let mut done = HashSet::new();
+        // A row may bring a List, in a Dialog of its own.
+        while let Some(list) = self.unsent_lists().into_iter().find(|l| done.insert(*l)) {
             self.refuse_rows(list);
             self.leave_rows(list);
             let missing = self.with_list(list, |state| {
@@ -479,9 +541,17 @@ impl Application {
             if is_complete {
                 let _ = self.with_list(list, |state| state.is_filling = false);
             } else {
-                self.inner.lists_behind.borrow_mut().push(list);
+                self.go_on_with(list);
             }
             self.inner.tree.borrow_mut().order_rows(list);
+        }
+    }
+
+    /// Has the next turn look after the rows of a List again.
+    fn go_on_with(&self, list: NodeId) {
+        let mut behind = self.inner.lists_behind.borrow_mut();
+        if !behind.contains(&list) {
+            behind.push(list);
         }
     }
 
@@ -495,7 +565,7 @@ impl Application {
         let Ok(Some(source)) = state else {
             return false;
         };
-        let Ok(record) = self.inner.signals.borrow_mut().add_source() else {
+        let Ok(record) = self.inner.signals.borrow_mut().add_row() else {
             return false;
         };
         let key = self.ask_rows(Some(Rc::clone(&source)), |source, app| {
@@ -572,28 +642,99 @@ impl Application {
         }
     }
 
-    /// Destroys the rows that are too far from the view, but not the one that has the
-    /// focus.
+    /// Destroys the rows that are too far from the view, but neither the one that has the
+    /// focus nor those that something in this turn is still about.
     fn leave_rows(&self, list: NodeId) {
         let far = self.with_list(list, |state| {
             let kept = state.around(|margin| KEPT * margin);
             let far = state.rows.iter().filter(|row| !kept.contains(&row.place));
+            let is_past = |row: &Row| row.place >= state.count();
             // The first rows may be more than the view and its margins.
-            far.map(|row| (row.record, row.node)).collect::<Vec<_>>()
+            far.map(|row| (row.record, row.node, is_past(row)))
+                .collect::<Vec<_>>()
         });
         let mut far = far.unwrap_or_default();
-        far.retain(|(_, node)| !node.is_some_and(|node| self.has_focus_within(node)));
         if far.is_empty() {
             return;
         }
+        let waiting = self.awaited_rows(list);
+        let mut has_waiting = false;
+        far.retain(|&(record, node, is_past)| {
+            // Those have no place.
+            if is_past {
+                return true;
+            }
+            let is_waiting = waiting.contains(&record);
+            has_waiting |= is_waiting;
+            !is_waiting && !self.has_focus(list, record, node)
+        });
+        if has_waiting {
+            // Nothing else may look after them once that is done.
+            self.go_on_with(list);
+        }
         let gone = self.with_list(list, |state| {
-            let is_far = |row: &Row| far.iter().any(|(record, _)| *record == row.record);
+            let is_far = |row: &Row| far.iter().any(|(record, ..)| *record == row.record);
             let rows = std::mem::take(&mut state.rows);
             let (gone, rows) = rows.into_iter().partition(is_far);
             state.rows = rows;
             gone
         });
         self.drop_rows(list, gone.unwrap_or_default());
+    }
+
+    /// The rows of a List, by their records, that have a node that input still waits
+    /// for, or a call that takes effect at the end of the turn.
+    fn awaited_rows(&self, list: NodeId) -> HashSet<SignalId> {
+        let inner = &self.inner;
+        let tree = inner.tree.borrow();
+        let mut nodes: HashSet<NodeId> = HashSet::new();
+        let (queue, scroll) = (inner.queue.borrow(), inner.scroll.borrow());
+        let awaited = queue.iter().map(|work| match work {
+            Work::Input { event, .. } => event.node(),
+            Work::Closed(window) => *window,
+        });
+        let called = inner.focus.get().into_iter().chain(scroll.iter().copied());
+        for node in awaited.chain(called) {
+            nodes.extend(tree.path_to_top(node).map(|(node, _)| node));
+        }
+        let state = tree.node(list).ok().and_then(|node| node.list.as_ref());
+        let rows = state.into_iter().flat_map(|state| &state.rows);
+        let awaited = rows.filter(|row| {
+            let mut own = row.node.iter().chain(&row.loose);
+            own.any(|node| nodes.contains(node))
+        });
+        awaited.map(|row| row.record).collect()
+    }
+
+    /// Whether the focus is in a row of a List, or was before another window came in front.
+    fn has_focus(&self, list: NodeId, record: SignalId, node: Option<NodeId>) -> bool {
+        let before = self.with_list(list, |state| state.is_covered.then_some(state.focused));
+        match before {
+            Ok(Some(focused)) => focused == Some(record),
+            _ => node.is_some_and(|node| self.has_focus_within(node)),
+        }
+    }
+
+    /// Before a batch that puts a window in front of one with a List, notes which row
+    /// has the focus.
+    pub(crate) fn note_focus(&self) {
+        let lists = self.inner.tree.borrow().lists.clone();
+        for list in lists {
+            let is_covered = self.inner.tree.borrow().is_covered(list);
+            let rows = self.with_list(list, |state| {
+                let was_covered = std::mem::replace(&mut state.is_covered, is_covered);
+                let rows = state.rows.iter().map(|row| (row.record, row.node));
+                (is_covered && !was_covered).then(|| rows.collect::<Vec<_>>())
+            });
+            let Ok(Some(rows)) = rows else {
+                continue;
+            };
+            let mut rows = rows.into_iter();
+            let focused = rows.find(|(_, node)| node.is_some_and(|n| self.has_focus_within(n)));
+            let _ = self.with_list(list, |state| {
+                state.focused = focused.map(|(record, _)| record);
+            });
+        }
     }
 
     fn has_focus_within(&self, node: NodeId) -> bool {
@@ -608,22 +749,51 @@ impl Application {
                 .any(|child| self.has_focus_within(child))
     }
 
-    /// With the layout of the platform, looks how high the first row is. The core's own
-    /// layout tells it by itself, see [`Inner::set_row_heights`].
-    fn find_height(&self, list: NodeId) {
+    /// With the layout of the platform, looks how high the rows are of the Lists for which
+    /// that is not known yet. It is the height of the first row that is shown and has one.
+    /// The core's own layout tells it by itself, see [`Inner::set_row_heights`].
+    ///
+    /// Returns the Lists that are shown and for which the platform does not know it yet.
+    pub(crate) fn find_heights(&self) -> Vec<NodeId> {
         if self.inner.info.layout != LayoutMode::Platform {
-            return;
+            return Vec::new();
         }
-        let first = self.with_list(list, |state| {
-            let mut rows = state.rows.iter();
-            let is_unknown = state.natural_height.is_none();
-            rows.find_map(|row| row.node).filter(|_| is_unknown)
-        });
-        if let Ok(Some(row)) = first
-            && let Ok(Some(observed)) = self.observe(row)
-        {
-            let height = observed.window_frame.height;
-            self.inner.set_row_heights(vec![(list, height)]);
+        let mut unknown = Vec::new();
+        let lists = self.inner.tree.borrow().lists.clone();
+        for list in lists {
+            let shown: Vec<NodeId> = {
+                let tree = self.inner.tree.borrow();
+                let state = tree.node(list).ok().and_then(|node| node.list.as_ref());
+                let state = state.filter(|state| state.height.is_none());
+                let rows = state.into_iter().flat_map(|state| &state.rows);
+                let is_shown =
+                    |row: &NodeId| !matches!(tree.obstacle(*row), Some(Obstacle::Hidden));
+                rows.filter_map(|row| row.node).filter(is_shown).collect()
+            };
+            let mut heights = shown.iter().filter_map(|row| {
+                let observed = self.observe(*row).ok().flatten()?;
+                (observed.frame.height > 0.0).then_some(observed.frame.height)
+            });
+            match heights.next() {
+                Some(height) => {
+                    self.inner.set_row_heights(vec![(list, height)]);
+                    self.inner.request_turn();
+                }
+                None if !shown.is_empty() => unknown.push(list),
+                None => {}
+            }
+        }
+        unknown
+    }
+
+    /// After a batch: looks for the heights, and has the platform draw where it lays out
+    /// only then.
+    pub(crate) fn settle_heights(&self) {
+        for list in self.find_heights() {
+            let root = self.inner.tree.borrow().top(list);
+            if let Some(root) = root {
+                let _ = self.request_drawing(root);
+            }
         }
     }
 
@@ -688,20 +858,6 @@ impl Inner {
                 state.set_height(given);
             }
             tree.mark(list);
-        }
-    }
-
-    /// The backend reports the rows in view of a List.
-    pub(crate) fn set_list_view(&self, list: NodeId, view: Range<usize>) {
-        let mut tree = self.tree.borrow_mut();
-        let Some(state) = tree.list(list) else {
-            return;
-        };
-        state.view = Some(view);
-        if state.lacks_rows() {
-            tree.mark(list);
-            drop(tree);
-            self.request_turn();
         }
     }
 }

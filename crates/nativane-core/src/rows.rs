@@ -38,6 +38,36 @@ const AHEAD: usize = 3;
 /// does.
 const MAX_ANSWERS: usize = 8;
 
+/// Counts the reports of rows in view that calls of the core have caused.
+#[derive(Default)]
+pub(crate) struct Answers {
+    /// The piece of work that they belong to, as [`Inner::work`] counts it.
+    work: u64,
+    count: usize,
+}
+
+impl Answers {
+    /// Whether the core answers this report. `cause` is the piece of work that is under
+    /// way if a call of the core has caused it.
+    pub fn may_follow(&mut self, cause: Option<u64>) -> bool {
+        let Some(work) = cause else {
+            self.count = 0;
+            return true;
+        };
+        if self.work != work {
+            *self = Answers { work, count: 0 };
+        }
+        let is_left = self.count < MAX_ANSWERS;
+        self.count += usize::from(is_left);
+        is_left
+    }
+
+    /// This piece of work only goes on with what the one before has left.
+    pub fn go_on(&mut self, work: u64) {
+        self.work = work;
+    }
+}
+
 /// Where the core gets the records of a Table from. The host language has them, and
 /// only it knows what they are.
 ///
@@ -136,7 +166,7 @@ pub(crate) struct RowState {
     sent: TableRows,
     sent_version: u64,
     /// How many reports have been answered for which piece of work, see [`MAX_ANSWERS`].
-    answers: (u64, usize),
+    answers: Answers,
 }
 
 impl RowState {
@@ -732,35 +762,25 @@ impl RowState {
 }
 
 impl Inner {
-    /// The backend reports the rows in view of a Table.
+    /// The backend reports the rows in view of a Table or a List.
     pub(crate) fn set_rows_in_view(&self, table: NodeId, view: Range<usize>) {
         // The backend caused this itself, by what the core has asked of it.
         let is_answer = self.in_turn.get() && self.is_backend_busy();
-        let work = self.work.get();
-        if self
-            .tree
-            .borrow()
-            .node(table)
-            .is_ok_and(|node| node.list.is_some())
-        {
-            return self.set_list_view(table, view);
-        }
+        let cause = is_answer.then(|| self.work.get());
         let mut tree = self.tree.borrow_mut();
-        let node = tree.nodes.get_mut(table);
-        let Some(rows) = node.and_then(|node| node.rows.as_mut()) else {
+        let Some(node) = tree.nodes.get_mut(table) else {
             return;
         };
-        rows.move_to(view);
-        if is_answer {
-            if rows.answers.0 != work {
-                rows.answers = (work, 0);
-            }
-            if rows.answers.1 == MAX_ANSWERS {
-                return;
-            }
-            rows.answers.1 += 1;
-        }
-        if rows.lacks_rows() {
+        let lacks_rows = if let Some(rows) = &mut node.rows {
+            rows.move_to(view);
+            rows.answers.may_follow(cause) && rows.lacks_rows()
+        } else if let Some(list) = &mut node.list {
+            list.move_to(view);
+            list.answers.may_follow(cause) && list.lacks_rows()
+        } else {
+            false
+        };
+        if lacks_rows {
             tree.mark(table);
             drop(tree);
             self.request_turn();

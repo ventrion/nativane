@@ -11,7 +11,9 @@ A List shows records as rows of nodes. The core has the application build those 
 - **The core makes a source for each row,** which changes with the record, and releases it with the row. What a binding derives from it ends with the row, so nobody has to clean up.
 - **All nodes made while a row is built belong to it,** also a Dialog that is in no other node. If the function fails they are destroyed, and the row stays empty.
 - **A row whose record is gone is destroyed before the signals settle,** so nothing computes from a record that is no more.
-- **The row with the focus stays,** wherever it is; the core asks the backend for the focus before it destroys a row that is far away. When the focus has gone, the row goes the next time that the List looks after its rows.
+- **The row with the focus stays,** wherever it is; the core asks the backend for the focus before it destroys a row that is far away. When the focus has gone, the row goes the next time that the List looks after its rows. Behind a Dialog a platform cannot say it, so the core asks right before the batch that puts one in front. No row goes either while an input waits for it: what the user has done counts.
+- **No List in a row of a List.** Its position would be lost each time that the row goes, and both would scroll in the same direction. It is refused when it is put in.
+- **Only the core changes and releases the signal of a row.** A host that did would leave the row behind its record, and nothing tells a binding when a row ends.
 
 ## Considered options
 

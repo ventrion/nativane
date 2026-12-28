@@ -674,8 +674,7 @@ impl Engine {
         }
     }
 
-    /// The Lists that are shown in a root or a row, but not those in their rows, each
-    /// with the width that it has for them.
+    /// The Lists that are shown in a root, each with the width that it has for its rows.
     fn lists_below(&self, root: NodeId) -> Vec<(NodeId, f32)> {
         if self.lists.is_empty() {
             return Vec::new();
@@ -698,8 +697,8 @@ impl Engine {
         found
     }
 
-    /// Gives the Lists in a root or a row that do not have it the height of their rows:
-    /// that of the first one there is, at the width that it has now. Returns whether
+    /// Gives the Lists in a root that do not have it the height of their rows: that of the
+    /// first one that is shown and has one, at the width that it has now. Returns whether
     /// there was one.
     fn settle_row_heights(&mut self, root: NodeId, measure: &mut boxes::Measure) -> bool {
         let mut has_settled = false;
@@ -707,13 +706,12 @@ impl Engine {
             let Some(list) = self.lists.get(&node).filter(|list| list.height.is_none()) else {
                 continue;
             };
-            let is_shown = |row: &&NodeId| {
+            let is_shown = |row: &NodeId| {
                 let entry = self.nodes.get(row);
                 entry.is_some_and(|entry| entry.style.display != tf::Display::None)
             };
-            let Some(&row) = list.rows.iter().find(is_shown) else {
-                continue;
-            };
+            let rows = list.rows.iter().copied().filter(is_shown);
+            let rows: Vec<NodeId> = rows.collect();
             let mut sizes = |node, request| {
                 let size = measure(node, request);
                 if is_valid(size) {
@@ -722,7 +720,13 @@ impl Engine {
                     Size::default()
                 }
             };
-            let height = f64::from(self.boxes.solver(row, false, &mut sizes).height_at(width));
+            let mut heights = rows.into_iter().map(|row| {
+                let mut solver = self.boxes.solver(row, false, &mut sizes);
+                f64::from(solver.height_at(width))
+            });
+            let Some(height) = heights.find(|height| *height > 0.0) else {
+                continue;
+            };
             if let Some(list) = self.lists.get_mut(&node) {
                 list.height = Some(height);
             }
@@ -763,15 +767,8 @@ impl Engine {
             };
             let size = [width, height as f32];
             self.boxes.solver(row, false, &mut checked).place(size);
-            // For a List in the row, as above.
-            while self.settle_row_heights(row, measure) {
-                self.boxes.solver(row, false, measure).place(size);
-            }
             // Exact also where `f32` is not.
             self.collect_frames_at(row, None, place as f64 * height, ops);
-            for (list, width) in self.lists_below(row) {
-                self.compute_rows(list, width, measure, ops);
-            }
         }
     }
 

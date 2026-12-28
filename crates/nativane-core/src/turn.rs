@@ -312,11 +312,13 @@ impl Application {
                 // Should a function of the application for rows panic, the next turn sends
                 // what is there.
                 inner.is_put_off.set(true);
-                self.fetch_rows();
+                // A row may have a Table in it.
                 self.build_rows();
+                self.fetch_rows();
                 inner.is_put_off.set(false);
                 self.send_ops()?;
                 inner.update_layout()?;
+                self.settle_heights();
                 is_shared = false;
                 // The batch and the layout have taken some of the time.
                 is_posted = may_post();
@@ -404,6 +406,7 @@ impl Application {
         if ops.is_empty() {
             return Ok(());
         }
+        self.note_focus();
         // Before the backend, which counts as told whatever `apply` returns.
         if self.inner.info.layout == LayoutMode::Core {
             self.inner.layout.apply(&ops);

@@ -105,6 +105,9 @@ pub enum UsageError {
     /// Only a source can be changed; a derived signal is computed.
     #[error("signal {0:?} is derived, so it cannot be changed")]
     NotASource(SignalId),
+    /// The core changes the signal of a row of a List, and releases it with the row.
+    #[error("signal {0:?} belongs to a row of a List, which changes and releases it")]
+    SignalOfRow(SignalId),
     /// This kind shows no records.
     #[error("a {} takes no records", .0.name())]
     TakesNoRecords(WidgetKind),
@@ -124,6 +127,10 @@ pub enum UsageError {
         "a state cannot be made in the function that builds a row, as rows come and go; what has to last belongs into the record"
     )]
     SourceInRow,
+    /// The rows of a List hold no other List: each would need a height and a position of
+    /// its own, which go when the row does.
+    #[error("a List cannot be in a row of another List")]
+    ListInRow,
     /// There is no record at this place.
     #[error("there is no record {index}, counted from 0, among {count}")]
     NoSuchRecord {

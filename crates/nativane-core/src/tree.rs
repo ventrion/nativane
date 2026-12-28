@@ -29,6 +29,8 @@ pub(crate) struct Tree {
     pub(crate) unsent: Vec<NodeId>,
     /// Destroyed nodes that the mirror still has.
     pub(crate) destroyed: Vec<Destroyed>,
+    /// The Lists that there are.
+    pub(crate) lists: Vec<NodeId>,
     /// While the application builds a row of a List.
     pub(crate) building: Option<Building>,
 }
@@ -94,6 +96,7 @@ impl Tree {
             had_root: false,
             unsent: Vec::new(),
             destroyed: Vec::new(),
+            lists: Vec::new(),
             building: None,
         }
     }
@@ -182,6 +185,9 @@ impl Tree {
         let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
         if let Some(building) = &mut self.building {
             building.made.push(id);
+        }
+        if kind == WidgetKind::List {
+            self.lists.push(id);
         }
         self.mark(id);
         if is_always_root(kind) {
@@ -367,6 +373,10 @@ impl Tree {
         if index > len {
             return Err(UsageError::IndexOutOfRange { index, len });
         }
+        let is_list = |node: &Node| node.kind == WidgetKind::List;
+        if self.path_to_top(parent).any(|(_, node)| is_list(node)) && self.has_list(child) {
+            return Err(UsageError::ListInRow);
+        }
         let above = self.path_to_top(parent).count();
         if !self.fits(child, MAX_DEPTH.saturating_sub(above)) {
             return Err(UsageError::TooDeep);
@@ -407,6 +417,9 @@ impl Tree {
                 continue;
             };
             waiting.extend(&node.children);
+            if node.list.is_some() {
+                self.lists.retain(|list| *list != id);
+            }
             if node.sent.created {
                 let sent = node.sent.children.take();
                 self.destroyed.push(Destroyed {
@@ -552,8 +565,20 @@ impl Tree {
         Ok(views.map(|(view, _)| view).collect())
     }
 
+    /// Whether another window is in front of the one that a node is in.
+    pub fn is_covered(&self, id: NodeId) -> bool {
+        let root = self.top(id);
+        root.is_some_and(|root| self.in_front_of(root).is_some())
+    }
+
+    /// Whether a List is in the subtree of a node, or is it.
+    fn has_list(&self, id: NodeId) -> bool {
+        let mut lists = self.lists.iter();
+        lists.any(|list| self.path_to_top(*list).any(|(above, _)| above == id))
+    }
+
     /// The node, its parent and so on.
-    fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
+    pub(crate) fn path_to_top(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let entry = |id| Some((id, self.nodes.get(id)?));
         std::iter::successors(entry(id), move |(_, node)| entry(node.parent?))
     }

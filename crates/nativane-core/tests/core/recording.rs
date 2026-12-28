@@ -311,6 +311,8 @@ impl Platform {
                 }
                 let control = controls.get_mut(&parent).unwrap();
                 let max = match control.kind.children() {
+                    // The rows, which only the core puts into it.
+                    Children::None if control.kind == WidgetKind::List => usize::MAX,
                     Children::None => 0,
                     Children::One => 1,
                     Children::Any => usize::MAX,

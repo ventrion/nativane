@@ -315,15 +315,20 @@ pub enum Op {
         rows: TableRows,
     },
     /// Show the rows of a List: its children, each at the place that `rows` says for it,
-    /// counted from 0. It comes after the last `Insert` of the batch.
+    /// counted from 0. It comes after the last `Insert` of the batch, and whenever the
+    /// children, their order or their places have changed.
     ///
-    /// A List scrolls vertically like a ScrollView, over a content of `count` rows of the
-    /// height that `rows` says, of which only its children have a node. With
-    /// [`LayoutMode::Core`] each of these has its place as its frame, which is relative to
-    /// the beginning of the content. The view keeps its position, as far as the content
-    /// goes. The backend reports the rows in view with
-    /// [`rows_in_view`](crate::InputSink::rows_in_view) once the height is known, whenever
-    /// they have changed.
+    /// A List scrolls vertically like a ScrollView, over a content that is `count` times
+    /// the height of a row high, whatever its children are: only they have a node, and
+    /// there may be gaps between them, as a row that has the focus is kept wherever it is.
+    /// With [`LayoutMode::Core`] each of them has its place as its frame, which is relative
+    /// to the beginning of the content. The view keeps its position, as far as the content
+    /// goes.
+    ///
+    /// The backend reports the rows in view with
+    /// [`rows_in_view`](crate::InputSink::rows_in_view), whenever they have changed. While
+    /// the height is `None` or 0 it reports nothing, and with [`LayoutMode::Platform`] gives
+    /// the rows the height that they need, one below the other.
     SetListRows {
         /// The List.
         node: NodeId,

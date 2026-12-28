@@ -208,10 +208,12 @@ pub struct ControlState {
     pub enabled: bool,
     /// Whether it has the keyboard focus.
     pub focused: bool,
-    /// How far it is scrolled, if it is a ScrollView or a Table.
+    /// How far it is scrolled, if it is a ScrollView, a Table or a List.
     pub scrolled: f64,
     /// The rows it shows, if it is a Table.
     pub rows: TableRows,
+    /// The rows it shows, if it is a List.
+    pub list: ListRows,
     /// Those of them that are in view, wholly or in part.
     pub rows_in_view: Range<usize>,
     /// Whether it is the header of a TableColumn that reacts to a click.
@@ -394,7 +396,7 @@ impl Headless {
         }
     }
 
-    /// Makes a Table show other rows with every batch about its rows, a thousand
+    /// Makes a Table or a List show other rows with every batch about its rows, a thousand
     /// further down each time and from the end at the top again, as a careless backend
     /// may whose rows get another height with their texts.
     pub fn be_restless(&self, is_restless: bool) {
@@ -507,6 +509,7 @@ impl Headless {
             focused: self.0.focus.get() == Some(node),
             scrolled: control.scrolled,
             rows: control.rows.clone(),
+            list: control.list.clone(),
             rows_in_view: rows_in_view(control),
             is_clickable: control.is_clickable,
             properties: control.properties.clone(),
@@ -678,6 +681,12 @@ impl Headless {
             Op::SetListRows { node, ref rows } => {
                 if let Some(control) = controls.get_mut(&node) {
                     control.list = rows.clone();
+                    if self.0.is_restless.get() {
+                        let height = rows.height.unwrap_or_default();
+                        let next = control.scrolled + 1000.0 * height;
+                        let is_within = next < rows.count as f64 * height;
+                        control.scrolled = if is_within { next } else { 0.0 };
+                    }
                 }
             }
             Op::SetClickable { node, is_clickable } => {

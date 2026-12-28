@@ -237,7 +237,11 @@ impl Application {
     /// Window; see [`close`](Self::close) for that.
     pub fn destroy(&self, node: NodeId) -> Result<(), UsageError> {
         // Dropped here, after the tree has been released.
-        let removed = self.change(|tree| tree.destroy(node))?;
+        let mut removed = self.change(|tree| tree.destroy(node))?;
+        // What belongs to the rows of a List and is in no node goes too.
+        for list in removed.iter_mut().filter_map(|node| node.list.take()) {
+            self.drop_list(node, *list);
+        }
         let effects = removed.iter().flat_map(|node| node.effects.iter().copied());
         let _effects = self.inner.signals.borrow_mut().remove_effects(effects);
         Ok(())
@@ -465,8 +469,9 @@ impl Application {
     }
 
     /// Whether the platform shows a root as the last turn has sent it, see
-    /// [`Backend::is_current`], and no text is missing in the rows in view of a Table. Until then [`observe`](Self::observe) may tell
-    /// of what it showed before.
+    /// [`Backend::is_current`], no text is missing in the rows in view of a
+    /// Table, and no row in view of a List still has to be built. Until then
+    /// [`observe`](Self::observe) may tell of what it showed before.
     pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
         if !self.inner.tree.borrow().node(root)?.sent.created {
             return Ok(true);
@@ -597,10 +602,8 @@ impl Application {
             Ok(WidgetKind::Table) => self.with_places(node, action)?,
             Ok(WidgetKind::List) => match action {
                 Action::ScrollToKey(key) => {
-                    let failed = || ActionError::Failed(format!("no record has the key {key:?}"));
-                    Some(Action::ScrollToRow(
-                        self.find_row(node, key).ok_or_else(failed)?,
-                    ))
+                    let place = self.find_row(node, key).map_err(ActionError::Failed)?;
+                    Some(Action::ScrollToRow(place))
                 }
                 _ => None,
             },
