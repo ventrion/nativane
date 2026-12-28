@@ -34,6 +34,7 @@ const RESERVED: &[&str] = &[
     "Event",
     "EventKind",
     "EventSignature",
+    "Files",
     "From",
     "Image",
     "InputError",

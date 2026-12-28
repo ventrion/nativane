@@ -52,6 +52,11 @@ name = "menus"
 code = 4
 doc = "The backend shows the Menus of a Window, and their shortcuts work."
 
+[[capability]]
+name = "file_dialogs"
+code = 5
+doc = "The backend shows an OpenDialog and a SaveDialog. Without it, each counts as cancelled when it is opened."
+
 [[enum]]
 name = "Align"
 doc = "How a container places its children on the cross axis."
@@ -215,7 +220,7 @@ doc = "Placement on the cross axis, overriding the container's `align`."
 name = "title"
 type = "string"
 default = ""
-doc = "Title of the window; of a Message, the question or what has happened, in a few words."
+doc = "Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words."
 
 [[property]]
 name = "gap"
@@ -332,7 +337,25 @@ doc = "Keys of the selected records. A key that no record has is kept and shows 
 name = "multiple"
 type = "bool"
 default = false
-doc = "Whether several rows can be selected. Without it, the first of several in `selection` is shown."
+doc = "Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`."
+
+[[property]]
+name = "extensions"
+type = "strings"
+default = []
+doc = "Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all."
+
+[[property]]
+name = "folder"
+type = "bool"
+default = false
+doc = "Whether the user chooses folders instead of files; `extensions` has no meaning then."
+
+[[property]]
+name = "file_name"
+type = "string"
+default = ""
+doc = "The name that the file has if the user gives no other: a name alone, without a folder."
 
 [[property]]
 name = "text_align"
@@ -442,7 +465,7 @@ doc = "The user confirmed the text input, or the selected rows."
 
 [[event]]
 name = "confirm"
-doc = "The user confirmed, with the button or with Enter."
+doc = "The user confirmed, with the button or with Enter, or chose files or a place for one."
 
 [[event]]
 name = "reject"
@@ -450,7 +473,7 @@ doc = "The user chose the button that says no."
 
 [[event]]
 name = "cancel"
-doc = "The user cancelled, with the button or with Escape."
+doc = "The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used."
 
 [[kind]]
 name = "Window"
@@ -485,6 +508,32 @@ properties = ["title", "text", "confirm", "reject", "cancel"]
 events = [
   { name = "confirm" },
   { name = "reject" },
+  { name = "cancel" },
+]
+
+[[kind]]
+name = "OpenDialog"
+doc = "The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler."
+children = "none"
+owned = true
+unfinished = ["win32", "appkit"]
+groups = ["common"]
+properties = ["title", "extensions", "multiple", "folder"]
+events = [
+  { name = "confirm", payload = { name = "paths", type = "strings", doc = "The full path of each file or folder that was chosen, at least one." } },
+  { name = "cancel" },
+]
+
+[[kind]]
+name = "SaveDialog"
+doc = "The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler."
+children = "none"
+owned = true
+unfinished = ["win32", "appkit"]
+groups = ["common"]
+properties = ["title", "extensions", "file_name"]
+events = [
+  { name = "confirm", payload = { name = "path", type = "string", doc = "The full path of the file, which need not exist. The user has agreed to replace it if it does." } },
   { name = "cancel" },
 ]
 

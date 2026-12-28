@@ -353,7 +353,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -363,7 +363,7 @@ A top-level window of the application.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `height(height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -404,7 +404,7 @@ A small window over another one, which the user cannot operate meanwhile.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `height(height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -455,7 +455,7 @@ A question to the user, or something to tell, in the platform's own form, over a
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
 | `confirm(confirm: str \| Signal[str])` | `"OK"` | Text of the button that confirms, which is always there: an empty text is "OK". |
 | `reject(reject: str \| Signal[str])` | `""` | Text of the button that says no, such as "Don't save"; empty means that there is none. |
@@ -465,9 +465,9 @@ Shared properties: [common](#shared-common).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_confirm(handler)` | `Callable[[], object]` | The user confirmed, with the button or with Enter. |
+| `on_confirm(handler)` | `Callable[[], object]` | The user confirmed, with the button or with Enter, or chose files or a place for one. |
 | `on_reject(handler)` | `Callable[[], object]` | The user chose the button that says no. |
-| `on_cancel(handler)` | `Callable[[], object]` | The user cancelled, with the button or with Escape. |
+| `on_cancel(handler)` | `Callable[[], object]` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
 
 [Other methods](#other-methods): `open(window)`, `destroy()`.
 
@@ -488,6 +488,100 @@ def ask() -> None:
         # Without a handler, all stays as it is.
         .cancel("Cancel")
         # Returns at once: what follows the answer is in the handlers.
+        .open(window)
+    )
+
+window.on_close_requested(ask)
+```
+
+### OpenDialog
+
+The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.open_dialog()` makes one, a `OpenDialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `extensions(extensions: Texts \| Signal[Texts])` | `[]` | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `multiple(multiple: bool \| Signal[bool])` | `False` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
+| `folder(folder: bool \| Signal[bool])` | `False` | Whether the user chooses folders instead of files; `extensions` has no meaning then. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `Callable[[list[str]], object]` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `paths`: The full path of each file or folder that was chosen, at least one. |
+| `on_cancel(handler)` | `Callable[[], object]` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```python
+def load_all(paths: list[str]) -> None:
+    for path in paths:
+        load(path)
+
+def open_files() -> None:
+    (
+        ui.open_dialog()
+        .extensions(["txt", "md"])
+        .multiple(True)
+        # Runs only if the user has chosen something, so `paths` has at least one.
+        .on_confirm(load_all)
+        # Returns at once: the platform shows its dialog after this turn.
+        .open(window)
+    )
+
+button = ui.button().id("open").text("Open…").on_click(open_files)
+```
+
+### SaveDialog
+
+The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+`ui.save_dialog()` makes one, a `SaveDialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(title: str \| Signal[str])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `extensions(extensions: Texts \| Signal[Texts])` | `[]` | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `file_name(file_name: str \| Signal[str])` | `""` | The name that the file has if the user gives no other: a name alone, without a folder. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `Callable[[str], object]` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `path`: The full path of the file, which need not exist. The user has agreed to replace it if it does. |
+| `on_cancel(handler)` | `Callable[[], object]` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```python
+def save_to(path: str) -> None:
+    # The platform has asked already whether to replace a file.
+    save(path)
+    window.close()
+
+def save_as() -> None:
+    (
+        ui.save_dialog()
+        .file_name("notes.txt")
+        .extensions(["txt"])
+        .on_confirm(save_to)
+        # Without a handler for `cancel`, all stays as it is.
+        .open(window)
+    )
+
+def ask() -> None:
+    (
+        ui.message()
+        .title("Save the changes?")
+        .text("They are lost otherwise.")
+        .confirm("Save…")
+        .on_confirm(save_as)
+        .reject("Don't save")
+        .on_reject(window.close)
+        .cancel("Cancel")
         .open(window)
     )
 
@@ -850,7 +944,7 @@ Shows the texts of many records as rows, which can be selected, below the header
 | Property | Default | What it is |
 |---|---|---|
 | `selection(selection: Texts \| Signal[Texts])` | `[]` | Keys of the selected records. A key that no record has is kept and shows nothing. |
-| `multiple(multiple: bool \| Signal[bool])` | `False` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+| `multiple(multiple: bool \| Signal[bool])` | `False` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -1058,7 +1152,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
+Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1066,7 +1160,7 @@ Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has thes
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` and `Menu` and `MenuItem` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1090,12 +1184,12 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `clear()` | Column, Row, Table, Menu | Destroys all children. |
 | `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
+| `open(window)` | Dialog, Message, OpenDialog, SaveDialog | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
 | `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

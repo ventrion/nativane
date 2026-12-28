@@ -1018,6 +1018,9 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
+            // Not built yet: without `file_dialogs`, the core cancels it in this turn.
+            Op::Open { node, .. }
+                if self.with_node(node, |entry| entry.kind.is_file_dialog()) == Some(true) => {}
             Op::Open { node, owner } => {
                 self.opened.borrow_mut().push(Opened { node, owner });
                 // With the room on the screen of its owner.
@@ -1071,7 +1074,7 @@ impl Shared {
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) {
-        let window = kind.has_own_window().then(|| {
+        let window = (kind.has_own_window() && !kind.is_file_dialog()).then(|| {
             let number = self.windows_made.get();
             let window = Window::new(self.main, &self.listener, number, kind);
             self.windows_made.set(self.windows_made.get() + 1);

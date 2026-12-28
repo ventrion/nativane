@@ -185,7 +185,7 @@ func (n Window) BindAccessibleDescription(value Signal[string]) Window {
 	return n
 }
 
-// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words.
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
 //
 // Default: "".
 func (n Window) Title(value string) Window {
@@ -333,7 +333,7 @@ func (n Dialog) BindAccessibleDescription(value Signal[string]) Dialog {
 	return n
 }
 
-// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words.
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
 //
 // Default: "".
 func (n Dialog) Title(value string) Dialog {
@@ -489,7 +489,7 @@ func (n Message) BindAccessibleDescription(value Signal[string]) Message {
 	return n
 }
 
-// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words.
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
 //
 // Default: "".
 func (n Message) Title(value string) Message {
@@ -564,7 +564,7 @@ func (n Message) BindCancel(value Signal[string]) Message {
 	return n
 }
 
-// OnConfirm sets the handler of an event: the user confirmed, with the button or with Enter.
+// OnConfirm sets the handler of an event: the user confirmed, with the button or with Enter, or chose files or a place for one.
 //
 // It replaces the handler set before.
 func (n Message) OnConfirm(handler func()) Message {
@@ -580,7 +580,7 @@ func (n Message) OnReject(handler func()) Message {
 	return n
 }
 
-// OnCancel sets the handler of an event: the user cancelled, with the button or with Escape.
+// OnCancel sets the handler of an event: the user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
 //
 // It replaces the handler set before.
 func (n Message) OnCancel(handler func()) Message {
@@ -600,6 +600,319 @@ func (n Message) Open(owner Owner) { n.open("Message", "Open", owner) }
 // again is an error.
 func (n Message) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Message", "Destroy")
+}
+
+// OpenDialog makes a node of the kind [OpenDialog]: the platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+//
+// It is not shown until its method Open. One that never is stays, with its handlers,
+// until it is destroyed or the application ends.
+func (ui UI) OpenDialog() OpenDialog {
+	return OpenDialog{ui.make(C.nativane_go_make_fn(C.nva_open_dialog_new), "OpenDialog")}
+}
+
+// OpenDialog is a handle of a node: the platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+//
+// [UI.OpenDialog] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type OpenDialog struct{ node }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n OpenDialog) ID(value string) OpenDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_open_dialog_set_id), "OpenDialog", "ID", value)
+	return n
+}
+
+// BindID has the property of [OpenDialog.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindID(value Signal[string]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_id), "OpenDialog", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n OpenDialog) Visible(value bool) OpenDialog {
+	n.setBool(C.nativane_go_bool_fn(C.nva_open_dialog_set_visible), "OpenDialog", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [OpenDialog.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindVisible(value Signal[bool]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_visible), "OpenDialog", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n OpenDialog) AccessibleLabel(value string) OpenDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_open_dialog_set_accessible_label), "OpenDialog", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [OpenDialog.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindAccessibleLabel(value Signal[string]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_accessible_label), "OpenDialog", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n OpenDialog) AccessibleDescription(value string) OpenDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_open_dialog_set_accessible_description), "OpenDialog", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [OpenDialog.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindAccessibleDescription(value Signal[string]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_accessible_description), "OpenDialog", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+//
+// Default: "".
+func (n OpenDialog) Title(value string) OpenDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_open_dialog_set_title), "OpenDialog", "Title", value)
+	return n
+}
+
+// BindTitle has the property of [OpenDialog.Title] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindTitle(value Signal[string]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_title), "OpenDialog", "BindTitle", value, passString)
+	return n
+}
+
+// Extensions sets a property: which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+//
+// Default: none.
+func (n OpenDialog) Extensions(texts ...string) OpenDialog {
+	n.setStrings(C.nativane_go_strings_fn(C.nva_open_dialog_set_extensions), "OpenDialog", "Extensions", texts)
+	return n
+}
+
+// BindExtensions has the property of [OpenDialog.Extensions] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindExtensions(value Signal[[]string]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_extensions), "OpenDialog", "BindExtensions", value, passStrings)
+	return n
+}
+
+// Multiple sets a property: whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+//
+// Default: false.
+func (n OpenDialog) Multiple(value bool) OpenDialog {
+	n.setBool(C.nativane_go_bool_fn(C.nva_open_dialog_set_multiple), "OpenDialog", "Multiple", value)
+	return n
+}
+
+// BindMultiple has the property of [OpenDialog.Multiple] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindMultiple(value Signal[bool]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_multiple), "OpenDialog", "BindMultiple", value, passBool)
+	return n
+}
+
+// Folder sets a property: whether the user chooses folders instead of files; `extensions` has no meaning then.
+//
+// Default: false.
+func (n OpenDialog) Folder(value bool) OpenDialog {
+	n.setBool(C.nativane_go_bool_fn(C.nva_open_dialog_set_folder), "OpenDialog", "Folder", value)
+	return n
+}
+
+// BindFolder has the property of [OpenDialog.Folder] follow a signal, until that is called or
+// another signal is bound.
+func (n OpenDialog) BindFolder(value Signal[bool]) OpenDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_open_dialog_bind_folder), "OpenDialog", "BindFolder", value, passBool)
+	return n
+}
+
+// OnConfirm sets the handler of an event: the user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets paths: the full path of each file or folder that was chosen, at least one.
+//
+// It replaces the handler set before.
+func (n OpenDialog) OnConfirm(handler func(paths []string)) OpenDialog {
+	n.onStringsEvent(C.nativane_go_strings_event_fn(C.nva_open_dialog_on_confirm), "OpenDialog", "OnConfirm", handler)
+	return n
+}
+
+// OnCancel sets the handler of an event: the user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+//
+// It replaces the handler set before.
+func (n OpenDialog) OnCancel(handler func()) OpenDialog {
+	n.onEvent(C.nativane_go_event_fn(C.nva_open_dialog_on_cancel), "OpenDialog", "OnCancel", handler)
+	return n
+}
+
+// Open shows it over owner, a [Window] or a [Dialog], and does not wait for it to be
+// answered. While it is shown, the user cannot operate the windows that it is in front
+// of, and everything else goes on.
+//
+// The first answer destroys it, after its handler. With owner or by Destroy it goes
+// without one. Opening it again is an error: make a new one.
+func (n OpenDialog) Open(owner Owner) { n.open("OpenDialog", "Open", owner) }
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n OpenDialog) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "OpenDialog", "Destroy")
+}
+
+// SaveDialog makes a node of the kind [SaveDialog]: the platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+//
+// It is not shown until its method Open. One that never is stays, with its handlers,
+// until it is destroyed or the application ends.
+func (ui UI) SaveDialog() SaveDialog {
+	return SaveDialog{ui.make(C.nativane_go_make_fn(C.nva_save_dialog_new), "SaveDialog")}
+}
+
+// SaveDialog is a handle of a node: the platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+//
+// [UI.SaveDialog] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type SaveDialog struct{ node }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n SaveDialog) ID(value string) SaveDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_save_dialog_set_id), "SaveDialog", "ID", value)
+	return n
+}
+
+// BindID has the property of [SaveDialog.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindID(value Signal[string]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_id), "SaveDialog", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n SaveDialog) Visible(value bool) SaveDialog {
+	n.setBool(C.nativane_go_bool_fn(C.nva_save_dialog_set_visible), "SaveDialog", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [SaveDialog.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindVisible(value Signal[bool]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_visible), "SaveDialog", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n SaveDialog) AccessibleLabel(value string) SaveDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_save_dialog_set_accessible_label), "SaveDialog", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [SaveDialog.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindAccessibleLabel(value Signal[string]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_accessible_label), "SaveDialog", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n SaveDialog) AccessibleDescription(value string) SaveDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_save_dialog_set_accessible_description), "SaveDialog", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [SaveDialog.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindAccessibleDescription(value Signal[string]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_accessible_description), "SaveDialog", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+//
+// Default: "".
+func (n SaveDialog) Title(value string) SaveDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_save_dialog_set_title), "SaveDialog", "Title", value)
+	return n
+}
+
+// BindTitle has the property of [SaveDialog.Title] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindTitle(value Signal[string]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_title), "SaveDialog", "BindTitle", value, passString)
+	return n
+}
+
+// Extensions sets a property: which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+//
+// Default: none.
+func (n SaveDialog) Extensions(texts ...string) SaveDialog {
+	n.setStrings(C.nativane_go_strings_fn(C.nva_save_dialog_set_extensions), "SaveDialog", "Extensions", texts)
+	return n
+}
+
+// BindExtensions has the property of [SaveDialog.Extensions] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindExtensions(value Signal[[]string]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_extensions), "SaveDialog", "BindExtensions", value, passStrings)
+	return n
+}
+
+// FileName sets a property: the name that the file has if the user gives no other: a name alone, without a folder.
+//
+// Default: "".
+func (n SaveDialog) FileName(value string) SaveDialog {
+	n.setString(C.nativane_go_string_fn(C.nva_save_dialog_set_file_name), "SaveDialog", "FileName", value)
+	return n
+}
+
+// BindFileName has the property of [SaveDialog.FileName] follow a signal, until that is called or
+// another signal is bound.
+func (n SaveDialog) BindFileName(value Signal[string]) SaveDialog {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_save_dialog_bind_file_name), "SaveDialog", "BindFileName", value, passString)
+	return n
+}
+
+// OnConfirm sets the handler of an event: the user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets path: the full path of the file, which need not exist. The user has agreed to replace it if it does.
+//
+// It replaces the handler set before.
+func (n SaveDialog) OnConfirm(handler func(path string)) SaveDialog {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_save_dialog_on_confirm), "SaveDialog", "OnConfirm", handler)
+	return n
+}
+
+// OnCancel sets the handler of an event: the user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+//
+// It replaces the handler set before.
+func (n SaveDialog) OnCancel(handler func()) SaveDialog {
+	n.onEvent(C.nativane_go_event_fn(C.nva_save_dialog_on_cancel), "SaveDialog", "OnCancel", handler)
+	return n
+}
+
+// Open shows it over owner, a [Window] or a [Dialog], and does not wait for it to be
+// answered. While it is shown, the user cannot operate the windows that it is in front
+// of, and everything else goes on.
+//
+// The first answer destroys it, after its handler. With owner or by Destroy it goes
+// without one. Opening it again is an error: make a new one.
+func (n SaveDialog) Open(owner Owner) { n.open("SaveDialog", "Open", owner) }
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n SaveDialog) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "SaveDialog", "Destroy")
 }
 
 // Column makes a node of the kind [Column]: lays out its children from top to bottom.
@@ -4431,7 +4744,7 @@ func (n Table) BindSelection(value Signal[[]string]) Table {
 	return n
 }
 
-// Multiple sets a property: whether several rows can be selected. Without it, the first of several in `selection` is shown.
+// Multiple sets a property: whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
 //
 // Default: false.
 func (n Table) Multiple(value bool) Table {

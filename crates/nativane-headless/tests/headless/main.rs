@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod dialogs;
+mod file_dialogs;
 mod frames;
 mod menus;
 mod messages;

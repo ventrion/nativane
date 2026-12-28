@@ -102,12 +102,17 @@ static void string_arrives(nva_node node, const char *name,
 static void strings_arrive(nva_node node, const char *name,
                            nva_status (*set)(nva_node, const char *const *, const size_t *, size_t))
 {
-    /* A length may count a NUL, and leave out what comes after it. */
-    const char *const texts[] = {"Gr\303\274\303\237e \360\237\221\213", "a\0b", "Cut off"};
+    /* A length may count a NUL, and leave out what comes after it. No file name has a NUL,
+       so none is taken for the end of one. */
+    int is_extension = strcmp(name, "extensions") == 0;
+    const char *const texts[] = {"Gr\303\274\303\237e \360\237\221\213",
+                                 is_extension ? "a b" : "a\0b", "Cut off"};
     const size_t lengths[] = {NVA_STRLEN, 3, 3};
     CHECK(set(node, texts, lengths, 3) == NVA_OK);
     CHECK_PROPERTY(node, name,
-                   "Strings(Strings([\"Gr\303\274\303\237e \360\237\221\213\", \"a\\0b\", \"Cut\"]))");
+                   is_extension
+                       ? "Strings(Strings([\"Gr\303\274\303\237e \360\237\221\213\", \"a b\", \"Cut\"]))"
+                       : "Strings(Strings([\"Gr\303\274\303\237e \360\237\221\213\", \"a\\0b\", \"Cut\"]))");
     CHECK(set(node, NULL, NULL, 0) == NVA_OK);
     CHECK_PROPERTY(node, name, "Strings(Strings([]))");
     CHECK(set(node, texts, lengths, 1) == NVA_OK && set(node, texts, lengths, 0) == NVA_OK);
@@ -311,6 +316,11 @@ static const char *action_for(const struct event *event)
         return "number 2000"; /* The end of the range that has_a_range gives. */
     if (strcmp(event->name, "change") == 0)
         return strcmp(event->type, "bool") == 0 ? "toggle" : "type W\303\266rter";
+    /* Of an OpenDialog and a SaveDialog. */
+    if (strcmp(event->name, "confirm") == 0 && event->type[0] != '\0')
+        return "type /W\303\266rter";
+    if (strcmp(event->name, "cancel") == 0 && event->kind != KIND_message)
+        return "close";
     if (strcmp(event->name, "confirm") == 0)
         return "answer confirm";
     if (strcmp(event->name, "reject") == 0)
@@ -378,11 +388,35 @@ static int ask_to_close_the_dialog(struct run *run)
     return 1;
 }
 
-/* Each on a Message of its own, as the first answer destroys it. */
-static int answer_every_message(struct run *run)
+/* A new node of a kind that ends with its first answer, or 0. */
+static nva_node new_question(nva_app app, int kind)
+{
+    nva_node message = 0;
+    switch (kind) {
+    case KIND_message:
+        message = nva_message_new(app);
+        CHECK(nva_message_set_reject(message, "Reject", NVA_STRLEN) == NVA_OK);
+        CHECK(nva_message_set_cancel(message, "Cancel", NVA_STRLEN) == NVA_OK);
+        return message;
+    case KIND_open_dialog:
+        return nva_open_dialog_new(app);
+    case KIND_save_dialog:
+        return nva_save_dialog_new(app);
+    default:
+        return 0;
+    }
+}
+
+static int is_question(int kind)
+{
+    return kind == KIND_message || kind == KIND_open_dialog || kind == KIND_save_dialog;
+}
+
+/* Each on a node of its own, as the first answer destroys it. */
+static int answer_every_question(struct run *run)
 {
     while (run->next_answer < COUNT(events)
-           && (events[run->next_answer].kind != KIND_message || is_left_out(run, run->next_answer)))
+           && (!is_question(events[run->next_answer].kind) || is_left_out(run, run->next_answer)))
         run->next_answer++;
     if (run->next_answer == COUNT(events))
         return 1;
@@ -390,9 +424,7 @@ static int answer_every_message(struct run *run)
     struct arrival *arrival = &run->arrivals[run->next_answer];
     switch (run->step % 3) {
     case 0:
-        run->message = nva_message_new(run->scene.app);
-        CHECK(nva_message_set_reject(run->message, "Reject", NVA_STRLEN) == NVA_OK);
-        CHECK(nva_message_set_cancel(run->message, "Cancel", NVA_STRLEN) == NVA_OK);
+        run->message = new_question(run->scene.app, event->kind);
         CHECK(event->handle(run->message, arrival) == NVA_OK);
         CHECK(nva_node_open(run->message, run->scene.nodes[KIND_window]) == NVA_OK);
         break;
@@ -401,6 +433,10 @@ static int answer_every_message(struct run *run)
         break;
     default:
         CHECK(arrival->calls == 1 && arrival->node == run->message && arrival->releases == 1);
+        if (strcmp(event->type, "string") == 0)
+            CHECK_TEXT(arrival->text, "String(\"/W\303\266rter\")");
+        if (strcmp(event->type, "strings") == 0)
+            CHECK_TEXT(arrival->text, "Strings(Strings([\"/W\303\266rter\"]))");
         run->next_answer++;
     }
     return 0;
@@ -412,7 +448,7 @@ static int cause_and_check_an_event(struct run *run)
     if (run->step % 2 == 0) {
         while (run->next_event < COUNT(events)
                && (events[run->next_event].kind == KIND_dialog
-                   || events[run->next_event].kind == KIND_message
+                   || is_question(events[run->next_event].kind)
                    || action_for(&events[run->next_event]) == NULL || is_left_out(run, run->next_event)))
             run->next_event++;
         if (run->next_event == COUNT(events))
@@ -545,7 +581,7 @@ static int close_the_window(struct run *run)
 
 static int (*const parts[])(struct run *) = {
     shows_every_property, has_normal_texts, has_a_range, has_a_record, has_a_row, open_the_dialog,
-    ask_to_close_the_dialog, answer_every_message, cause_and_check_an_event,
+    ask_to_close_the_dialog, answer_every_question, cause_and_check_an_event,
     focus_every_kind,
     close_the_window,
 };
@@ -575,7 +611,7 @@ static void every_kind_property_and_event_works(void)
     CHECK(USE(nva_app_on_error)(run.scene.app, failed, &run, NULL) == NVA_OK);
     every_property_arrives(&run.scene);
     for (size_t i = 0; i < COUNT(events); i++)
-        if (events[i].kind != KIND_message || is_left_out(&run, i))
+        if (!is_question(events[i].kind) || is_left_out(&run, i))
             CHECK(events[i].handle(run.scene.nodes[events[i].kind], &run.arrivals[i]) == NVA_OK);
 
     /* Asked now, as the nodes are gone at the end. */

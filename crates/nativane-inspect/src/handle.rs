@@ -635,6 +635,9 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
             WidgetKind::Table if matches!(value, Value::String(_)) => None,
             // One key is sent as a string, too.
             WidgetKind::Table => Some("a list of strings"),
+            WidgetKind::OpenDialog if matches!(value, Value::String(_)) => None,
+            WidgetKind::OpenDialog => Some("a list of strings"),
+            WidgetKind::SaveDialog => Some("a string"),
             _ => None,
         };
         let sent = match value {
@@ -733,7 +736,7 @@ fn perform(
                     let front = snapshot.position(front).map(|front| {
                         let kind = snapshot.entries[front].kind;
                         let end = match kind {
-                            WidgetKind::Message => "answered",
+                            kind if kind.is_answered() => "answered",
                             _ => "closed",
                         };
                         let (kind, path) = (kind.name(), snapshot.path(front));

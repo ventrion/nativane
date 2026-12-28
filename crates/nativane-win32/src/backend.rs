@@ -1063,6 +1063,8 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
+            // Not built yet: without `file_dialogs`, the core cancels it in this turn.
+            Op::Open { node, .. } if self.is_file_dialog(node) => {}
             Op::Open { node, owner } => {
                 batch.opened.push((node, owner));
                 batch.asked.insert(node);
@@ -1132,9 +1134,15 @@ impl Shared {
         Ok(())
     }
 
+    fn is_file_dialog(&self, node: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        nodes
+            .get(&node)
+            .is_some_and(|entry| entry.kind.is_file_dialog())
+    }
+
     fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
-        let window = kind
-            .has_own_window()
+        let window = (kind.has_own_window() && !kind.is_file_dialog())
             .then(|| {
                 let class = match kind {
                     WidgetKind::Dialog => Class::Dialog,

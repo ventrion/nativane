@@ -31,7 +31,7 @@ pub use backend::{
     LayoutMode, MeasureRequest, Observed, Op,
 };
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
-pub use event::{Event, InputEvent, InputSink};
+pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;
 pub use layout::MAX_LENGTH;
 pub use list::{ListRows, RowSource};

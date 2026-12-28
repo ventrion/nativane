@@ -391,7 +391,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -401,7 +401,7 @@ A top-level window of the application.
 
 | Property | Default | What it is |
 |---|---|---|
-| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -439,7 +439,7 @@ A small window over another one, which the user cannot operate meanwhile.
 
 | Property | Default | What it is |
 |---|---|---|
-| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `Height(value Length)`<br>`BindHeight(value Signal[Length])` | `Auto` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -481,7 +481,7 @@ A question to the user, or something to tell, in the platform's own form, over a
 
 | Property | Default | What it is |
 |---|---|---|
-| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
 | `Confirm(value string)`<br>`BindConfirm(value Signal[string])` | `"OK"` | Text of the button that confirms, which is always there: an empty text is "OK". |
 | `Reject(value string)`<br>`BindReject(value Signal[string])` | `""` | Text of the button that says no, such as "Don't save"; empty means that there is none. |
@@ -491,9 +491,9 @@ Shared properties: [common](#shared-common).
 
 | Event | The handler | When |
 |---|---|---|
-| `OnConfirm(handler)` | `func()` | The user confirmed, with the button or with Enter. |
+| `OnConfirm(handler)` | `func()` | The user confirmed, with the button or with Enter, or chose files or a place for one. |
 | `OnReject(handler)` | `func()` | The user chose the button that says no. |
-| `OnCancel(handler)` | `func()` | The user cancelled, with the button or with Escape. |
+| `OnCancel(handler)` | `func()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
 
 [Other methods](#other-methods): `Open(window)`, `Destroy()`.
 
@@ -512,6 +512,92 @@ window.OnCloseRequested(func() {
 		// Without a handler, all stays as it is.
 		Cancel("Cancel").
 		// Returns at once: what follows the answer is in the handlers.
+		Open(window)
+})
+```
+
+### OpenDialog
+
+The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.OpenDialog()` makes one, a `nativane.OpenDialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `Extensions(texts ...string)`<br>`BindExtensions(value Signal[[]string])` | `none` | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `Multiple(value bool)`<br>`BindMultiple(value Signal[bool])` | `false` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
+| `Folder(value bool)`<br>`BindFolder(value Signal[bool])` | `false` | Whether the user chooses folders instead of files; `extensions` has no meaning then. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnConfirm(handler)` | `func(paths []string)` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `paths`: The full path of each file or folder that was chosen, at least one. |
+| `OnCancel(handler)` | `func()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `Open(window)`, `Destroy()`.
+
+```go
+open := func() {
+	ui.OpenDialog().
+		Extensions("txt", "md").
+		Multiple(true).
+		// Runs only if the user has chosen something, so paths has at least one.
+		OnConfirm(func(paths []string) {
+			for _, path := range paths {
+				load(path)
+			}
+		}).
+		// Returns at once: the platform shows its dialog after this turn.
+		Open(window)
+}
+button := ui.Button().ID("open").Text("Open…").OnClick(open)
+```
+
+### SaveDialog
+
+The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+`ui.SaveDialog()` makes one, a `nativane.SaveDialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Title(value string)`<br>`BindTitle(value Signal[string])` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `Extensions(texts ...string)`<br>`BindExtensions(value Signal[[]string])` | `none` | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `FileName(value string)`<br>`BindFileName(value Signal[string])` | `""` | The name that the file has if the user gives no other: a name alone, without a folder. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnConfirm(handler)` | `func(path string)` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `path`: The full path of the file, which need not exist. The user has agreed to replace it if it does. |
+| `OnCancel(handler)` | `func()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `Open(window)`, `Destroy()`.
+
+```go
+saveAs := func() {
+	ui.SaveDialog().
+		FileName("notes.txt").
+		Extensions("txt").
+		OnConfirm(func(path string) {
+			// The platform has asked already whether to replace a file.
+			save(path)
+			window.Close()
+		}).
+		// Without a handler for the event cancel, all stays as it is.
+		Open(window)
+}
+window.OnCloseRequested(func() {
+	ui.Message().
+		Title("Save the changes?").
+		Text("They are lost otherwise.").
+		Confirm("Save…").
+		OnConfirm(saveAs).
+		Reject("Don't save").
+		OnReject(window.Close).
+		Cancel("Cancel").
 		Open(window)
 })
 ```
@@ -861,7 +947,7 @@ Shows the texts of many records as rows, which can be selected, below the header
 | Property | Default | What it is |
 |---|---|---|
 | `Selection(texts ...string)`<br>`BindSelection(value Signal[[]string])` | `none` | Keys of the selected records. A key that no record has is kept and shows nothing. |
-| `Multiple(value bool)`<br>`BindMultiple(value Signal[bool])` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+| `Multiple(value bool)`<br>`BindMultiple(value Signal[bool])` | `false` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -1049,7 +1135,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
+Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1057,7 +1143,7 @@ Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has thes
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` and `Menu` and `MenuItem` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1081,12 +1167,12 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `Clear()` | Column, Row, Table, Menu | Destroys all children. |
 | `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `Open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
+| `Open(window)` | Dialog, Message, OpenDialog, SaveDialog | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `nativane.TableRecords(table, records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `ScrollTo(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
 | `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Destroy()` | Message, OpenDialog, SaveDialog, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

@@ -124,6 +124,30 @@ const NO_EFFECT: &[(&str, &str)] = &[
     ),
     ("placeholder", "it changes no size, and it is no name"),
     (
+        "OpenDialog.visible",
+        "the core tells of the dialog, and the inspection does not see that of the platform",
+    ),
+    (
+        "OpenDialog.multiple",
+        "the inspection does not see the dialog of the platform",
+    ),
+    (
+        "folder",
+        "the inspection does not see the dialog of the platform",
+    ),
+    (
+        "extensions",
+        "the inspection does not see the dialog of the platform",
+    ),
+    (
+        "SaveDialog.visible",
+        "the core tells of the dialog, and the inspection does not see that of the platform",
+    ),
+    (
+        "file_name",
+        "the inspection does not see the dialog of the platform",
+    ),
+    (
         "accessible_label",
         "missing_accessible_name goes by the value of the core",
     ),
@@ -225,8 +249,12 @@ pub fn is_unfinished(kind: WidgetKind, backend: &str) -> bool {
 fn spec(backend: &str, capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
     let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
     let is_there = |kind: &&WidgetKind| {
-        let is_of_menus = matches!(kind, WidgetKind::Menu | WidgetKind::MenuItem);
-        !is_unfinished(**kind, backend) && (!is_of_menus || has(Capability::Menus))
+        let needed = match kind {
+            WidgetKind::Menu | WidgetKind::MenuItem => Some(Capability::Menus),
+            kind if kind.is_file_dialog() => Some(Capability::FileDialogs),
+            _ => None,
+        };
+        !is_unfinished(**kind, backend) && needed.is_none_or(has)
     };
     let mut entries = of_kinds(WidgetKind::ALL.iter().filter(is_there));
     let unfinished = WidgetKind::ALL.iter().filter(|kind| !is_there(kind));
@@ -274,7 +302,7 @@ fn of_kinds<'a>(kinds: impl Iterator<Item = &'a WidgetKind>) -> Coverage {
         }
         for event in kind.events() {
             entries.event(name, event.kind.name());
-            for action in actions_for(event.kind, event.property) {
+            for action in actions_for(kind, event.kind, event.property) {
                 entries.action(name, *action);
             }
         }
@@ -322,8 +350,14 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
 /// What a user does to cause an event. The spec does not list the actions, but
 /// each stands for the input behind one of its events. A new event does not
 /// compile here until somebody has decided.
-fn actions_for(event: EventKind, property: Option<PropertyId>) -> &'static [ActionKind] {
+fn actions_for(
+    kind: WidgetKind,
+    event: EventKind,
+    property: Option<PropertyId>,
+) -> &'static [ActionKind] {
     match event {
+        EventKind::Confirm if kind.is_file_dialog() => &[ActionKind::SetValue],
+        EventKind::Cancel if kind.is_file_dialog() => &[ActionKind::Close],
         EventKind::Click => &[ActionKind::Click],
         EventKind::Submit => &[ActionKind::Submit],
         EventKind::CloseRequested => &[ActionKind::Close],

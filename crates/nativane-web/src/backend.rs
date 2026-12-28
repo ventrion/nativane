@@ -610,9 +610,12 @@ impl Page {
                 column = Some(made);
                 (element.clone(), element, "nv-header", listeners)
             }
-            // A page has no menu bar: `inline_style` shows neither them nor what is
-            // in them.
-            WidgetKind::Menu | WidgetKind::MenuItem => {
+            // A page has no menu bar and no dialog that gives a path: `inline_style` shows
+            // neither them nor what is in them.
+            WidgetKind::Menu
+            | WidgetKind::MenuItem
+            | WidgetKind::OpenDialog
+            | WidgetKind::SaveDialog => {
                 let element = create_element(document, "div")?;
                 (element.clone(), element, "nv-menu", Vec::new())
             }
@@ -708,6 +711,10 @@ impl Page {
             }
             Op::Open { node, owner } => {
                 let dialog = nodes.get(&node).ok_or_else(|| unknown(node))?;
+                // Without `file_dialogs`, the core cancels it in this turn.
+                if dialog.kind.is_file_dialog() {
+                    return Ok(());
+                }
                 // Shown after the batch, see `follow_dialogs`.
                 self.shadow
                     .insert_before(&dialog.element, Some(&self.descriptions))
@@ -983,6 +990,8 @@ impl Page {
             PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}
+            // Of dialogs that a page does not have.
+            PropertyId::Extensions | PropertyId::Folder | PropertyId::FileName => {}
             PropertyId::Align => {
                 node.is_unstyled.set(true);
                 // It says whether a ScrollView or a List fills it.

@@ -213,6 +213,56 @@ func exampleMessage(ui nativane.UI, window nativane.Window) {
 	// end: Message
 }
 
+func exampleOpenDialog(ui nativane.UI, window nativane.Window) nativane.Button {
+	load := func(path string) { fmt.Println(path) }
+	// snippet: OpenDialog
+	open := func() {
+		ui.OpenDialog().
+			Extensions("txt", "md").
+			Multiple(true).
+			// Runs only if the user has chosen something, so paths has at least one.
+			OnConfirm(func(paths []string) {
+				for _, path := range paths {
+					load(path)
+				}
+			}).
+			// Returns at once: the platform shows its dialog after this turn.
+			Open(window)
+	}
+	button := ui.Button().ID("open").Text("Open…").OnClick(open)
+	// end: OpenDialog
+	return button
+}
+
+func exampleSaveDialog(ui nativane.UI, window nativane.Window) {
+	save := func(path string) { fmt.Println(path) }
+	// snippet: SaveDialog
+	saveAs := func() {
+		ui.SaveDialog().
+			FileName("notes.txt").
+			Extensions("txt").
+			OnConfirm(func(path string) {
+				// The platform has asked already whether to replace a file.
+				save(path)
+				window.Close()
+			}).
+			// Without a handler for the event cancel, all stays as it is.
+			Open(window)
+	}
+	window.OnCloseRequested(func() {
+		ui.Message().
+			Title("Save the changes?").
+			Text("They are lost otherwise.").
+			Confirm("Save…").
+			OnConfirm(saveAs).
+			Reject("Don't save").
+			OnReject(window.Close).
+			Cancel("Cancel").
+			Open(window)
+	})
+	// end: SaveDialog
+}
+
 func exampleMenu(ui nativane.UI, window nativane.Window, isChanged *nativane.State[bool]) {
 	save := func() { isChanged.Set(false) }
 	// snippet: Menu
@@ -402,6 +452,8 @@ func TestReferenceKinds(t *testing.T) {
 		below := ui.Window()
 		below.Child(exampleDialog(ui, below))
 		exampleMessage(ui, below)
+		exampleOpenDialog(ui, below).Destroy()
+		exampleSaveDialog(ui, below)
 		exampleMenu(ui, below, nativane.NewState(ui, true))
 		below.Child(ui.Menu().Child(exampleMenuItem(ui)))
 		window(ui,

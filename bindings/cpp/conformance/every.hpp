@@ -444,6 +444,20 @@ inline void every(nativane::ui ui)
         .reject("reject of Message é🙂")
         .cancel("cancel of Message é🙂")
         .open(owner);
+    ui.open_dialog().id("open_dialog")
+        .accessible_label("accessible_label of OpenDialog é🙂")
+        .accessible_description("accessible_description of OpenDialog é🙂")
+        .title("title of OpenDialog é🙂")
+        .extensions({"txt", "md"})
+        .multiple(true)
+        .open(owner);
+    ui.save_dialog().id("save_dialog")
+        .accessible_label("accessible_label of SaveDialog é🙂")
+        .accessible_description("accessible_description of SaveDialog é🙂")
+        .title("title of SaveDialog é🙂")
+        .extensions({"txt", "md"})
+        .file_name("file_name of SaveDialog é🙂")
+        .open(owner);
     ui.dialog().id("dialog_visible")
         .visible(false)
         .open(owner);
@@ -464,6 +478,27 @@ inline void every(nativane::ui ui)
     ui.message().id("message_cancel")
         .cancel("cancel of Message é🙂")
         .on_cancel([=] { log.event("message_cancel", "cancel"); })
+        .open(owner);
+    ui.open_dialog().id("open_dialog_visible")
+        .visible(false)
+        .open(owner);
+    ui.open_dialog().id("open_dialog_folder")
+        .folder(true)
+        .open(owner);
+    ui.open_dialog().id("open_dialog_confirm")
+        .on_confirm([=](const std::vector<std::string>& value) { log.event("open_dialog_confirm", "confirm", value); })
+        .open(owner);
+    ui.open_dialog().id("open_dialog_cancel")
+        .on_cancel([=] { log.event("open_dialog_cancel", "cancel"); })
+        .open(owner);
+    ui.save_dialog().id("save_dialog_visible")
+        .visible(false)
+        .open(owner);
+    ui.save_dialog().id("save_dialog_confirm")
+        .on_confirm([=](const std::string& value) { log.event("save_dialog_confirm", "confirm", value); })
+        .open(owner);
+    ui.save_dialog().id("save_dialog_cancel")
+        .on_cancel([=] { log.event("save_dialog_cancel", "cancel"); })
         .open(owner);
     all.child(log.label());
 }

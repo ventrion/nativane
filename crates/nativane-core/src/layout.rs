@@ -136,7 +136,7 @@ impl Inner {
         if self.info.layout != LayoutMode::Core {
             return Ok(());
         }
-        // The platform lays a Message out.
+        // The platform lays out what is only answered.
         let mut roots = self.tree.borrow().roots().to_vec();
         roots.retain(|root| self.tree.borrow().is_laid_out(*root));
         let (ops, heights, broken) = {

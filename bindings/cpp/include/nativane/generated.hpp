@@ -157,7 +157,7 @@ public:
         return *this;
     }
 
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     nativane::window title(const property<std::string>& title,
@@ -287,7 +287,7 @@ public:
         return *this;
     }
 
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     nativane::dialog title(const property<std::string>& title,
@@ -429,7 +429,7 @@ public:
         return *this;
     }
 
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     nativane::message title(const property<std::string>& title,
@@ -484,7 +484,7 @@ public:
         return *this;
     }
 
-    /// The user confirmed, with the button or with Enter.
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -510,7 +510,7 @@ public:
         return *this;
     }
 
-    /// The user cancelled, with the button or with Escape.
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -545,6 +545,285 @@ public:
 private:
     friend class ui;
     explicit message(nva_node handle) noexcept : nativane::detail::node(handle) {}
+};
+
+/// The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by `ui::open_dialog`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class open_dialog : public nativane::detail::node {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_open_dialog_set_id, &nva_open_dialog_bind_id,
+            {"open_dialog", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::open_dialog visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_open_dialog_set_visible, &nva_open_dialog_bind_visible,
+            {"open_dialog", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_open_dialog_set_accessible_label, &nva_open_dialog_bind_accessible_label,
+            {"open_dialog", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_open_dialog_set_accessible_description, &nva_open_dialog_bind_accessible_description,
+            {"open_dialog", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_open_dialog_set_title, &nva_open_dialog_bind_title,
+            {"open_dialog", "title", where});
+        return *this;
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    nativane::open_dialog extensions(const property<std::vector<std::string>>& extensions,
+        std::source_location where = std::source_location::current()) const
+    {
+        extensions.apply(handle(), &nva_open_dialog_set_extensions, &nva_open_dialog_bind_extensions,
+            {"open_dialog", "extensions", where});
+        return *this;
+    }
+
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+    ///
+    /// Default: `false`.
+    nativane::open_dialog multiple(const property<bool>& multiple,
+        std::source_location where = std::source_location::current()) const
+    {
+        multiple.apply(handle(), &nva_open_dialog_set_multiple, &nva_open_dialog_bind_multiple,
+            {"open_dialog", "multiple", where});
+        return *this;
+    }
+
+    /// Whether the user chooses folders instead of files; `extensions` has no meaning then.
+    ///
+    /// Default: `false`.
+    nativane::open_dialog folder(const property<bool>& folder,
+        std::source_location where = std::source_location::current()) const
+    {
+        folder.apply(handle(), &nva_open_dialog_set_folder, &nva_open_dialog_bind_folder,
+            {"open_dialog", "folder", where});
+        return *this;
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `paths`, a `std::vector<std::string>`: The full path of each file or folder that was chosen, at least one.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::vector<std::string>>
+    nativane::open_dialog on_confirm(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_open_dialog_on_confirm, &detail::run_strings_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"open_dialog", "on_confirm", where});
+        return *this;
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::open_dialog on_cancel(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_open_dialog_on_cancel, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"open_dialog", "on_cancel", where});
+        return *this;
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `below` or by `destroy` it
+    /// goes without one. Opening it again is an error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"open_dialog", "open", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"open_dialog", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit open_dialog(nva_node handle) noexcept : nativane::detail::node(handle) {}
+};
+
+/// The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+///
+/// Made by `ui::save_dialog`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class save_dialog : public nativane::detail::node {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_save_dialog_set_id, &nva_save_dialog_bind_id,
+            {"save_dialog", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::save_dialog visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_save_dialog_set_visible, &nva_save_dialog_bind_visible,
+            {"save_dialog", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_save_dialog_set_accessible_label, &nva_save_dialog_bind_accessible_label,
+            {"save_dialog", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_save_dialog_set_accessible_description, &nva_save_dialog_bind_accessible_description,
+            {"save_dialog", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_save_dialog_set_title, &nva_save_dialog_bind_title,
+            {"save_dialog", "title", where});
+        return *this;
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    nativane::save_dialog extensions(const property<std::vector<std::string>>& extensions,
+        std::source_location where = std::source_location::current()) const
+    {
+        extensions.apply(handle(), &nva_save_dialog_set_extensions, &nva_save_dialog_bind_extensions,
+            {"save_dialog", "extensions", where});
+        return *this;
+    }
+
+    /// The name that the file has if the user gives no other: a name alone, without a folder.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog file_name(const property<std::string>& file_name,
+        std::source_location where = std::source_location::current()) const
+    {
+        file_name.apply(handle(), &nva_save_dialog_set_file_name, &nva_save_dialog_bind_file_name,
+            {"save_dialog", "file_name", where});
+        return *this;
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `path`, a `std::string`: The full path of the file, which need not exist. The user has agreed to replace it if it does.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::save_dialog on_confirm(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_save_dialog_on_confirm, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"save_dialog", "on_confirm", where});
+        return *this;
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::save_dialog on_cancel(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_save_dialog_on_cancel, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"save_dialog", "on_cancel", where});
+        return *this;
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `below` or by `destroy` it
+    /// goes without one. Opening it again is an error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"save_dialog", "open", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"save_dialog", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit save_dialog(nva_node handle) noexcept : nativane::detail::node(handle) {}
 };
 
 /// Lays out its children from top to bottom.
@@ -3596,7 +3875,7 @@ public:
         return *this;
     }
 
-    /// Whether several rows can be selected. Without it, the first of several in `selection` is shown.
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
     ///
     /// Default: `false`.
     nativane::table multiple(const property<bool>& multiple,
@@ -4616,6 +4895,24 @@ public:
     nativane::message message(std::source_location where = std::source_location::current()) const
     {
         return nativane::message(make(&nva_message_new, {"ui", "message", where}));
+    }
+
+    /// Makes a `open_dialog`. The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    nativane::open_dialog open_dialog(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::open_dialog(make(&nva_open_dialog_new, {"ui", "open_dialog", where}));
+    }
+
+    /// Makes a `save_dialog`. The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    nativane::save_dialog save_dialog(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::save_dialog(make(&nva_save_dialog_new, {"ui", "save_dialog", where}));
     }
 
     /// Makes a `column`. Lays out its children from top to bottom.

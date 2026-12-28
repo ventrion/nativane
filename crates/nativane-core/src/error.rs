@@ -243,6 +243,24 @@ pub enum InputError {
         /// What is wrong with the value.
         source: InvalidValue,
     },
+    /// The user has chosen a file whose path is no text. The user was told, and the
+    /// application was told that the dialog was cancelled.
+    #[error("what the user has chosen in the {} has no path that is a text: {}", kind.name(), names.join(", "))]
+    WithoutPath {
+        /// The kind of the dialog.
+        kind: WidgetKind,
+        /// What was chosen, as well as it can be shown.
+        names: Vec<String>,
+    },
+    /// The platform could not show the dialog for files. The application was told that it was
+    /// cancelled.
+    #[error("the {} cannot be shown: {reason}", kind.name())]
+    NoDialog {
+        /// The kind of the dialog.
+        kind: WidgetKind,
+        /// What the platform says.
+        reason: String,
+    },
     /// The input was pushed while the backend carried out a call other than
     /// `perform`. So the user did not cause it: it is an echo of the call,
     /// which the backend must filter out.

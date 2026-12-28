@@ -258,6 +258,52 @@ fn message(ui: Ui, window: Window) {
     // end: Message
 }
 
+fn open_dialog(ui: Ui, window: Window) -> Button {
+    let load = |path: &str| println!("{path}");
+    // snippet: OpenDialog
+    let open = move || {
+        ui.open_dialog()
+            .extensions(["txt", "md"])
+            .multiple(true)
+            // Runs only if the user has chosen something, so `paths` has at least one.
+            .on_confirm(move |paths| paths.iter().for_each(|path| load(path)))
+            // Returns at once: the platform shows its dialog after this turn.
+            .open(window);
+    };
+    let button = ui.button().id("open").text("Open…").on_click(open);
+    // end: OpenDialog
+    button
+}
+
+fn save_dialog(ui: Ui, window: Window) {
+    let save = |path: &str| println!("{path}");
+    // snippet: SaveDialog
+    let save_as = move || {
+        ui.save_dialog()
+            .file_name("notes.txt")
+            .extensions(["txt"])
+            .on_confirm(move |path| {
+                // The platform has asked already whether to replace a file.
+                save(&path);
+                window.close();
+            })
+            // Without a handler for `cancel`, all stays as it is.
+            .open(window);
+    };
+    window.on_close_requested(move || {
+        ui.message()
+            .title("Save the changes?")
+            .text("They are lost otherwise.")
+            .confirm("Save…")
+            .on_confirm(save_as)
+            .reject("Don't save")
+            .on_reject(move || window.close())
+            .cancel("Cancel")
+            .open(window);
+    });
+    // end: SaveDialog
+}
+
 fn menus(ui: Ui, window: Window, is_changed: State<bool>) {
     let save = move || is_changed.set(false);
     // snippet: Menu
@@ -565,7 +611,11 @@ fn every_kind_of_node_runs() {
     show(separator);
     start(|ui| {
         let window = ui.window();
-        window.child(dialog(ui, window));
+        window.child(
+            ui.column()
+                .child(dialog(ui, window))
+                .child(open_dialog(ui, window)),
+        );
         message(ui, window);
         menus(ui, window, ui.state(true));
         window.child(ui.menu().child(menu_item(ui)));
@@ -600,6 +650,30 @@ fn the_window_of_the_example_closes_only_after_an_answer() {
         app.perform(message, &Action::Answer(answer)).unwrap();
         headless.run().unwrap();
         assert_eq!(app.is_finished(), answer == Answer::Reject);
+    }
+}
+
+#[test]
+fn the_window_of_the_example_closes_once_the_user_has_said_where_to_save() {
+    let (window, app, headless) = start(|ui| {
+        let window = ui.window();
+        window.child(ui.label());
+        save_dialog(ui, window);
+        window
+    });
+    let window = window.node_id().unwrap();
+    for (action, is_saved) in [
+        (Action::Close, false),
+        (Action::SetValue("/notes.txt".into()), true),
+    ] {
+        app.perform(window, &Action::Close).unwrap();
+        headless.run().unwrap();
+        let confirm = Action::Answer(Answer::Confirm);
+        app.perform(app.roots()[1], &confirm).unwrap();
+        headless.run().unwrap();
+        app.perform(app.roots()[1], &action).unwrap();
+        headless.run().unwrap();
+        assert_eq!(app.is_finished(), is_saved);
     }
 }
 

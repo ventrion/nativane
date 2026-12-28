@@ -112,14 +112,14 @@ enum Command {
     },
     /// Replace the content of a control; one of the options for a Select or RadioGroup, `true`
     /// or `false` for a Checkbox or Toggle, a number for a Slider, the keys of the rows to
-    /// select for a Table
+    /// select for a Table, the full paths to choose for an OpenDialog, one for a SaveDialog
     #[command(after_help = SET_VALUE_HELP)]
     SetValue {
         target: String,
         /// Always there on a command line. A tool can also select nothing.
         #[arg(allow_hyphen_values = true, required = true)]
         value: Option<String>,
-        /// For a Table that takes several keys
+        /// For a Table or an OpenDialog that takes several
         more: Vec<String>,
     },
     /// Change a check mark to the other state
@@ -134,7 +134,7 @@ enum Command {
         /// Of a record, as `tree` prints it
         key: Option<String>,
     },
-    /// Ask a window to close, like its close button
+    /// Ask a window to close, like its close button, or cancel an OpenDialog or a SaveDialog
     Close { target: String },
     /// Change the size of a window, like dragging its border
     #[command(after_help = RESIZE_HELP)]
