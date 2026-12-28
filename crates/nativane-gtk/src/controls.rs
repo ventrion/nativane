@@ -250,7 +250,11 @@ pub(crate) fn create(
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
         // In no window: GTK makes what is shown of them, see `crate::menu`.
-        WidgetKind::Menu | WidgetKind::MenuItem => (
+        // Of an OpenDialog and a SaveDialog GTK has no widget: see `files`.
+        WidgetKind::Menu
+        | WidgetKind::MenuItem
+        | WidgetKind::OpenDialog
+        | WidgetKind::SaveDialog => (
             gtk4::Box::new(gtk4::Orientation::Vertical, 0).upcast(),
             None,
         ),

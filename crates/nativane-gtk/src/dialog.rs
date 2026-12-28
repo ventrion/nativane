@@ -86,16 +86,19 @@ impl Shared {
     /// Makes the window of a node modal over that of `owner`. It is shown by
     /// [`follow_dialogs`](Self::follow_dialogs).
     pub fn open(&self, node: NodeId, owner: NodeId) {
-        let (Some(dialog), Some(below)) = (self.gtk_window(node), self.gtk_window(owner)) else {
+        let Some(below) = self.gtk_window(owner) else {
             return;
         };
         // Of a Window and its Dialogs alone, so that other Windows go on.
         if !below.has_group() {
             gtk4::WindowGroup::new().add_window(&below);
         }
-        below.group().add_window(&dialog);
-        dialog.set_transient_for(Some(&below));
-        dialog.set_modal(true);
+        // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
+        if let Some(dialog) = self.gtk_window(node) {
+            below.group().add_window(&dialog);
+            dialog.set_transient_for(Some(&below));
+            dialog.set_modal(true);
+        }
         self.opened.borrow_mut().push(Opened {
             node,
             owner,
@@ -105,6 +108,7 @@ impl Shared {
 
     /// A Dialog is about to be destroyed.
     pub fn forget_dialog(&self, node: NodeId) {
+        self.hide_files(node);
         let gone = {
             let mut opened = self.opened.borrow_mut();
             let index = opened.iter().position(|opened| opened.node == node);
@@ -146,9 +150,11 @@ impl Shared {
             if is_wanted == dialog.is_up {
                 continue;
             }
-            let Some(widget) = self.gtk_window(dialog.node) else {
+            let kind = self.kind(dialog.node).filter(|kind| kind.is_file_dialog());
+            let widget = self.gtk_window(dialog.node);
+            if kind.is_none() && widget.is_none() {
                 continue;
-            };
+            }
             if let Some(entry) = self.opened.borrow_mut().get_mut(index) {
                 entry.is_up = is_wanted;
             }
@@ -156,6 +162,17 @@ impl Shared {
             if is_wanted {
                 self.close_menus(window);
             }
+            if let Some(kind) = kind {
+                if is_wanted {
+                    self.show_files(dialog.node, kind, dialog.owner);
+                } else {
+                    self.hide_files(dialog.node);
+                }
+            }
+            let Some(widget) = widget else {
+                // GTK gives the keyboard to its own dialog and back.
+                continue;
+            };
             let took_keyboard = !is_wanted && widget.is_active();
             widget.set_visible(is_wanted);
             if is_wanted {
@@ -210,10 +227,10 @@ impl Shared {
     /// Whether the application would have a Dialog shown.
     fn is_wanted(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
-        // A Message gets no frame: its size is GTK's.
-        nodes.get(&node).is_some_and(|entry| {
-            entry.is_visible && (entry.has_frame || entry.kind == WidgetKind::Message)
-        })
+        // What is only answered gets no frame: its size is GTK's.
+        nodes
+            .get(&node)
+            .is_some_and(|entry| entry.is_visible && (entry.has_frame || entry.kind.is_answered()))
     }
 
     /// Whether a Window or Dialog is on the screen, so that Dialogs over it are.
