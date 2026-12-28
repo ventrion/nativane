@@ -42,6 +42,7 @@ button { white-space: pre; }
 .nv-toggle { display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
     gap: 12px; white-space: pre; }
 .nv-toggle > span { margin-right: auto; }
+.nv-toggle > span:has(+ input:disabled) { color: GrayText; }
 .nv-toggle > input { flex: none; appearance: none; width: 36px; height: 20px; border-radius: 10px;
     border: 1px solid light-dark(#767676, #8f8f8f); background:
     radial-gradient(circle closest-side, light-dark(#5c5c5c, #c4c4c4) 70%, transparent 78%)
