@@ -274,6 +274,7 @@ impl Drop for GtkBackend {
         hosts.iter().for_each(|host| host.set_content(None));
         let shared = Rc::clone(shared);
         let take_apart = move || {
+            shared.close_context_menu();
             shared.busy(|| {
                 let nodes = shared.nodes.take();
                 // GTK keeps a window alive until it is destroyed.
@@ -349,6 +350,7 @@ fn run_turn(id: u64) {
     shared.flush();
     let result = shared.sink.run_turn();
     shared.drop_unused();
+    shared.open_asked_menu();
     match result {
         // A handler runs a loop of its own. The core asks again afterwards.
         Err(TurnError::Reentrant) => {}
@@ -828,7 +830,7 @@ impl Shared {
         self.sink.invalidate_measurements();
     }
 
-    fn kind(&self, node: NodeId) -> Option<WidgetKind> {
+    pub fn kind(&self, node: NodeId) -> Option<WidgetKind> {
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
 
@@ -1149,6 +1151,12 @@ impl Shared {
             Op::SetListRows { node, ref rows } => {
                 if let Some(list) = self.rows_of(node) {
                     list.show(rows);
+                }
+            }
+            Op::SetContextMenu { node, menu } => {
+                self.set_context_menu(node, menu);
+                if let Some(menu) = menu {
+                    self.outdate_menus(menu);
                 }
             }
             Op::SetClickable { node, is_clickable } => {
@@ -1789,6 +1797,9 @@ impl Shared {
         let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) else {
             return;
         };
+        if self.is_in_context_menu(&focus) {
+            return;
+        }
         let above = std::iter::successors(Some(focus.clone()), WidgetExt::parent);
         let found = {
             let nodes = self.nodes.borrow();
@@ -2044,7 +2055,8 @@ fn node_of(op: &Op) -> NodeId {
         | Op::SetMinSize { node, .. }
         | Op::SetRows { node, .. }
         | Op::SetListRows { node, .. }
-        | Op::SetClickable { node, .. } => node,
+        | Op::SetClickable { node, .. }
+        | Op::SetContextMenu { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }
 }

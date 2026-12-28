@@ -365,6 +365,13 @@ impl User {
         self.click_again();
     }
 
+    /// Clicks with the right button in the middle of a widget.
+    pub fn right_click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
+        self.point(window, widget);
+        self.send(BUTTON_PRESS, 3, 0, 0);
+        self.send(BUTTON_RELEASE, 3, 0, 0);
+    }
+
     /// Where on the screen a window is.
     fn origin(&self, window: &gtk4::Window) -> [i16; 2] {
         let target = self.find(window);

@@ -82,6 +82,7 @@
 mod backend;
 mod click;
 mod container;
+mod context_menu;
 mod controls;
 mod dialog;
 mod drawing;

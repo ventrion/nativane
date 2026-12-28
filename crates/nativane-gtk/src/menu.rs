@@ -16,11 +16,12 @@ use nativane_core::{
 };
 
 use crate::backend::{Shared, Signal};
+use crate::context_menu::{Asked, Open};
 use crate::controls;
 use crate::table::Table;
 
 /// The name under which the windows find the actions of the items.
-const GROUP: &str = "nativane";
+pub(crate) const GROUP: &str = "nativane";
 
 /// A Menu, or an item of one.
 struct Entry {
@@ -65,11 +66,17 @@ struct Bar {
 #[derive(Default)]
 pub(crate) struct Menus {
     /// Of all windows. An action is there as long as its item.
-    actions: gio::SimpleActionGroup,
+    pub actions: gio::SimpleActionGroup,
     entries: RefCell<HashMap<NodeId, Entry>>,
     bars: RefCell<HashMap<NodeId, Bar>>,
-    /// The Windows whose bars are to be written again.
+    /// The Windows whose bars are to be written again, and the context menus.
     stale: RefCell<Vec<NodeId>>,
+    /// The Menus that are context menus, with the nodes that have them.
+    pub owners: RefCell<HashMap<NodeId, NodeId>>,
+    /// The context menu that is open.
+    pub open: RefCell<Option<Open>>,
+    /// The one that waits for a turn.
+    pub asked: RefCell<Option<Asked>>,
 }
 
 fn action_name(node: NodeId) -> String {
@@ -370,8 +377,12 @@ impl Shared {
         if !is_in_menu {
             return;
         }
+        let context = self.context_menu_around(node);
         let mut stale = self.menus.stale.borrow_mut();
-        if let Some(window) = self.top(node).filter(|window| !stale.contains(window)) {
+        if let Some(window) = context
+            .or_else(|| self.top(node))
+            .filter(|window| !stale.contains(window))
+        {
             stale.push(window);
         }
     }
@@ -381,7 +392,9 @@ impl Shared {
     pub fn sync_menus(&self) {
         let stale = self.menus.stale.take();
         for window in stale {
-            if let Some(widget) = self.gtk_window(window) {
+            if self.menus.owners.borrow().contains_key(&window) {
+                self.sync_context_menu(window);
+            } else if let Some(widget) = self.gtk_window(window) {
                 self.sync_bar(window, &widget);
             }
         }
@@ -435,7 +448,7 @@ impl Shared {
 
     /// Brings the model of a Menu up to date, and the actions of all that is in it.
     /// Returns whether the user can operate it.
-    fn write_menu(&self, menu: NodeId, is_on: bool) -> bool {
+    pub fn write_menu(&self, menu: NodeId, is_on: bool) -> bool {
         let children: Vec<(NodeId, WidgetKind, bool)> = {
             let nodes = self.nodes.borrow();
             let children = nodes.get(&menu).map(|entry| entry.children.clone());
@@ -498,6 +511,11 @@ impl Shared {
         is_on
     }
 
+    pub fn model_of(&self, menu: NodeId) -> Option<gio::Menu> {
+        let entries = self.menus.entries.borrow();
+        entries.get(&menu).map(|entry| entry.model.clone())
+    }
+
     /// Enables or disables the action of an entry, which also depends on its own
     /// `enabled`. An editing role waits for [`refresh_edits`](Self::refresh_edits).
     fn switch(&self, node: NodeId, is_on: bool) -> bool {
@@ -536,6 +554,9 @@ impl Shared {
     /// focus as soon as the mouse is over it, without opening its menu.
     pub fn follow_bar_focus(&self, window: NodeId, widget: &gtk4::Window) {
         let focus = gtk4::prelude::GtkWindowExt::focus(widget);
+        if self.focus_before_menu(window, focus.as_ref()).is_some() {
+            return;
+        }
         if focus.as_ref().is_some_and(|f| self.is_in_bar(window, f)) {
             // Once GTK is done: it may be about to open the menu.
             self.later(move |shared| shared.menu_closed(window));
@@ -601,7 +622,7 @@ impl Shared {
                 }
             }
             let before = glib::WeakRef::new();
-            before.set(gtk4::prelude::GtkWindowExt::focus(widget).as_ref());
+            before.set(self.focus_of_content(window, widget).as_ref());
             let bar = Bar {
                 widget: bar,
                 shown,
@@ -684,6 +705,15 @@ impl Shared {
 
     /// Closes the menu of a window that is open.
     pub fn close_menus(&self, window: NodeId) {
+        if self
+            .menus
+            .open
+            .borrow()
+            .as_ref()
+            .is_some_and(|open| open.is_in(window))
+        {
+            self.close_context_menu();
+        }
         let entries = self.bar(window).into_iter().flat_map(|bar| children(&bar));
         let open = entries.filter_map(|entry| popover_of(&entry));
         for popover in open.filter(|popover| popover.is_mapped()) {
@@ -695,6 +725,9 @@ impl Shared {
     /// back, so it stays the control with the focus, and the editing roles act on it.
     pub fn focus_of_content(&self, window: NodeId, widget: &gtk4::Window) -> Option<gtk4::Widget> {
         let focus = gtk4::prelude::GtkWindowExt::focus(widget);
+        if let Some(before) = self.focus_before_menu(window, focus.as_ref()) {
+            return before;
+        }
         let bars = self.menus.bars.borrow();
         match bars.get(&window) {
             Some(bar) if focus.as_ref().is_some_and(|f| f.is_ancestor(&bar.widget)) => {
@@ -705,7 +738,7 @@ impl Shared {
     }
 
     /// Enables the items with an editing role that can do something now.
-    fn refresh_edits(&self, window: NodeId, widget: &gtk4::Window) {
+    pub fn refresh_edits(&self, window: NodeId, widget: &gtk4::Window) {
         let focus = self.focus_of_content(window, widget);
         let edits: Vec<(gio::SimpleAction, MenuRole, bool)> = {
             let entries = self.menus.entries.borrow();
@@ -735,6 +768,9 @@ impl Shared {
             return Err(ActionError::Disabled);
         }
         let undoes = self.undoes(item);
+        if !self.has_bar(window) {
+            widget.insert_action_group(GROUP, Some(&self.menus.actions));
+        }
         let text = undoes
             .then(|| self.text_with_focus(window, &widget))
             .flatten();
@@ -787,7 +823,7 @@ impl Shared {
         let nodes = self.nodes.borrow();
         let mut above = std::iter::successors(Some(focus), WidgetExt::parent);
         above.find_map(|above| {
-            if bar.as_ref().is_some_and(|bar| above == *bar) {
+            if bar.as_ref().is_some_and(|bar| above == *bar) || self.is_context_menu(&above) {
                 return Some(None);
             }
             let known = nodes.values().find(|entry| entry.widget == above);
@@ -841,7 +877,7 @@ impl Shared {
     }
 
     /// Tells assistive technology of the entries of a menu, which GTK has made.
-    fn name_entries(&self, popover: &gtk4::PopoverMenu, window: NodeId, menu: NodeId) {
+    pub fn name_entries(&self, popover: &gtk4::PopoverMenu, window: NodeId, menu: NodeId) {
         self.listen_in_menu(popover, window);
         let lines: Vec<NodeId> = {
             let entries = self.menus.entries.borrow();
