@@ -13,7 +13,7 @@ use nativane_core::{
     ActionError, Application, Capability, MeasureRequest, NodeId, Size, UsageError,
 };
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::{NSClipView, NSScrollView, NSView};
+use objc2_app_kit::{NSClipView, NSScrollView, NSTextField, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::backend::{NAME, Shared, all_backends, retain};
@@ -394,12 +394,15 @@ fn restore_order(links: Vec<Link>) {
     }
 }
 
-/// A view and all in it, each before what is in it.
+/// A view and all in it, each before what is in it. What AppKit has in a text field, as while
+/// the user edits it, comes and goes and is no place for Tab.
 fn with_all_inside(view: &NSView) -> Vec<Retained<NSView>> {
     let mut all = Vec::new();
     let mut waiting = vec![retain(view)];
     while let Some(view) = waiting.pop() {
-        waiting.extend(view.subviews().to_vec().into_iter().rev());
+        if view.downcast_ref::<NSTextField>().is_none() {
+            waiting.extend(view.subviews().to_vec().into_iter().rev());
+        }
         all.push(view);
     }
     all
