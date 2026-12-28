@@ -37,7 +37,9 @@ fn build(ui: Ui) {
             .height(LINE)
             .on_click(move || log.event(&id, "click"))
     };
-    lines.children((0..LINES).map(line));
+    let all: Vec<_> = (0..LINES).map(line).collect();
+    let middle = all[10];
+    lines.children(all);
     // Shown before anything is on the screen.
     let input = ui.text_input().id("input").accessible_label("Input");
     lines.child(input);
@@ -62,9 +64,9 @@ fn build(ui: Ui) {
     let show = act(
         "show",
         Box::new(move || {
-            // Of these, only the last call counts.
+            // Of these, only the last call counts, and it comes after the focus.
             input.scroll_into_view();
-            lines.scroll_into_view();
+            middle.scroll_into_view();
             input.focus();
         }),
     );
@@ -146,11 +148,14 @@ fn check(ui: &mut Driver) {
     ui.expect_layout(|at| at.equal("the new one", at.bottom("line30"), at.bottom("view")));
     check_layout(ui, LINES + 1);
 
-    // The focus shows the input first, then the call the start of the lines,
-    // which are larger than the view: their end is as near, so nothing moves.
+    // The focus goes down to the input, so that the call then comes to the line
+    // from below: it is the first one in view. From above it would be the last.
+    ui.scroll_to("line0");
+    ui.expect_in_view("line10", false);
     ui.click("show", &["show.click"]);
     ui.expect_focused("input", true);
-    ui.expect_in_view("input", true);
+    ui.expect_in_view("input", false);
+    ui.expect_layout(|at| at.equal("line10", at.top("line10"), at.top("view")));
 
     // The content is gone, and the position with it.
     ui.click("first", &["first.click"]);

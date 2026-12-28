@@ -179,8 +179,11 @@ steps_core() {
     step cli-without-mcp cargo check --locked -p nativane-cli --no-default-features
     step generated cargo --locked xtask gen --check
     # Only the branch of a milestone may have a kind that a platform lacks.
+    # Elsewhere the gate says so, as nobody else would before the merge.
     if is_for_main; then
         step finished cargo --locked xtask finished
+    else
+        cargo --quiet --locked xtask finished 2>&1 | sed 's/^/[core] unfinished: /' || true
     fi
 }
 
