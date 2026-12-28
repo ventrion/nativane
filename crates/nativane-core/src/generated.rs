@@ -1016,7 +1016,7 @@ impl WidgetKind {
         match self {
             WidgetKind::Window => &[],
             WidgetKind::Dialog => &[],
-            WidgetKind::Message => &["appkit"],
+            WidgetKind::Message => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::ScrollView => &[],

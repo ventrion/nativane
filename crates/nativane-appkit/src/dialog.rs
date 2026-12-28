@@ -1,8 +1,8 @@
-//! Dialogs, which are sheets, in the order in which they were opened, and the keys
-//! Return and Escape of a window.
+//! Dialogs and Messages, which are sheets, in the order in which they were opened, and
+//! the keys Return and Escape of a window.
 //!
 //! AppKit shows one sheet of a window at a time, and has another one wait until that is
-//! gone. A Dialog that is opened later is to be in front, whichever window it is over.
+//! gone. One that is opened later is to be in front, whichever window it is over.
 //! So each is the sheet of the one before it, and the first that of the Window; when one
 //! goes or comes back, those over it are put up again after it. Each step of a sheet on
 //! the screen blocks until it has slid into its place or away, and nothing says
@@ -14,14 +14,14 @@ use std::collections::HashMap;
 
 use nativane_core::{NodeId, WidgetKind};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSWindow};
+use objc2_app_kit::{NSButton, NSEvent, NSWindow};
 
 use crate::backend::{Node, Shared, Signal, retain};
 use crate::controls::Native;
 use crate::presence;
 use crate::sys::{self, Key};
 
-/// A Dialog that is open.
+/// A Dialog or a Message that is open.
 #[derive(Clone, Copy)]
 pub(crate) struct Opened {
     pub node: NodeId,
@@ -36,7 +36,7 @@ pub(crate) struct Sheets {
 }
 
 impl Shared {
-    /// The Dialogs over a Window that are to be shown while that is, in their order.
+    /// The Dialogs and Messages over a Window that are to be shown while that is, in their order.
     fn wanted_over(&self, window: NodeId) -> Vec<NodeId> {
         let (nodes, opened) = (self.nodes.borrow(), self.opened.borrow());
         let is_wanted = |node: &NodeId| nodes.get(node).is_some_and(Node::is_wanted);
@@ -158,6 +158,10 @@ impl Shared {
     /// Button without the setting for it.
     fn give_first_focus(&self, dialog: NodeId, native: &NSWindow) {
         native.makeFirstResponder(None);
+        if let Some(question) = self.question(dialog) {
+            native.makeFirstResponder(question.first().as_ref().map(|view| &***view));
+            return;
+        }
         let Some(first) = self.first_in_order(dialog) else {
             return;
         };
@@ -193,6 +197,31 @@ impl Shared {
         children.find_map(|child| self.first_in_order(child))
     }
 
+    // ----------------------------------------------- fast clicks -----
+
+    /// Remembers the window in which a row of clicks begins. After a key the next click
+    /// is a first one, whatever macOS counts.
+    pub fn note_click(&self, window: &NSWindow, event: &NSEvent) {
+        if sys::repeats(event).is_some() {
+            self.first_click.set(None);
+        }
+        let Some(count) = sys::clicks(event) else {
+            return;
+        };
+        if count < 2 || self.first_click.get().is_none() {
+            self.first_click.set(self.node_of(window));
+        }
+    }
+
+    /// Whether a click is the second or a later one of a row that has begun in another
+    /// window. That on a Button there is not meant for it: the user may not have seen
+    /// it yet.
+    pub fn is_astray(&self, window: &NSWindow, event: &NSEvent) -> bool {
+        let is_later = sys::clicks(event).is_some_and(|count| count > 1);
+        let first = self.first_click.get();
+        is_later && first.is_some() && first != self.node_of(window)
+    }
+
     // -------------------------------------------------------- the keys -----
 
     /// A key on its way to what has the focus in a window. Returns whether that is not
@@ -207,19 +236,24 @@ impl Shared {
         let focus = self.focus_in(window);
         let kind = focus.and_then(|focus| self.with_node(focus, |entry| entry.kind));
         let is_first = !self.is_key_held.get();
+        // One in a Message is no node.
+        let button = match focus.and_then(|focus| self.native(focus)) {
+            Some(Native::Button(button)) => Some(button),
+            Some(_) => None,
+            None => self.button_in_message(root, window),
+        };
         match (key, kind) {
             // A text field and an input method see them first, see `is_command_taken`.
             // What is in a NativeHost keeps them.
             (_, Some(WidgetKind::TextInput | WidgetKind::NativeHost)) => false,
             // It presses itself, once for a key that is held down.
-            (Key::Return, Some(WidgetKind::Button)) => {
-                if is_first && let Some(Native::Button(button)) = focus.and_then(|f| self.native(f))
-                {
+            (Key::Return, _) if button.is_some() => {
+                if is_first && let Some(button) = button {
                     sys::click(&button);
                 }
                 true
             }
-            (Key::Space, Some(WidgetKind::Button)) => !is_first,
+            (Key::Space, _) if button.is_some() => !is_first,
             (Key::Space, _) => false,
             // For a Table the core knows whether it has a use for it.
             (Key::Return, _) => {
@@ -233,14 +267,21 @@ impl Shared {
         }
     }
 
-    /// Escape in a window, which nothing in it has taken. Only a Dialog has a use for
-    /// it.
+    /// The button of a Message that has the focus.
+    fn button_in_message(&self, root: NodeId, window: &NSWindow) -> Option<Retained<NSButton>> {
+        let question = self.question(root)?;
+        let button = window.firstResponder()?.downcast::<NSButton>().ok()?;
+        question.answer_of(&button).map(|_| button)
+    }
+
+    /// Escape in a window, which nothing in it has taken. Only a Dialog and a Message
+    /// have a use for it.
     fn is_cancelled(&self, root: NodeId) -> bool {
-        let is_dialog = self.with_node(root, |entry| entry.kind) == Some(WidgetKind::Dialog);
-        if is_dialog && !self.is_key_held.get() {
+        let is_sheet = self.with_node(root, |entry| entry.kind.is_owned()) == Some(true);
+        if is_sheet && !self.is_key_held.get() {
             self.signal(root, Signal::Close);
         }
-        is_dialog
+        is_sheet
     }
 
     /// The same for a window.

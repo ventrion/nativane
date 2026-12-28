@@ -616,7 +616,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 | Kind | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
-| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | a window of ours, built like a task dialog ([ADR 0017](../adr/0017-win32-backend.md)) | [`NSAlert`](https://developer.apple.com/documentation/appkit/nsalert/beginsheetmodal(for:completionhandler:)) as a sheet | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
+| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | a window of ours, built like a task dialog ([ADR 0017](../adr/0017-win32-backend.md)) | a sheet of ours, built like an alert ([ADR 0018](../adr/0018-appkit-backend.md)) | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
 | OpenDialog, SaveDialog | [`GtkFileDialog`](https://docs.gtk.org/gtk4/class.FileDialog.html) | `IFileOpenDialog`, `IFileSaveDialog` | [`NSOpenPanel`](https://developer.apple.com/documentation/appkit/nsopenpanel), `NSSavePanel` | none |
 | Dialog | `GtkWindow`, modal | a window with an owner that is disabled | a [sheet](https://developer.apple.com/documentation/appkit/nswindow/beginsheet(_:completionhandler:)) | `<dialog>`, `showModal()` |
 
@@ -947,7 +947,7 @@ Checked in the documentation of the platforms are the statements with a link. No
 
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
 - **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. (`TaskDialogIndirect` was tried for the Message and not taken: ADR 0017.)
-- **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
+- **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps. (`NSAlert` was tried for the Message and not taken: ADR 0018.)
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
 - **Web:** the largest height of an element is from measurements of others. Which shortcuts a browser keeps for itself differs and was not looked up.

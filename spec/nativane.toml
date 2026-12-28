@@ -440,7 +440,6 @@ name = "Message"
 doc = "A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler."
 children = "none"
 owned = true
-unfinished = ["appkit"]
 groups = ["common"]
 properties = ["title", "text", "confirm", "reject", "cancel"]
 events = [
