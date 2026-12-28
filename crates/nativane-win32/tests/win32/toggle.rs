@@ -166,7 +166,7 @@ fn the_switch_can_be_seen_in_dark_mode() {
 }
 
 /// A colour of the system, as a picture has it.
-fn system(index: SYS_COLOR_INDEX) -> [u8; 3] {
+pub fn system(index: SYS_COLOR_INDEX) -> [u8; 3] {
     // SAFETY: takes a constant.
     let [red, green, blue, _] = unsafe { GetSysColor(index) }.to_le_bytes();
     [red, green, blue]

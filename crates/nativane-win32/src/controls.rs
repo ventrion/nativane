@@ -8,7 +8,7 @@ use nativane_core::{
 use windows::Win32::Foundation::HWND;
 
 use crate::scale::Scale;
-use crate::sys::{self, Area, Font, FontKey, Names, Sort, Styles, Theme};
+use crate::sys::{self, Area, Font, FontKey, Names, Numbers, Sort, Styles, Theme};
 
 /// What a control is to show, apart from its place and what the user can edit.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +80,20 @@ impl Range {
     pub fn at(&self, position: u32) -> f64 {
         let fraction = f64::from(position) / f64::from(self.positions().max(1));
         self.steps().at(fraction)
+    }
+
+    /// What a Slider tells of itself.
+    fn numbers(&self) -> Numbers {
+        let steps = self.steps();
+        let (minimum, maximum) = steps.limits();
+        let arrow = steps.arrow();
+        Numbers {
+            value: self.shown(),
+            minimum,
+            maximum,
+            arrow,
+            page: (maximum / 10.0 - minimum / 10.0).max(arrow),
+        }
     }
 
     /// What an arrow and a page move the trackbar by, for the mouse.
@@ -164,7 +178,7 @@ fn show_slider(handle: HWND, range: &Range, names: &Names) {
 pub(crate) fn show_position(handle: HWND, range: &Range, names: &Names) {
     let shown = range.shown();
     sys::set_position(handle, range.position(shown));
-    names.set_value(handle, &shown.to_string());
+    names.set_numbers(handle, range.numbers());
 }
 
 /// Writes the numbers of a ProgressBar into its control.

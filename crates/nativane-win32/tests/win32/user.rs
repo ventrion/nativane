@@ -6,8 +6,8 @@ use nativane_core::NodeId;
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY, VK_F24,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    SendInput, VIRTUAL_KEY, VK_F24,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -101,6 +101,27 @@ pub fn click(control: HWND, times: usize) {
         println!("a click got lost, {}", desktop());
     }
     panic!("no click arrives");
+}
+
+/// Turns the wheel by one step towards the user, with the pointer in the middle of a
+/// control.
+pub fn turn_wheel_over(control: HWND) {
+    let place = outer(control);
+    let (x, y) = (
+        (place.left + place.right) / 2,
+        (place.top + place.bottom) / 2,
+    );
+    // SAFETY: takes numbers.
+    unsafe { wm::SetCursorPos(x, y) }.unwrap();
+    let mi = MOUSEINPUT {
+        dwFlags: MOUSEEVENTF_WHEEL,
+        mouseData: (-120_i32).cast_unsigned(),
+        ..Default::default()
+    };
+    inject(&[INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi },
+    }]);
 }
 
 /// Presses the mouse at the first of these places of the screen, moves it through

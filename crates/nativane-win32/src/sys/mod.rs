@@ -9,6 +9,7 @@
 //! before they return. Nothing may be borrowed then.
 #![allow(unsafe_code)]
 
+mod automation;
 mod check;
 mod class;
 mod edit;
@@ -35,11 +36,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PCWSTR;
 
+pub(crate) use automation::Numbers;
 use check::is_themed;
 pub(crate) use check::{CheckState, box_size, check_state, draw_check, is_checked, set_checked};
 pub(crate) use class::{
-    Class, Composition, DRAWN, Message, Sort, create_control, create_free_control, create_window,
-    draw_when_disabled, post, start_timer, stop_timer, take_panic,
+    ASK_FOR_PARTS, Class, Composition, DRAWN, Message, SliderPart, Sort, create_control,
+    create_free_control, create_window, draw_when_disabled, post, start_timer, stop_timer,
+    take_panic,
 };
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
@@ -57,7 +60,7 @@ pub(crate) use range::{
     PROGRESS_STEPS, color_progress, position, run_progress, set_position, set_positions,
     set_progress, set_thumb_length,
 };
-pub(crate) use switch::{draw_separator, draw_toggle, toggle_size};
+pub(crate) use switch::{draw_separator, draw_slider_part, draw_toggle, toggle_size};
 pub(crate) use text::{
     Font, FontKey, draw_text, font_key, ideal_size, line_height, set_margins, text_size, zero_width,
 };

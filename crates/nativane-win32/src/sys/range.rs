@@ -4,7 +4,7 @@
 use nativane_core::SliderMove;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Controls::{
-    ICC_BAR_CLASSES, ICC_PROGRESS_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+    CLR_DEFAULT, ICC_BAR_CLASSES, ICC_PROGRESS_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx,
     PBM_SETBARCOLOR, PBM_SETBKCOLOR, PBM_SETMARQUEE, PBM_SETPOS, PBM_SETRANGE32, PBS_MARQUEE,
     SetWindowTheme, TBM_SETLINESIZE, TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN,
     TBM_SETTHUMBLENGTH,
@@ -12,12 +12,12 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP,
 };
-use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{PCWSTR, w};
 
 use super::class::{Message, tell};
-use super::restyle;
+use super::{automation, is_themed, restyle};
 
 /// Which the `windows` crate does not have.
 const TBM_GETPOS: u32 = wm::WM_USER;
@@ -61,14 +61,59 @@ pub(crate) fn set_position(slider: HWND, position: u32) {
 
 /// Gives a progress bar these colours, of what is filled and of what is not, or
 /// without them those of its look. The dark look of Windows for it is one for a
-/// light window, and the plain one takes colours.
+/// light window, and the plain one takes colours. That one has a white edge, which
+/// goes.
 pub(crate) fn color_progress(bar: HWND, colors: Option<(COLORREF, COLORREF)>) {
-    let plain = colors.map(|_| w!("")).unwrap_or(PCWSTR::null());
-    // SAFETY: the names are static, or there is none.
-    let _ = unsafe { SetWindowTheme(bar, plain, plain) };
-    if let Some((filled, empty)) = colors {
-        send(bar, PBM_SETBARCOLOR, 0, filled.0 as isize);
-        send(bar, PBM_SETBKCOLOR, 0, empty.0 as isize);
+    // SAFETY: the names are static, or there is none, and the procedure is a
+    // function of this module that takes itself out when the bar goes.
+    unsafe {
+        let is_known = RemoveWindowSubclass(bar, Some(edge_procedure), 1).as_bool();
+        if colors.is_some() || is_known {
+            let is_plain = usize::from(colors.is_some());
+            let _ = SetWindowSubclass(bar, Some(edge_procedure), 1, is_plain);
+            let name = colors.map(|_| w!("")).unwrap_or(PCWSTR::null());
+            let _ = SetWindowTheme(bar, name, name);
+        }
+    }
+    // Those of the system where it has no look, as in a contrast theme.
+    let default = COLORREF(CLR_DEFAULT as u32);
+    let (filled, empty) = colors.unwrap_or((default, default));
+    send(bar, PBM_SETBARCOLOR, 0, filled.0 as isize);
+    send(bar, PBM_SETBKCOLOR, 0, empty.0 as isize);
+}
+
+/// Sees to the edge of a progress bar that is or was dark, whenever its look has
+/// changed. A bar without a look gives itself one, but does not do that again in a
+/// contrast theme once it was taken away.
+unsafe extern "system" fn edge_procedure(
+    bar: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    is_plain: usize,
+) -> LRESULT {
+    const EDGE: u32 = wm::WS_EX_STATICEDGE.0;
+    // SAFETY: the calls get what this function was called with, and numbers.
+    unsafe {
+        let answer = DefSubclassProc(bar, message, wparam, lparam);
+        match message {
+            wm::WM_THEMECHANGED => {
+                let has_edge = is_plain == 0 && !is_themed(bar);
+                let now = wm::GetWindowLongPtrW(bar, wm::GWL_EXSTYLE) & !(EDGE as isize);
+                let new = now | if has_edge { EDGE as isize } else { 0 };
+                wm::SetWindowLongPtrW(bar, wm::GWL_EXSTYLE, new);
+                let flags = wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER;
+                let flags = flags | wm::SWP_NOACTIVATE | wm::SWP_FRAMECHANGED;
+                // Only now does Windows look at it.
+                let _ = wm::SetWindowPos(bar, None, 0, 0, 0, 0, flags);
+            }
+            wm::WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(bar, Some(edge_procedure), id);
+            }
+            _ => {}
+        }
+        answer
     }
 }
 
@@ -98,8 +143,9 @@ pub(crate) fn run_progress(bar: HWND, is_running: bool) {
     send(bar, PBM_SETMARQUEE, usize::from(is_running), 0);
 }
 
-/// The keys of a trackbar, which Windows has move the other way for some and
-/// which cannot go to a maximum between two steps: the backend moves it.
+/// What a trackbar does not do as a Slider: its keys, which Windows has move the
+/// other way for some and which cannot go to a maximum between two steps, so the
+/// backend moves it; the wheel; and what it says to UI Automation.
 pub(super) unsafe extern "system" fn slider_procedure(
     slider: HWND,
     message: u32,
@@ -133,8 +179,25 @@ pub(super) unsafe extern "system" fn slider_procedure(
             }
             return LRESULT(0);
         }
-        if message == wm::WM_NCDESTROY {
-            let _ = RemoveWindowSubclass(slider, Some(slider_procedure), id);
+        match message {
+            // Scrolling past a Slider is not to move it. Windows hands the wheel to
+            // the window around, and from there on.
+            wm::WM_MOUSEWHEEL | wm::WM_MOUSEHWHEEL => {
+                return wm::DefWindowProcW(slider, message, wparam, lparam);
+            }
+            wm::WM_GETOBJECT if automation::is_asked(lparam) => {
+                if let Some(answer) = tell(slider, Message::Asked(wparam, lparam)) {
+                    return LRESULT(answer);
+                }
+            }
+            wm::WM_DESTROY => automation::forget(slider),
+            wm::WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(slider, Some(slider_procedure), id);
+            }
+            _ if message == automation::choose_message() => {
+                return LRESULT(tell(slider, Message::Chosen).unwrap_or(0));
+            }
+            _ => {}
         }
         DefSubclassProc(slider, message, wparam, lparam)
     }

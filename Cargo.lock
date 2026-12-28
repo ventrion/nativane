@@ -1164,6 +1164,7 @@ dependencies = [
  "png",
  "thiserror",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

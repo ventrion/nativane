@@ -1,6 +1,10 @@
 //! What a screen reader is told of a control beyond its text.
 
-use windows::Win32::Foundation::HWND;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
@@ -15,12 +19,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{GUID, PCWSTR};
 
+use super::automation::{Numbers, Slider};
 use super::wide;
 
 /// Windows names a control by its text. This gives it another name, or a
 /// description, with Dynamic Annotation, which UI Automation reads too.
 pub(crate) struct Names {
     services: Option<IAccPropServices>,
+    /// The Sliders by their handles, for UI Automation.
+    sliders: RefCell<HashMap<isize, Slider>>,
     /// The last, as it ends what the services need.
     _com: Com,
 }
@@ -49,6 +56,7 @@ impl Names {
             unsafe { CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER) }.ok();
         Names {
             services,
+            sliders: RefCell::default(),
             _com: com,
         }
     }
@@ -58,12 +66,30 @@ impl Names {
         self.set_one(window, &[PROPID_ACC_NAME], name);
         let description_properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_one(window, &description_properties, description);
+        if let Some(slider) = self.sliders.borrow().get(&(window.0 as isize)) {
+            slider.set_texts(name, description);
+        }
     }
 
-    /// Sets the value that is read out, which of a trackbar is its position,
-    /// and says that it has changed.
-    pub fn set_value(&self, window: HWND, value: &str) {
-        self.set_one(window, &[PROPID_ACC_VALUE], value);
+    /// Sets the numbers of a Slider, of which a trackbar only knows its
+    /// positions, and says that they have changed.
+    pub fn set_numbers(&self, window: HWND, numbers: Numbers) {
+        let tell = {
+            let mut sliders = self.sliders.borrow_mut();
+            match sliders.entry(window.0 as isize) {
+                Entry::Occupied(slider) if slider.get().numbers() == numbers => return,
+                Entry::Occupied(slider) => Some(slider.get().set(numbers)),
+                Entry::Vacant(place) => {
+                    place.insert(Slider::new(window, numbers));
+                    None
+                }
+            }
+        };
+        if let Some(tell) = tell {
+            tell();
+        }
+        // For the tools that do not use UI Automation.
+        self.set_one(window, &[PROPID_ACC_VALUE], &numbers.value.to_string());
         // SAFETY: takes a handle, valid or not, and numbers.
         unsafe {
             NotifyWinEvent(
@@ -72,6 +98,27 @@ impl Names {
                 OBJID_CLIENT.0,
                 CHILDID_SELF as i32,
             );
+        }
+    }
+
+    /// The value that a tool wants a Slider to have, once.
+    pub fn take_wanted(&self, window: HWND) -> Option<f64> {
+        let sliders = self.sliders.borrow();
+        sliders.get(&(window.0 as isize))?.take_wanted()
+    }
+
+    /// Answers UI Automation for a control. `None` leaves that to Windows.
+    pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        let answer = self.sliders.borrow().get(&(window.0 as isize))?.answer();
+        Some(answer(window, wparam, lparam))
+    }
+
+    /// Takes everything back, which Windows wants before a control goes.
+    pub fn forget(&self, window: HWND) {
+        self.set(window, "", "");
+        let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
+        if slider.is_some() {
+            self.set_one(window, &[PROPID_ACC_VALUE], "");
         }
     }
 

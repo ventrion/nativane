@@ -128,7 +128,7 @@ pub(crate) struct Shared {
     on_error: RefCell<Option<ErrorHandler>>,
     has_failed: Cell<bool>,
     styles: Styles,
-    names: Names,
+    pub names: Names,
 }
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
@@ -268,6 +268,11 @@ impl Drop for Win32Backend {
 
 fn is_dark() -> bool {
     sys::wants_dark() && !sys::high_contrast()
+}
+
+/// Why nobody can operate a control.
+fn disabled() -> ActionError {
+    ActionError::Failed("Windows has it disabled".into())
 }
 
 /// A text as Windows can hold it: without U+0000.
@@ -653,8 +658,9 @@ impl Shared {
         let handle = window.or_else(|| Some(node.control.as_ref()?.handle));
         // A control with an `&` in its text has a name too.
         let is_named = !node.label.is_empty() || !node.description.is_empty();
-        if let Some(handle) = handle.filter(|_| is_named || node.text.contains('&')) {
-            self.names.set(handle, "", "");
+        let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
+        if let Some(handle) = handle.filter(|_| is_known) {
+            self.names.forget(handle);
         }
     }
 
@@ -1065,6 +1071,11 @@ impl Shared {
         let Some((node, range)) = self.slider(control) else {
             return false;
         };
+        // Windows goes on with a drag whatever happens to the control meanwhile.
+        if !sys::is_enabled(control) || !sys::is_visible(control) {
+            controls::show_position(control, &range, &self.names);
+            return true;
+        }
         let position = sys::position(control);
         // It tells of a move that ends where it began, too.
         if position != range.position(range.shown()) {
@@ -1078,6 +1089,27 @@ impl Shared {
         if let Some((node, range)) = self.slider(control) {
             self.choose(node, control, range.steps().moved(range.shown(), way));
         }
+    }
+
+    /// A tool has asked for a value of a Slider, see [`Names::take_wanted`].
+    /// Whether the Slider has it now.
+    pub fn choose_wanted(&self, node: NodeId, control: HWND) -> bool {
+        let wanted = self.names.take_wanted(control);
+        wanted.is_some_and(|wanted| self.choose_number(node, control, wanted).is_ok())
+    }
+
+    /// Moves the thumb of a Slider as a user could, to the allowed number that is
+    /// nearest.
+    fn choose_number(&self, node: NodeId, control: HWND, number: f64) -> Result<(), ActionError> {
+        if !sys::is_enabled(control) {
+            return Err(disabled());
+        }
+        if let Some((_, range)) = self.slider(control) {
+            let chosen = range.steps().chosen(number);
+            let chosen = chosen.map_err(|error| ActionError::Failed(error.to_string()))?;
+            self.choose(node, control, chosen);
+        }
+        Ok(())
     }
 
     fn slider(&self, control: HWND) -> Option<(NodeId, Range)> {
@@ -1317,7 +1349,6 @@ impl Shared {
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let kind = self.nodes.borrow().get(&node).map(|entry| entry.kind);
         let kind = kind.ok_or(ActionError::StaleNode(node))?;
-        let disabled = || ActionError::Failed("Windows has it disabled".into());
         let handle = self.handle(node);
         match (action, kind, handle) {
             // Not `BM_CLICK`, which would take the focus from where it is.
@@ -1343,16 +1374,10 @@ impl Shared {
                 }
             }
             (Action::SetValue(value), WidgetKind::Slider, Some(slider)) => {
-                if !sys::is_enabled(slider) {
-                    return Err(disabled());
-                }
-                let failed = |reason: String| ActionError::Failed(reason);
                 let allowed = PropertyId::Number.check(value);
-                allowed.map_err(|error| failed(error.to_string()))?;
-                if let (Value::F64(number), Some((_, range))) = (value, self.slider(slider)) {
-                    let chosen = range.steps().chosen(*number);
-                    let chosen = chosen.map_err(|error| failed(error.to_string()))?;
-                    self.choose(node, slider, chosen);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let Value::F64(number) = value {
+                    self.choose_number(node, slider, *number)?;
                 }
             }
             (Action::Submit, WidgetKind::TextInput, Some(input)) => {

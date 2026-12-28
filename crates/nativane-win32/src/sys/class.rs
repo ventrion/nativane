@@ -14,8 +14,9 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
-    CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, PROGRESS_CLASSW, TBS_BOTH,
-    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW,
+    NMCUSTOMDRAW, NMHDR, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH, TBS_FIXEDLENGTH,
+    TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN};
@@ -84,6 +85,13 @@ pub(crate) enum Message<'a> {
     Scrolled(HWND),
     /// A key of a Slider was pressed, which is the backend's to carry out.
     Step(SliderMove),
+    /// UI Automation asks a Slider for what answers it, with these two.
+    Asked(WPARAM, LPARAM),
+    /// A tool wants a Slider to have another value.
+    Chosen,
+    /// A trackbar asks whether its thumb, or else its channel, is to be drawn, and
+    /// where.
+    DrawPart(HWND, HDC, Area, SliderPart, CheckState),
     /// The background is to be drawn.
     Erase(HDC),
     /// A control asks for the colours of its text and background.
@@ -314,6 +322,16 @@ unsafe extern "system" fn toggle_procedure(
 /// The answer to [`Message::DrawCheck`] of who has drawn it.
 pub(crate) const DRAWN: isize = CDRF_SKIPDEFAULT as isize;
 
+/// The answer of who wants to be asked for each part of a trackbar.
+pub(crate) const ASK_FOR_PARTS: isize = CDRF_NOTIFYITEMDRAW as isize;
+
+/// What a trackbar is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SliderPart {
+    Channel,
+    Thumb,
+}
+
 /// What a text control of one line does not do by itself: Enter, for which it only
 /// beeps, Ctrl and Backspace, for which it puts in a strange character, and a paste
 /// with line breaks.
@@ -438,11 +456,21 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             }
             wm::WM_NOTIFY if (lparam.0 as *const NMHDR).as_ref()?.code == NM_CUSTOMDRAW => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
-                if draw.dwDrawStage != CDDS_PREPAINT {
-                    return None;
-                }
                 let state = CheckState::of(draw.uItemState);
-                Message::DrawCheck(draw.hdr.hwndFrom, draw.hdc, draw.rc.into(), state)
+                let (control, context) = (draw.hdr.hwndFrom, draw.hdc);
+                let area = draw.rc.into();
+                let part = match draw.dwItemSpec as u32 {
+                    TBCD_CHANNEL => Some(SliderPart::Channel),
+                    TBCD_THUMB => Some(SliderPart::Thumb),
+                    _ => None,
+                };
+                match (draw.dwDrawStage, part) {
+                    (CDDS_PREPAINT, _) => Message::DrawCheck(control, context, area, state),
+                    (CDDS_ITEMPREPAINT, Some(part)) => {
+                        Message::DrawPart(control, context, area, part, state)
+                    }
+                    _ => return None,
+                }
             }
             wm::WM_SETTINGCHANGE => Message::Settings,
             wm::WM_THEMECHANGED | wm::WM_SYSCOLORCHANGE => Message::Theme,
