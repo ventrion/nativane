@@ -454,7 +454,7 @@ nativane.ListRecords(ui.List().Grow(1), tasks, func(task nativane.Signal[Task]) 
 | | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
 | Table | [`GtkColumnView`](https://docs.gtk.org/gtk4/section-list-widget.html) | list view with [`LVS_OWNERDATA`](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview#virtual-list-view-style) | [`NSTableView`](https://developer.apple.com/documentation/appkit/nstableview) | ours, [`role="grid"`](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) |
-| List | a ScrollView | a ScrollView | a ScrollView | a ScrollView |
+| List | a `GtkScrolledWindow` with a widget of ours for the rows | a ScrollView | a ScrollView | a ScrollView |
 
 ### Table next to List
 
@@ -958,7 +958,7 @@ The rows are then scrolled in the page itself, one step for each picture, and wh
 
 Each picture had the rows of its position with their texts, as the scroll event, the turn, which is a microtask, and the new rows come before it is drawn. Where a browser scrolls by itself before the page has followed, the rows at the edge of what is there stay in view, so the user sees late rows and no empty ones; no script can count those.
 
-**Measured in slice 13, before the List was built,** what rows of real controls cost: a ScrollView with rows of 40 pixels in a window of 800 by 600, where 15 are in view, with [scripts/measure/list.rs](../../scripts/measure/list.rs), 15 runs, the median and the longest. The first column is the library alone, without a screen; the others are GTK4, with the turns and all pictures.
+**Measured in slice 13, before the List was built,** what rows of real controls cost: a ScrollView with rows of 40 pixels in a window of 800 by 600, where 15 are in view, with a stand-in that was in [scripts/measure/list.rs](../../scripts/measure/list.rs) then, 15 runs, the median and the longest. The first column is the library alone, without a screen; the others are GTK4, with the turns and all pictures.
 
 | Rows that go and come, of 45 | Library, three controls | GTK4, a Label | a Checkbox | a Button | a Checkbox, a Label and a Button |
 |---|---|---|---|---|---|
@@ -970,7 +970,7 @@ Each picture had the rows of its position with their texts, as the scroll event,
 | the bar to another place, 45 anew | 1.8 | 10, 14 | 14, 21 | 13, 19 | 27, 42 |
 | the same, only the 16 in view | | 5.7, 6.5 | 7.5, 10 | 6.9, 8.9 | 13, 18 |
 
-All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three controls each does not, if all are built at once: a control takes about 0.13 ms. So a turn builds 64 nodes, those in view first, and the next one goes on after the picture. The turns of the real List with GTK4 are still to be measured. A store of unused controls would save the making and destroying: of about 0.15 ms for a check box 0.066, for a Label a third.
+All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three controls each does not, if all are built at once: a control takes about 0.13 ms. So a turn builds 64 nodes, those in view first, and the next one goes on after the picture. The turns of the real List with GTK4 are below. A store of unused controls would save the making and destroying: of about 0.15 ms for a check box 0.066, for a Label a third.
 
 **Measured with the core of the List,** without a screen, so the library alone, with the same script and `--features headless`: 100,000 records, rows of 40 pixels with a check box, a Label and a Button, which are four nodes with their Row. 15 runs, the median, and in brackets the longest where it is far from that, while other work ran on the machine. A step counts only if it builds something; most steps of the wheel stay within the margin.
 
@@ -986,6 +986,28 @@ All in ms. So the wheel keeps to the 16 ms. A page of 40 rows with three control
 | a jump | 8 | 2.5 | 3.7 | 7.3 |
 
 All in ms. With the 0.13 ms for a control of GTK4, a turn of 64 nodes adds about 6 to 8. So Page Down with 40 rows, 160 nodes, takes three turns of up to 10 ms, with a picture between them, and the rows in view need the first two or three.
+
+**Measured with the real List on GTK4,** with `scripts/measure/run.sh list` in the container on a machine almost at rest: 100,000 records, the same rows of a check box, a Label and a Button, 24 pixels high, so that 40 are in view on its screen. Opening takes 84 ms with the records. A turn is one with all controls that it makes and destroys, the median of 15 runs and the longest.
+
+| | 25 in view: turns | Longest turn | 40 in view: turns | Longest turn |
+|---|---|---|---|---|
+| a step of the wheel by three rows, one in five or in eight | 1 | 6.6, 8.6 | 2 | 6.6, 6.6 |
+| Page Down | 2 | 10, 12 | 3 | 14, 16 |
+| sorting | 4 | 14, 15 | 5 | 19, 20 |
+| the bar to another place | 5 | 21, 23 | 8 | 32, 38 |
+
+| Seen in the pictures | 25 in view: with empty rows | One after the other | 40 in view | One after the other |
+|---|---|---|---|---|
+| the wheel, 1 or 3 steps every 16 ms | 0 of 270 | | 0 of 229 | |
+| the wheel, 10 steps every 16 ms | 81 of 90 | 20 | 90 of 90 | 90 |
+| Page Down, 4 or 25 times a second | 0 of 204 | | 0 of 241 | |
+| the bar to another place, every 250 ms | 24 of 74, 15 jumps | 2 | 30 of 90, 15 jumps | 2 |
+| the bar from top to bottom in 1.6 s | 75 of 78 | 36 | all | 79 |
+
+Times in ms. A picture takes at most 12 ms to draw. So the wheel and Page Down never show an empty row and keep to 16 ms. **A jump does not:** the rows that it shows are empty for two pictures, 33 ms, and its first turn is too long. Building 64 nodes is about 8 ms of that turn; the rest is that all rows of the place before are destroyed at once, up to 200 with 40 in view, at about 0.03 ms for a node. Two things would help, and neither is built:
+
+- **To destroy in pieces,** as rows are built in pieces, in the core alone. Then no turn is longer than with Page Down, and the two pictures with empty rows stay.
+- **A store of unused controls** in the backend. It saves making and destroying, but not measuring with the new text, so by the numbers above about a third of what a control costs. A turn of 64 nodes would be about 5 ms instead of 8, so 100 nodes would fit into it: 25 rows of three controls in one picture, 40 in two. The first turn of a jump would lose most of its 23 ms.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
 

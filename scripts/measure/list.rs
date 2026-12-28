@@ -3,8 +3,8 @@
 //! with GTK4 in the container. Without a screen, with `--features headless`, it is the work
 //! of the core and the host language alone.
 //!
-//! The times are those that the processor works for the UI thread, and a turn is one with
-//! all controls that it makes and destroys. The pictures are drawn by the processor too.
+//! A turn is one with all controls that it makes and destroys. The work for a picture is the
+//! time of the processor for the UI thread, which draws the pictures too.
 #![allow(clippy::unwrap_used)]
 #![cfg_attr(
     not(any(feature = "headless", all(feature = "gtk", target_os = "linux"))),
@@ -19,7 +19,9 @@ use nativane::untyped::{Application, NodeId};
 use nativane::{List, Records, Ui};
 
 const COUNT: usize = 100_000;
-const HEIGHT: usize = 40;
+/// So low that 40 rows are in view on the screen of the container, which is 1,024 high. The
+/// Button is cut off a little.
+const HEIGHT: usize = 24;
 const RUNS: usize = 15;
 
 #[derive(Clone)]
@@ -81,29 +83,22 @@ fn both(mut times: Vec<Duration>) -> (f64, f64) {
     (ms(times[times.len() / 2]), ms(times[times.len() - 1]))
 }
 
-/// How long this thread has kept a processor busy.
-fn busy() -> Duration {
-    let times = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
-    let nanoseconds = times.split_whitespace().next().unwrap().parse().unwrap();
-    Duration::from_nanos(nanoseconds)
-}
-
 /// Moves the view with `run`, and runs the turns at once that this causes.
 fn measure_turns(app: &Application, in_view: usize, what: &str, run: impl Fn(usize)) {
     let (mut longest, mut all, mut most) = (Vec::new(), Vec::new(), 0);
     for n in 0..RUNS {
         run(n);
-        let (mut turns, mut turn, began) = (0, Duration::ZERO, busy());
+        let (mut turns, mut turn, began) = (0, Duration::ZERO, Instant::now());
         while app.is_turn_requested() {
-            let start = busy();
+            let start = Instant::now();
             app.run_turn().unwrap();
-            turn = turn.max(busy() - start);
+            turn = turn.max(start.elapsed());
             turns += 1;
         }
         // Most steps of the wheel stay within the margin, and then nothing is built.
         if turns > 0 {
             longest.push(turn);
-            all.push(busy() - began);
+            all.push(began.elapsed());
             most = most.max(turns);
         }
     }
@@ -211,6 +206,14 @@ mod gtk {
         root: u32,
     }
 
+    /// How long this thread has kept a processor busy. Linux counts it in steps of up to 4 ms,
+    /// so it is for sums.
+    fn busy() -> Duration {
+        let times = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+        let nanoseconds = times.split_whitespace().next().unwrap().parse().unwrap();
+        Duration::from_nanos(nanoseconds)
+    }
+
     async fn pause(milliseconds: u64) {
         glib::timeout_future(Duration::from_millis(milliseconds)).await;
     }
@@ -316,7 +319,7 @@ mod gtk {
     }
 
     async fn drive(scene: Rc<Scene>, window: gtk4::Window) {
-        for in_view in [15, 40] {
+        for in_view in [25, 40] {
             window.set_default_size(SIZE.0, (in_view * HEIGHT) as i32);
             pause(500).await;
             scene.sit_down();
