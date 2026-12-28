@@ -616,7 +616,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 | Kind | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
-| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | [`TaskDialogIndirect`](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect) | [`NSAlert`](https://developer.apple.com/documentation/appkit/nsalert/beginsheetmodal(for:completionhandler:)) as a sheet | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
+| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | a window of ours, built like a task dialog ([ADR 0017](../adr/0017-win32-backend.md)) | a sheet of ours, built like an alert ([ADR 0018](../adr/0018-appkit-backend.md)) | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
 | OpenDialog, SaveDialog | [`GtkFileDialog`](https://docs.gtk.org/gtk4/class.FileDialog.html) | `IFileOpenDialog`, `IFileSaveDialog` | [`NSOpenPanel`](https://developer.apple.com/documentation/appkit/nsopenpanel), `NSSavePanel` | none |
 | Dialog | `GtkWindow`, modal | a window with an owner that is disabled | a [sheet](https://developer.apple.com/documentation/appkit/nswindow/beginsheet(_:completionhandler:)) | `<dialog>`, `showModal()` |
 
@@ -631,7 +631,9 @@ All four are of the group `common` and have the method `open(window)`.
 
 **Decided while the Dialog was built** ([ADR 0024](../adr/0024-windows-with-an-owner.md)): several can be open over one window, and the last one opened is in front of the others. A window that closes closes the Dialogs over it first, each with its `closed`. A TextInput with a handler for `submit` keeps Enter from the primary button, and so does a Table with one while something is selected.
 
-**On Windows** the two calls return only when the dialog is closed, and run a loop of their own. The backend makes them from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
+**Decided while the Message was built:** the button that confirms is always there, with an empty text as "OK", so that every question can be answered. `destroy` takes a question back, as it has no `close`. Nothing can be opened over a Message.
+
+**On Windows** the call for a file dialog returns only when that is closed, and runs a loop of its own. The backend makes it from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 
 **File dialogs** return paths as text. A path that is not valid UTF-8, which Linux allows, cannot be returned; the user gets a message. They are behind the new capability `file_dialogs`, which the web lacks: a browser gives [a name and contents, never a path](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
 
@@ -837,7 +839,7 @@ These parts of the architecture document change on purpose. Each needs a decisio
 
 | Section | Change | Slice |
 |---|---|---|
-| 2 | types `strings`, `bytes`, `shortcut`; `spelled`; `payload` | 2, 3, 6, 15, 18 |
+| 2 | types `strings`, `bytes`, `shortcut`; `spelled`; `payload` | 2, 3, 6, 16, 18 |
 | 3 | `value` with several lines in a TextArea | 5 |
 | 3 | a report of the rows in view, which may also follow from `apply` or a new size, and an input event for the rows selected; an op with the number of rows and their texts | 9 |
 | 3 | roots with an owner; opening one after the turn | 14, 15 |
@@ -870,8 +872,8 @@ One kind changes about 18 generated files before a line is written by hand. The 
 | 12 | Records and Table in C++, Python, Go | 9 | L | by hand in each language |
 | 13 | List: core, all platforms, Rust, C ABI; then the bindings | 10, 12 | L, M | two tickets; **risky**: speed |
 | 14 | Dialog, `primary` | | L | new: windows with an owner |
-| 15 | Message; `payload` | 14 | M | loops of Windows |
-| 16 | OpenDialog, SaveDialog | 3, 15 | M | follows 15 |
+| 15 | Message | 14 | M | loops of Windows |
+| 16 | OpenDialog, SaveDialog; `payload` | 3, 15 | M | follows 15 |
 | 17 | TextArea: Win32, AppKit | 5 | L | input methods, tested on real machines |
 | 18 | Menu bar, shortcuts: core, headless, GTK | 1 | L | **risky**: contract |
 | 19 | Menu bar: Win32, AppKit | 18 | L | the bar of macOS |
@@ -990,8 +992,8 @@ So in Python too, opening is far below half a second, and what touches one recor
 Checked in the documentation of the platforms are the statements with a link. No code was run for this proposal, except for the comparison of grids in section 3. Open are:
 
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
-- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. Whether `TaskDialogIndirect` can be closed cleanly from `quit`.
-- **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps; whether `NSAlert` may be answered by the inspection without bringing the window to the front.
+- **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. (`TaskDialogIndirect` was tried for the Message and not taken: ADR 0017.)
+- **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps. (`NSAlert` was tried for the Message and not taken: ADR 0018.)
 - **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
 - **Web:** the largest height of an element is from measurements of others; the Table stays below half of the least one. WebKit was not tried with the Table, as it does not run on the machine of the checks. Which shortcuts a browser keeps for itself differs and was not looked up.

@@ -56,6 +56,11 @@ impl Window {
         }
     }
 
+    /// Notes a size that the core does not ask for, as it is not told of it.
+    pub fn has_size(&mut self, size: (i32, i32)) {
+        (self.asked, self.reported) = (size, Some(size));
+    }
+
     pub fn size(&self) -> (i32, i32) {
         self.reported.unwrap_or(self.asked)
     }
@@ -147,6 +152,9 @@ impl Shared {
     }
 
     pub fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
+        if let Some(answer) = self.handle_in_message(node, handle, &message) {
+            return Some(answer);
+        }
         match message {
             Message::Sized => self.sized(node),
             Message::Placing(place) => return self.limit(node, place),

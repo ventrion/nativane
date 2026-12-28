@@ -191,6 +191,28 @@ func exampleDialog(ui nativane.UI, window nativane.Window) nativane.Child {
 	return button
 }
 
+func exampleMessage(ui nativane.UI, window nativane.Window) {
+	save := func() { fmt.Println("saved") }
+	// snippet: Message
+	window.OnCloseRequested(func() {
+		ui.Message().
+			Title("Save the changes?").
+			Text("They are lost otherwise.").
+			Confirm("Save").
+			OnConfirm(func() {
+				save()
+				window.Close()
+			}).
+			Reject("Don't save").
+			OnReject(window.Close).
+			// Without a handler, all stays as it is.
+			Cancel("Cancel").
+			// Returns at once: what follows the answer is in the handlers.
+			Open(window)
+	})
+	// end: Message
+}
+
 func exampleSelect(ui nativane.UI) nativane.Child {
 	// snippet: Select
 	paper := nativane.NewState(ui, "A4")
@@ -334,6 +356,7 @@ func TestReferenceKinds(t *testing.T) {
 		settingsWindow(ui)
 		below := ui.Window()
 		below.Child(exampleDialog(ui, below))
+		exampleMessage(ui, below)
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),

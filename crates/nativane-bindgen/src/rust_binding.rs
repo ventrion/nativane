@@ -7,9 +7,6 @@ use std::io;
 use crate::rust::{HEADER, pascal, rustfmt, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
-
 /// Types that the binding exports, or that the generated code uses.
 const TYPES: &[&str] = &[
     "App",
@@ -155,10 +152,11 @@ fn source(spec: &Spec) -> String {
     for kind in &spec.kinds {
         let name = &kind.name;
         let shown = match kind.is_child() {
-            _ if kind.owned => {
+            _ if kind.owned => &format!(
                 "It is not shown until its method `open`. One that never is stays, with its\n\
-                 /// handlers, until it is closed or the application ends."
-            }
+                     /// handlers, until it is {} or the application ends.",
+                kind.way_out()
+            ),
             true => {
                 "It is not shown until it is the child of another node. One that never is stays,\n\
                  /// with its handlers, until it is destroyed or the application ends."
@@ -213,7 +211,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              pub fn focus(&self) -> {name} {{ self.0.focus(); *self }}\n"
         );
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.is_closable() {
         out.push_str(
             "/// Closes it: runs the handler of `on_closed`, and then destroys it with all that is\n\
              /// in it. Closing it again does nothing until then, and is an error later.\n\
@@ -222,14 +220,26 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if kind.owned {
-        out.push_str(
-            "/// Shows it over `owner`, a [`Window`] or another [`Dialog`], and does not wait for it to\n\
-             /// be closed. While it is shown, the user cannot operate the windows that it is in\n\
+        let end = match kind.is_closable() {
+            true => {
+                "It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening\n\
+                 /// it again is an error: make a new one."
+            }
+            false => {
+                "The first answer destroys it, after its handler. With `owner` or by\n\
+                 /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:\n\
+                 /// make a new one."
+            }
+        };
+        let _ = writeln!(
+            out,
+            "/// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be\n\
+             /// {}. While it is shown, the user cannot operate the windows that it is in\n\
              /// front of, and everything else goes on.\n///\n\
-             /// It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening\n\
-             /// it again is an error: make a new one.\n\
+             /// {end}\n\
              #[track_caller]\n\
-             pub fn open(&self, owner: impl Owner) { self.0.open(owner.window()); }\n\n",
+             pub fn open(&self, owner: impl Owner) {{ self.0.open(owner.window()); }}\n",
+            kind.end()
         );
     }
     if kind.is_item() {
@@ -248,8 +258,12 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              /// Until then it is alive, with its handlers and what they hold: use\n\
              /// [`destroy`](Self::destroy) if it is not needed again.\n\
              #[track_caller]\n\
-             pub fn detach(&self) { self.0.detach(); }\n\n\
-             /// Destroys it with all that is in it. Its handlers are dropped, and using it\n\
+             pub fn detach(&self) { self.0.detach(); }\n\n",
+        );
+    }
+    if kind.is_destroyed() {
+        out.push_str(
+            "/// Destroys it with all that is in it. Its handlers are dropped, and using it\n\
              /// again is an error.\n\
              #[track_caller]\n\
              pub fn destroy(&self) { self.0.destroy(); }\n\n",
@@ -267,7 +281,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
             "impl Child for {name} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
         );
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.is_closable() {
         let _ = writeln!(
             out,
             "impl Owner for {name} {{ fn window(&self) -> &Node {{ &self.0 }} }}\n"

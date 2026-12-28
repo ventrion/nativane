@@ -191,8 +191,8 @@ impl Node {
     }
 }
 
-/// A node that can be in another one: every kind but a
-/// [`Window`](crate::Window).
+/// A node that can be in another one: every kind but [`Window`](crate::Window),
+/// [`Dialog`](crate::Dialog) and [`Message`](crate::Message).
 ///
 /// A function that makes a part of an interface returns `impl Child`, or the
 /// kind itself if its caller goes on with it.
@@ -207,10 +207,10 @@ pub trait Child {
     fn node(&self) -> &Node;
 }
 
-/// What a [`Dialog`](crate::Dialog) can be opened over: a [`Window`](crate::Window)
-/// or another Dialog.
+/// What a [`Dialog`](crate::Dialog) or a [`Message`](crate::Message) can be opened
+/// over: a [`Window`](crate::Window) or a Dialog.
 #[diagnostic::on_unimplemented(
-    message = "a Dialog cannot be opened over `{Self}`",
+    message = "nothing can be opened over `{Self}`",
     label = "this is not a Window or Dialog"
 )]
 pub trait Owner {

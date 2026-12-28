@@ -247,6 +247,26 @@ test('a key that is held down counts once', async ({ page }) => {
   expect(await log(page)).toEqual([]);
 });
 
+test('the second click of a double click presses no button of a Dialog that has come since', async ({ page }) => {
+  await start(page);
+  const click = async (clickCount) => {
+    await page.mouse.down({ clickCount });
+    await page.mouse.up({ clickCount });
+  };
+  // Where "delete" will be.
+  await open(page, ['first', { title: 'Sure?' }, alert]);
+  const box = await dialog(page, 'Sure?').getByRole('button', { name: 'delete' }).boundingBox();
+  await call(page, 'perform', '@first', 'close');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await click(1);
+  await open(page, ['alert', { title: 'Sure?' }, alert]);
+  await listen(page, 'delete');
+  await click(2);
+  expect(await log(page)).toEqual([]);
+  await click(1);
+  expect(await log(page)).toEqual(['click delete']);
+});
+
 test('a held key presses no button again, also not in the Dialog that it has opened', async ({ page }) => {
   await start(page);
   await call(page, 'focus', '@below');

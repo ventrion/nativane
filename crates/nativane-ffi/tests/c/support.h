@@ -12,7 +12,7 @@
 
 /* From the feature `test-support` of the library. Does what a user does:
    "click", "toggle", "submit", "focus", "scroll_to", "close", "type <text>",
-   "number <n>" or "select <key> <key>". */
+   "number <n>", "select <key> <key>" or, for a Message, "answer confirm". */
 nva_status nva_test_perform(nva_node node, const char *action);
 /* The value of a property as Rust shows it, until the next of these calls. */
 const char *nva_test_property(nva_node node, const char *name);

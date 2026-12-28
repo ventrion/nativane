@@ -32,6 +32,15 @@ impl Ui {
         Dialog(self.create(WidgetKind::Dialog, "dialog"))
     }
 
+    /// Makes a [`Message`]. A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn message(&self) -> Message {
+        Message(self.create(WidgetKind::Message, "message"))
+    }
+
     /// Makes a [`Column`]. Lays out its children from top to bottom.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -221,7 +230,7 @@ impl Window {
         *self
     }
 
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
     ///
     /// Default: `""`.
     #[track_caller]
@@ -348,7 +357,7 @@ impl Dialog {
         *self
     }
 
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
     ///
     /// Default: `""`.
     #[track_caller]
@@ -409,8 +418,8 @@ impl Dialog {
         self.0.close();
     }
 
-    /// Shows it over `owner`, a [`Window`] or another [`Dialog`], and does not wait for it to
-    /// be closed. While it is shown, the user cannot operate the windows that it is in
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// closed. While it is shown, the user cannot operate the windows that it is in
     /// front of, and everything else goes on.
     ///
     /// It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening
@@ -430,6 +439,157 @@ impl Dialog {
 impl Owner for Dialog {
     fn window(&self) -> &Node {
         &self.0
+    }
+}
+
+/// A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by [`Ui::message`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Message(Node);
+
+impl Message {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Message {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Message {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Message {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Text of the button that confirms, which is always there: an empty text is "OK".
+    ///
+    /// Default: `"OK"`.
+    #[track_caller]
+    pub fn confirm(&self, confirm: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Confirm, confirm.into_property());
+        *self
+    }
+
+    /// Text of the button that says no, such as "Don't save"; empty means that there is none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn reject(&self, reject: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Reject, reject.into_property());
+        *self
+    }
+
+    /// Text of the button that leaves everything as it is; empty means that there is none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn cancel(&self, cancel: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Cancel, cancel.into_property());
+        *self
+    }
+
+    /// The user confirmed, with the button or with Enter.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_confirm(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Confirm, "on_confirm", handler);
+        *self
+    }
+
+    /// The user chose the button that says no.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_reject(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Reject, "on_reject", handler);
+        *self
+    }
+
+    /// The user cancelled, with the button or with Escape.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Cancel, "on_cancel", handler);
+        *self
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `owner` or by
+    /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:
+    /// make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
     }
 }
 

@@ -1,4 +1,4 @@
-//! The windows of Windows and Dialogs: their sizes, and their pictures.
+//! The windows of Windows, Dialogs and Messages: their sizes, and their pictures.
 
 use block2::RcBlock;
 use nativane_core::{CaptureError, Image, NodeId, Size, WidgetKind};
@@ -27,8 +27,8 @@ struct Around {
     heading: Retained<NSTextField>,
 }
 
-/// What only a Window or a Dialog has. Sizes are of the content area, unless something else is
-/// said.
+/// What only a Window, a Dialog or a Message has. Sizes are of the content area, unless
+/// something else is said.
 pub(crate) struct Window {
     pub native: Retained<NSWindow>,
     /// The view with all controls.
@@ -46,7 +46,7 @@ pub(crate) struct Window {
     /// What the core was told last.
     reported: Option<NSSize>,
     /// The size asked for last.
-    asked: NSSize,
+    pub asked: NSSize,
     /// Whether that waits until the window does not fill the screen any more.
     is_delayed: bool,
     /// Whether somebody waits for the window to be drawn.
@@ -56,7 +56,7 @@ pub(crate) struct Window {
     around: Option<Around>,
     /// What the application has given it for a screen reader.
     name: Option<Retained<NSString>>,
-    /// Of a Dialog: whether it is on the screen.
+    /// Of a Dialog or a Message: whether it is on the screen.
     pub is_up: bool,
 }
 
@@ -67,15 +67,15 @@ impl Window {
         number: u64,
         kind: WidgetKind,
     ) -> Window {
-        let is_sheet = kind == WidgetKind::Dialog;
-        let native = sys::new_window(main, listener, is_sheet);
+        let is_dialog = kind == WidgetKind::Dialog;
+        let native = sys::new_window(main, listener, kind);
         // Else the size of a window could be that of another one.
         native.setTabbingMode(NSWindowTabbingMode::Disallowed);
         native.setRestorable(false);
         // The default of the spec. A new one of macOS 15 and 26 has no title either.
         native.setTitle(&NSString::new());
         let content = sys::new_content_view(main, listener);
-        let around = is_sheet.then(|| {
+        let around = is_dialog.then(|| {
             let view = NSView::new(main);
             let heading = NSTextField::labelWithString(&NSString::new(), main);
             heading.setFont(Some(
@@ -211,7 +211,7 @@ impl Window {
 
 /// Gives a window a size, with its frame. The title bar stays where it is, and so does
 /// the middle of a sheet.
-fn set_size(window: &NSWindow, size: NSSize) {
+pub(crate) fn set_size(window: &NSWindow, size: NSSize) {
     let old = window.frame();
     let top = old.origin.y + old.size.height;
     let left = match window.isSheet() {
@@ -246,7 +246,7 @@ impl Shared {
         let found = {
             let mut nodes = self.nodes.borrow_mut();
             let entry = nodes.get_mut(&node).filter(|entry| entry.has_frame);
-            // Dialogs follow their owners, too.
+            // Dialogs and Messages follow their owners, too.
             let entry = entry.filter(|entry| entry.kind == WidgetKind::Window);
             entry.and_then(|entry| {
                 let window = entry.window.as_mut()?;
@@ -341,9 +341,15 @@ impl Shared {
 
     /// Tells the core the size that a window has, if it is another one.
     pub fn sized(&self, node: NodeId) {
+        // Its size is no business of the core.
+        let is_message = self.with_node(node, |entry| entry.question.is_some()) == Some(true);
         let size = self.with_window(node, |window| {
             window.place_content();
-            window.content.frame().size
+            let size = window.content.frame().size;
+            if is_message {
+                window.asked = size;
+            }
+            size
         });
         let Some(size) = size else {
             return;
@@ -448,6 +454,7 @@ impl Shared {
                 self.sync(node);
                 self.settle_views();
             });
+            self.lay_out_message(node);
             self.sink.invalidate_measurements();
         }
     }

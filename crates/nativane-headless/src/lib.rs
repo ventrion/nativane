@@ -724,7 +724,7 @@ impl Headless {
                     None => above.kind != WidgetKind::Table,
                 };
                 require(is_at_home, "a Table takes TableColumns, and only it does")?;
-                require(!below.kind.is_window(), "a window has no parent")?;
+                require(!below.kind.has_own_window(), "a window has no parent")?;
                 require(below.parent.is_none(), "the child has a parent")?;
                 let mut path = path_to_top(&controls, parent);
                 let is_cycle = path.any(|above| std::ptr::eq(above, below));
@@ -734,8 +734,9 @@ impl Headless {
             Op::Open { node, owner } => {
                 let (over, below) = (find(node)?, find(owner)?);
                 let is_open = below.kind == WidgetKind::Window || below.owner.is_some();
-                require(over.kind == WidgetKind::Dialog, "only a Dialog is opened")?;
-                require(over.owner.is_none(), "the Dialog is open already")?;
+                require(over.kind.is_owned(), "only a Dialog or Message is opened")?;
+                require(over.owner.is_none(), "it is open already")?;
+                require(below.kind.is_window(), "the owner is no window")?;
                 require(is_open, "the owner is not open")
             }
             Op::SetRows { node, ref rows } => {
@@ -827,7 +828,14 @@ impl Headless {
             y: 0.0,
             ..frame
         };
-        let frame = if is_root {
+        let frame = if control.kind == WidgetKind::Message {
+            let size = metrics::natural(control.kind, &control.properties, None);
+            Rect {
+                width: size.width,
+                height: size.height,
+                ..Rect::default()
+            }
+        } else if is_root {
             at_origin(control.frame)
         } else if control.kind == WidgetKind::TableColumn {
             header_frame(&controls, node, control)
@@ -952,10 +960,10 @@ impl Headless {
         self.0.sink.push(event);
     }
 
-    /// The user presses Escape in a window, which asks to close a Dialog.
+    /// The user presses Escape in a window, which asks to close a Dialog or Message.
     pub fn press_escape(&self, root: NodeId) {
         let kind = self.0.controls.borrow().get(&root).map(|root| root.kind);
-        if kind == Some(WidgetKind::Dialog) {
+        if matches!(kind, Some(WidgetKind::Dialog | WidgetKind::Message)) {
             self.0.sink.push(InputEvent::CloseRequested { node: root });
         }
     }
@@ -1008,7 +1016,12 @@ fn inherits_off(controls: &HashMap<NodeId, Control>, node: NodeId, property: Pro
 fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
     !inherits_off(controls, node, PropertyId::Visible)
         && path_to_top(controls, node).last().is_some_and(|top| {
-            let is_there = top.kind == WidgetKind::Window || top.has_frame;
+            let is_there = match top.kind {
+                WidgetKind::Window => true,
+                // It gets no frame.
+                WidgetKind::Message => top.owner.is_some(),
+                _ => top.has_frame,
+            };
             is_there && top.owner.is_none_or(|owner| is_shown(controls, owner))
         })
 }
@@ -1178,6 +1191,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Select
         | WidgetKind::TableColumn
         | WidgetKind::Separator
+        | WidgetKind::Message
         | WidgetKind::NativeHost => {
             metrics::natural(control.kind, &control.properties, Some(frame.width))
         }
@@ -1335,6 +1349,17 @@ impl Backend for HeadlessBackend {
                     }
                 };
                 return Err(ActionError::Failed(reason.into()));
+            }
+            (&Action::Answer(answer), WidgetKind::Message) => {
+                // The core has asked its tree, and this is what the user sees.
+                let is_there = headless.control(node).is_some_and(|message| {
+                    message.value(answer.property()) != Some(&Value::String(String::new()))
+                });
+                if !is_there {
+                    let reason = format!("the button {} is not shown", answer.name());
+                    return Err(ActionError::Failed(reason));
+                }
+                push(InputEvent::Answer { node, answer });
             }
             (Action::ScrollTo, _) => headless.scroll_to(node),
             (Action::Close, _) if kind.is_window() => push(InputEvent::CloseRequested { node }),

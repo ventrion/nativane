@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use crate::application::{Application, Inner, Moment};
 use crate::turn::Work;
-use crate::{EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind};
+use crate::{
+    Answer, EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind,
+};
 
 /// What a handler is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +66,7 @@ pub enum InputEvent {
     /// The user pressed Enter in a root, and no control took the key: the focus is
     /// neither on a Button, nor on a TextInput, which reports `Submit`, nor in a
     /// NativeHost, nor in anything that is open, such as a list. The core presses the
-    /// primary Button, if there is one.
+    /// primary Button, if there is one, and confirms a Message.
     ///
     /// With the focus in a Table, it names that, whatever is selected and whether or
     /// not anybody hears `submit`: the core knows whether the Table has a use for it.
@@ -74,9 +76,21 @@ pub enum InputEvent {
     },
     /// The user asked to close a Window or Dialog, a Dialog also with Escape. The
     /// platform must leave it open: the core sends `Destroy` if it is to go.
+    ///
+    /// For a Message it is Escape or a close button of the platform, and the core
+    /// decides which button it stands for, if any.
     CloseRequested {
-        /// The window.
+        /// The window, or the message.
         node: NodeId,
+    },
+    /// The user pressed a button of a Message. The platform must leave it open, as with
+    /// `CloseRequested`; the first answer counts, and every later one is dropped. With
+    /// the focus on none of its buttons, Enter is `Enter`.
+    Answer {
+        /// The message.
+        node: NodeId,
+        /// The button.
+        answer: Answer,
     },
 }
 
@@ -89,6 +103,7 @@ impl InputEvent {
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
             | InputEvent::Enter { node }
+            | InputEvent::Answer { node, .. }
             | InputEvent::CloseRequested { node } => *node,
         }
     }
@@ -106,6 +121,7 @@ impl InputEvent {
             InputEvent::Submit { .. } => kind.event(EventKind::Submit),
             InputEvent::Enter { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
+            InputEvent::Answer { answer, .. } => kind.event(answer.event()),
         }
     }
 }

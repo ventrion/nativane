@@ -42,6 +42,22 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 - **A window that is minimized** comes back from the Dock for a sheet. AppKit shows none without its window.
 - **`NATIVANE_BACKGROUND=1`:** `beginSheet` brings the window in front of those of other applications. So a window with a sheet is one level below them.
 
+**A Message** is a sheet of our own on the code of the Dialog, built like an alert: the icon of the application, the question in bold, the text and the buttons. Two short buttons are side by side, the one that confirms at the right, others below each other. VoiceOver gets the question as the name of the window and the text as its help.
+
+`NSAlert` was tried first, on macOS 27.3. Much of it would have fitted: its window works as a sheet in our order, `layout` follows a change of the texts while it is open, a button without a title goes and comes back, and buttons with an action of ours do not end it. What does not fit is that the window is not ours:
+
+- **Its keys do not pass the backend.** The rules for Return, Space and Escape are kept in `sendEvent:` of our windows. `NSAlert` answers by the key equivalents of its buttons, and presses the one called "Cancel" on Escape, whatever the core would say. A monitor for the events of the whole application (`addLocalMonitorForEventsMatchingMask`) could catch them before, but only those that come through `NSApplication`.
+- **Neither do its clicks,** so the second click of a double click would press its button.
+- **Its content cannot be taken into a window of ours:** the next `layout` throws an exception.
+
+With our own window all rules of the Dialog hold as they are. What it costs is the layout of a few views, and that a new look of alerts would not reach it. The lengths are those of macOS 27; macOS 15 has the icon and the texts of an alert in the middle, and ours has them at the left there too.
+
+- **Its size** follows from what is in it, and the user cannot change it. Texts break at 220 points, at 380 if they would be higher than that is wide, and at 760 if they would be higher than the screen. A text that has no room then is in an `NSTextView` that only scrolls, which Tab reaches.
+- **Low on the screen:** a sheet hangs below the title of its window, so its buttons could be out of reach. The backend tells AppKit to have it begin higher (`window:willPositionSheet:usingRect:`), and AppKit moves the window up for it as well. One that is up grows from its middle, and AppKit ignores another place for it. If it would leave the screen, the backend moves the window up.
+- **A button that goes while it has the focus** gives it to nobody: the user may be about to press Space.
+
+**The second click of a double click** presses no Button in another window than the first (`clickCount`). The count goes by the time and the place, whatever window is there by then. The window notes in `sendEvent:` where a row of clicks begins, and the button looks in `mouseDown:`.
+
 **A click by the inspection** has the control send its action, as it does after a click. `performClick` draws the button pressed as well, and takes 0.1 s for that in macOS 26. `close` goes through the button of the title bar (`performClose`).
 
 **Dark mode**, the accent colour and more contrast need nothing: the controls and the window follow by themselves, and no size depends on them. Nor does macOS have a setting for the font of controls. The texts are measured anew if the installed fonts change or if a window comes to a screen with another scale.
@@ -147,6 +163,7 @@ The tests of the crate, the conformance suite and the examples were also run on 
 ## What was not tried
 
 - VoiceOver itself: only what the controls and groups tell of themselves.
+- A Message before macOS 27, and a double click of a real mouse whose first click opens a Dialog or a Message: the tests send the events with their count.
 - Page Up and Down, Home and End in a Table: AppKit scrolls with an animation, which stands still while the screen is locked. Nor a click on a header in a window that is in front, which the tests hand to the header itself.
 - Scrolling with the wheel or the fingers on a real screen: an `NSScrollView` does not scroll while the screen is locked. The tests look at which view gets the events.
 - Input methods other than Pinyin, the Japanese one with Latin letters and the Korean one with two sets, and where the window with the words to choose from opens. `tests/composition` types with these three on the runner.

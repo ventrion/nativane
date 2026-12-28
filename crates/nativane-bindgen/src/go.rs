@@ -15,9 +15,6 @@ pub(crate) const HEADER: &str = "\
 // Change the spec or the generator and run `cargo xtask gen`.
 ";
 
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
-
 /// The kind that shows records.
 const TABLE: &str = "Table";
 
@@ -209,10 +206,11 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     };
     let ty = &methods.ty;
     let shown = match kind.is_child() {
-        _ if kind.owned => {
+        _ if kind.owned => &format!(
             "It is not shown until its method Open. One that never is stays, with its handlers,\n\
-             until it is closed or the application ends."
-        }
+                 until it is {} or the application ends.",
+            kind.way_out()
+        ),
         true => {
             "It is not shown until it is the child of another node. One that never is stays,\n\
              with its handlers, until it is destroyed or the application ends."
@@ -230,9 +228,11 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         "ui.make(C.nativane_go_make_fn(C.nva_{}_new), \"{ty}\")",
         methods.of_c
     );
-    let value = match kind.is_child() {
-        true => format!("{ty}{{item{{{made}}}}}"),
-        false => format!("{ty}{{window{{{made}}}}}"),
+    // What the kind embeds: with something around it if it can be a child or an owner.
+    let (base, value) = match kind.is_child() {
+        true => ("item", format!("{ty}{{item{{{made}}}}}")),
+        false if kind.is_closable() => ("window", format!("{ty}{{window{{{made}}}}}")),
+        false => ("node", format!("{ty}{{{made}}}")),
     };
     let _ = writeln!(out, "func (ui UI) {ty}() {ty} {{\n\treturn {value}\n}}");
     comment(
@@ -244,7 +244,6 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             lower_first(&kind.doc)
         ),
     );
-    let base = if kind.is_child() { "item" } else { "window" };
     let _ = writeln!(out, "type {ty} struct{{ {base} }}");
 
     // `Spec::parse` only accepts names of properties that exist.
@@ -287,7 +286,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             "n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), \"Table\", \"ScrollTo\", key)",
         );
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.is_closable() {
         methods.plain(
             out,
             "Close",
@@ -299,11 +298,22 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if kind.owned {
-        let doc = "Open shows it over owner, a [Window] or another [Dialog], and does not wait for it to\n\
-             be closed. While it is shown, the user cannot operate the windows that it is in front\n\
-             of, and everything else goes on.\n\n\
-             It is open until it is closed, by Close or with owner. Opening it again is an error:\n\
-             make a new one.";
+        let end = match kind.is_closable() {
+            true => {
+                "It is open until it is closed, by Close or with owner. Opening it again is an error:\n\
+                 make a new one."
+            }
+            false => {
+                "The first answer destroys it, after its handler. With owner or by Destroy it goes\n\
+                 without one. Opening it again is an error: make a new one."
+            }
+        };
+        let doc = format!(
+            "Open shows it over owner, a [Window] or a [Dialog], and does not wait for it to be\n\
+             {}. While it is shown, the user cannot operate the windows that it is in front\n\
+             of, and everything else goes on.\n\n{end}",
+            kind.end()
+        );
         out.push('\n');
         for line in doc.lines() {
             let _ = writeln!(out, "{}", format!("// {line}").trim_end());
@@ -324,6 +334,8 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
                  if it is not needed again."
             ),
         );
+    }
+    if kind.is_destroyed() {
         methods.plain(
             out,
             "Destroy",

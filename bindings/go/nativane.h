@@ -379,19 +379,20 @@ nva_status nva_node_focus(nva_node node);
 
 /* Scrolls every ScrollView that a node is in, as far as needed to show the
    node, when all changes made so far are shown. In each ScrollView the last
-   call before that counts. Without effect if the node is not shown by then. A
-   Window or Dialog, which is never in one, is NVA_ERROR_TREE. */
+   call before that counts. Without effect if the node is not shown by then. One
+   with a window of its own, which is never in one, is NVA_ERROR_TREE. */
 nva_status nva_node_scroll_into_view(nva_node node);
 
 /* Closes a Window or Dialog: its handler for `closed` runs, and then it is
-   destroyed with all that is in it. The Dialogs over it are closed before
-   it. */
+   destroyed with all that is in it. What is open over it goes before it: a
+   Dialog is closed, and a Message has no answer. */
 nva_status nva_node_close(nva_node node);
 
-/* Shows a Dialog over a Window or another Dialog, and does not wait for it to
-   be closed. While it is shown, the user cannot operate the windows that it is
-   in front of, and everything else goes on. Opening one that is open already,
-   or over a Dialog that is not, is NVA_ERROR_TREE. */
+/* Shows a Dialog or Message over a Window or a Dialog, and does not wait for it
+   to be closed or answered. While it is shown, the user cannot operate the
+   windows that it is in front of, and everything else goes on. Opening one that
+   is open already, or over a Dialog that is not, is NVA_ERROR_TREE. A Message
+   is destroyed by the first answer, after its handler. */
 nva_status nva_node_open(nva_node node, nva_node owner);
 
 /* ---- Records -------------------------------------------------------------- */
@@ -555,7 +556,8 @@ nva_status nva_window_bind_accessible_description(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Title of the window. Default: "". */
+/* Title of the window; of a Message, the question or what has happened, in a
+   few words. Default: "". */
 nva_status nva_window_set_title(nva_node node, const char *value,
         size_t value_len);
 
@@ -640,7 +642,8 @@ nva_status nva_dialog_bind_accessible_description(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Title of the window. Default: "". */
+/* Title of the window; of a Message, the question or what has happened, in a
+   few words. Default: "". */
 nva_status nva_dialog_set_title(nva_node node, const char *value,
         size_t value_len);
 
@@ -676,6 +679,121 @@ nva_status nva_dialog_on_close_requested(nva_node node, nva_event_fn handler,
 
 /* The window was closed. */
 nva_status nva_dialog_on_closed(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- Message -------------------------------------------------------------- */
+
+/* A question to the user, or something to tell, in the platform's own form,
+   over a window that cannot be operated meanwhile. The first answer destroys
+   it, after its handler. */
+
+/* Makes a Message. Returns 0 if it fails. */
+nva_node nva_message_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_message_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_message_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_message_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_message_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_message_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_message_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_message_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_message_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Title of the window; of a Message, the question or what has happened, in a
+   few words. Default: "". */
+nva_status nva_message_set_title(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `title` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_message_bind_title(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Text the node shows. Default: "". */
+nva_status nva_message_set_text(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `text` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_message_bind_text(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Text of the button that confirms, which is always there: an empty text is
+   "OK". Default: "OK". */
+nva_status nva_message_set_confirm(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `confirm` follow signals, through nva_value_set_string, until it is set
+   or bound again. */
+nva_status nva_message_bind_confirm(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Text of the button that says no, such as "Don't save"; empty means that there
+   is none. Default: "". */
+nva_status nva_message_set_reject(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `reject` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_message_bind_reject(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Text of the button that leaves everything as it is; empty means that there is
+   none. Default: "". */
+nva_status nva_message_set_cancel(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `cancel` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_message_bind_cancel(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user confirmed, with the button or with Enter. */
+nva_status nva_message_on_confirm(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* The user chose the button that says no. */
+nva_status nva_message_on_reject(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* The user cancelled, with the button or with Escape. */
+nva_status nva_message_on_cancel(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- Column --------------------------------------------------------------- */

@@ -142,13 +142,14 @@ pub struct ActionParams {
     pub action: ActionKind,
     /// The new value for `set_value`, the size for `resize`: `400x300`,
     /// `400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have
-    /// one for a Table: the key of the record to scroll to. No other action takes one.
+    /// one for a Table: the key of the record to scroll to. For a Message, `click` needs
+    /// the button: `confirm`, `reject` or `cancel`. No other action takes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Argument>,
 }
 
 /// Says in the schema that `set_value` and `resize` need a `value` and that no
-/// other action but `scroll_to` takes one. A null value is none.
+/// other action but `scroll_to` and `click` takes one. A null value is none.
 fn value_for_set_value(schema: &mut Schema) {
     let of_actions = |names: &[&str]| json!({ "properties": { "action": { "enum": names } }, "required": ["action"] });
     let needed = json!({
@@ -158,7 +159,7 @@ fn value_for_set_value(schema: &mut Schema) {
     let none = json!({ "properties": { "value": { "type": "null" } } });
     schema.insert("if".into(), of_actions(&["set_value", "resize"]));
     schema.insert("then".into(), needed);
-    let otherwise = json!({ "if": { "not": of_actions(&["scroll_to"]) }, "then": none });
+    let otherwise = json!({ "if": { "not": of_actions(&["scroll_to", "click"]) }, "then": none });
     schema.insert("else".into(), otherwise);
 }
 
@@ -175,7 +176,8 @@ pub struct ScreenshotParams {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
-    /// Activate it, like a click with the pointer.
+    /// Activate it, like a click with the pointer. For a Message, press the button that
+    /// `value` names.
     Click,
     /// Replace the content of a control, as typing would.
     SetValue,
@@ -325,7 +327,8 @@ pub struct ErrorData {
 pub enum Refusal {
     /// The node or an ancestor is invisible.
     Hidden,
-    /// A Dialog is in front of the window of the node, and has to be closed first.
+    /// A Dialog or a Message is in front of the window of the node, and has to be closed
+    /// or answered first.
     Covered,
     /// The node or an ancestor is disabled.
     Disabled,
@@ -368,7 +371,7 @@ pub struct Node {
     /// is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
-    /// For a root that was opened over another one, such as a Dialog, the path of
+    /// For a root that was opened over another one, such as a Dialog or a Message, the path of
     /// that one. Left out for any other node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -747,8 +750,8 @@ impl Request {
     }
 }
 
-pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table, and no other \
-     action takes one";
+pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table and \
+     \"click\" for a Message, and no other action takes one";
 
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);
@@ -841,7 +844,7 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
         }
     };
     let is_needed = matches!(action, ActionKind::SetValue | ActionKind::Resize);
-    let is_allowed = is_needed || action == ActionKind::ScrollTo;
+    let is_allowed = is_needed || matches!(action, ActionKind::ScrollTo | ActionKind::Click);
     if is_needed && value.is_none() || !is_allowed && value.is_some() {
         return Err(invalid_params(VALUE_FOR_SET_VALUE.into()));
     }

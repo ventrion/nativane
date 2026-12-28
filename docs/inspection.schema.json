@@ -15,7 +15,7 @@
       "description": "What a user can do to a control.",
       "oneOf": [
         {
-          "description": "Activate it, like a click with the pointer.",
+          "description": "Activate it, like a click with the pointer. For a Message, press the button that\n`value` names.",
           "type": "string",
           "const": "click"
         },
@@ -69,7 +69,7 @@
           "type": "string"
         },
         "value": {
-          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table: the key of the record to scroll to. No other action takes one.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table: the key of the record to scroll to. For a Message, `click` needs\nthe button: `confirm`, `reject` or `cancel`. No other action takes one.",
           "anyOf": [
             {
               "$ref": "#/$defs/Argument"
@@ -87,7 +87,8 @@
             "properties": {
               "action": {
                 "enum": [
-                  "scroll_to"
+                  "scroll_to",
+                  "click"
                 ]
               }
             },
@@ -704,7 +705,7 @@
           "type": "boolean"
         },
         "owner": {
-          "description": "For a root that was opened over another one, such as a Dialog, the path of\nthat one. Left out for any other node.",
+          "description": "For a root that was opened over another one, such as a Dialog or a Message, the path of\nthat one. Left out for any other node.",
           "type": [
             "string",
             "null"
@@ -826,7 +827,7 @@
           "const": "hidden"
         },
         {
-          "description": "A Dialog is in front of the window of the node, and has to be closed first.",
+          "description": "A Dialog or a Message is in front of the window of the node, and has to be closed\nor answered first.",
           "type": "string",
           "const": "covered"
         },

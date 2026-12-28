@@ -22,7 +22,7 @@ use nativane_core::{Application, TurnError};
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Shared, all_backends};
-use crate::sys;
+use crate::{clicks, sys};
 
 /// Wakes the loop for a turn.
 pub(crate) const TURN: u32 = 0;
@@ -147,7 +147,8 @@ fn handle(message: &sys::Taken) {
         return;
     }
     let focus = message.key_target().map(|_| sys::focus());
-    if !is_key_handled(message, &backends) {
+    let is_astray = clicks::is_astray(message, &backends);
+    if !is_astray && !is_key_handled(message, &backends) {
         message.dispatch();
     }
     if focus.is_some_and(|focus| focus != sys::focus()) {

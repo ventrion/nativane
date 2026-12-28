@@ -18,6 +18,8 @@ mod lifecycle;
 #[cfg(target_os = "macos")]
 mod looks;
 #[cfg(target_os = "macos")]
+mod message;
+#[cfg(target_os = "macos")]
 mod native_host;
 #[cfg(target_os = "macos")]
 mod resize;
@@ -75,6 +77,7 @@ fn main() -> std::process::ExitCode {
         layout::TESTS,
         lifecycle::TESTS,
         looks::TESTS,
+        message::TESTS,
         native_host::TESTS,
         resize::TESTS,
         scale::TESTS,

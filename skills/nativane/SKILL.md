@@ -15,7 +15,7 @@ Read the reference of your language before you write code. It has how to depend 
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `Table`, `TableColumn`, `Separator`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
 
 ## What there is not
 
@@ -49,7 +49,8 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** put what may not fit into a ScrollView. Its one child is usually a Column. **Do** let it fill its container in the direction in which it scrolls, or give it a `height`: in a Column with `grow` 1, in a Row with `align` `stretch` of the Row. The containers around it fill theirs in the same way, up to the Window. Then it takes what the others leave, at least 100 pixels, whatever is in it. **Don't** leave that out: its content then counts, and what is next to it may get too little room and stick out. In a Row without `stretch` it is as high as its content, sticks out, and does not scroll. Call `scroll_into_view` on a node to show it.
 - **Don't** make lists of thousands of nodes. Every node has a control, also one that is out of view. Show many records in a Table, whose rows are no nodes: it names them by keys, the selection is a list of keys, and the application sorts them when a header is clicked.
 - **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
-- **Do** ask with a Dialog what the user has to answer before going on: make it, give it one child, and `open` it over the window. **Don't** wait for it: what follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
+- **Do** ask a question with up to three answers, or tell something, with a Message: it looks as the platform has it, and each button has a handler. The first answer destroys it, so make a new one each time. **Don't** look for a call that waits for the answer: it would stop the whole interface meanwhile, and a browser cannot do it at all.
+- **Do** ask for anything else that the user has to say before going on with a Dialog: make it, give it one child, and `open` it over the window. What follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
 - **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
 
 ## The loop: start, look, operate, correct
@@ -123,6 +124,7 @@ The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <v
 What is not obvious about the actions:
 
 - A Table prints a line for each row in view, with its key and texts; `node <target> --rows 500-599` prints others. `set-value <target> <key>...` selects the rows with these keys as the user would (several need `multiple`), `submit` is Enter on them, `scroll-to <target> <key>` brings a row into view, and `click` on a TableColumn is a click on its header.
+- A Message is answered with its button: `click <target> confirm`, `reject` or `cancel`. What is behind a Message or a Dialog is refused as `covered`.
 - `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
 - `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text. On a Slider it takes a number within the limits, which goes to the nearest step.
 - `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.
