@@ -198,7 +198,8 @@ fn a_dark_bar_has_its_lines_at_another_scale() {
     the_bar_at_another_scale(|| Scene::with(Ui::dark()));
 }
 
-/// A larger font of the menus while this lives, as a user may choose it.
+/// A larger font of the menus while this lives, as a user may choose it. Nothing is
+/// written into the profile, so Windows announces nothing.
 struct LargerMenus(NONCLIENTMETRICSW);
 
 impl LargerMenus {
@@ -272,11 +273,11 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
         let what = format!("dark: {is_dark}, {more} more Menus");
         assert_eq!(inside(), kept, "{what}");
         let menus = LargerMenus::new();
-        ui.settle();
+        ui.announce_settings();
         assert!(height() > before, "{what}: the bar is as it was");
         assert_eq!(inside(), kept, "{what}");
         drop(menus);
-        ui.settle();
+        ui.announce_settings();
         assert_eq!(inside(), kept, "{what}, as before");
         assert_eq!(height(), before, "{what}, as before");
 
@@ -286,13 +287,21 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
         }
         show_as(ui, handle, wm::SW_MAXIMIZE);
         let menus = LargerMenus::new();
-        ui.settle();
+        ui.announce_settings();
         show_as(ui, handle, wm::SW_RESTORE);
         assert_eq!(inside(), kept, "{what}, maximized");
         show_as(ui, handle, wm::SW_MAXIMIZE);
         drop(menus);
-        ui.settle();
+        ui.announce_settings();
         show_as(ui, handle, wm::SW_RESTORE);
         assert_eq!(inside(), kept, "{what}, maximized, as before");
+
+        // A program may change the font and announce nothing. Then the backend hears of
+        // it as the window is restored, which has not the size that it had.
+        show_as(ui, handle, wm::SW_MAXIMIZE);
+        let menus = LargerMenus::new();
+        show_as(ui, handle, wm::SW_RESTORE);
+        assert_eq!(inside(), kept, "{what}, unannounced");
+        drop(menus);
     }
 }

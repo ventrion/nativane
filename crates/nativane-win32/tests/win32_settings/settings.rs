@@ -247,6 +247,12 @@ impl Ui {
     pub fn choose_dark(&self, is_dark: bool) {
         assert!(self.dark.is_some(), "nobody would take the choice back");
         write_light(u32::from(!is_dark));
+        self.announce_settings();
+    }
+
+    /// Tells the windows of this thread that the user has changed settings, as Windows
+    /// does for what it writes into the profile of the user.
+    pub fn announce_settings(&self) {
         // SAFETY: the procedure is a function that keeps nothing.
         let _ = unsafe { wm::EnumThreadWindows(thread(), Some(tell_settings), LPARAM(0)) };
         self.settle();
