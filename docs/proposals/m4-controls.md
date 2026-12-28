@@ -1,6 +1,6 @@
 # The controls of the fourth milestone
 
-A proposal, not a contract: nothing of this is built. Once it is accepted, each slice moves its part into [architecture.md](../architecture.md) and `spec/nativane.toml`. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+Accepted by the owner on 2026-12-28, with the recommendation to each of the five questions. It is a plan, not a contract: each slice moves its part into [architecture.md](../architecture.md) and `spec/nativane.toml`. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 ## In short
 
@@ -12,7 +12,7 @@ A proposal, not a contract: nothing of this is built. Once it is accepted, each 
 2. **Rows and choices are named by a text, never by a position.** A Select has the value `"A4"`, a Table the keys of the selected records. So the selection stays right when something is sorted, added or removed.
 3. **A question to the user is a node with handlers.** `ui.message()...on_confirm(delete).open(window)` returns at once, and the handler runs when the user has answered. It is the same in all four languages, and an agent can answer it.
 
-**Questions to you:**
+**Questions to the owner,** all decided as recommended:
 
 1. **Table and List, or only one of them?** I recommend both. With a Table alone, two tickets fall away, but no row can have a button. With a List alone, about three tickets fall away, but no platform's own table is used anywhere: selection, keyboard and headers would be ours to draw.
 2. **Menus on GNOME:** a menu bar in the window, as in GIMP, or a ≡ button in the title bar, as the GNOME guidelines want it? I recommend the bar now, because it works in every Linux desktop and shows what the application describes. The button costs one more ticket, and can come later without a change of any application.
