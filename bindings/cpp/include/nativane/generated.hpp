@@ -3268,6 +3268,45 @@ public:
         return *this;
     }
 
+    /// Shows these records, each as a row, in place of those that it has. `row` returns
+    /// the texts of one, one for each column, in a range such as a `std::vector` or a
+    /// `std::array`. Selection and position stay.
+    ///
+    ///     ui.table()
+    ///         .child(ui.table_column().text("Name").grow(1))
+    ///         .child(ui.table_column().text("Size").width(90))
+    ///         .records(files, [](const file& f) {
+    ///             return std::vector{f.name, std::to_string(f.size) + " kB"};
+    ///         });
+    ///
+    /// It runs for the rows in view and some around them, and again when a record has
+    /// changed. It only computes. If it uses anything else, such as a unit that the
+    /// user can choose, call `records` again when that changes.
+    ///
+    /// If it throws, or returns another number of texts, the handler for errors learns
+    /// of it, and the rows that were asked for together stay empty until something
+    /// changes.
+    template <class T, class F>
+        requires detail::row_of<F, T>
+    nativane::table records(const nativane::records<T>& records, F&& row,
+        std::source_location where = std::source_location::current()) const
+    {
+        records.show_in(handle(), std::forward<F>(row), {"table", "records", where});
+        return *this;
+    }
+
+    /// Scrolls to the record with this key, no further than needed to show its row, when
+    /// all changes made so far are shown. So it can be called right after the record was
+    /// put in. The last call before that counts. Without effect if there is no such
+    /// record then, or the table is not shown.
+    nativane::table scroll_to(const detail::listed_text& key,
+        std::source_location where = std::source_location::current()) const
+    {
+        if (handle() != 0)
+            detail::check(nva_node_scroll_to(handle(), key.text.start, key.text.size), {"table", "scroll_to", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -3848,7 +3887,7 @@ private:
 ///
 /// The function given to `app::run` gets it. It is a small value, so a handler
 /// that makes nodes later just captures it. Besides one method for each widget
-/// kind, it has `state`, `post` and `quit`.
+/// kind, it has `state`, `records`, `post` and `quit`.
 class ui : public detail::ui_base {
 public:
     /// Makes a `window`. A top-level window of the application.

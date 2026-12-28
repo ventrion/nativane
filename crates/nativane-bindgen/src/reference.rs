@@ -644,6 +644,10 @@ impl Spelling for Rust {
 }
 
 impl Spelling for Cpp {
+    fn has_records(&self) -> bool {
+        true
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", cpp::name(&kind.name))
     }
@@ -686,6 +690,8 @@ impl Spelling for Cpp {
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
+            "records" => "records(records, function)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",

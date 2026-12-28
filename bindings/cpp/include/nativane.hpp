@@ -24,7 +24,8 @@
 // How it works
 //
 // - `ui` makes everything. It has a method for each kind of node, and
-//   `ui.state(value)` for the values that change.
+//   `ui.state(value)` for the values that change. `ui.records(items, key)` is for
+//   the many that a table shows: see `nativane::records`.
 // - A node is a handle with a method for each property. `label.text("a")` sets the
 //   text, whether the interface is being built or a handler runs an hour later.
 //   Each such method returns the handle, so that calls can be chained.
@@ -37,7 +38,7 @@
 // Capture by value
 //
 // A handler runs when the function that builds the interface has long returned.
-// So write `[=]` and never `[&]`. `ui`, nodes, signals and states are small
+// So write `[=]` and never `[&]`. `ui`, nodes, signals, states and records are small
 // handles: a copy refers to the same thing, and keeps neither a node nor the
 // application alive. What else a handler has captured is destroyed when the
 // handler is replaced, its node is destroyed, or the application ends, and never
@@ -50,7 +51,7 @@
 // with file and line, and then shows nothing. Later ones go to the handler of
 // `app::on_error`, or to stderr, and the application goes on. So does an
 // exception that leaves a handler, a function given to `map` or `ui.post`, or the
-// conversion of a value. A null pointer in place of text is an error too.
+// conversion of a value, or the function for the rows of a table. A null pointer in place of text is an error too.
 //
 // Threads
 //
@@ -82,6 +83,7 @@
 #include "nativane/generated.hpp"
 #include "nativane/node.hpp"
 #include "nativane/property.hpp"
+#include "nativane/records.hpp"
 #include "nativane/signal.hpp"
 
 #undef NATIVANE_TRY
