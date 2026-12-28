@@ -14,7 +14,7 @@ use nativane_core::{
     Action, ActionError, Application, EventKind, NodeId, PropertyId, RecordSource, SortOrder,
     Strings, TextAlign, Value, WidgetKind,
 };
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak, autoreleasepool};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSPoint, NSString};
@@ -22,7 +22,8 @@ use objc2_foundation::{NSArray, NSPoint, NSString};
 use crate::scrolling::Bars;
 use crate::slider::Around;
 use crate::support::{
-    Front, Key, RETURN, Seen, Ui, click_event, handled, is_tracking, key_events, wheel,
+    BACK_TAB, Front, Key, RETURN, Seen, TAB, Ui, click_event, handled, is_tracking, key_events,
+    wheel,
 };
 
 crate::tests![
@@ -30,6 +31,7 @@ crate::tests![
     a_user_selects_rows_with_the_mouse,
     a_double_click_submits_the_row,
     a_user_selects_rows_with_the_keyboard,
+    tab_leaves_a_table_and_comes_back,
     return_submits_once_and_only_a_selection,
     what_the_application_selects_is_no_change,
     the_selection_and_the_position_stay_when_the_records_change,
@@ -44,6 +46,8 @@ crate::tests![
     a_drag_over_the_rows_ends_when_the_table_is_disabled_hidden_or_gone,
     the_wheel_is_for_what_is_around_a_table_with_nothing_to_scroll,
     a_long_text_and_a_line_break_stay_in_their_row,
+    the_headers_of_a_picture_hide_the_rows_below_them,
+    a_table_that_is_gone_is_released,
     a_table_tells_a_screen_reader_of_its_names,
 ];
 
@@ -376,6 +380,21 @@ fn a_user_selects_rows_with_the_keyboard() {
     // Letters look for nothing.
     ui.press(files.window, NONE, Key("f", 3));
     ui.pass();
+    assert_eq!(ui.take_events(), []);
+}
+
+fn tab_leaves_a_table_and_comes_back() {
+    let ui = Ui::new();
+    let files = files(&ui, 1000, 300.0, 200.0);
+    let column = ui.app.parent(files.node).unwrap().unwrap();
+    let after = ui.node(WidgetKind::TextInput, &[]);
+    handled(ui.app.append(column, after));
+    ui.app.focus(files.node).unwrap();
+    ui.settle();
+    ui.press(files.window, NONE, TAB);
+    ui.wait_for("the focus goes on", || ui.is_focused(after));
+    ui.press(files.window, SHIFT, BACK_TAB);
+    ui.wait_for("the focus comes back", || ui.is_focused(files.node));
     assert_eq!(ui.take_events(), []);
 }
 
@@ -830,6 +849,35 @@ fn a_long_text_and_a_line_break_stay_in_their_row() {
     let edge = widths(&table)[0] as usize * scale;
     assert!(!(edge - 2..edge + 2).any(ink));
     assert!((edge - 20 * scale..edge).any(ink));
+}
+
+fn the_headers_of_a_picture_hide_the_rows_below_them() {
+    let ui = Ui::new();
+    let files = files(&ui, 100, 300.0, 200.0);
+    let heads = || {
+        let picture = ui.picture(files.node);
+        let height = header(&files.table(&ui)).frame().size.height as usize;
+        // Without the line at their end.
+        picture[..(height - 3) * picture[0].len() / 300].to_vec()
+    };
+    let before = heads();
+    handled(ui.app.scroll_to_record(files.node, "k50"));
+    ui.settle();
+    assert_eq!(heads(), before);
+}
+
+fn a_table_that_is_gone_is_released() {
+    let ui = Ui::new();
+    let (table, frame) = autoreleasepool(|_| {
+        let files = files(&ui, 100, 300.0, 200.0);
+        ui.picture(files.node);
+        let table = Weak::from_retained(&files.table(&ui));
+        let frame = Weak::from_retained(&files.frame(&ui));
+        handled(ui.app.destroy(files.node));
+        (table, frame)
+    });
+    let is_gone = || autoreleasepool(|_| table.load().is_none() && frame.load().is_none());
+    ui.wait_for("the table is gone", is_gone);
 }
 
 fn a_table_tells_a_screen_reader_of_its_names() {

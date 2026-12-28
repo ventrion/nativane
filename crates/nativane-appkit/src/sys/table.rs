@@ -17,12 +17,12 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilitySortDirection, NSApplication, NSBorderType, NSColor,
-    NSControlTextEditingDelegate, NSEvent, NSEventPhase, NSEventType, NSImage, NSLineBreakMode,
-    NSScrollView, NSScroller, NSTableCellView, NSTableColumn, NSTableHeaderView, NSTableRowView,
-    NSTableView, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
-    NSTableViewStyle, NSTextAlignment, NSTextField, NSUserInterfaceItemIdentification, NSView,
-    NSViewBoundsDidChangeNotification,
+    NSAccessibility, NSAccessibilitySortDirection, NSApplication, NSBezierPath, NSBorderType,
+    NSColor, NSControlTextEditingDelegate, NSEvent, NSEventPhase, NSEventType, NSGraphicsContext,
+    NSImage, NSLineBreakMode, NSScrollView, NSScroller, NSTableCellView, NSTableColumn,
+    NSTableHeaderView, NSTableRowView, NSTableView, NSTableViewColumnAutoresizingStyle,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
+    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
 };
 use objc2_foundation::{
     NSEdgeInsets, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSNotificationCenter,
@@ -182,6 +182,21 @@ define_class!(
     struct HeaderView;
 
     impl HeaderView {
+        /// On the screen the rows are blurred behind the headers, which a picture that the
+        /// views draw does not have: there one would read both.
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, area: NSRect) {
+            guard(|| {
+                let context = NSGraphicsContext::currentContext();
+                if context.is_some_and(|context| !context.isDrawingToScreen()) {
+                    NSColor::controlBackgroundColor().setFill();
+                    NSBezierPath::fillRect(area);
+                }
+            });
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), drawRect: area] }
+        }
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             guard(|| self.pressed(event));
