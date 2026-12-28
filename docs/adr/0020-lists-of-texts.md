@@ -40,4 +40,14 @@ The contract is in sections 2, 3, 7, 8 and 10 of the architecture document. Sele
 
 **The wheel** never changes the value. Where a control takes the option next to the chosen one when the wheel turns over it, as that of Windows does, the backend passes the wheel on. In a ScrollView the user otherwise changes a setting without noticing, while wanting to read on.
 
-**Not built yet** are the controls of GTK4, Win32, AppKit and the web. What is said here of them is the contract that they have to keep, and is not tried.
+**Built for GTK4 and the web.** The controls of Win32 and AppKit are not, and what is said here of them is the contract that they have to keep, and is not tried.
+
+**GTK4** has `GtkDropDown` over a `GtkStringList`. It tells of a choice only when an option is taken, not while the arrow keys move in the open list. It also tells when its list of items is changed, which the backend does not pass on while it writes. It closes the list without a choice when the options change and when the control is disabled or hidden. Three things it does not do as the contract asks:
+
+- It cannot show that nothing is chosen while it has items, as it chooses the first. So while the value is none of the options, there is one more item in front of them, an empty one, and its row in the list is not shown.
+- It is as wide as the chosen item. The button has a factory of its own, whose label takes the width of the longest option and cuts a text off with an ellipsis.
+- Its list keeps the highlight on the row that the arrow keys were on when it was left, so the highlight is set to the chosen option when the list opens.
+
+**The web** has `<select>`, with `selectedIndex = -1` for nothing. A closed one changes with each arrow key, which is a choice of the user. Chromium gives the highlighted option with `change` also when an open list is left with Escape or with a click elsewhere, as seen on Linux; Firefox does not. So the backend holds a `change` that follows an open list until the click or the key after it shows that the option was taken, and takes the choice back on Escape and when the control loses the focus. Where neither comes, the choice counts after half a second. The wheel changes nothing in a closed `<select>` of Chromium and Firefox on Linux, so the backend does nothing about it.
+
+Not tried are browsers on Windows and macOS, a choice with the mouse in the list of Chromium, which the tests without a screen cannot click into, and screen readers.
