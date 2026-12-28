@@ -49,6 +49,7 @@ fn main() {}
 fn main() -> std::process::ExitCode {
     use libtest_mimic::{Arguments, Trial};
 
+    support::use_a_clipboard_of_its_own();
     if let Some(name) = std::env::var_os(support::CHILD) {
         // A function that does not return ends the process.
         let (_alive, end) = std::sync::mpsc::channel::<()>();

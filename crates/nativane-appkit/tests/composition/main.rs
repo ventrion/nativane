@@ -189,6 +189,7 @@ mod composing {
             }
         }
 
+        /// Presses a key and waits for what it shows.
         #[track_caller]
         fn type_until(&self, key: u16, expected: &str) {
             Self::press(key);

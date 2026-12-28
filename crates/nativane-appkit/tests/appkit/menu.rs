@@ -24,7 +24,7 @@ use objc2_foundation::{
 
 use crate::support::{
     Key, RETURN, SPACE, Test, Ui, handled, is_tracking, key_events, main_thread, platform,
-    press_in_menu,
+    press_in_menu, questions_to_the_clipboard,
 };
 use crate::table::{changed, files};
 use crate::text_input::{change, compose, editor};
@@ -43,6 +43,8 @@ crate::tests![
     a_composition_keeps_its_keys,
     the_editing_roles_act_on_the_text_with_the_focus,
     the_editing_keys_work_whatever_the_bar_has,
+    an_editing_role_has_the_keys_that_the_application_gives_it,
+    a_key_asks_nothing_of_the_clipboard,
     select_all_is_for_a_table_with_several_rows,
     a_bar_behind_a_dialog_does_nothing,
     a_view_of_the_application_gets_its_keys_first,
@@ -312,10 +314,14 @@ fn the_bar_takes_nothing_from_the_window() {
     ui.settle();
     assert!(!ui.view(line).isHiddenOrHasHiddenAncestor());
     assert_eq!(texts(&menu("File")), [""; 0]);
+    let seen = ui.observe(line).window_frame;
+    assert_eq!(seen.width, ui.observe(scene.column).window_frame.width);
+    assert!(seen.height > 0.0 && seen.y > 0.0, "{seen:?}");
     ui.app.append(scene.file, line).unwrap();
     ui.settle();
     assert!(ui.view(line).isHiddenOrHasHiddenAncestor());
     assert_eq!(texts(&menu("File")), ["-"]);
+    assert_eq!(ui.app.observe(line).unwrap(), None);
     ui.set(scene.file, PropertyId::Visible, false);
     ui.settle();
     is_as_before();
@@ -838,6 +844,72 @@ fn the_editing_keys_work_whatever_the_bar_has() {
     assert_eq!(ui.events(1), [change(scene.input, "abc")]);
 }
 
+/// As the mouse does, and no handler hears of it.
+fn an_editing_role_has_the_keys_that_the_application_gives_it() {
+    const R: Key = Key("r", 15);
+    const E: Key = Key("e", 14);
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    ui.set(scene.input, PropertyId::Value, "abc");
+    let undo = scene.item(scene.file, &[role(MenuRole::Undo), keys("Ctrl+E")]);
+    scene.item(scene.file, &[role(MenuRole::Redo), keys("Ctrl+R")]);
+    scene.item(scene.file, &[role(MenuRole::SelectAll), keys("F5")]);
+    ui.settle();
+    scene.focus(scene.input);
+    let editor = editor(ui, scene.input);
+    let selected = || NSTextInputClient::selectedRange(&*editor);
+    editor.setSelectedRange(NSRange::new(1, 0));
+    scene.press(scene.window, NONE, F5);
+    assert_eq!(selected(), NSRange::new(0, 3));
+    // Held down, it counts once.
+    editor.setSelectedRange(NSRange::new(2, 0));
+    scene.press_so(scene.window, NONE, F5, true);
+    assert_eq!(selected(), NSRange::new(2, 0));
+    scene.press(scene.window, NONE, F5);
+    // SAFETY: the text is a string.
+    unsafe { editor.insertText_replacementRange(&NSString::from_str("x"), selected()) };
+    assert_eq!(ui.events(1), [change(scene.input, "x")]);
+    scene.press(scene.window, COMMAND, E);
+    assert_eq!(ui.events(1), [change(scene.input, "abc")]);
+    // There is nothing more to undo.
+    scene.press_in_vain(scene.window, COMMAND, E);
+    scene.press(scene.window, COMMAND, R);
+    assert_eq!(ui.events(1), [change(scene.input, "x")]);
+    ui.set(undo, PropertyId::Enabled, false);
+    ui.settle();
+    scene.press_in_vain(scene.window, COMMAND, E);
+    assert_eq!(scene.value(), "x");
+}
+
+/// It is in another process, and only a menu that opens has to know what there is.
+fn a_key_asks_nothing_of_the_clipboard() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    // With "Copy", the bar has no "Edit" of macOS, which asks at each key by itself.
+    let roles = [MenuRole::Copy, MenuRole::Paste, MenuRole::SelectAll];
+    for role_of in roles {
+        scene.item(scene.file, &[role(role_of)]);
+    }
+    let own = scene.item(scene.file, &[titled("Own"), keys("Ctrl+J")]);
+    ui.settle();
+    scene.focus(scene.input);
+    let _keyboard = Keyboard::of(&ui.native(scene.window));
+    questions_to_the_clipboard();
+    let native = ui.native(scene.window);
+    for (held, key) in [(COMMAND, Key("u", 32)), (COMMAND, Key("j", 38)), (NONE, F5)] {
+        let [down, _] = key_events(native.windowNumber(), held, key, false);
+        bar().performKeyEquivalent(&down);
+    }
+    assert_eq!(questions_to_the_clipboard(), 0);
+    assert_eq!(scene.chosen(1), [own]);
+    // Nor when it is one of an editing role.
+    scene.press(scene.window, COMMAND, Key("a", 0));
+    assert_eq!(questions_to_the_clipboard(), 0);
+    // The user is about to see it.
+    assert!(!enabled(&menu("File")).is_empty());
+    assert!(questions_to_the_clipboard() > 0);
+}
+
 fn select_all_is_for_a_table_with_several_rows() {
     let ui = Ui::new();
     let files = files(&ui, 3, 300.0, 200.0);
@@ -894,11 +966,6 @@ fn a_bar_behind_a_dialog_does_nothing() {
     ui.app.close(dialog).unwrap();
     ui.settle();
     ui.native(scene.window).makeFirstResponder(None);
-    println!(
-        "{:?} {:?}",
-        ui.native(scene.window).firstResponder(),
-        ui.native(scene.window).attachedSheet()
-    );
     assert_eq!(enabled(&file), ["Save", "Remove"]);
     scene.press(scene.window, COMMAND, S);
     assert_eq!(scene.chosen(1), [save]);

@@ -5,6 +5,8 @@
 //! is open shows a change at once. AppKit puts entries of its own into some menus, such as
 //! that for the full screen, so an entry is found by itself and not by its place.
 
+use std::collections::HashMap;
+
 use nativane_core::{ActionError, EnumValue, MenuRole, NodeId, Op, Shortcut, Value, WidgetKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -267,17 +269,23 @@ impl Shared {
             return;
         };
         let nodes = self.nodes.borrow();
-        let is_entry = nodes.get(node).is_some_and(|entry| {
-            let parent = entry.parent.and_then(|parent| nodes.get(&parent));
-            entry.entry.is_some() || parent.is_some_and(Node::is_menu)
-        });
-        if is_entry {
+        if Self::is_entry(&nodes, *node) {
             let top = Self::top(&nodes, *node);
             batch.menus.extend(top.filter(|top| {
                 let kind = nodes.get(top).map(|entry| entry.kind);
                 kind == Some(WidgetKind::Window)
             }));
         }
+    }
+
+    /// Whether a node belongs into a menu and not into a window. A Separator does as long as
+    /// it is in a Menu, and keeps what it has for that.
+    pub fn is_entry(nodes: &HashMap<NodeId, Node>, node: NodeId) -> bool {
+        nodes.get(&node).is_some_and(|entry| {
+            let parent = entry.parent.and_then(|parent| nodes.get(&parent));
+            let is_of_menus = matches!(entry.kind, WidgetKind::Menu | WidgetKind::MenuItem);
+            is_of_menus || parent.is_some_and(Node::is_menu)
+        })
     }
 
     /// The entries that a Menu or a Window is to show, and those in them.
@@ -552,7 +560,10 @@ impl Shared {
         match role.and_then(sys::edit_of) {
             Some(edit) => {
                 let window = self.edited_window(window);
-                sys::edit(self.main, window.as_deref(), edit, item);
+                // A key comes without a menu that has asked for it before.
+                if sys::can_edit(self.main, window.as_deref(), edit) {
+                    sys::edit(self.main, window.as_deref(), edit, item);
+                }
             }
             None => self.signal(node, Signal::Click),
         }
@@ -621,7 +632,10 @@ impl Shared {
         };
         if !repeats {
             self.chosen_with.set(key);
-            self.signal(item, Signal::Click);
+            let own = self.with_node(item, |entry| Some(entry.entry.as_ref()?.item.clone()));
+            if let Some(own) = own.flatten() {
+                self.choose_item(item, &own);
+            }
         }
         Press::Taken
     }

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
-    NSApplication, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
-    NSWindow,
+    NSApplication, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSPasteboard,
+    NSView, NSWindow,
 };
 use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
@@ -19,7 +19,7 @@ use nativane_core::{
 };
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, Imp, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
@@ -81,6 +81,41 @@ pub fn use_bars_that_take_no_room() {
         NSUserDefaults::standardUserDefaults()
             .setVolatileDomain_forName(&settings, NSArgumentDomain);
     }
+}
+
+static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// Has this process alone find a clipboard of its own instead of that of the user.
+pub fn use_a_clipboard_of_its_own() {
+    thread_local! {
+        // SAFETY: gives a new one, or nothing where the process has no way to the server.
+        static BOARD: Option<Retained<NSPasteboard>> =
+            unsafe { msg_send![NSPasteboard::class(), pasteboardWithUniqueName] };
+    }
+    extern "C-unwind" fn general(_: *const AnyClass, _: Sel) -> *mut NSPasteboard {
+        QUESTIONS.fetch_add(1, Ordering::Relaxed);
+        Option::map_or(
+            BOARD.with(Clone::clone),
+            std::ptr::null_mut(),
+            Retained::autorelease_return,
+        )
+    }
+    let class = NSPasteboard::class().metaclass();
+    // SAFETY: the method has this signature, and this is for the process alone.
+    unsafe {
+        let new = general as extern "C-unwind" fn(*const AnyClass, Sel) -> *mut NSPasteboard;
+        let new = std::mem::transmute::<
+            extern "C-unwind" fn(*const AnyClass, Sel) -> *mut NSPasteboard,
+            Imp,
+        >(new);
+        let class = std::ptr::from_ref(class).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(generalPasteboard), new, c"@@:".as_ptr());
+    }
+}
+
+/// How often AppKit or a test has asked for the clipboard since this was called last.
+pub fn questions_to_the_clipboard() -> usize {
+    QUESTIONS.swap(0, Ordering::Relaxed)
 }
 
 /// The variable that has this program run one of the functions for a process of its

@@ -1468,7 +1468,7 @@ impl Shared {
     fn observed(&self, node: NodeId) -> Option<Observed> {
         let nodes = self.nodes.borrow();
         // An entry of a menu has no place in the window.
-        let entry = nodes.get(&node).filter(|entry| entry.entry.is_none())?;
+        let entry = nodes.get(&node).filter(|_| !Self::is_entry(&nodes, node))?;
         let root = Self::top(&nodes, node)?;
         let window = nodes.get(&root)?.window.as_ref()?;
         let around = Self::surroundings(&nodes, node);
