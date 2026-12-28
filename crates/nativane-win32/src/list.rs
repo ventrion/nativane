@@ -7,7 +7,7 @@
 //! last: a step of the wheel moves what is in view before or after it, and nothing
 //! else. Where a row is among all others is computed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use nativane_core::{
@@ -166,9 +166,53 @@ impl Shared {
         }
     }
 
-    pub fn forget_item(&self, item: HWND) {
-        self.names.forget_in_group(item);
-        self.parts.borrow_mut().remove(&(item.0 as isize));
+    pub fn forget_part(&self, part: HWND) {
+        self.names.forget_in_group(part);
+        self.parts.borrow_mut().remove(&(part.0 as isize));
+    }
+
+    /// Takes the windows of rows that have to last out of what is about to be destroyed,
+    /// and moves them into the hub: that of a detached row in a List that goes, and that
+    /// of a row that goes while a control lives that was made in it. Puts those that were
+    /// kept before among what is destroyed, once their last control is.
+    pub fn keep_row_windows(&self, destroyed: &mut Vec<HWND>) {
+        if destroyed.is_empty() {
+            return;
+        }
+        let key = |window: &HWND| window.0 as isize;
+        let going: HashSet<isize> = destroyed.iter().map(key).collect();
+        let (mut moved, mut needed) = (Vec::new(), HashSet::new());
+        for entry in self.nodes.borrow_mut().values_mut() {
+            let made_in = entry.control.as_ref().and_then(|c| c.made_in_row);
+            needed.extend(made_in.as_ref().map(key));
+            let item = entry.item.as_mut();
+            if let Some(item) = item.filter(|item| going.contains(&key(&item.inside))) {
+                // It is hidden, as it has left its List.
+                (item.inside, item.is_ordered) = (self.hub, false);
+                moved.push(item.handle);
+            }
+        }
+        let mut kept = self.kept_rows.take();
+        kept.retain(|window| {
+            let is_needed = needed.contains(&key(window));
+            if !is_needed {
+                destroyed.push(*window);
+            }
+            is_needed
+        });
+        destroyed.retain(|window| {
+            let is_needed = needed.contains(&key(window));
+            if is_needed {
+                kept.push(*window);
+                moved.push(*window);
+            }
+            !is_needed
+        });
+        self.kept_rows.replace(kept);
+        // Before what they are in is destroyed.
+        for window in moved {
+            sys::move_into(window, self.hub);
+        }
     }
 
     /// Has each List show its rows as the core has said it.

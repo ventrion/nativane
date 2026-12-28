@@ -158,6 +158,9 @@ pub(crate) struct Shared {
     handles: RefCell<HashMap<isize, NodeId>>,
     /// The windows in the Lists that are no control of a node, in the same way.
     pub parts: RefCell<HashMap<isize, Part>>,
+    /// The windows of rows that are gone, which wait in the hub while a control that was
+    /// made in one of them lives.
+    pub kept_rows: RefCell<Vec<HWND>>,
     /// By the scale.
     fonts: RefCell<HashMap<u32, Rc<FontSet>>>,
     theme: RefCell<Rc<Theme>>,
@@ -287,6 +290,7 @@ impl Win32Backend {
             opened: RefCell::default(),
             handles: RefCell::default(),
             parts: RefCell::default(),
+            kept_rows: RefCell::default(),
             fonts: RefCell::default(),
             theme: RefCell::new(Rc::new(Theme::new(is_dark()))),
             busy: Cell::new(0),
@@ -714,7 +718,8 @@ impl Shared {
                 font: &fonts.font,
                 dpi,
             };
-            // What is in a row goes with it, so it can be made there, which saves a move.
+            // What is in a row can be made there, which saves a move. The window around
+            // the row then lasts as long as it, see `keep_row_windows`.
             let is_made_here = had.is_none() && matches!(holder, Holder::Row(_));
             let has_new_options = had
                 .as_ref()
@@ -725,7 +730,7 @@ impl Shared {
                     // A text control tells the window that it was made in, also
                     // when it is in another since. So all are made in the hub,
                     // which lasts, or in the window around their row, which is
-                    // destroyed with them.
+                    // made to last as long.
                     let first = if is_made_here { inside } else { self.hub };
                     let is_shown = is_made_here && is_visible;
                     let value = value.as_ref();
@@ -833,6 +838,10 @@ impl Shared {
                 entry.control = Some(Control {
                     handle,
                     inside,
+                    made_in_row: match &had {
+                        Some(had) => had.made_in_row,
+                        None => is_made_here.then_some(inside),
+                    },
                     dpi,
                     place,
                     is_beyond,
@@ -952,6 +961,10 @@ impl Shared {
                 sys::repaint_all(window);
             }
         }
+        // Before anything is measured for the new look.
+        if has_new_look || is_remeasured {
+            self.fonts.borrow().values().for_each(|f| f.forget_sizes());
+        }
         let is_old = |(dpi, fonts): (&u32, &Rc<FontSet>)| sys::font_key(*dpi) != fonts.key;
         let has_other_font = self.fonts.borrow().iter().any(is_old);
         if has_other_font {
@@ -975,9 +988,6 @@ impl Shared {
         if has_new_look && !has_other_font || is_remeasured {
             self.renew_messages();
         }
-        if has_new_look || is_remeasured {
-            self.fonts.borrow().values().for_each(|f| f.forget_sizes());
-        }
         if has_other_font || has_other_bars || is_remeasured {
             self.sink.invalidate_measurements();
         }
@@ -996,13 +1006,14 @@ impl Shared {
             node.question.is_some() || !node.label.is_empty() || !node.description.is_empty();
         let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
         if let Some(item) = &node.item {
-            self.forget_item(item.handle);
+            // It may stay a while, and is told of its controls until then.
+            self.names.forget_in_group(item.handle);
         }
         if let Some(list) = handle.filter(|_| node.kind == WidgetKind::List) {
             self.names.forget_in_group(list);
         }
         if let Some(ring) = node.list.ring {
-            self.forget_item(ring);
+            self.forget_part(ring);
         }
         let is_group = node.kind == WidgetKind::RadioGroup;
         if let Some(group) = handle.filter(|_| is_group) {
@@ -1288,13 +1299,14 @@ impl Shared {
         let topmost: Vec<NodeId> = {
             let nodes = self.nodes.borrow();
             let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
-            let is_covered = |node: &NodeId| {
-                let mut above = std::iter::successors(parent(node), parent);
-                above.any(|above| batch.changed.contains(&above))
-            };
-            let changed = batch.changed.iter();
             // A row that has left its List goes as it is, with the window around it.
             let is_left = |node: &NodeId| parent(node).is_none() && is_row(&nodes, *node);
+            // What is put into one of these is not synced with it.
+            let is_covered = |node: &NodeId| {
+                let mut above = std::iter::successors(parent(node), parent);
+                above.any(|above| batch.changed.contains(&above) && !is_left(&above))
+            };
+            let changed = batch.changed.iter();
             let changed = changed
                 .filter(|node| nodes.contains_key(node) && !is_covered(node) && !is_left(node));
             changed.copied().collect()
@@ -1302,7 +1314,9 @@ impl Shared {
         for node in topmost {
             self.sync(node)?;
         }
-        self.leave_list(&batch.removed);
+        // Also what is put somewhere: a row that was detached turns ago leaves its List then.
+        let moved = batch.removed.iter().chain(&batch.inserted);
+        self.leave_list(&moved.copied().collect::<Vec<_>>());
         self.settle_views();
         self.settle_lists()?;
         self.settle_tables();
@@ -1314,9 +1328,11 @@ impl Shared {
         }
         drop(batch.popups);
         self.hide_dialogs(&batch.destroyed);
+        self.keep_row_windows(&mut batch.destroyed);
         for handle in batch.destroyed {
             sys::destroy(handle);
             self.handles.borrow_mut().remove(&(handle.0 as isize));
+            self.parts.borrow_mut().remove(&(handle.0 as isize));
         }
         let windows: HashSet<NodeId> = {
             let nodes = self.nodes.borrow();
