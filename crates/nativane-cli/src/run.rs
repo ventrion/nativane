@@ -589,6 +589,13 @@ fn refused(front: Front, error: &Error) -> Failure {
                  hidden."
             ),
         ),
+        Refusal::Covered => (
+            "covered",
+            format!(
+                "Answer the Dialog as a user would, or close it; {tree} shows what is in it, with \
+                 the window that it is over as its owner."
+            ),
+        ),
         Refusal::Disabled => (
             "disabled",
             format!(

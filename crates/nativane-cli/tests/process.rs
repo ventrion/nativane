@@ -251,7 +251,7 @@ fn resize_prints_the_window_at_its_new_size() {
 
     let refused = place.run(&["resize", "name", "600x400"]);
     assert_eq!(code(&refused), 3, "{}", err(&refused));
-    let why = "name: only a Window can be resized, not a TextInput";
+    let why = "name: only a Window or Dialog can be resized, not a TextInput";
     assert!(err(&refused).contains(why), "{}", err(&refused));
 }
 

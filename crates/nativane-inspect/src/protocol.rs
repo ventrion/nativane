@@ -302,6 +302,8 @@ pub struct ErrorData {
 pub enum Refusal {
     /// The node or an ancestor is invisible.
     Hidden,
+    /// A Dialog is in front of the window of the node, and has to be closed first.
+    Covered,
     /// The node or an ancestor is disabled.
     Disabled,
     /// The control has no such operation, or the backend no such capability.
@@ -343,7 +345,12 @@ pub struct Node {
     /// is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
-    /// Whether the node and all its ancestors are visible.
+    /// For a root that was opened over another one, such as a Dialog, the path of
+    /// that one. Left out for any other node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Whether the node and all its ancestors are visible, and for a Dialog and what
+    /// is in it the windows that it is over.
     pub visible: bool,
     /// Whether the node and all its ancestors are enabled.
     pub enabled: bool,

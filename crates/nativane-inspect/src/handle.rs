@@ -602,6 +602,7 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
     app.perform(node, &action).map_err(|error| {
         let reason = match error {
             ActionError::Hidden => Refusal::Hidden,
+            ActionError::Covered(_) => Refusal::Covered,
             ActionError::Disabled => Refusal::Disabled,
             ActionError::Unsupported => Refusal::Unsupported,
             ActionError::NotReady => Refusal::NotReady,
@@ -624,7 +625,21 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
             _ if reason == Refusal::Unsupported && action == Action::ScrollTo => {
                 format!("{}: the node is in no ScrollView", params.target)
             }
-            _ => format!("{}: {error}", params.target),
+            _ => match error {
+                ActionError::Covered(front) => {
+                    let snapshot = Snapshot::take(app);
+                    let front = snapshot.position(front).map(|front| {
+                        let kind = snapshot.entries[front].kind.name();
+                        format!("the {kind} {:?}", snapshot.path(front))
+                    });
+                    format!(
+                        "{}: {} is in front of its window and has to be closed first",
+                        params.target,
+                        front.unwrap_or_default()
+                    )
+                }
+                _ => format!("{}: {error}", params.target),
+            },
         };
         refused(reason, message)
     })?;
@@ -635,13 +650,22 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
 fn no_resize(app: &Application, kind: WidgetKind) -> String {
     let capabilities = &app.backend_info().capabilities;
     // A platform that shows one window inside something else decides its size.
-    if kind == WidgetKind::Window && !capabilities.contains(&Capability::MultipleWindows) {
+    let is_in_page = !capabilities.contains(&Capability::MultipleWindows);
+    if kind == WidgetKind::Dialog && is_in_page {
+        return "a Dialog in a page has no border to drag; its width and height decide its size, \
+                or its content"
+            .into();
+    }
+    if kind == WidgetKind::Window && is_in_page {
         let message = "the page decides the size of a Window; whoever controls the page should \
                        change the size of its viewport or of the element with the application \
                        instead, for example with Playwright's setViewportSize";
         return message.into();
     }
-    format!("only a Window can be resized, not a {}", kind.name())
+    format!(
+        "only a Window or Dialog can be resized, not a {}",
+        kind.name()
+    )
 }
 
 /// The node of which `screenshot` wants a picture.

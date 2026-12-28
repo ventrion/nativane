@@ -243,7 +243,9 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     if let Some(content) = &node.content {
         parts.push(format!("content={}", quoted(content)));
     }
-    let text = if node.kind == "Window" {
+    let owner = node.owner.as_ref();
+    parts.extend(owner.map(|owner| format!("owner={}", targets.of("", owner))));
+    let text = if ["Window", "Dialog"].contains(&node.kind.as_str()) {
         "title"
     } else {
         "text"

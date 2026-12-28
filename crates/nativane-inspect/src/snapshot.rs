@@ -28,6 +28,8 @@ pub(crate) struct Snapshot {
 pub(crate) struct Entry {
     pub node: NodeId,
     pub kind: WidgetKind,
+    /// The index of the root that a root was opened over.
+    pub owner: Option<usize>,
     /// The type of the widget in a NativeHost, as the platform names it.
     pub content: Option<String>,
     pub children: Vec<usize>,
@@ -77,12 +79,18 @@ impl Snapshot {
         let roots = app.roots();
         let paths = root_paths(app, &roots);
         for (root, path) in roots.into_iter().zip(paths) {
+            // An owner comes before what is over it.
+            let owner = app.owner(root).ok().flatten();
+            let owner = owner.and_then(|owner| snapshot.position(owner));
             let above = Above {
                 path,
-                visible: true,
+                visible: owner.is_none_or(|owner| snapshot.entries[owner].visible),
                 enabled: true,
             };
             let root = snapshot.add(app, root, above);
+            if let Some(root) = root {
+                snapshot.entries[root].owner = owner;
+            }
             snapshot.roots.extend(root);
         }
         snapshot
@@ -134,6 +142,7 @@ impl Snapshot {
             node,
             kind,
             content: None,
+            owner: None,
             children: Vec::new(),
             id,
             path: above.path.clone(),
@@ -231,6 +240,7 @@ impl Snapshot {
             path: self.path(index),
             kind: entry.kind.name().into(),
             content: entry.content.clone(),
+            owner: entry.owner.map(|owner| self.path(owner)),
             visible: entry.visible,
             enabled: entry.enabled,
             focused: observed.is_some_and(|observed| observed.focused),
