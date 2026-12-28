@@ -12,8 +12,8 @@
 use std::collections::BTreeSet;
 
 use nativane::untyped::{
-    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, Value,
-    ValueType, WidgetKind,
+    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, ScrollAxis,
+    Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -78,8 +78,12 @@ impl Coverage {
     }
 
     pub(crate) fn action(&mut self, kind: &str, action: ActionKind) {
-        let action = action_name(action);
-        self.0.insert(format!("action {kind}.{action}"));
+        let name = action_name(action);
+        // The same for every kind.
+        self.0.insert(match action {
+            ActionKind::ScrollTo => format!("action {name}"),
+            _ => format!("action {kind}.{name}"),
+        });
     }
 
     /// A scenario that needs this has passed.
@@ -123,37 +127,32 @@ pub(crate) fn action_name(action: ActionKind) -> &'static str {
         ActionKind::Toggle => "toggle",
         ActionKind::Submit => "submit",
         ActionKind::Focus => "focus",
+        ActionKind::ScrollTo => "scroll_to",
         ActionKind::Close => "close",
         ActionKind::Resize => "resize",
     }
 }
 
-/// Everything that has to be covered, and the capabilities that the backend
-/// does not have, which nothing can cover.
-fn spec(capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
-    let mut entries = Coverage::default();
-    for kind in WidgetKind::ALL {
-        let name = kind.name();
-        for property in kind.properties() {
-            entries.property(name, property.name());
-            for value in enum_values(*property) {
-                if property.default_value() != Value::Enum(value) {
-                    entries.value(*property, value.name());
-                }
-            }
-        }
-        for event in kind.events() {
-            entries.event(name, event.kind.name());
-            for action in actions_for(event.kind, event.property) {
-                entries.action(name, *action);
-            }
-        }
-    }
+/// Whether a backend does not have this kind yet. The API spec says so, and only
+/// while a milestone is built.
+pub fn is_unfinished(kind: WidgetKind, backend: &str) -> bool {
+    kind.unfinished().contains(&backend)
+}
+
+/// Everything that has to be covered, and what nothing can cover on this backend:
+/// the capabilities that it does not have, and the kinds that it does not have
+/// yet.
+fn spec(backend: &str, capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let is_there = |kind: &&WidgetKind| !is_unfinished(**kind, backend);
+    let mut entries = of_kinds(WidgetKind::ALL.iter().filter(is_there));
+    let unfinished = WidgetKind::ALL.iter().filter(|kind| !is_there(kind));
+    let mut impossible = of_kinds(unfinished);
+    impossible.0.retain(|entry| !entries.0.contains(entry));
     let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
-    let mut impossible = Coverage::default();
     for kind in WidgetKind::ALL.iter().filter(|kind| kind.is_focusable()) {
         // A NativeHost takes the focus only with something in it.
         let can = *kind != WidgetKind::NativeHost || has(Capability::NativeHost);
+        let can = can && !is_unfinished(*kind, backend);
         let list = if can { &mut entries } else { &mut impossible };
         list.action(kind.name(), ActionKind::Focus);
     }
@@ -174,6 +173,32 @@ fn spec(capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
     (entries.0, impossible.0)
 }
 
+/// What these kinds have, apart from the focus and the capabilities.
+fn of_kinds<'a>(kinds: impl Iterator<Item = &'a WidgetKind>) -> Coverage {
+    let mut entries = Coverage::default();
+    for &kind in kinds {
+        let name = kind.name();
+        for property in kind.properties() {
+            entries.property(name, property.name());
+            for value in enum_values(*property) {
+                if property.default_value() != Value::Enum(value) {
+                    entries.value(*property, value.name());
+                }
+            }
+        }
+        for event in kind.events() {
+            entries.event(name, event.kind.name());
+            for action in actions_for(event.kind, event.property) {
+                entries.action(name, *action);
+            }
+        }
+        if kind == WidgetKind::ScrollView {
+            entries.action(name, ActionKind::ScrollTo);
+        }
+    }
+    entries
+}
+
 /// Every value that a property of an enum can have; none for any other.
 pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
     let ValueType::Enum(id) = property.value_type() else {
@@ -184,6 +209,10 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
         EnumId::AlignSelf => {
             let values = AlignSelf::ALL.iter().copied();
             values.map(EnumValue::AlignSelf).collect()
+        }
+        EnumId::ScrollAxis => {
+            let values = ScrollAxis::ALL.iter().copied();
+            values.map(EnumValue::ScrollAxis).collect()
         }
         EnumId::Justify => {
             let values = Justify::ALL.iter().copied();
@@ -210,9 +239,10 @@ fn actions_for(event: EventKind, property: Option<PropertyId>) -> &'static [Acti
 }
 
 /// Compares what the scenarios have covered with the spec, in both directions,
-/// for a backend with these capabilities. Returns one line for each difference.
-pub fn differences(covered: &Coverage, capabilities: &[String]) -> Vec<String> {
-    let (spec, impossible) = spec(capabilities);
+/// for this backend, which has these capabilities. Returns one line for each
+/// difference.
+pub fn differences(covered: &Coverage, backend: &str, capabilities: &[String]) -> Vec<String> {
+    let (spec, impossible) = spec(backend, capabilities);
     let missing = spec.difference(&covered.0);
     let missing = missing.map(|e| format!("{e}: no scenario covers it"));
     let is_known = |e: &&String| spec.contains(*e) || impossible.contains(*e);
@@ -226,7 +256,7 @@ mod tests {
     use super::*;
 
     fn all() -> BTreeSet<String> {
-        spec(&[]).0
+        spec("headless", &[]).0
     }
 
     #[test]
@@ -241,34 +271,45 @@ mod tests {
         assert!(!is_there("action NativeHost.focus"));
         assert!(!is_there("action Window.resize"));
         assert!(
-            spec(&["multiple_windows".into()])
+            spec("headless", &["multiple_windows".into()])
                 .0
                 .contains("action Window.resize")
         );
         assert!(
-            spec(&["native_host".into()])
+            spec("headless", &["native_host".into()])
                 .0
                 .contains("action NativeHost.focus")
         );
         assert!(
-            spec(&["screenshot".into()])
+            spec("headless", &["screenshot".into()])
                 .0
                 .contains("capability screenshot")
         );
     }
 
     #[test]
+    fn a_kind_that_is_not_finished_need_not_be_covered() {
+        for kind in WidgetKind::ALL {
+            for backend in kind.unfinished() {
+                let entry = format!("property {}.id", kind.name());
+                let (needed, impossible) = spec(backend, &[]);
+                assert!(!needed.contains(&entry) && impossible.contains(&entry));
+            }
+        }
+    }
+
+    #[test]
     fn every_difference_from_the_spec_is_named() {
         let mut covered = Coverage(all());
-        assert_eq!(differences(&covered, &[]), [""; 0]);
+        assert_eq!(differences(&covered, "headless", &[]), [""; 0]);
         // Whoever has the capability says so.
         covered.0.insert("capability screenshot".into());
-        assert_eq!(differences(&covered, &[]), [""; 0]);
+        assert_eq!(differences(&covered, "headless", &[]), [""; 0]);
 
         covered.0.remove("property Label.text");
         covered.0.insert("event Label.blink".into());
         assert_eq!(
-            differences(&covered, &[]),
+            differences(&covered, "headless", &[]),
             [
                 "property Label.text: no scenario covers it",
                 "event Label.blink: not in the spec",

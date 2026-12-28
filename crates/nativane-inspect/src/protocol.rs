@@ -184,6 +184,8 @@ pub enum ActionKind {
     Submit,
     /// Give it the keyboard focus.
     Focus,
+    /// Scroll the ScrollViews that it is in until it is in view.
+    ScrollTo,
     /// Ask to close a window, like its close button.
     Close,
     /// Change the size of the content area of a window, like dragging its
@@ -348,10 +350,16 @@ pub struct Node {
     /// Whether it has the keyboard focus.
     pub focused: bool,
     /// Where the platform really shows the node, relative to its parent; null
-    /// if it does not show it.
+    /// if it does not show it. In a ScrollView it does not change by scrolling.
     pub frame: Option<Frame>,
-    /// The same relative to the content area of its window.
+    /// The same relative to the content area of its window, as it is scrolled
+    /// now. In a ScrollView it may lie outside of the window.
     pub window_frame: Option<Frame>,
+    /// True if the user has to scroll to see anything of the node, as all of it
+    /// is outside of the view of a ScrollView around it. Any action scrolls there
+    /// first. Left out if it is false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub out_of_view: bool,
     /// The node's own properties that differ from the default, and always the
     /// one that the user edits (`value`, `checked`).
     pub properties: BTreeMap<String, PropertyValue>,
@@ -750,7 +758,7 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
     let action: ActionKind = serde_json::from_value(name.clone()).map_err(|_| {
         invalid_params(format!(
             "\"action\" must be \"click\", \"set_value\", \"toggle\", \"submit\", \"focus\", \
-             \"close\" or \"resize\", not {name}"
+             \"scroll_to\", \"close\" or \"resize\", not {name}"
         ))
     })?;
     let value = match params.optional("value") {

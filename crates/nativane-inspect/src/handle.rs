@@ -557,6 +557,7 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         (ActionKind::Toggle, None) => Action::Toggle,
         (ActionKind::Submit, None) => Action::Submit,
         (ActionKind::Focus, None) => Action::Focus,
+        (ActionKind::ScrollTo, None) => Action::ScrollTo,
         (ActionKind::Close, None) => Action::Close,
         (ActionKind::Resize, Some(value)) => {
             let size = match &value {
@@ -613,6 +614,9 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
             ),
             _ if reason == Refusal::Unsupported && matches!(action, Action::Resize { .. }) => {
                 format!("{}: {}", params.target, no_resize(app, kind))
+            }
+            _ if reason == Refusal::Unsupported && action == Action::ScrollTo => {
+                format!("{}: the node is in no ScrollView", params.target)
             }
             _ => format!("{}: {error}", params.target),
         };

@@ -25,7 +25,8 @@ pub(crate) fn check(ui: &mut Driver) {
     let around = format!("{WINDOW}/column[0]");
     ui.expect_children(&around, &ids.collect::<Vec<_>>());
 
-    for node in &nodes {
+    let is_there = |node: &&SampleNode| !ui.lacks(&node.kind);
+    for node in nodes.iter().filter(is_there).collect::<Vec<_>>() {
         node.events.iter().for_each(|event| cause(ui, node, event));
     }
 }

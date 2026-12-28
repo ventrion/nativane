@@ -65,6 +65,8 @@ fn is_zero_size(entry: &Entry) -> bool {
         WidgetKind::Label => !entry.text(PropertyId::Text).trim().is_empty(),
         // Also an empty one, where the application meant something to be.
         WidgetKind::NativeHost => true,
+        // It has given way so far that nothing of its content can be seen.
+        WidgetKind::ScrollView => !entry.children.is_empty(),
         kind => is_control(kind),
     };
     has_content && !has_area(observed.frame)
@@ -178,6 +180,15 @@ fn mismatch(entry: &Entry) -> Option<Issue> {
     })
 }
 
+/// Whether the user can scroll to what sticks out of a node at this side.
+fn can_scroll(entry: &Entry, side: Side) -> bool {
+    if entry.kind != WidgetKind::ScrollView {
+        return false;
+    }
+    let is_horizontal = entry.text(PropertyId::Axis) == "horizontal";
+    matches!(side, Side::Left | Side::Right) == is_horizontal
+}
+
 /// How far children stick out of a node, once for each side.
 fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>) {
     let entry = &snapshot.entries[parent];
@@ -192,6 +203,9 @@ fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>
         .filter_map(|child| Some((*child, snapshot.entries[*child].observed?.frame)))
         .collect();
     for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+        if can_scroll(entry, side) {
+            continue;
+        }
         let distance = |child: Rect| match side {
             Side::Left => -child.x,
             Side::Top => -child.y,

@@ -275,6 +275,7 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         (node.focused, "focused"),
         (!node.enabled, "disabled"),
         (!node.visible, "hidden"),
+        (node.out_of_view, "out-of-view"),
         (node.visible && node.frame.is_none(), "not-shown"),
     ];
     let states = states.into_iter().filter(|(is, _)| *is);

@@ -14,6 +14,7 @@ mod resizing;
 mod row;
 mod rows;
 mod screenshot;
+mod scrolling;
 mod separator;
 mod text;
 mod text_input;
@@ -37,6 +38,7 @@ pub static SCENARIOS: &[Scenario] = &[
     containers::CONTAINERS,
     items::COLUMN,
     items::ROW,
+    items::SCROLL_VIEW,
     items::LABEL,
     items::BUTTON,
     items::TEXT_INPUT,
@@ -50,6 +52,9 @@ pub static SCENARIOS: &[Scenario] = &[
     row::ROW,
     rows::ROWS,
     screenshot::SCREENSHOT,
+    screenshot::SCROLLED,
+    scrolling::SCROLLING,
+    scrolling::VIEWS,
     text::LABEL_TEXT,
     text_input::TEXT_INPUT,
     turns::DESTRUCTION,

@@ -268,6 +268,7 @@ fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Co
         ActionKind::Toggle => Command::Toggle { target },
         ActionKind::Submit => Command::Submit { target },
         ActionKind::Focus => Command::Focus { target },
+        ActionKind::ScrollTo => Command::ScrollTo { target },
         ActionKind::Close => Command::Close { target },
         ActionKind::Resize => Command::Resize {
             target,
@@ -362,7 +363,7 @@ fn tools() -> Vec<Tool> {
                 "target": target,
                 "action": {
                     "type": "string",
-                    "enum": ["click", "set_value", "toggle", "submit", "focus", "close", "resize"],
+                    "enum": ["click", "set_value", "toggle", "submit", "focus", "scroll_to", "close", "resize"],
                     "description": "submit is Enter in an input; close and resize are for a window"
                 },
                 "value": {

@@ -16,7 +16,7 @@ use taffy::prelude as tf;
 use taffy::{CacheTree, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree};
 
 use super::style;
-use crate::{MeasureRequest, NodeId, Size};
+use crate::{Insets, MeasureRequest, NodeId, Size};
 
 /// Asks the backend about a leaf. The answer is finite and not negative.
 pub(super) type Measure<'a> = dyn FnMut(NodeId, MeasureRequest) -> Size + 'a;
@@ -43,12 +43,22 @@ struct FlexBox {
     cache: taffy::Cache,
     /// The same for the least height, see [`Solver::min_height_at`].
     least_cache: Option<Box<taffy::Cache>>,
-    /// Whether it may get lower than its content needs.
-    gives_way: bool,
-    /// The axis on which it scrolls, if it does.
-    scrolls: Option<tf::FlexDirection>,
+    way: Way,
     /// The position in the parent, and the size.
     frame: [f32; 4],
+}
+
+/// How a container differs from a Column and a Row.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct Way {
+    /// Whether it may get lower than its content needs.
+    pub gives_way: bool,
+    /// The axis on which it scrolls, if it does.
+    pub scrolls: Option<tf::FlexDirection>,
+    /// What its control keeps for itself. It surrounds the children like a
+    /// padding, but in its own container it does not count as one, just as what a
+    /// leaf control has around its content.
+    pub insets: Insets,
 }
 
 struct Leaf {
@@ -60,7 +70,7 @@ struct Leaf {
 impl FlexBox {
     fn new(style: tf::Style, leaf: Option<Leaf>) -> Self {
         FlexBox {
-            container_style: as_container(&style),
+            container_style: as_container(&style, &Way::default()),
             style,
             parent: None,
             children: Vec::new(),
@@ -68,8 +78,7 @@ impl FlexBox {
             widths: [None; 2],
             cache: taffy::Cache::new(),
             least_cache: None,
-            gives_way: false,
-            scrolls: None,
+            way: Way::default(),
             frame: [0.0; 4],
         }
     }
@@ -84,18 +93,22 @@ impl FlexBox {
 
 /// The parent applies the limits of a box. Taffy would do so in the box too,
 /// and then `shrink` counted from a size that is already limited.
-fn as_container(style: &tf::Style) -> tf::Style {
+fn as_container(style: &tf::Style, way: &Way) -> tf::Style {
     let auto = tf::LengthPercentageAuto::auto();
     let no_limit = tf::Size {
         width: auto,
         height: auto,
     };
-    tf::Style {
+    let mut container = tf::Style {
         size: tf::Size::auto(),
         min_size: no_limit,
         max_size: no_limit,
         ..style.clone()
+    };
+    if way.insets != Insets::default() {
+        style::set_padding(&mut container, way.insets);
     }
+    container
 }
 
 /// The number of a handle is never zero, so this is no node.
@@ -157,23 +170,13 @@ impl Boxes {
         self.outdate(parent);
     }
 
-    pub fn set_style(&mut self, node: NodeId, style: tf::Style) {
+    pub fn set_style(&mut self, node: NodeId, style: tf::Style, way: Way) {
         if let Some(entry) = self.0.get_mut(&id(node))
-            && entry.style != style
+            && (entry.way != way || entry.style != style)
         {
-            entry.container_style = as_container(&style);
+            entry.container_style = as_container(&style, &way);
             entry.style = style;
-            self.outdate(id(node));
-        }
-    }
-
-    /// Whether the box may get lower than its content needs, and the axis on
-    /// which it scrolls, if it does.
-    pub fn set_way(&mut self, node: NodeId, gives_way: bool, scrolls: Option<tf::FlexDirection>) {
-        if let Some(entry) = self.0.get_mut(&id(node))
-            && (entry.gives_way, entry.scrolls) != (gives_way, scrolls)
-        {
-            (entry.gives_way, entry.scrolls) = (gives_way, scrolls);
+            entry.way = way;
             self.outdate(id(node));
         }
     }
@@ -303,7 +306,7 @@ impl Solver<'_> {
             }
             _ => entry.style.flex_shrink > 0.0,
         };
-        entry.gives_way && entry.style.size.height.is_auto() && is_flexible
+        entry.way.gives_way && entry.style.size.height.is_auto() && is_flexible
     }
 
     /// Lays the area out in this size.
@@ -348,9 +351,9 @@ impl Solver<'_> {
             return width;
         }
         let leaf = entry.leaf.as_ref().map(|leaf| leaf.node);
-        let width = if !is_max && entry.scrolls == Some(tf::FlexDirection::Row) {
+        let width = if !is_max && entry.way.scrolls == Some(tf::FlexDirection::Row) {
             // Of what scrolls horizontally any part can be shown.
-            style::padding(&entry.style)[0]
+            style::padding(&entry.container_style)[0]
         } else if let Some(leaf) = leaf {
             let request = if is_max {
                 MeasureRequest::MaxContent
@@ -387,7 +390,7 @@ impl Solver<'_> {
         node: tf::NodeId,
         known: tf::Size<Option<f32>>,
     ) -> Vec<(tf::NodeId, [f32; 2])> {
-        let container = &self.entry(node).style;
+        let container = &self.entry(node).container_style;
         let is_row = container.flex_direction == tf::FlexDirection::Row;
         let (align, [padding_width, _]) = (container.align_items, style::padding(container));
         let inner_width = known.width.map(|width| (width - padding_width).max(0.0));
@@ -606,9 +609,9 @@ impl LayoutPartialTree for Solver<'_> {
             },
             ..inputs
         };
-        let is_view = entry.scrolls == Some(tf::FlexDirection::Column);
+        let is_view = entry.way.scrolls == Some(tf::FlexDirection::Column);
         if self.is_least && is_view && known_height.is_none() {
-            let height = least_height;
+            let [_, height] = style::padding(&entry.container_style);
             return LayoutOutput::from_outer_size(tf::Size { width, height });
         }
         taffy::compute_cached_layout(self, node, inputs, |solver, node, inputs| {

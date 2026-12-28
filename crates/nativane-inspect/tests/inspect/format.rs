@@ -302,7 +302,7 @@ fn a_message_says_what_to_send() {
         (
             "action",
             r#"{"target":"a","action":"fly"}"#,
-            r#""action" must be "click", "set_value", "toggle", "submit", "focus", "close" or "resize", not "fly""#,
+            r#""action" must be "click", "set_value", "toggle", "submit", "focus", "scroll_to", "close" or "resize", not "fly""#,
         ),
         (
             "action",

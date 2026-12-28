@@ -110,10 +110,20 @@ mod suite {
                 let reason = format!("the backend has no {}", capability.name());
                 return Ok(Completion::ignored_with(reason));
             }
-            let mut covered = self.attempt(scenario, |mut driver| {
+            let covered = self.attempt(scenario, |mut driver| {
+                if let Some(kind) = driver.unfinished() {
+                    return Err(kind);
+                }
                 (scenario.check)(&mut driver);
-                driver.finish()
+                Ok(driver.finish())
             })?;
+            let mut covered = match covered {
+                Ok(covered) => covered,
+                Err(kind) => {
+                    let reason = format!("the backend has no {} yet", kind.name());
+                    return Ok(Completion::ignored_with(reason));
+                }
+            };
             scenario.needs.iter().for_each(|c| covered.capability(*c));
             self.covered().push((scenario, covered));
             Ok(Completion::Completed)
@@ -225,7 +235,11 @@ mod suite {
         }
 
         fn compare_coverage(&self) -> Result<(), Failed> {
-            let differences = differences(&self.all_covered(), self.capabilities());
+            let differences = differences(
+                &self.all_covered(),
+                self.launcher.backend(),
+                self.capabilities(),
+            );
             if differences.is_empty() {
                 return Ok(());
             }

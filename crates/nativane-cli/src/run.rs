@@ -27,6 +27,7 @@ pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
         Command::Toggle { target } => act(cli, target, ActionKind::Toggle),
         Command::Submit { target } => act(cli, target, ActionKind::Submit),
         Command::Focus { target } => act(cli, target, ActionKind::Focus),
+        Command::ScrollTo { target } => act(cli, target, ActionKind::ScrollTo),
         Command::Close { target } => act(cli, target, ActionKind::Close),
         Command::Resize { target, size } => resize(cli, target, size),
         Command::Screenshot {

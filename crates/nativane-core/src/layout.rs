@@ -15,7 +15,7 @@ use taffy::prelude as tf;
 
 use crate::application::Inner;
 use crate::{Insets, LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
-use boxes::Boxes;
+use boxes::{Boxes, Way};
 pub use style::MAX_LENGTH;
 
 /// What the sink has been told and the engine has not yet seen. The engine is
@@ -318,9 +318,6 @@ impl Engine {
             style.flex_shrink = 0.0;
             style.align_self = None;
         }
-        if let Some(insets) = entry.insets {
-            style::set_padding(&mut style, insets);
-        }
         // As the minimum size `auto` of a container that scrolls is in CSS.
         let is_horizontal = scrolls(entry) == Some(tf::FlexDirection::Row);
         if entry.gives_way && style.min_size.height.is_auto() {
@@ -328,9 +325,13 @@ impl Engine {
         } else if is_horizontal && style.min_size.width.is_auto() {
             style.min_size.width = tf::LengthPercentageAuto::length(0.0);
         }
-        self.boxes.set_way(node, entry.gives_way, scrolls(entry));
         style::floor_at_padding(&mut style);
-        self.boxes.set_style(node, style);
+        let way = Way {
+            gives_way: entry.gives_way,
+            scrolls: scrolls(entry),
+            insets: entry.insets.unwrap_or_default(),
+        };
+        self.boxes.set_style(node, style, way);
     }
 
     fn content_changed(&mut self, node: NodeId) {

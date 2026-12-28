@@ -39,6 +39,7 @@ pub(crate) struct Entry {
     /// `None` if the platform does not show the node, or before
     /// [`Snapshot::look`].
     pub observed: Option<Observed>,
+    pub out_of_view: bool,
     /// The frame that the core has computed, if it does the layout.
     pub computed: Option<Rect>,
     pub issues: Vec<Issue>,
@@ -92,6 +93,7 @@ impl Snapshot {
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
+            entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
             entry.computed = app.computed_frame(entry.node).ok().flatten();
         }
         let is_outdated = |root: &usize| app.is_current(self.entries[*root].node) == Ok(false);
@@ -138,6 +140,7 @@ impl Snapshot {
             visible,
             enabled,
             observed: None,
+            out_of_view: false,
             computed: None,
             issues: Vec::new(),
             properties: properties(app, node, kind),
@@ -233,6 +236,7 @@ impl Snapshot {
             focused: observed.is_some_and(|observed| observed.focused),
             frame: observed.map(|observed| frame(observed.frame)),
             window_frame: observed.map(|observed| frame(observed.window_frame)),
+            out_of_view: entry.out_of_view,
             properties: entry.properties.clone(),
             issues: entry.issues.clone(),
             children: entry

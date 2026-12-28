@@ -110,6 +110,8 @@ enum Command {
     Submit { target: String },
     /// Give a node the keyboard focus
     Focus { target: String },
+    /// Scroll until a node is in view
+    ScrollTo { target: String },
     /// Ask a window to close, like its close button
     Close { target: String },
     /// Change the size of a window, like dragging its border

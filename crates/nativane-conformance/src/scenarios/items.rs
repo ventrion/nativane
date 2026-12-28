@@ -291,6 +291,21 @@ items!(
 );
 
 items!(
+    "scroll_view_items", build_scroll_view, check_scroll_view, SCROLL_VIEW,
+    is_host: false,
+    traits: CONTAINER,
+    make: |ui| ui.scroll_view(),
+    more: |column, boxed, changed| column.child(
+        boxed("enabled").child(
+            ui.scroll_view()
+                .id("enabled")
+                .enabled(enabled(changed))
+                .child(ui.button().id("inner").text("Inner")),
+        ),
+    )
+);
+
+items!(
     "label_items", build_label, check_label, LABEL,
     is_host: false,
     traits: Traits { text: true, operated: None, is_line: false },

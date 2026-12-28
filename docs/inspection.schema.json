@@ -40,6 +40,11 @@
           "const": "focus"
         },
         {
+          "description": "Scroll the ScrollViews that it is in until it is in view.",
+          "type": "string",
+          "const": "scroll_to"
+        },
+        {
           "description": "Ask to close a window, like its close button.",
           "type": "string",
           "const": "close"
@@ -624,7 +629,7 @@
           "type": "boolean"
         },
         "frame": {
-          "description": "Where the platform really shows the node, relative to its parent; null\nif it does not show it.",
+          "description": "Where the platform really shows the node, relative to its parent; null\nif it does not show it. In a ScrollView it does not change by scrolling.",
           "anyOf": [
             {
               "$ref": "#/$defs/Frame"
@@ -649,6 +654,10 @@
           "description": "The widget kind, such as `Button`.",
           "type": "string"
         },
+        "out_of_view": {
+          "description": "True if the user has to scroll to see anything of the node, as all of it\nis outside of the view of a ScrollView around it. Any action scrolls there\nfirst. Left out if it is false.",
+          "type": "boolean"
+        },
         "outdated": {
           "description": "True if the platform has not drawn the window of the node since the last\nchange, because it is minimized or on another workspace for example. The\nframes, the focus and the issues of the node and all those in it may be\nfrom before. Only at a node of `roots` and at the node of `node` and\n`action`; left out if it is false.",
           "type": "boolean"
@@ -669,7 +678,7 @@
           "type": "boolean"
         },
         "window_frame": {
-          "description": "The same relative to the content area of its window.",
+          "description": "The same relative to the content area of its window, as it is scrolled\nnow. In a ScrollView it may lie outside of the window.",
           "anyOf": [
             {
               "$ref": "#/$defs/Frame"

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-use nativane::untyped::{Capability, PropertyId, Value, ValueType, WidgetKind};
+use nativane::untyped::{Capability, PropertyId, ScrollAxis, Value, ValueType, WidgetKind};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Call, Defect, Error, Frame, Issue, Issues, Node,
     NodeParams, PropertyValue, Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
@@ -14,7 +14,7 @@ use nativane_inspect::protocol::{
 use serde_json::json;
 
 use crate::Log;
-use crate::coverage::{Coverage, action_name};
+use crate::coverage::{Coverage, action_name, is_unfinished};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
@@ -48,6 +48,7 @@ pub enum CallError {
 pub struct Driver {
     transport: Box<dyn Transport>,
     patience: Duration,
+    backend: String,
     capabilities: Vec<String>,
     /// The kind of every id seen so far.
     kinds: BTreeMap<String, String>,
@@ -74,6 +75,7 @@ impl Driver {
         let mut driver = Driver {
             transport,
             patience,
+            backend: backend.into(),
             capabilities: Vec::new(),
             kinds: BTreeMap::new(),
             lines_read: 0,
@@ -100,6 +102,27 @@ impl Driver {
         self.capabilities
             .iter()
             .any(|name| name == capability.name())
+    }
+
+    /// Whether the backend does not have the kind with this name yet.
+    pub fn lacks(&self, kind: &str) -> bool {
+        let kind = WidgetKind::ALL.iter().find(|one| one.name() == kind);
+        kind.is_some_and(|kind| is_unfinished(*kind, &self.backend))
+    }
+
+    /// The first kind in the interface that the backend does not have yet. Then
+    /// the scenario is left out.
+    pub fn unfinished(&mut self) -> Option<WidgetKind> {
+        let tree = self.tree();
+        let mut waiting: Vec<&Node> = tree.roots.iter().collect();
+        while let Some(node) = waiting.pop() {
+            if self.lacks(&node.kind) {
+                let kind = WidgetKind::ALL.iter().find(|kind| kind.name() == node.kind);
+                return kind.copied();
+            }
+            waiting.extend(&node.children);
+        }
+        None
     }
 
     // ---------------------------------------------------------- actions -----
@@ -135,6 +158,13 @@ impl Driver {
     pub fn focus(&mut self, target: &str, events: &[&str]) {
         self.act(target, ActionKind::Focus, None, events);
         self.expect_focused(target, true);
+    }
+
+    /// Scrolls until a node is in view, and expects that it is.
+    #[track_caller]
+    pub fn scroll_to(&mut self, target: &str) {
+        self.act(target, ActionKind::ScrollTo, None, &[]);
+        self.expect_in_view(target, true);
     }
 
     /// Asks a window to close, like its close button. Another window has to be
@@ -286,6 +316,15 @@ impl Driver {
         self.expect_equal(&format!("visible of {target}"), &node.visible, &is_shown);
         let has_frame = node.frame.is_some() && node.window_frame.is_some();
         self.expect_equal(&format!("{target} has a frame"), &has_frame, &is_shown);
+    }
+
+    /// Expects that a node is shown, and that some of it is in view, or that the
+    /// user would have to scroll to it.
+    #[track_caller]
+    pub fn expect_in_view(&mut self, target: &str, is_in_view: bool) {
+        self.expect_shown(target, true);
+        let actual = !self.node(target).out_of_view;
+        self.expect_equal(&format!("{target} is in view"), &actual, &is_in_view);
     }
 
     /// Expects that a node and everything it is in is enabled, or not.
@@ -448,6 +487,32 @@ impl Driver {
     /// its size or larger. No pixel is compared.
     #[track_caller]
     pub fn expect_screenshot(&mut self, target: &str) {
+        self.expect_picture(target, target);
+    }
+
+    /// The same for a node of which the ScrollView `view` shows only a part.
+    #[track_caller]
+    pub fn expect_screenshot_in(&mut self, target: &str, view: &str) {
+        self.expect_picture(target, view);
+    }
+
+    /// Expects that there is no picture of a node that is out of view.
+    #[track_caller]
+    pub fn expect_no_screenshot(&mut self, target: &str) {
+        let params = ScreenshotParams {
+            target: Some(target.into()),
+        };
+        match self.request(Call::Screenshot(params)) {
+            Ok(_) => self.fail(format!("there is a picture of {target}")),
+            Err(error) => {
+                let reason = error.data.as_ref().and_then(|data| data.reason);
+                self.expect_equal("the reason", &reason, &Some(Refusal::Failed));
+            }
+        }
+    }
+
+    #[track_caller]
+    fn expect_picture(&mut self, target: &str, view: &str) {
         let params = ScreenshotParams {
             target: Some(target.into()),
         };
@@ -458,9 +523,11 @@ impl Driver {
             self.fail(format!("screenshot of {target}: not a PNG"));
         };
         self.expect_layout(|at| {
-            let scale = width / at.width(target);
+            // Of a node in a ScrollView, the part in view.
+            let shown = at.shown(target, view);
+            let scale = width / shown.width;
             at.at_least(&format!("scale of the picture of {target}"), scale, 1.0);
-            let expected = at.height(target) * scale;
+            let expected = shown.height * scale;
             at.equal(
                 &format!("height of the picture of {target}"),
                 height,
@@ -680,13 +747,14 @@ impl Layout {
             differences: RefCell::default(),
         };
         for root in &tree.roots {
-            layout.add(root, Frame::default(), expected);
+            layout.add(root, Frame::default(), None, expected);
         }
         layout
     }
 
-    /// Adds a subtree. The two frames of each node have to agree.
-    fn add(&mut self, node: &Node, parent: Frame, expected: &[String]) {
+    /// Adds a subtree. The two frames of each node have to agree, except for how
+    /// far a ScrollView around it is scrolled, on this axis: 0 for x and 1 for y.
+    fn add(&mut self, node: &Node, parent: Frame, scrolls: Option<usize>, expected: &[String]) {
         let (Some(frame), Some(in_window)) = (node.frame, node.window_frame) else {
             return;
         };
@@ -712,12 +780,21 @@ impl Layout {
             frame.height,
         ];
         let sides = ["x", "y", "width", "height"].into_iter().zip(summed);
-        for ((side, summed), actual) in sides.zip(numbers(in_window)) {
+        for (index, ((side, summed), actual)) in sides.zip(numbers(in_window)).enumerate() {
             let what = format!("{side} of {name} in the window, by the frames of its parents");
-            self.equal(&what, actual, summed);
+            if scrolls == Some(index) {
+                self.at_least(&what, summed, actual);
+            } else {
+                self.equal(&what, actual, summed);
+            }
         }
+        let scrolls = (node.kind == WidgetKind::ScrollView.name()).then(|| {
+            let axis = node.properties.get(PropertyId::Axis.name());
+            let sideways = PropertyValue::String(ScrollAxis::Horizontal.name().into());
+            usize::from(axis != Some(&sideways))
+        });
         for child in &node.children {
-            self.add(child, in_window, expected);
+            self.add(child, in_window, scrolls, expected);
         }
     }
 
@@ -740,6 +817,18 @@ impl Layout {
                 height: f64::NAN,
             }
         })
+    }
+
+    /// The part of a node that lies in another one.
+    fn shown(&self, target: &str, view: &str) -> Frame {
+        let (node, view) = (self.frame(target), self.frame(view));
+        let (x, y) = (node.x.max(view.x), node.y.max(view.y));
+        Frame {
+            x,
+            y,
+            width: (node.x + node.width).min(view.x + view.width) - x,
+            height: (node.y + node.height).min(view.y + view.height) - y,
+        }
     }
 
     fn differ(&self, difference: String) {
