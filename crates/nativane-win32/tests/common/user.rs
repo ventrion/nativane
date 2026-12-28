@@ -164,14 +164,20 @@ pub fn click(control: HWND, times: usize) {
     point_at("nothing covers the control", place, |under| {
         under == control
     });
-    inject_clicks(place, times);
+    inject_clicks(&[], place, times);
 }
 
 /// Clicks somewhere on the screen, on a window of the test.
 #[track_caller]
 pub fn click_at(place: POINT) {
+    click_with(&[], place, 1);
+}
+
+/// Clicks so many times somewhere on a window of the test, with these keys held.
+#[track_caller]
+pub fn click_with(held: &[VIRTUAL_KEY], place: POINT, times: usize) {
     point_at("a window of the test is there", place, is_ours);
-    inject_clicks(place, 1);
+    inject_clicks(held, place, times);
 }
 
 fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) -> INPUT {
@@ -194,9 +200,12 @@ fn is_a_button_waiting() -> bool {
 }
 
 #[track_caller]
-fn inject_clicks(place: POINT, times: usize) {
+fn inject_clicks(held: &[VIRTUAL_KEY], place: POINT, times: usize) {
     let one = [mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)];
-    let clicks: Vec<_> = std::iter::repeat_n(one, times).flatten().collect();
+    let clicks = std::iter::repeat_n(one, times).flatten();
+    let down = held.iter().map(|key| keyboard(*key, false));
+    let up = held.iter().rev().map(|key| keyboard(*key, true));
+    let clicks: Vec<_> = down.chain(clicks).chain(up).collect();
     // On the CI runner the window of the terminal comes to the front when it likes,
     // and a click at that moment gets lost.
     let send = |is_again| {
